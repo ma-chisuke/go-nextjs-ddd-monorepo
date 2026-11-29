@@ -12,7 +12,13 @@ locals {
 
   # The bounded contexts: each has a directory in backend/cmd/, and a unit
   # in <environment>/contexts/. `make lint-infra-live` compares the three.
-  contexts = ["facility", "notification", "reservation"]
+  contexts = [
+    # init:remove:begin
+    "facility",
+    "notification",
+    "reservation",
+    # init:remove:end
+  ]
 
   # The name of the event bus, as in the local system (infra/local).
   event_bus_name = "contexts"

@@ -226,9 +226,16 @@ lint() {
       || finding "$file" "no environment has a unit $unit: add $live/<environment>/$unit/terragrunt.hcl, or remove the definition"
   done < <(find "$live/_units" -name '*.hcl' | sort)
 
+  # The list `contexts` of system.hcl, on one line or on several, with its
+  # comments left out.
   local listed commands
-  listed=$(sed -n -E 's/^  contexts += \[(.*)\]$/\1/p' "$live/system.hcl" | tr -d '" ' | tr ',' '\n' | sed '/^$/d' | sort)
-  commands=$(find backend/cmd -mindepth 1 -maxdepth 1 -type d 2> /dev/null | sed 's|.*/||' | sort)
+  listed=$(awk '/^  contexts += \[/ { open = 1 } open { print } open && /\]/ { exit }' "$live/system.hcl" \
+    | sed -E -e 's/(#|\/\/).*//' -e 's/^  contexts += \[//' | tr -d '"[] ' | tr ',' '\n' | sed '/^$/d' | sort)
+  # A repository without a context has no backend/cmd/ yet.
+  commands=
+  if [ -d backend/cmd ]; then
+    commands=$(find backend/cmd -mindepth 1 -maxdepth 1 -type d | sed 's|.*/||' | sort)
+  fi
   for key in $commands; do
     printf '%s\n' "$listed" | grep -x "$key" > /dev/null \
       || finding "$live/system.hcl" "the context $key of backend/cmd/ is not in \`contexts\`"
