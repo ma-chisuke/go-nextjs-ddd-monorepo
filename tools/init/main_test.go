@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -28,8 +29,14 @@ var templateFiles = map[string]string{
 
 func newTemplate(t *testing.T) string {
 	t.Helper()
+	return newRepository(t, templateFiles)
+}
+
+// newRepository commits the files to a new Git repository.
+func newRepository(t *testing.T, files map[string]string) string {
+	t.Helper()
 	dir := t.TempDir()
-	for name, content := range templateFiles {
+	for name, content := range files {
 		file := filepath.Join(dir, name)
 		if err := os.MkdirAll(filepath.Dir(file), 0o750); err != nil {
 			t.Fatal(err)
@@ -188,5 +195,273 @@ func TestInitRejectsBadArguments(t *testing.T) {
 		if _, code, _ := initialized(t, append([]string{"-C", dir}, args...)...); code == 0 {
 			t.Errorf("%v: exit 0, want an error", args)
 		}
+	}
+}
+
+// The English README of the sample template, and its translation with the
+// marker of that text.
+const (
+	sampleReadme = "# go-nextjs-ddd-monorepo\n\n- [Guide](docs/guide.md)\n" +
+		"<!-- init:remove:begin -->\n- [Facility](docs/contexts/facility/README.md)\n<!-- init:remove:end -->\n"
+	sampleReadmeJa = "# go-nextjs-ddd-monorepo\n\n- [ガイド](docs/guide.ja.md)\n" +
+		"<!-- init:remove:begin -->\n- [Facility](docs/contexts/facility/README.ja.md)\n<!-- init:remove:end -->\n"
+)
+
+// A small copy of the template with samples: paths that belong to them,
+// files that are partly sample, and starter files.
+func sampleFiles() map[string]string {
+	files := map[string]string{
+		"README.md":                    sampleReadme,
+		"README.ja.md":                 sampleReadmeJa + "\n" + marker(sampleReadme) + "\n",
+		"backend/cmd/facility/main.go": "package main\n",
+		"backend/internal/platform/problem/problem.go": "package problem\n",
+		"docs/contexts/facility/README.md":             "# Facility\n",
+		"docs/problems/not-found.md":                   "# Nothing is at this URL\n",
+		"docs/problems/room-not-found.md":              "# The room does not exist\n",
+		"docs/problems/room-not-found.ja.md":           "# 会議室がない\n",
+		"infra/live/system.hcl": "locals {\n  contexts = [\n    # init:remove:begin\n    \"facility\",\n" +
+			"    # init:remove:end\n  ]\n}\n",
+		"frontend/src/app/page.tsx":                            "export default function RoomsPage() {}\n",
+		"frontend/src/app/globals.css":                         "/* init:remove:begin */\n.room {}\n/* init:remove:end */\nbody {}\n",
+		"tools/init/starter/frontend/src/app/page.tsx.starter": "// go-nextjs-ddd-monorepo\nexport default function HomePage() {}\n",
+		"tools/init/starter/frontend/src/lib/new.ts.starter":   "export const name = \"go-nextjs-ddd-monorepo\";\n",
+		// init leaves the records of the template alone, markers and all.
+		"docs/adr/template/TPL-0026-init.md": "# init:remove:begin, alone\n",
+	}
+	for name, content := range templateFiles {
+		files[name] = content
+	}
+	return files
+}
+
+func marker(english string) string {
+	return restamp("<!-- i18n-source: x -->", "README.md", english)
+}
+
+func exists(t *testing.T, dir, name string) bool {
+	t.Helper()
+	_, err := os.Lstat(filepath.Join(dir, name))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal(err)
+	}
+	return err == nil
+}
+
+func TestInitRemovesTheSamples(t *testing.T) {
+	dir := newRepository(t, sampleFiles())
+	out, code, stderr := initialized(t, "-C", dir, "-module", "github.com/acme/shop")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr)
+	}
+
+	for _, name := range []string{
+		"backend/cmd/facility", "docs/contexts/facility", "docs/problems/room-not-found.md",
+		"docs/problems/room-not-found.ja.md", "tools/init/starter",
+		// Directories that the removal leaves empty go too, as Git keeps none.
+		"backend/cmd", "docs/contexts",
+	} {
+		if exists(t, dir, name) {
+			t.Errorf("%s is still there", name)
+		}
+	}
+	readme := "# shop\n\n- [Guide](docs/guide.md)\n"
+	want := map[string]string{
+		"README.md":    readme,
+		"README.ja.md": "# shop\n\n- [ガイド](docs/guide.ja.md)\n\n" + marker(readme) + "\n",
+		"backend/internal/platform/problem/problem.go": "package problem\n",
+		"docs/problems/not-found.md":                   "# Nothing is at this URL\n",
+		"infra/live/system.hcl":                        "locals {\n  contexts = [\n  ]\n}\n",
+		"frontend/src/app/globals.css":                 "body {}\n",
+		"frontend/src/app/page.tsx":                    "// shop\nexport default function HomePage() {}\n",
+		"frontend/src/lib/new.ts":                      "export const name = \"shop\";\n",
+		"docs/adr/template/TPL-0026-init.md":           "# init:remove:begin, alone\n",
+		"tools/init/main.go":                           templateFiles["tools/init/main.go"],
+	}
+	for name, content := range want {
+		if got := read(t, dir, name); got != content {
+			t.Errorf("%s:\n got %q\nwant %q", name, got, content)
+		}
+	}
+	for _, line := range []string{
+		"backend/cmd/facility",
+		"removed (sample)",
+		"README.md",
+		"removed 3 lines in 1 sample region; renamed 1 line",
+		"i18n-source marker updated",
+		"written from tools/init/starter/frontend/src/app/page.tsx.starter; renamed 1 line",
+		"tools/init/starter",
+	} {
+		if !strings.Contains(out, line) {
+			t.Errorf("the report lacks %q:\n%s", line, out)
+		}
+	}
+	if strings.Contains(out, "docs/problems/not-found.md") || strings.Contains(out, "TPL-0026") {
+		t.Errorf("the report lists a file that init must keep:\n%s", out)
+	}
+}
+
+func TestInitKeepsTheSamples(t *testing.T) {
+	files := sampleFiles()
+	dir := newRepository(t, files)
+	out, code, stderr := initialized(t, "-C", dir, "-module", "github.com/acme/shop", "-keep-samples")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr)
+	}
+	for _, name := range []string{
+		"backend/cmd/facility/main.go", "docs/problems/room-not-found.md", "infra/live/system.hcl",
+		"frontend/src/app/page.tsx", "frontend/src/app/globals.css",
+		"tools/init/starter/frontend/src/app/page.tsx.starter",
+	} {
+		if got := read(t, dir, name); got != files[name] {
+			t.Errorf("%s:\n got %q\nwant %q", name, got, files[name])
+		}
+	}
+	if exists(t, dir, "frontend/src/lib/new.ts") {
+		t.Error("init -keep-samples wrote a starter file")
+	}
+	// The names are replaced, and the translation follows its English file.
+	readme := strings.ReplaceAll(sampleReadme, "go-nextjs-ddd-monorepo", "shop")
+	if got, want := read(t, dir, "README.ja.md"), strings.ReplaceAll(sampleReadmeJa, "go-nextjs-ddd-monorepo", "shop")+"\n"+marker(readme)+"\n"; got != want {
+		t.Errorf("README.ja.md:\n got %q\nwant %q", got, want)
+	}
+	if strings.Contains(out, "sample") || strings.Contains(out, "starter") {
+		t.Errorf("init -keep-samples reports a change to the samples:\n%s", out)
+	}
+}
+
+func TestInitTwiceChangesNothingWithTheSamples(t *testing.T) {
+	for _, args := range [][]string{{}, {"-keep-samples"}} {
+		t.Run(strings.Join(append([]string{"init"}, args...), " "), func(t *testing.T) {
+			dir := newRepository(t, sampleFiles())
+			args = append([]string{"-C", dir, "-module", "github.com/acme/shop"}, args...)
+			if _, code, stderr := initialized(t, args...); code != 0 {
+				t.Fatalf("first run: exit %d: %s", code, stderr)
+			}
+			commitAll(t, dir)
+			out, code, stderr := initialized(t, args...)
+			if code != 0 {
+				t.Fatalf("second run: exit %d: %s", code, stderr)
+			}
+			if !strings.HasPrefix(out, "Nothing to change") {
+				t.Errorf("second run changed files:\n%s", out)
+			}
+		})
+	}
+}
+
+func TestInitDryRunListsTheSamplesAndWritesNothing(t *testing.T) {
+	dir := newRepository(t, sampleFiles())
+	out, code, stderr := initialized(t, "-C", dir, "-module", "github.com/acme/shop", "-dry-run")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr)
+	}
+	for _, line := range []string{"Dry run", "backend/cmd/facility", "removed 3 lines in 1 sample region", "written from tools/init/starter/"} {
+		if !strings.Contains(out, line) {
+			t.Errorf("the dry run report lacks %q:\n%s", line, out)
+		}
+	}
+	if status, err := git(t.Context(), dir, "status", "--porcelain", "--ignored"); err != nil || status != "" {
+		t.Errorf("dry run changed the working tree: %q %v", status, err)
+	}
+}
+
+func TestInitRefusesRegionsThatDoNotPairUp(t *testing.T) {
+	tests := []struct {
+		name, text, finding string
+	}{
+		{"a begin without an end", "a\n# init:remove:begin\nb\n", "bad.txt:2: [init/region] init:remove:begin without an init:remove:end after it"},
+		{"an end without a begin", "a\n// init:remove:end\n", "bad.txt:2: [init/region] init:remove:end without an init:remove:begin before it"},
+		{"a begin inside a region", "# init:remove:begin\n# init:remove:begin\n# init:remove:end\n", "bad.txt:2: [init/region] init:remove:begin inside the region that begins at line 1"},
+		{"a marker after code", "x := 1 // init:remove:begin\n// init:remove:end\n", "bad.txt:1: [init/region] a marker line holds one marker in a comment, and nothing else"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			files := sampleFiles()
+			files["bad.txt"] = tt.text
+			dir := newRepository(t, files)
+			_, code, stderr := initialized(t, "-C", dir, "-module", "github.com/acme/shop")
+			if code == 0 || !strings.Contains(stderr, tt.finding) {
+				t.Errorf("exit %d, stderr %q; want a refusal with %q", code, stderr, tt.finding)
+			}
+			if status, err := git(t.Context(), dir, "status", "--porcelain"); err != nil || status != "" {
+				t.Errorf("init changed the working tree after refusing: %q %v", status, err)
+			}
+		})
+	}
+}
+
+func TestInitRefusesAStarterWithoutItsSuffix(t *testing.T) {
+	files := sampleFiles()
+	files["tools/init/starter/frontend/page.tsx"] = "export default function Page() {}\n"
+	dir := newRepository(t, files)
+	_, code, stderr := initialized(t, "-C", dir, "-module", "github.com/acme/shop")
+	if code == 0 || !strings.Contains(stderr, "tools/init/starter/frontend/page.tsx: the name of a starter file") {
+		t.Errorf("exit %d, stderr %q; want a refusal", code, stderr)
+	}
+	if status, err := git(t.Context(), dir, "status", "--porcelain"); err != nil || status != "" {
+		t.Errorf("init changed the working tree after refusing: %q %v", status, err)
+	}
+}
+
+func TestCutRegions(t *testing.T) {
+	tests := []struct {
+		name, text, want string
+		regions, lines   int
+		findings         []string
+	}{
+		{name: "no marker", text: "a\nb\n", want: "a\nb\n"},
+		{
+			name:    "the comments of each language",
+			text:    "a\n# init:remove:begin\nb\n# init:remove:end\nc\n  // init:remove:begin the samples\nd\n  // init:remove:end\ne\n<!-- init:remove:begin -->\nf\n<!-- init:remove:end -->\ng\n{/* init:remove:begin */}\nh\n{/* init:remove:end */}\n/* init:remove:begin */\n-- init:remove:end\n",
+			want:    "a\nc\ne\ng\n",
+			regions: 5, lines: 14,
+		},
+		{name: "a region at the end, without a line break", text: "a\n# init:remove:begin\nb\n# init:remove:end", want: "a\n", regions: 1, lines: 3},
+		{name: "a line break of Windows", text: "a\r\n# init:remove:begin\r\nb\r\n# init:remove:end\r\nc\r\n", want: "a\r\nc\r\n", regions: 1, lines: 3},
+		{
+			name:     "two markers on one line",
+			text:     "# init:remove:begin init:remove:end\n",
+			want:     "",
+			findings: []string{"f:1: [init/region] a marker line holds one marker in a comment, and nothing else"},
+		},
+		{
+			name:     "a marker that is not a comment",
+			text:     "init:remove:begin\n# init:remove:end\n",
+			findings: []string{"f:1: [init/region] a marker line holds one marker in a comment, and nothing else", "f:2: [init/region] init:remove:end without an init:remove:begin before it"},
+		},
+		{
+			name:     "a comment that is not closed",
+			text:     "<!-- init:remove:begin\n-->\n",
+			findings: []string{"f:1: [init/region] a marker line holds one marker in a comment, and nothing else"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, regions, lines, findings := cutRegions("f", tt.text)
+			if len(tt.findings) > 0 || len(findings) > 0 {
+				if strings.Join(findings, "\n") != strings.Join(tt.findings, "\n") {
+					t.Errorf("findings:\n got %q\nwant %q", findings, tt.findings)
+				}
+				return
+			}
+			if got != tt.want || regions != tt.regions || lines != tt.lines {
+				t.Errorf("cutRegions() = %q, %d regions, %d lines; want %q, %d, %d", got, regions, lines, tt.want, tt.regions, tt.lines)
+			}
+		})
+	}
+}
+
+func TestRestamp(t *testing.T) {
+	stamped := "# 見出し\n\n<!-- i18n-source: README.md sha256:" +
+		"fdc8c7d8e9a2f8a5c1a7e4e1b6c1d2d5c1c4b3e6a5f3a4b2c1d0e9f8a7b6c5d4 -->\n"
+	got := restamp(stamped, "README.md", "# Title\n")
+	if !strings.HasPrefix(got, "# 見出し\n\n<!-- i18n-source: README.md sha256:") || got == stamped {
+		t.Errorf("restamp() = %q; want a new marker", got)
+	}
+	if again := restamp(got, "README.md", "# Title\n"); again != got {
+		t.Errorf("restamp() twice = %q, want %q", again, got)
+	}
+	if plain := "# 見出し\n"; restamp(plain, "README.md", "# Title\n") != plain {
+		t.Error("restamp() changed a translation without a marker")
 	}
 }
