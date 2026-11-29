@@ -12,7 +12,8 @@
 #   2. with the samples: init -keep-samples, then the samples are still
 #      there, and `make check` passes in it.
 # The checks of the two copies run at the same time. When init fails in a
-# copy, no check runs.
+# copy, no check runs. In a repository that init initialized without the
+# samples, only the second run is left to prove.
 #
 # Each finding is one line, `<file>:<line>: [init/<rule>] <message>`, followed
 # by what failed in the copy. The copies are removed at the end.
@@ -30,10 +31,11 @@ make_cmd="${MAKE:-make}"
 copy=tools/scripts/copy.sh
 module=github.com/example/shop
 name=shop
+starters=tools/init/starter
 # Paths that only the samples have, and the starter files: init removes them,
 # and keeps them with -keep-samples.
 samples=(backend/internal/facility backend/internal/notification backend/internal/reservation
-  frontend/src/features/facility frontend/src/features/reservation tools/init/starter)
+  frontend/src/features/facility frontend/src/features/reservation "$starters")
 
 work_tmp=$(mktemp -d "${TMPDIR:-/tmp}/init-test.XXXXXX") || exit 2
 work=$(cd "$work_tmp" && pwd -P) || exit 2
@@ -113,6 +115,21 @@ if ! (cd "$removed/tools" && go build -o "$work/init" ./init) > "$work/build.log
   exit 1
 fi
 
+# twice <dir>: init again in the copy changes nothing.
+twice() {
+  if initialize "$1" && ! grep -q '^Nothing to change' "$1.init"; then
+    finding tools/init/main.go 1 twice "a run of init after init changes the repository again:"
+    indent "$1.init"
+  fi
+}
+
+# A repository that init has initialized without the samples holds no
+# starter files any more, and init has nothing left to do in it.
+if [ ! -d "$removed/$starters" ]; then
+  twice "$removed"
+  exit "$status"
+fi
+
 if ! { initialize "$removed" && commit_all "$removed" && initialize "$kept" -keep-samples && commit_all "$kept"; }; then
   exit 1
 fi
@@ -126,8 +143,5 @@ kept_checks=$!
 checks "$removed" || failed "$removed" "init without the samples"
 wait "$kept_checks" || failed "$kept" "init -keep-samples"
 
-if initialize "$removed" && ! grep -q '^Nothing to change' "$removed.init"; then
-  finding tools/init/main.go 1 twice "a second run of init changes the repository again:"
-  indent "$removed.init"
-fi
+twice "$removed"
 exit "$status"
