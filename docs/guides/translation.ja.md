@@ -238,5 +238,8 @@
 | solution（評価の作業の） | 解答 |
 | record（評価の実行の） | 実行の記録（文脈から明らかなときは「記録」） |
 | usage（エージェントを動かすアカウントの） | 利用枠 |
+| sample（テンプレートに入っている区切られた文脈） | 見本 |
+| region（`make init` が取り除く、ファイルの一部） | 区間 |
+| starter file（`tools/init/starter/`） | スターターファイル |
 
-<!-- i18n-source: translation.md sha256:9fd2fd66f6286becba69988bd8169506b803eadc6604c7397bafd4222e6027b2 -->
+<!-- i18n-source: translation.md sha256:f49594a9f9275e2b16b59e038a870cda77f96941d2926f6fe951d32944e9759e -->

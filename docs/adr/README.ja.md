@@ -37,5 +37,6 @@
 | [TPL-0023](template/TPL-0023-one-tool-per-concern.ja.md) | 1つの関心事に道具を1つだけ使い、どの道具も make から動かし、`make check` に時間の上限を設ける | accepted | 2026-11-20 |
 | [TPL-0024](template/TPL-0024-supply-chain-defenses.ja.md) | サプライチェーンを層を重ねて守る | accepted | 2026-11-19 |
 | [TPL-0025](template/TPL-0025-dependency-updates-with-renovate.ja.md) | 依存と道具の更新を Renovate に任せる | accepted | 2026-11-19 |
+| [TPL-0026](template/TPL-0026-init-removes-the-samples.ja.md) | `make init` で見本の文脈を取り除き、残ったものをテストする | accepted | 2026-11-30 |
 
-<!-- i18n-source: README.md sha256:08b2b55d00231fc2abb4f255bcf7bced41633851feb7fb8cd98feaa726f184bf -->
+<!-- i18n-source: README.md sha256:d8bc65d5469a26e6762314130a69f89f01cf57295eb5cdf2e7109333f91d8535 -->
