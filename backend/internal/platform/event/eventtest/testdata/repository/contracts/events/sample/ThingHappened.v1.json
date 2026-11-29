@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ThingHappened",
+  "description": "A schema for the tests of eventtest, which run in this directory as if it were the root of a repository.",
+  "type": "object",
+  "required": ["thingId", "happenedAt", "count", "reporterEmail"],
+  "properties": {
+    "thingId": { "type": "string", "format": "uuid" },
+    "happenedAt": { "type": "string", "format": "date-time" },
+    "count": { "type": "integer", "minimum": 1 },
+    "reporterEmail": { "type": "string", "format": "email" }
+  }
+}
