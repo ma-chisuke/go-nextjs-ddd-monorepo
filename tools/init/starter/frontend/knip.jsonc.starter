@@ -1,0 +1,30 @@
+// knip finds the files, exports, and dependencies of the frontend that nothing
+// uses. Its Next.js plugin knows the entry points (pages, layouts, routes, the
+// proxy), so only what Next.js cannot know is configured here.
+// https://knip.dev/reference/configuration
+{
+  "$schema": "https://unpkg.com/knip@6/schema-jsonc.json",
+  // The types generated from the OpenAPI contracts cover the whole contract,
+  // and a page uses only part of it.
+  "ignore": ["src/lib/api/**/*.gen.ts"],
+  "entry": [
+    // The unit tests, which the test runner of Node finds by this pattern
+    // (make test-frontend), and the health check that the container image
+    // runs (frontend/Dockerfile).
+    "src/**/*.test.ts",
+    "healthcheck.mjs",
+    // The building blocks that the template gives the first feature and the
+    // first scenario, which nothing imports yet. knip does not look for the
+    // exports that nothing uses in an entry: remove the line of a file when a
+    // feature or a scenario imports it, so that knip watches the file again.
+    "src/lib/api/server/clients.ts",
+    "src/lib/api/server/outcome.ts",
+    "src/lib/components/field.tsx",
+    "src/lib/components/problem-notice.tsx",
+    "src/lib/components/use-focus-on-problem.ts",
+    "e2e/support.ts",
+  ],
+  // tools/scripts/gen-frontend.sh runs the generator of those types, from
+  // outside this package, where knip does not look.
+  "ignoreDependencies": ["openapi-typescript"],
+}

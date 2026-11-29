@@ -70,7 +70,7 @@ make check   # 速いチェック。数秒で終わる
 
 1. GitHub で、このテンプレートからリポジトリを作る。
 2. クローンして `make setup` を実行する。
-3. `make init MODULE=github.com/<owner>/<repository> NAME=<project>` を実行し、モジュールのパスとプロジェクト名を置き換える。
+3. `make init MODULE=github.com/<owner>/<repository> NAME=<project>` を実行する。見本の区切られた文脈を取り除き、モジュールのパスとプロジェクト名を置き換え、`CHANGELOG.md` を初めの状態に戻す。`KEEP_SAMPLES=1` を付けると、見本は残る。
 4. [GitHub の設定のガイド](docs/guides/github-settings.ja.md)に沿って、リポジトリの設定を適用する。
 5. デプロイするには、stg と prd の AWS アカウントを1つずつ準備する。手順は[AWS にデプロイする](docs/guides/deploy.ja.md)が説明する。それまでは、AWS に届くワークフローはスキップされる。
 6. 自分たちの決定を `docs/adr/` に記録する。`docs/adr/template/` はそのままにしておく。そうすれば、自分たちのコピーをテンプレートの新しいバージョンと比べられる。
@@ -101,7 +101,9 @@ make check   # 速いチェック。数秒で終わる
 ## 文書
 
 - [ARCHITECTURE.ja.md](ARCHITECTURE.ja.md)：製品の地図。文脈とそのプロセス、層、フロントエンド、画面からのリクエストの流れとイベントの流れ、データベース、AWS の環境と、それらを保つチェック。
+<!-- init:remove:begin -->
 - [docs/contexts/](docs/contexts/)：区切られた文脈ごとの README と用語集。
+<!-- init:remove:end -->
 - [AGENTS.ja.md](AGENTS.ja.md)：コーディングエージェント向けの指示。バックエンドとフロントエンドについての指示は、`backend/AGENTS.ja.md` と `frontend/AGENTS.ja.md` にある。
 - [docs/adr/](docs/adr/README.ja.md)：決定の記録。
 - [docs/guides/](docs/guides/)：繰り返す作業のやり方。
@@ -117,4 +119,4 @@ make check   # 速いチェック。数秒で終わる
 
 [MIT No Attribution](LICENSE)。表示を残さずに、テンプレートをコピーして自分のものにできる。
 
-<!-- i18n-source: README.md sha256:b1f7626f51fae858e4c84040746f4253cbaee92488846195777c2ab7ea9c8468 -->
+<!-- i18n-source: README.md sha256:79931382e0453fed47dace85963f9cefca5a1af4349de32a018d716bb3b01f17 -->

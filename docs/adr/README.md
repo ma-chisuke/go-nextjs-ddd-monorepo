@@ -37,3 +37,4 @@ None yet.
 | [TPL-0023](template/TPL-0023-one-tool-per-concern.md) | Use one tool per concern, run every tool through make, and give `make check` a time budget | accepted | 2026-11-20 |
 | [TPL-0024](template/TPL-0024-supply-chain-defenses.md) | Defend the supply chain in layers | accepted | 2026-11-19 |
 | [TPL-0025](template/TPL-0025-dependency-updates-with-renovate.md) | Update dependencies and tools with Renovate | accepted | 2026-11-19 |
+| [TPL-0026](template/TPL-0026-init-removes-the-samples.md) | Let `make init` remove the sample contexts, and test what it leaves | accepted | 2026-11-30 |

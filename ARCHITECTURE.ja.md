@@ -5,6 +5,8 @@
 
 ## 区切られた文脈
 
+<!-- init:remove:begin -->
+
 ```mermaid
 flowchart LR
     browser["ブラウザー"]
@@ -35,6 +37,7 @@ flowchart LR
 | [Reservation](docs/contexts/reservation/README.ja.md) | 中核 | 会議室の予約・変更・取り消し。予約が重ならないようにする | API：`contracts/http/reservation.openapi.yaml`。発行するイベント：`contracts/events/reservation.asyncapi.yaml` |
 | [Notification](docs/contexts/notification/README.ja.md) | 補完 | 予約が確定したときと取り消されたときの、主催者へのメール | API はない。受け取るイベント：`contracts/events/notification.asyncapi.yaml` |
 
+<!-- init:remove:end -->
 - 各文脈は、`backend/cmd/<context>` から自分のイメージにビルドする。文脈どうしが共有するコードは `backend/internal/platform/` だけで、データは共有しない。どの文脈も、見えるのは自分のスキーマだけである。
 - Reservation は、予約のたびに会議室の定員・利用時間・タイムゾーンを必要とする。そこで、Facility の API の文書から oapi-codegen が生成したクライアントを使い、HTTP で Facility に問い合わせる。答えはアダプター `adapter/facility` が Reservation 自身の `domain.Room` に変換するので、Facility の型がユースケースやドメインに届くことはない（TPL-0005）。Facility が失敗したとき、または3秒以内に答えないとき、予約はステータス 503 と `Retry-After` ヘッダーで失敗する。
 - Reservation は、統合イベントで Notification に予約のことを知らせる（TPL-0013）。Reservation は、Notification があることを知らない。予約からメールまでのイベントの道のりは、[イベントの流れ](#イベントの流れ)で追う。
@@ -427,4 +430,4 @@ flowchart LR
 - `.trivyignore.yaml` の項目を人が承認していること（TPL-0024）
 - `equivalent-mutants.allow` の行が示す証明を、人が認めていること（TPL-0023）
 
-<!-- i18n-source: ARCHITECTURE.md sha256:cd37a2303f5195f15fd2d1a160b487bf7a9853f964027a80765e3ca4a6347269 -->
+<!-- i18n-source: ARCHITECTURE.md sha256:c58257b9411c6da6a721e30941a0beea148531cf2e619f47481ee056f25328e6 -->

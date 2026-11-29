@@ -1,0 +1,46 @@
+// The clients of the APIs of the bounded contexts, typed by the API documents
+// (TPL-0006). Only the server of Next.js calls the APIs: they live on the
+// private network, and the browser talks to Next.js alone (TPL-0014). So this
+// module is server-only, and a client component that imports it fails the
+// build.
+//
+// No context has an API yet. A context adds the function of its client here,
+// with the types that `make gen` writes from its API document, such as
+// contracts/http/ordering.openapi.yaml:
+//
+//   import type { paths as OrderingPaths } from "../ordering.gen";
+//
+//   /** The client of the Ordering API. */
+//   export function orderingApi(): Client<OrderingPaths> {
+//     return client<OrderingPaths>("ORDERING_API_URL");
+//   }
+//
+// The guide docs/guides/add-a-screen.md follows a screen from this client to
+// the page.
+import "server-only";
+
+import createClient, { type Client } from "openapi-fetch";
+
+// How long one call to an API may take. A page waits for its data, so an API
+// that hangs must not hang the page with it.
+const timeoutMs = 5000;
+
+// The base URL of an API comes from the environment at run time, so that one
+// image runs in every environment.
+function baseUrl(variable: string): string {
+  const value = process.env[variable];
+  if (!value) {
+    throw new Error(
+      `${variable} is not set: it holds the base URL of an API, such as http://ordering:8080`,
+    );
+  }
+  return value;
+}
+
+/** The client of the API whose base URL the environment variable holds. */
+export function client<Paths extends object>(variable: string): Client<Paths> {
+  return createClient<Paths>({
+    baseUrl: baseUrl(variable),
+    fetch: (request) => fetch(request, { signal: AbortSignal.timeout(timeoutMs) }),
+  });
+}

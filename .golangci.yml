@@ -7,7 +7,11 @@
 version: "2"
 
 run:
-  timeout: 3m
+  # The limit is for a run that hangs, not for a slow one: the time budget of
+  # `make check` watches how long the fast checks take (TPL-0023). In `make
+  # check-all` on a hosted runner, a lint of a copy shares four cores with
+  # every slow check, and three minutes were too few for it.
+  timeout: 10m
   # By default golangci-lint takes one lock for each machine, and a second
   # run fails after five seconds. `make check-all` lints in more than one
   # check at once (the self-test, the graders of the evaluation), and so do

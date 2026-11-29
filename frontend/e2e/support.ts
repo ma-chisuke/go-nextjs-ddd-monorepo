@@ -1,5 +1,9 @@
-// What the scenarios share: a room and a booking made through the screens,
-// as a person makes them, and the mail that Mailpit caught.
+// What the scenarios share: names that no other run uses, the fields of the
+// page in front, and the mail that Mailpit caught.
+// init:remove:begin
+// The scenarios of the sample also share a room and a booking made through
+// the screens, as a person makes them.
+// init:remove:end
 import { randomUUID } from "node:crypto";
 
 import { expect, type APIRequestContext, type Locator, type Page } from "@playwright/test";
@@ -9,6 +13,7 @@ export function unique(prefix: string): string {
   return `${prefix}-${randomUUID()}`;
 }
 
+// init:remove:begin
 /** The email address of an organizer of this scenario alone. */
 export function organizer(): string {
   return `${unique("e2e")}@example.com`;
@@ -31,6 +36,7 @@ export async function registerRoom(page: Page, name: string): Promise<void> {
   await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
 }
 
+// init:remove:end
 /**
  * The field with the label, on the page that a person sees. Next.js keeps the
  * page that a person came from in the document, hidden, so that going back
@@ -41,6 +47,7 @@ export function field(page: Page, label: string): Locator {
   return page.getByLabel(label, { exact: true }).filter({ visible: true });
 }
 
+// init:remove:begin
 /** What a person types into the booking form. */
 export interface Booking {
   start: string;
@@ -63,6 +70,7 @@ export async function bookTomorrow(page: Page, booking: Booking): Promise<void> 
   await page.getByRole("button", { name: "Book the room" }).click();
 }
 
+// init:remove:end
 // Mailpit, which catches the mail of the local system. `make e2e` passes its
 // address; the default is its port in compose.yaml.
 const mailpit = process.env.MAILPIT_URL ?? "http://127.0.0.1:18025";

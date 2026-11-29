@@ -1,0 +1,28 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import type { ReactNode } from "react";
+
+import "./globals.css";
+
+// The name of the project, which `make init` wrote here.
+const name = "go-nextjs-ddd-monorepo";
+
+export const metadata: Metadata = {
+  title: { default: name, template: `%s · ${name}` },
+  description: `The frontend of ${name}.`,
+};
+
+export default function RootLayout({ children }: { children: ReactNode }) {
+  return (
+    <html lang="en">
+      <body>
+        <header className="site-header">
+          <Link href="/" className="site-name">
+            {name}
+          </Link>
+        </header>
+        <main>{children}</main>
+      </body>
+    </html>
+  );
+}
