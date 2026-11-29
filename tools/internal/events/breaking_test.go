@@ -227,14 +227,28 @@ func TestBreakingFiles(t *testing.T) {
 			files: map[string]string{fixtureSchema: "{}"},
 		},
 		{
-			name: "a deleted schema",
-			want: []string{fixtureSchema + ":1: [events/schema-deleted]"},
+			name:  "a deleted schema of a context that still publishes",
+			files: map[string]string{fixtureAsyncAPI: goodAsyncAPI},
+			want:  []string{fixtureSchema + ":1: [events/schema-deleted]"},
 		},
 		{
 			name:  "a renamed schema",
-			files: map[string]string{renamed: goodSchema},
+			files: map[string]string{fixtureAsyncAPI: goodAsyncAPI, renamed: goodSchema},
 			paths: []string{renamed},
 			want:  []string{fixtureSchema + ":1: [events/schema-deleted]"},
+		},
+		{
+			name: "a context that publishes nothing any more takes its schemas with it",
+		},
+		{
+			name:  "another context that publishes does not keep the schemas of a retired one",
+			files: map[string]string{"contracts/events/billing.asyncapi.yaml": "asyncapi: 3.0.0\n"},
+		},
+		{
+			name: "a consumer still refers to the document of the retired context",
+			files: map[string]string{"contracts/events/cleaning.asyncapi.yaml": "channels:\n  facilityEvents:\n" +
+				"    $ref: ./facility.asyncapi.yaml#/channels/facilityEvents\n"},
+			want: []string{fixtureSchema + ":1: [events/schema-deleted]"},
 		},
 	}
 	for _, tt := range tests {
@@ -253,13 +267,15 @@ func TestBreakingFiles(t *testing.T) {
 
 func TestBreakingNamesTheEventOfADeletedSchema(t *testing.T) {
 	base := &Base{Name: "abc1234", Files: map[string][]byte{fixtureSchema: []byte(goodSchema)}}
-	findings, err := Breaking(repository(nil), base, nil)
+	findings, err := Breaking(repository(map[string]string{fixtureAsyncAPI: goodAsyncAPI}), base, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := fixtureSchema + ":1: [events/schema-deleted] the schema of facility.RoomCleaned.v1 existed at abc1234 and is gone, " +
 		"but consumers of that version may still read it. Fix: restore the file (git checkout abc1234 -- " + fixtureSchema +
-		"); publish a change as a new version in a new file next to it, and keep this one, as docs/guides/event-changes.md describes. See TPL-0013."
+		"); publish a change as a new version in a new file next to it, and keep this one, as docs/guides/event-changes.md describes. " +
+		"Only a context that stops publishing altogether takes its schemas with it: its AsyncAPI document goes too, " +
+		"and no other document refers to it. See TPL-0013."
 	if len(findings) != 1 || findings[0].String() != want {
 		t.Errorf("Breaking() found%s\nwant\n\t%s", lines(findings), want)
 	}
