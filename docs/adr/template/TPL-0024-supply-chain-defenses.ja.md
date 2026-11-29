@@ -90,8 +90,8 @@ Trivy は、ロックファイルをもとに、既知の脆弱性と、禁止�
 - Trivy がすべてのイメージをスキャンし、その SBOM を書く。
 - ビルドには、GitHub の artifact attestations で来歴を付ける。これはまだ作っていない。ワークフロー `Deploy` は、イメージをビルドして Amazon ECR にプッシュするが、attestation は付けない。
 - Amazon ECR のリポジトリは、タグを変更できないようにする。1つのタグはずっと同じ1つのイメージを指す。また、プッシュされたイメージをそのつどスキャンする。
-- データベースを準備するイメージ（`db/Dockerfile`）は、`compose.yaml` が動かす PostgreSQL のイメージの上でビルドする。このベースイメージはダイジェストで固定し、イメージはユーザー 999 として動く。イメージには `mise.toml` が固定する pgschema のリリースを足す。そのバイナリは、`mise.lock` が Linux について記録する SHA-256 で、`ADD --checksum` が確かめる。
-- フロントエンドのイメージ（`frontend/Dockerfile`）は、ダイジェストで固定した Node の公式イメージの上でビルドする。Node はもう Corepack を同梱しないので、ビルドは npm のレジストリにある pnpm のパッケージから pnpm を入れる。そのパッケージは、`ADD --checksum` が SHA-256 で確かめる。依存は、`pnpm-workspace.yaml` の設定のもとで、`pnpm-lock.yaml` からフロントエンドの分だけを入れる。イメージは Next.js の standalone のサーバーを持ち、それは distroless の Node の上で、ユーザー 65532 として動く。
+- データベースを準備するイメージ（`db/Dockerfile`）は、`compose.yaml` が動かす PostgreSQL のイメージの上でビルドする。このベースイメージはダイジェストで固定し、イメージはユーザー 999 として動く。イメージには `mise.toml` が固定する pgschema のリリースを足す。そのバイナリは、`mise.lock` が Linux について記録する SHA-256 で、`ADD --checksum` が確かめる。Dockerfile は、バージョンもチェックサムも書かない。ビルドが、両方を `mise.lock` からビルド引数として渡す（`tools/scripts/lock-pins.sh`）。Dockerfile が固定するのは、リリースの出どころのプロジェクトである。
+- フロントエンドのイメージ（`frontend/Dockerfile`）は、ダイジェストで固定した Node の公式イメージの上でビルドする。Node はもう Corepack を同梱しないので、ビルドは `mise.toml` が固定する pnpm のリリースを入れる。`make setup` が Linux で入れるものと同じである。そのリリースは、`mise.lock` が記録する SHA-256 で、`ADD --checksum` が確かめる。pgschema と同じく、ビルドがリリースのファイルとチェックサムをビルド引数として渡す。依存は、`pnpm-workspace.yaml` の設定のもとで、`pnpm-lock.yaml` からフロントエンドの分だけを入れる。イメージは Next.js の standalone のサーバーを持ち、それは distroless の Node の上で、ユーザー 65532 として動く。
 
 AWS のインフラについては、次の決まりに従う。
 
@@ -125,8 +125,7 @@ AWS SDK for Go v2 は `backend/go.mod` のモジュールであり、前に述�
 - 悪い点：このリポジトリは、Go のモジュールにも `mise.toml` の道具にも待ちの期間を設けていない。人が手で足したバージョンは、`go get` でも `mise.toml` でもすぐに入る。待つのは、Renovate が提案する更新だけである（TPL-0025）。
 - 悪い点：GitHub の守りのいくつかは、ファイルではなく設定である。`make github-settings` がそれらを `docs/guides/github-settings.md` と比べるが、`make check` からは見えない。
 - 悪い点：AWS Emulator のバージョンを更新する Renovate のルールは、まだない。人が Dockerfile のバージョンと2つのチェックサムを手で変えるので、3日の待ちも働かない（TPL-0025）。
-- 悪い点：`frontend/Dockerfile` にある pnpm のバージョンとそのパッケージのチェックサムを更新する Renovate のルールも、ない。更新が `mise.toml` と `package.json` の pnpm を動かしたら、人が Dockerfile の両方を手で変える（TPL-0025）。
-- 悪い点：`db/Dockerfile` の pgschema を更新する Renovate のルールも、ない。更新が `mise.toml` の pgschema を動かしたら、人が Dockerfile のバージョンとチェックサムを変える。それまでは `make test-db-image` が失敗する（TPL-0025）。
+- 悪い点：フロントエンドのイメージとデータベースのイメージは、`tools/scripts/lock-pins.sh` が出力するビルド引数がないとビルドできない。make のターゲットは、それらを渡す。素の `docker build` や `docker compose build` は、最初の `ADD` で止まり、欠けている引数の名前を示す。
 - 悪い点：Amazon ECR のイメージには、まだ来歴がない。また、`scan-images` と `make sbom` が対象にするのは Docker Compose のイメージだけで、データベースを準備するイメージは含まない。
 - 悪い点：AWS-0132 の扱いを決めるまで、公開のロードバランサーはアクセスログを残さない。
 
@@ -138,7 +137,7 @@ AWS SDK for Go v2 は `backend/go.mod` のモジュールであり、前に述�
 - `trivy-action` と `setup-trivy` を使うワークフローがないことは、レビューで確かめる。これを守らせるチェックはない。
 - CodeQL と Scorecard は、ワークフローとして動く。シークレットスキャン・プッシュ保護・private vulnerability reporting・Dependabot alerts は、リポジトリの設定である。`make github-settings` がこれらを有効にし、`docs/guides/github-settings.md` と違うものがあれば報告する。
 - コンテナについては、`make check` が `lint-image-pins` と `scan-config` を実行する。`lint-image-pins` はダイジェストのないベースイメージで失敗し、`scan-config` の Trivy のチェックは root で動くイメージの Dockerfile で失敗する。どちらも、AWS Emulator、フロントエンド、データベースを準備するイメージの Dockerfile も調べる。文脈のイメージ（`backend/Dockerfile`）は、distroless static のユーザー `nonroot` で動く。フロントエンドのイメージ（`frontend/Dockerfile`）は、distroless の Node のユーザー 65532 で動く。
-- pnpm のパッケージがチェックサムに合わなければ、フロントエンドのイメージのビルドは失敗する。
+- pnpm のリリースがチェックサムに合わなければ、フロントエンドのイメージのビルドは失敗する。
 - パッケージがチェックサムか署名に合わなければ、AWS Emulator のイメージのビルドは失敗する。
 - `make check-all` は `scan-images` を実行し、すべての文脈のイメージとフロントエンドのイメージに既知の脆弱性がないかを Trivy でスキャンする。`make sbom` は、それらのイメージごとに CycloneDX の SBOM を `dist/sbom/` に書く。どちらも AWS Emulator のイメージは対象にしない。これは手元の環境の道具であり、出荷されないからである。
 - `scan-config` は `.trivyignore.yaml` を読む。このファイルが指摘を認めるのは、項目が名指すファイルの中だけである。そのため、インターネットに面したロードバランサーがほかのファイルにあれば、`make check` は失敗する。
@@ -177,4 +176,4 @@ AWS SDK for Go v2 は `backend/go.mod` のモジュールであり、前に述�
 - [OpenSSF Scorecard](https://github.com/ossf/scorecard)
 - 道具の固定は TPL-0022 に、1つの関心事に道具を1つだけ使う決まりは TPL-0023 に、更新は TPL-0025 にある。
 
-<!-- i18n-source: TPL-0024-supply-chain-defenses.md sha256:f2a32d6ca9d2b9b636d1dbf5bdfa3d67e1ef5e1997afebd3ebe0b7ab83fab849 -->
+<!-- i18n-source: TPL-0024-supply-chain-defenses.md sha256:55bbf89752cd8e55e3bc3a28b138ff0735eca23b7e6659917cd242f06f032f2d -->

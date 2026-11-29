@@ -37,10 +37,17 @@ cd "$(git rev-parse --show-toplevel)"
 
 image=go-nextjs-ddd-monorepo/db:local
 
+# The build arguments carry the release of pgschema that mise.lock records
+# (tools/scripts/lock-pins.sh).
 build() {
-  local log
+  local log listed pin
+  local args=()
+  listed=$(tools/scripts/lock-pins.sh pgschema)
+  while IFS= read -r pin; do
+    args+=(--build-arg "$pin")
+  done <<< "$listed"
   log=$(mktemp)
-  if ! docker build --quiet --file db/Dockerfile --tag "$image" . > "$log" 2>&1; then
+  if ! docker build --quiet "${args[@]}" --file db/Dockerfile --tag "$image" . > "$log" 2>&1; then
     echo "db/Dockerfile:1: [db-image/build] the image does not build; docker said:"
     sed 's/^/    /' "$log"
     rm -f "$log"

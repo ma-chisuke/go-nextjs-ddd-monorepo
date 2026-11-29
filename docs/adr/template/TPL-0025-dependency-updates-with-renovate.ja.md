@@ -57,7 +57,7 @@ date: 2026-11-19
 - 悪い点：自動のマージは、チェックと同じ程度にしか安全でない。テストがカバーしていない振る舞いを壊す patch のリリースは、人を通さずにマージされる。
 - 悪い点：Renovate のアプリは、ブランチをプッシュしてプルリクエストを開くために、リポジトリへの書き込みの権限を必要とする。信頼する相手が1つ増える。
 - 悪い点：設定を誤ると、ある種類の固定の更新が知らないうちに止まることがある。スキーマではそれを見分けられない。
-- 悪い点：Renovate のどのマネージャーも読まない固定は、更新されない。`infra/local/aws-emulator/Dockerfile` のビルド引数にある、AWS Emulator のバージョンとそのパッケージのチェックサムがそれにあたり、人が手で更新する（TPL-0017）。`frontend/Dockerfile` の `ADD` にある、pnpm のバージョンとそのパッケージのチェックサムもそうである。`renovate.json` のグループ `pnpm` は `mise.toml`・`package.json`・`pnpm-lock.yaml` を動かし、人が同じプルリクエストで Dockerfile を変える（TPL-0024）。`db/Dockerfile` にある、pgschema のバージョンとそのバイナリのチェックサムが3つ目である。Renovate が `mise.toml` の pgschema を動かしたら、人が Dockerfile を変える。両者がそろうまで、`make test-db-image` は失敗する。
+- 悪い点：Renovate のどのマネージャーも読まない固定は、更新されない。`infra/local/aws-emulator/Dockerfile` のビルド引数にある、AWS Emulator のバージョンとそのパッケージのチェックサムがそれにあたり、人が手で更新する（TPL-0017）。`frontend/Dockerfile` の pnpm と `db/Dockerfile` の pgschema も、2026年11月まではそうだった。いまは、どちらのビルドも、リリースとそのチェックサムを `mise.lock` から受け取る（TPL-0024）。そのため、`mise.toml` の更新だけで更新が済む。
 - 悪い点：check-jsonschema に同梱されたスキーマは、アプリが動かす Renovate より古い。Renovate がオプションの名前や形を変えると、設定を移行するプルリクエストは `lint-schema` で失敗する。check-jsonschema のリリースが新しいスキーマを同梱するまで、この状態が続く。2026年11月28日から残っているものが1つある。`dependencyDashboard` は `true` のままで、Renovate はいまこれをオブジェクトとして書く。
 - 悪い点：provider の更新には、人が `make infra-lock` を実行する必要がある。そのため、この更新がひとりでにマージされることはない。
 
@@ -96,4 +96,4 @@ date: 2026-11-19
 - [Renovate のドキュメント](https://docs.renovatebot.com/)
 - 固定については TPL-0022 に、3日の待ちについては TPL-0024 に書いてある。
 
-<!-- i18n-source: TPL-0025-dependency-updates-with-renovate.md sha256:69786d162d02b1216da05ad1c5aa4e22e4263f3e1d6eed5c94a77f223dea9397 -->
+<!-- i18n-source: TPL-0025-dependency-updates-with-renovate.md sha256:9e4562187f90b8ce75be241e09add4e3a0b5498df3cd8fd8bc1855c83362d1a9 -->

@@ -14,9 +14,12 @@
 # Run from the root of the repository.
 #
 # The tag of an image is a hash of the files that it is built from, as Git
-# holds them. A change to one context therefore gives a new tag to the image
-# of that context alone, the task definitions of the other contexts stay as
-# they are, and a deployment restarts only what changed. The paths of a
+# holds them, and of what mise.lock records for the tool that its build
+# installs (tools/scripts/lock-pins.sh): pnpm in the image of the frontend,
+# pgschema in the image that prepares the database. A change to one context
+# therefore gives a new tag to the image of that context alone, the task
+# definitions of the other contexts stay as they are, and a deployment
+# restarts only what changed. The paths of a
 # context are complete because a context imports nothing of another context
 # (`make lint-arch`): its command, its own packages, the platform packages,
 # and the module files.
@@ -70,20 +73,40 @@ sources() {
   esac
 }
 
-# The names, modes, and contents of the files, as the index of Git has them.
+# pins <image>: the build arguments that carry the release of the tool that
+# the image installs, one NAME=value per line; nothing for an image of a
+# context, which installs none.
+pins() {
+  case "$1" in
+    web) tools/scripts/lock-pins.sh pnpm ;;
+    db) tools/scripts/lock-pins.sh pgschema ;;
+  esac
+}
+
+# The names, modes, and contents of the files, as the index of Git has them,
+# and the pins.
 tag() {
-  local image="$1"
-  sources "$image" | xargs git ls-files -s -- | git hash-object --stdin | cut -c 1-16
+  local image="$1" listed
+  listed=$(pins "$image")
+  {
+    sources "$image" | xargs git ls-files -s --
+    printf '%s' "$listed"
+  } | git hash-object --stdin | cut -c 1-16
 }
 
 build() {
-  local image="$1" ref="$2"
+  local image="$1" ref="$2" listed pin
+  local args=()
+  listed=$(pins "$image")
+  while IFS= read -r pin; do
+    [ -z "$pin" ] || args+=(--build-arg "$pin")
+  done <<< "$listed"
   case "$image" in
     web)
-      docker build --platform linux/amd64 --file frontend/Dockerfile --tag "$ref" .
+      docker build --platform linux/amd64 "${args[@]}" --file frontend/Dockerfile --tag "$ref" .
       ;;
     db)
-      docker build --platform linux/amd64 --file db/Dockerfile --tag "$ref" .
+      docker build --platform linux/amd64 "${args[@]}" --file db/Dockerfile --tag "$ref" .
       ;;
     *)
       docker build --platform linux/amd64 --build-arg "CONTEXT=$image" --tag "$ref" backend
@@ -105,7 +128,10 @@ push() {
 
   # A tag describes what Git holds; a file that differs from it would be
   # built into an image under the tag of another content.
-  dirty=$(for image in $(list); do sources "$image"; done | xargs git status --porcelain --)
+  dirty=$({
+    for image in $(list); do sources "$image"; done
+    echo mise.lock
+  } | xargs git status --porcelain --)
   if [ -n "$dirty" ]; then
     echo "images: commit or discard the changes to the sources of the images first:" >&2
     printf '%s\n' "$dirty" >&2
