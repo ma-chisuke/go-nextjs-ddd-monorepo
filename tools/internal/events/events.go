@@ -98,9 +98,12 @@ func (e event) next() string {
 	return fmt.Sprintf("%s.v%d.json", e.name, e.version+1)
 }
 
+// asyncAPISuffix ends the name of an AsyncAPI document.
+const asyncAPISuffix = ".asyncapi.yaml"
+
 // asyncAPIPath is the AsyncAPI document of the context of the event.
 func (e event) asyncAPIPath() string {
-	return contractsDir + "/" + e.context + ".asyncapi.yaml"
+	return contractsDir + "/" + e.context + asyncAPISuffix
 }
 
 // isSchema tells whether a path is in the directory of the event contracts

@@ -88,7 +88,7 @@ Two parts of this decision differ from the first plan.
 These checks enforce the decision.
 
 - `lint-events`, in `make check`, checks the JSON Schema of each event: its file name, its form, an object that stays open, examples that match it, and a message of the AsyncAPI document of its context that refers to it. [Change an event](../../guides/event-changes.md) lists the rules.
-- `lint-events-breaking`, in `make check`, compares each JSON Schema with its version at the merge base with `origin/main`, and fails on a change that a consumer of that version could not read, and on a deleted schema file.
+- `lint-events-breaking`, in `make check`, compares each JSON Schema with its version at the merge base with `origin/main`, and fails on a change that a consumer of that version could not read, and on a deleted schema file. A context that publishes nothing any more is the exception: its schemas may go when its AsyncAPI document goes with them and no AsyncAPI document that is left refers to it, so that no context of the repository receives its events.
 - `lint-contracts` lints the AsyncAPI documents with Redocly CLI.
 - The tests of the publisher pass every integration event that Reservation makes through `eventtest.AssertMatchesContract`, which validates it against the JSON Schema of its type (`adapter/postgres/events_test.go`). They also fail when the domain gains a type of event that has no integration event.
 - The tests of the consumer turn every example of the JSON Schemas that Notification reads into a mail (`internal/app/events_test.go` of Notification), so an example that it cannot read fails them.
@@ -131,7 +131,7 @@ These checks enforce the decision.
 
 ## More Information
 
-- Not decided yet: how a version of an event that no consumer reads any more is retired. `lint-events-breaking` fails when a schema file is deleted, so every version stays for now.
+- Not decided yet: how a single version of an event that no consumer reads any more is retired. `lint-events-breaking` fails when a schema file is deleted while its context still publishes, so every version of such a context stays for now. A context that stops publishing altogether takes its schemas with it.
 - [Change an event](../../guides/event-changes.md) describes how to change or add an event, and how a new consumer subscribes.
 - [CloudEvents 1.0](https://github.com/cloudevents/spec)
 - [AsyncAPI 3.0](https://www.asyncapi.com/docs/reference/specification/v3.0.0)

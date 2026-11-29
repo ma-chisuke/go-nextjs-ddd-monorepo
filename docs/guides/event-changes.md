@@ -19,6 +19,7 @@ Any other change is a new version of the event:
 3. Publish both versions until every consumer reads the new one, and mark the old schema `"deprecated": true`, which is a compatible change.
 
 `lint-events-breaking` fails when a schema file of the base is deleted or renamed, even when no consumer reads that version any more.
+Only a context that stops publishing altogether takes its schemas with it: delete its AsyncAPI document `contracts/events/<context>.asyncapi.yaml` with them, after every consumer has stopped receiving its events, so that no AsyncAPI document refers to that document any more.
 
 ## What lint-events checks
 
@@ -58,7 +59,7 @@ The two versions are compared from the root, keyword by keyword, and every schem
   - `not`, `if`, `then`, `else`, and `contentSchema`: the schema in both versions.
   - `allOf`, `anyOf`, `oneOf`, and `prefixItems`: as many schemas in both versions, in the same order.
   - `patternProperties` and `dependentSchemas`: the same keys in both versions. `$defs` may gain a key.
-- `events/schema-deleted`: every schema file of the base still exists at its path. A deleted file is never in scope, so a change that only deletes a schema fails in a run over every file, such as `make check` without a scope, which CI runs.
+- `events/schema-deleted`: every schema file of the base still exists at its path, unless its context publishes nothing any more: the AsyncAPI document of the context is gone too, and no AsyncAPI document that is left names it. A deleted file is never in scope, so a change that only deletes a schema fails in a run over every file, such as `make check` without a scope, which CI runs.
 
 Each finding names the JSON pointer of the place, what it was, and what it is. The fix is a new version: publish the change as `<Name>.v<N+1>.json`, and keep the file of the old version as it was at the base.
 
