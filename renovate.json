@@ -123,9 +123,10 @@
       "groupName": "lefthook"
     },
     {
-      "description": "A new digest under the same tag is a rebuild of a base image with fixed packages. scan-images fails from the day a package of the image has a fix, so the update comes at once, outside the schedule and without the wait; it merges only when the checks pass.",
+      "description": "A new digest under the same tag is a rebuild of a base image with fixed packages. scan-images fails from the day a package of the image has a fix, so the update comes at once, outside the schedule and without the wait; it merges only when the checks pass. The rebuilds come in one pull request: its title is short, where the name of an image alone can pass the 72 characters that a title may have.",
       "matchDatasources": ["docker"],
       "matchUpdateTypes": ["digest"],
+      "groupName": "base images",
       "schedule": ["at any time"],
       "minimumReleaseAge": null
     }

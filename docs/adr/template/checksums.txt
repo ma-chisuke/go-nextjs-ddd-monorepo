@@ -46,5 +46,5 @@ b905fa2212b178abda3cb71e0fc10295586e5c45b1066c4336c07296b98a3aab  TPL-0023-one-t
 d4175085f3ae3a9cc02323ba234943936b79c32ea913a36ef635cfaba161bfbf  TPL-0023-one-tool-per-concern.md
 4a8d4887241db7bb0a615a9a6099f542b8af822a50ab95404d373bfbea7c38f0  TPL-0024-supply-chain-defenses.ja.md
 55bbf89752cd8e55e3bc3a28b138ff0735eca23b7e6659917cd242f06f032f2d  TPL-0024-supply-chain-defenses.md
-a1da3d8cbc1818aedc25741623273ab96a7419b38d633b40f2b3b0ab088fbd51  TPL-0025-dependency-updates-with-renovate.ja.md
-9e4562187f90b8ce75be241e09add4e3a0b5498df3cd8fd8bc1855c83362d1a9  TPL-0025-dependency-updates-with-renovate.md
+60464adb1cbca81b26a13c2cd929aa09fc3a4e5ff8f01e239d9845af7d122506  TPL-0025-dependency-updates-with-renovate.ja.md
+f38e2afeeb8c830e0c62600ca93d8cce98956fd6f12598ca46121739537a9604  TPL-0025-dependency-updates-with-renovate.md
