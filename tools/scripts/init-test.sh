@@ -54,10 +54,15 @@ indent() {
   sed 's/^/    /' "$1"
 }
 
-# prepare <dir>: a copy of HEAD, committed, with the dependencies linked.
+# prepare <dir>: a copy of HEAD, committed, with the dependencies linked. The
+# commit is also the branch origin/main of the copy, as in a clone of a
+# repository that was created from the template: the checks that compare a
+# change with its base then see what init removed, as they do for the team
+# that commits the result of init (tools/scripts/merge-base.sh).
 prepare() {
   "$copy" files HEAD "$1" \
     && "$copy" commit "$1" init-test "The template at $(git rev-parse --short HEAD)" \
+    && git -C "$1" update-ref refs/remotes/origin/main HEAD \
     && "$copy" link "$1"
 }
 
