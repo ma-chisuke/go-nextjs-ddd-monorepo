@@ -10,7 +10,12 @@
 #      then its result is committed, `make check` passes in it, and a second
 #      run of init changes nothing;
 #   2. with the samples: init -keep-samples, then the samples are still
-#      there, and `make check` passes in it.
+#      there, and the checks that new names can break pass in it: the
+#      generated code, the build and the tests of the Go code, the rules of
+#      the architecture, and the types of the frontend. The other checks read
+#      what the template's own `make check` reads, under other names, and a
+#      second run of them in `make check-all` cost a hosted runner more time
+#      than its linter of Go allows.
 # The checks of the two copies run at the same time. When init fails in a
 # copy, no check runs. In a repository that init initialized without the
 # samples, only the second run is left to prove.
@@ -99,10 +104,19 @@ checks() {
   (cd "$1" && CHECK_BUDGET=0 "$make_cmd" --no-print-directory check) > "$1.check" 2>&1
 }
 
-# failed <dir> <what>: the finding for a copy whose checks fail, with the
-# output of each check that failed.
+# The checks that the names of a project can break: what is generated from a
+# path of the module, what compiles with it, and what reads it.
+checks_of_names=(gen-check-api gen-check-sqlc gen-check-api-ts test-go lint-arch lint-frontend-types)
+
+# name_checks <dir>: those checks in the copy, into <dir>.check.
+name_checks() {
+  (cd "$1" && "$make_cmd" --no-print-directory "${checks_of_names[@]}") > "$1.check" 2>&1
+}
+
+# failed <dir> <what> <which checks fail>: the finding for a copy whose
+# checks fail, with the output of each check that failed.
 failed() {
-  finding tools/init/main.go 1 check "make check fails in the repository that $2 leaves:"
+  finding tools/init/main.go 1 check "$3 in the repository that $2 leaves:"
   grep -v -E '^ok +' "$1.check" | sed 's/^/    /'
 }
 
@@ -143,10 +157,10 @@ for path in "${samples[@]}"; do
   [ -e "$kept/$path" ] || finding "$path" 1 keep-samples "init -keep-samples removed $path"
 done
 
-checks "$kept" &
+name_checks "$kept" &
 kept_checks=$!
-checks "$removed" || failed "$removed" "init without the samples"
-wait "$kept_checks" || failed "$kept" "init -keep-samples"
+checks "$removed" || failed "$removed" "init without the samples" "make check fails"
+wait "$kept_checks" || failed "$kept" "init -keep-samples" "make ${checks_of_names[*]} fails"
 
 twice "$removed"
 exit "$status"

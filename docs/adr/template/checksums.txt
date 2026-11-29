@@ -48,5 +48,5 @@ d4175085f3ae3a9cc02323ba234943936b79c32ea913a36ef635cfaba161bfbf  TPL-0023-one-t
 55bbf89752cd8e55e3bc3a28b138ff0735eca23b7e6659917cd242f06f032f2d  TPL-0024-supply-chain-defenses.md
 d6b95cce0ba2d9f3b895db476c323de85177c03efd3d1f271688289f2ea840ca  TPL-0025-dependency-updates-with-renovate.ja.md
 35a9c999f453f5837cdc9149a5ac883c7e6aba8f21c0502f6458c4e2a1bb66b4  TPL-0025-dependency-updates-with-renovate.md
-40b2095e15793fe42ef62549a5c1329aeffaa83948f7a7c0347fab28357cf0f9  TPL-0026-init-removes-the-samples.ja.md
-00dc839ec4d27b6ba0cb105e9940f719da823e9d661e4513e0d59b822751b523  TPL-0026-init-removes-the-samples.md
+99f6a34a5a68ca211a15b4fc0366dd5991cfc7b2d4059482c4dcba7e5db7bb32  TPL-0026-init-removes-the-samples.ja.md
+910173f56593bdd74be017b0226a2b32753e7758f564437b79d1cd78773a4a12  TPL-0026-init-removes-the-samples.md

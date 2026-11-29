@@ -12,8 +12,9 @@ init: ## Make a copy of the template your own: MODULE=github.com/<owner>/<repo> 
 		$(if $(filter 1,$(KEEP_SAMPLES)),-keep-samples) $(if $(filter 1,$(DRY_RUN)),-dry-run)
 
 # What init leaves is a repository whose checks pass: init runs on two copies
-# of HEAD, one without the samples and one with them, and `make check` runs
-# in each (tools/scripts/init-test.sh). The starter files of
+# of HEAD, one without the samples and one with them. `make check` runs in
+# the first, and the checks that new names can break in the second
+# (tools/scripts/init-test.sh). The starter files of
 # tools/init/starter/ are checked nowhere else. init reads every tracked
 # file, so any file in scope starts the test.
 test-init:

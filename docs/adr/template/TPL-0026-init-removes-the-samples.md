@@ -47,7 +47,7 @@ The rules are as follows.
 - The replacement of the names runs after the three operations, over the starter files too. A translation whose English file changed gets the i18n-source marker of the new English text (TPL-0021).
 - init never touches `docs/adr/template/` and `tools/init/`. The records keep their checksums (TPL-0001), and init keeps the names that it replaces and the markers that it looks for.
 - `-dry-run` lists the removed paths, the files that lose regions with the number of lines, and the starter files that it would write, and writes nothing. A second run with the same arguments changes nothing.
-- `make test-init` (`tools/scripts/init-test.sh`), in `make check-all`, initializes two copies of HEAD outside the checkout, one without the samples and one with `-keep-samples`, and runs `make check` in each. A second run of init in the first copy must change nothing.
+- `make test-init` (`tools/scripts/init-test.sh`), in `make check-all`, initializes two copies of HEAD outside the checkout, one without the samples and one with `-keep-samples`. In the first, it runs `make check`, and a second run of init must change nothing. In the second, it runs the checks that new names can break: the generated code, the build and the tests of the Go code, the rules of the architecture, and the types of the frontend. The other checks read there what `make check` of the template reads, and running them twice in `make check-all` cost a hosted runner twelve more minutes.
 - A team commits the result of init in a clone whose `origin/main` is still the commit of the template, so the checks that compare a change with its base see what init removed. The copies of `make test-init` have that branch too. The check that would stop the commit is `lint-events-breaking`, which fails on a deleted schema of an event: it lets the schemas of a context go when the context publishes nothing any more and no context receives its events (TPL-0013), which holds for the samples after init.
 
 ### Consequences
@@ -63,7 +63,7 @@ The rules are as follows.
 
 ### Confirmation
 
-- `make test-init`, in `make check-all`, proves that `make check` passes in both copies and that a second run changes nothing. Its case in the self-test (`tools/selftest/selftest.sh`) proves that a region without its end fails the target with a finding that names the file and the line.
+- `make test-init`, in `make check-all`, proves that `make check` passes in the copy without the samples, that the checks of the names pass in the copy with them, and that a second run changes nothing. Its case in the self-test (`tools/selftest/selftest.sh`) proves that a region without its end fails the target with a finding that names the file and the line.
 - The unit tests of `tools/init` prove each operation and each of its errors.
 
 ## Pros and Cons of the Options
