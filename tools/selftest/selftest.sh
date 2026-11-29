@@ -1794,6 +1794,22 @@ case_scan_images() {
   fails 'fake docker: compose config' CHECK_SCOPE=changed CHECK_BASE=HEAD "$path"
 }
 
+# The test of init initializes copies of HEAD and runs `make check` in each,
+# which takes minutes. Without a file in scope it does nothing, and a region
+# that a commit leaves without its end stops it before any check runs: init
+# names the marker and changes nothing. The marker is put together here, so
+# that init does not find it in this file.
+case_test_init() {
+  passes CHECK_SCOPE=changed CHECK_BASE=HEAD
+  omits '[init/'
+  put docs/notes.md "$(printf '# Notes\n\n<!-- init:remove:%s -->\n\nThe end is missing.' begin)"
+  run git add docs/notes.md
+  commit 'add a region without its end'
+  fails 'docs/notes.md:3: [init/region]'
+  prints 'after it'
+  omits 'make check fails'
+}
+
 # A staged change to a tool pin or to the checks puts every file in scope.
 case_scope__pins() {
   TARGET=lint-shell

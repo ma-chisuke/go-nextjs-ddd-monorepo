@@ -2,9 +2,19 @@
 # bounded contexts, replace the Go module path and the project name, and reset
 # the changelog. The command is tools/init (TPL-0026).
 
+CHECK_ALL_TARGETS += test-init
+
 .PHONY: init
 
 init: ## Make a copy of the template your own: MODULE=github.com/<owner>/<repo> [NAME=<name>] [KEEP_SAMPLES=1] [DRY_RUN=1]
 	@cd tools && go build -o "$(CURDIR)/.cache/bin/init" ./init
 	@.cache/bin/init -C "$(CURDIR)" -module "$(MODULE)" -name "$(NAME)" \
 		$(if $(filter 1,$(KEEP_SAMPLES)),-keep-samples) $(if $(filter 1,$(DRY_RUN)),-dry-run)
+
+# What init leaves is a repository whose checks pass: init runs on two copies
+# of HEAD, one without the samples and one with them, and `make check` runs
+# in each (tools/scripts/init-test.sh). The starter files of
+# tools/init/starter/ are checked nowhere else. init reads every tracked
+# file, so any file in scope starts the test.
+test-init:
+	@$(TASK) $@ 'if [ -n "$$($(FILES))" ]; then tools/scripts/init-test.sh; fi'
