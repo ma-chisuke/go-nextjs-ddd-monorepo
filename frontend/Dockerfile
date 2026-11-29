@@ -1,29 +1,54 @@
 # The container image of the frontend, the Next.js app (TPL-0014). The build
 # context is the root of the repository, because the frontend is a package of
-# the pnpm workspace and installs from the lockfile at the root:
+# the pnpm workspace and installs from the lockfile at the root. `make up`
+# and `make images` build it (tools/scripts/stack.sh, images.sh); by hand:
 #
-#   docker build --file frontend/Dockerfile --tag web .
+#   docker build --file frontend/Dockerfile --tag web \
+#     $(tools/scripts/lock-pins.sh pnpm | sed 's/^/--build-arg /') .
 #
 # frontend/Dockerfile.dockerignore names what enters the build.
 #
 # The build stage installs the dependencies that pnpm-lock.yaml names, with
-# the Node of mise.toml and the pnpm of package.json, and runs `next build`,
+# the Node of mise.toml and the pnpm of mise.toml, and runs `next build`,
 # whose standalone output is a server with only the files that it needs. The
 # image holds that output and nothing else, on distroless Node, and runs it as
 # a user other than root (TPL-0024).
 #
 # Renovate updates the tags and the digests of both images. The Node of both
-# must be the Node of mise.toml, and the pnpm below the one that package.json
-# names; pnpm refuses to install when it is another version.
+# must be the Node of mise.toml.
+
+ARG TARGETARCH
+
+# pnpm, the release that mise.toml pins and `make setup` installs on Linux:
+# the build arguments carry the file of the release and its SHA-256, as
+# mise.lock records them, so an update of pnpm changes this image with it.
+# package.json names the same version, and pnpm refuses to install as
+# another. One stage for each platform of the image, named after the value of
+# TARGETARCH; the stage pnpm is the one of the platform of the build. A build
+# without the arguments stops at the first ADD, with the name of the argument
+# that is missing. Node no longer ships Corepack.
+FROM scratch AS amd64
+ARG PNPM_FILE_AMD64
+ARG PNPM_SHA256_AMD64
+ADD --checksum=${PNPM_SHA256_AMD64:?pass-the-arguments-of-tools/scripts/lock-pins.sh} \
+    https://github.com/pnpm/pnpm/releases/download/${PNPM_FILE_AMD64:?pass-the-arguments-of-tools/scripts/lock-pins.sh} /pnpm.tar.gz
+
+FROM scratch AS arm64
+ARG PNPM_FILE_ARM64
+ARG PNPM_SHA256_ARM64
+ADD --checksum=${PNPM_SHA256_ARM64:?pass-the-arguments-of-tools/scripts/lock-pins.sh} \
+    https://github.com/pnpm/pnpm/releases/download/${PNPM_FILE_ARM64:?pass-the-arguments-of-tools/scripts/lock-pins.sh} /pnpm.tar.gz
+
+FROM ${TARGETARCH} AS pnpm
 
 FROM docker.io/library/node:26.13.1-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS build
 
-# pnpm, as the package that the registry of npm serves for this version,
-# checked against its SHA-256. Node no longer ships Corepack.
-ADD --checksum=sha256:0791469382b579869c51827759876616bc3eae5296d8fa880bbc3c9c1e8cf6f7 \
-    https://registry.npmjs.org/pnpm/-/pnpm-12.21.0.tgz /tmp/pnpm.tgz
-RUN npm install --global --no-audit --no-fund /tmp/pnpm.tgz \
-    && rm /tmp/pnpm.tgz
+# The release is an archive with the program and the files that it needs
+# next to it.
+RUN --mount=type=bind,from=pnpm,source=/pnpm.tar.gz,target=/tmp/pnpm.tar.gz \
+    mkdir /opt/pnpm \
+    && tar --extract --gzip --file /tmp/pnpm.tar.gz --directory /opt/pnpm \
+    && ln -s /opt/pnpm/pnpm /usr/local/bin/pnpm
 
 # No usage data leaves the build.
 ENV NEXT_TELEMETRY_DISABLED=1 \

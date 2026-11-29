@@ -186,6 +186,14 @@ services:
     build:
       context: .
       dockerfile: frontend/Dockerfile
+      # The release of pnpm that mise.lock records. The values come from the
+      # environment, where tools/scripts/stack.sh puts them
+      # (tools/scripts/lock-pins.sh); without them the build stops.
+      args:
+        - PNPM_FILE_AMD64
+        - PNPM_SHA256_AMD64
+        - PNPM_FILE_ARM64
+        - PNPM_SHA256_ARM64
     image: go-nextjs-ddd-monorepo/web:local
     environment:
       FACILITY_API_URL: http://facility:8080

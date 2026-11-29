@@ -30,6 +30,14 @@ set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
 
+# The image of the frontend installs the pnpm that mise.lock records
+# (frontend/Dockerfile). Compose takes its build arguments from these
+# variables (compose.yaml).
+pins=$(tools/scripts/lock-pins.sh pnpm)
+while IFS= read -r pin; do
+  export "${pin?}"
+done <<< "$pins"
+
 # The services of the product, which compose.yaml builds from this
 # repository, with their images: "<service> <image>" per line. They are the
 # services of the bounded contexts (backend/Dockerfile) and the frontend

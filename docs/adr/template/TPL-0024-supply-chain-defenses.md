@@ -90,8 +90,8 @@ For containers, these rules apply.
 - Trivy scans every image and writes its SBOM.
 - Builds get provenance through GitHub artifact attestations. This is not built yet: the workflow `Deploy` builds the images and pushes them to Amazon ECR without attesting them.
 - The repositories of Amazon ECR keep tags immutable, so a tag names one image for good, and scan each image when it is pushed.
-- The image that prepares the database (`db/Dockerfile`) builds on the image of PostgreSQL that `compose.yaml` runs, pinned by digest, and runs as the user 999. It adds the release of pgschema that `mise.toml` pins, which `ADD --checksum` checks against the SHA-256 that `mise.lock` records for Linux.
-- The image of the frontend (`frontend/Dockerfile`) builds on the official Node image, pinned by digest. Node no longer ships Corepack, so the build installs pnpm from its package on the registry of npm, which `ADD --checksum` checks against its SHA-256. It installs the dependencies of the frontend alone from `pnpm-lock.yaml`, under the settings of `pnpm-workspace.yaml`, and the image holds the standalone server of Next.js on distroless Node, as the user 65532.
+- The image that prepares the database (`db/Dockerfile`) builds on the image of PostgreSQL that `compose.yaml` runs, pinned by digest, and runs as the user 999. It adds the release of pgschema that `mise.toml` pins, which `ADD --checksum` checks against the SHA-256 that `mise.lock` records for Linux. The Dockerfile writes neither the version nor the checksum: the build passes both from `mise.lock` as build arguments (`tools/scripts/lock-pins.sh`), and the Dockerfile fixes the project that the release comes from.
+- The image of the frontend (`frontend/Dockerfile`) builds on the official Node image, pinned by digest. Node no longer ships Corepack, so the build installs the release of pnpm that `mise.toml` pins, the one that `make setup` installs on Linux, which `ADD --checksum` checks against the SHA-256 that `mise.lock` records. The build passes the file of the release and the checksum as build arguments, as for pgschema. It installs the dependencies of the frontend alone from `pnpm-lock.yaml`, under the settings of `pnpm-workspace.yaml`, and the image holds the standalone server of Next.js on distroless Node, as the user 65532.
 
 For the infrastructure in AWS, these rules apply.
 
@@ -125,8 +125,7 @@ Two parts of this decision differ from the first plan, on purpose.
 - Bad, because the repository sets no wait for Go modules or for the tools in `mise.toml`. A version that a person adds by hand, with `go get` or in `mise.toml`, arrives at once, and only the updates that Renovate proposes wait (TPL-0025).
 - Bad, because several defenses on GitHub are settings, not files. `make github-settings` compares them with `docs/guides/github-settings.md`, but `make check` cannot see them.
 - Bad, because no Renovate rule updates the version of AWS Emulator yet. A person changes the version and the two checksums in its Dockerfile by hand, and no wait of three days applies (TPL-0025).
-- Bad, because no Renovate rule updates the version of pnpm and the checksum of its package in `frontend/Dockerfile` either. When an update moves pnpm in `mise.toml` and `package.json`, a person changes both in the Dockerfile by hand (TPL-0025).
-- Bad, because no Renovate rule updates pgschema in `db/Dockerfile` either. When an update moves pgschema in `mise.toml`, a person changes its version and its checksums in the Dockerfile, and `make test-db-image` fails until then (TPL-0025).
+- Bad, because the images of the frontend and of the database build only with the build arguments that `tools/scripts/lock-pins.sh` prints. The make targets pass them; a plain `docker build` or `docker compose build` stops at the first `ADD`, with the name of the argument that is missing.
 - Bad, because the images in Amazon ECR carry no provenance yet, and `scan-images` and `make sbom` cover the images of Docker Compose only, not the image that prepares the database.
 - Bad, because the public load balancer keeps no access logs until a decision on AWS-0132.
 
@@ -138,7 +137,7 @@ Two parts of this decision differ from the first plan, on purpose.
 - Review confirms that no workflow uses `trivy-action` or `setup-trivy`. No check enforces it.
 - CodeQL and Scorecard run as workflows. Secret scanning, push protection, private vulnerability reporting, and Dependabot alerts are settings of the repository: `make github-settings` turns them on, and reports any that differ from `docs/guides/github-settings.md`.
 - For containers, `make check` runs `lint-image-pins`, which fails on a base image without a digest, and `scan-config`, whose Trivy checks fail a Dockerfile whose image runs as root. Both check the Dockerfiles of AWS Emulator, of the frontend, and of the image that prepares the database too. The images of the contexts (`backend/Dockerfile`) run as the user `nonroot` of distroless static, and the image of the frontend (`frontend/Dockerfile`) as the user 65532 of distroless Node.
-- The build of the image of the frontend fails when the package of pnpm does not match its checksum.
+- The build of the image of the frontend fails when the release of pnpm does not match its checksum.
 - The build of the image of AWS Emulator fails when the package does not match its checksum or its signature.
 - `make check-all` runs `scan-images`, which scans the image of every context and the image of the frontend with Trivy for known vulnerabilities. `make sbom` writes a CycloneDX SBOM of each of those images to `dist/sbom/`. Neither covers the image of AWS Emulator, a tool of the local environment that nothing ships.
 - `scan-config` applies `.trivyignore.yaml`, which accepts a finding only in the files that its entry names, so a load balancer that faces the internet in any other file fails `make check`.
