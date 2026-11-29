@@ -142,8 +142,7 @@ ignore_comment='nolint|eslint-disable|@ts-ignore|@ts-expect-error|@ts-nocheck|tr
 # own, with one commit, `base`.
 prepare() {
   local dir="$1" arm="$2" path
-  mkdir -p "$dir"
-  git archive --format=tar "$ref" | tar -x -C "$dir"
+  "$repo/tools/scripts/copy.sh" files "$ref" "$dir"
   # The tasks, their graders, and their solutions stay here: an agent that
   # found them in its copy would not have to do the task.
   rm -rf "${dir:?}/evals"
@@ -154,14 +153,9 @@ prepare() {
     rm -rf "${dir:?}/.claude"
     unlist_harness "$dir"
   fi
+  "$repo/tools/scripts/copy.sh" commit "$dir" eval "The repository at $(git -C "$repo" rev-parse --short "$ref")"
   (
     cd "$dir"
-    git init --quiet --initial-branch=main
-    git config user.name "eval"
-    git config user.email "eval@example.invalid"
-    printf 'node_modules\n.venv\n' >> .git/info/exclude
-    git add --all
-    git commit --quiet --message "The repository at $(git -C "$repo" rev-parse --short "$ref")"
     # `base` is what the agent starts from, and `graded` what its change is
     # compared with. They differ after a run of the bare arm (restore_harness).
     git tag base
@@ -179,12 +173,7 @@ prepare() {
 # The dependencies of this checkout, linked into a copy that only a grader
 # reads. A run of an agent installs its own (`make setup`).
 link_dependencies() {
-  local dir="$1" path
-  for path in node_modules .venv frontend/node_modules; do
-    if [ -e "$repo/$path" ] && [ ! -e "$dir/$path" ]; then
-      ln -s "$repo/$path" "$dir/$path"
-    fi
-  done
+  "$repo/tools/scripts/copy.sh" link "$1"
 }
 
 # restore_harness <directory>: after a run of the bare arm, the files of the
