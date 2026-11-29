@@ -88,7 +88,7 @@ AWS の上で、文脈どうしが統合イベントを確実に発行し受け�
 次のチェックが、この決定を守らせる。
 
 - `make check` の `lint-events` が、各イベントの JSON Schema を調べる。調べるのは、ファイルの名前、形、オブジェクトが閉じていないこと、例がスキーマに合うこと、文脈の AsyncAPI 文書にスキーマを参照するメッセージがあることである。規則は[イベントを変更する](../../guides/event-changes.ja.md)にある。
-- `make check` の `lint-events-breaking` が、各 JSON Schema を `origin/main` とのマージベースにあるバージョンと比べる。そのバージョンを受け取る側が読めなくなる変更と、スキーマのファイルの削除で失敗する。
+- `make check` の `lint-events-breaking` が、各 JSON Schema を `origin/main` とのマージベースにあるバージョンと比べる。そのバージョンを受け取る側が読めなくなる変更と、スキーマのファイルの削除で失敗する。例外は、もう何も発行しない文脈である。その AsyncAPI の文書も一緒になくなり、残っている AsyncAPI の文書のどれもそれを参照していなければ、スキーマはなくなってよい。その文脈のイベントを受け取る文脈が、リポジトリにないからである。
 - `lint-contracts` が、Redocly CLI で AsyncAPI 文書を lint する。
 - 発行側のテスト（`adapter/postgres/events_test.go`）が、Reservation の作る統合イベントをすべて `eventtest.AssertMatchesContract` に通す。これは、イベントをその型の JSON Schema で検証する。統合イベントを持たない種類のイベントがドメインに加わったときにも、このテストは失敗する。
 - 受け取る側のテストは、Notification が読む JSON Schema のすべての例をメールにする（Notification の `internal/app/events_test.go`）。そのため、Notification の読めない例があれば、テストは失敗する。
@@ -131,10 +131,10 @@ AWS の上で、文脈どうしが統合イベントを確実に発行し受け�
 
 ## 補足
 
-- まだ決めていないこと：どの受け取る側も読まなくなったイベントのバージョンを、どう廃止するか。スキーマのファイルを削除すると `lint-events-breaking` が失敗するので、いまはすべてのバージョンが残る。
+- まだ決めていないこと：どの受け取る側も読まなくなった、イベントの1つのバージョンを、どう廃止するか。文脈がまだ発行しているあいだは、スキーマのファイルを削除すると `lint-events-breaking` が失敗する。そのため、そういう文脈のバージョンは、いまはすべて残る。発行をすべてやめる文脈は、スキーマを一緒に持っていく。
 - イベントの変更と追加、新しい受け取る側の購読の仕方は、[イベントを変更する](../../guides/event-changes.ja.md)にある。
 - [CloudEvents 1.0](https://github.com/cloudevents/spec)
 - [AsyncAPI 3.0](https://www.asyncapi.com/docs/reference/specification/v3.0.0)
 - [送信箱のパターン（transactional outbox）](https://microservices.io/patterns/data/transactional-outbox.html)
 
-<!-- i18n-source: TPL-0013-events-with-outbox-cloudevents-eventbridge-sqs.md sha256:bc31cc06f40dcb24d09a02968993bfb78e3292a827bd818edafc523a752fb91e -->
+<!-- i18n-source: TPL-0013-events-with-outbox-cloudevents-eventbridge-sqs.md sha256:a294f8431bee11306035b6de5e457131eb4cd69632a6799b430175a3cbffe602 -->

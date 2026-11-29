@@ -56,7 +56,11 @@ func write(t *testing.T, dir, name, content string) {
 func TestRun(t *testing.T) {
 	good := repository(t, "integer")
 	changed := repository(t, "string")
+	// The context still publishes, and one of its schemas is gone.
 	deleted := t.TempDir()
+	write(t, deleted, asyncAPIPath, asyncAPI)
+	// The context publishes nothing any more: its document is gone too.
+	retired := t.TempDir()
 	stdin := schemaPath + "\n" + asyncAPIPath + "\n"
 	tests := []struct {
 		name       string
@@ -92,8 +96,12 @@ func TestRun(t *testing.T) {
 			wantStdout: schemaPath + ":1: [events/schema-deleted] the schema of facility.RoomCleaned.v1 existed at the base and is gone",
 		},
 		{
+			name: "a context that is gone with its document takes its schemas with it",
+			args: []string{"-root", retired, "-base", good, "breaking"},
+		},
+		{
 			name: "a base without event contracts has nothing to compare",
-			args: []string{"-root", good, "-base", deleted, "breaking"},
+			args: []string{"-root", good, "-base", retired, "breaking"},
 		},
 		{
 			name:       "breaking without a base is a usage error",

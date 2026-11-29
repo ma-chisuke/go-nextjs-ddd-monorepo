@@ -22,8 +22,8 @@ b8dc5f5978db7042a2861c06d9e6efc834f9f246fc9f70ab1ff10fc182061aff  TPL-0011-datab
 c9a7c1bd28f465996c4f9e2c5367f69b1dd52af91bd2c615bb87717280478bc2  TPL-0011-database-access-with-sqlc.md
 accf9c797f6d7f148b5bb2e840fe4f68d7ca862b718cfe96ccc1346a7e0360c2  TPL-0012-uuidv7-primary-keys.ja.md
 a28bfa97407abd9b95e57dfef1ea1c5b1f94bd9222ca401b834a9ceff61b2f38  TPL-0012-uuidv7-primary-keys.md
-c620e32a53047f1722c5cb5c64e8feb9bc5ad3a043deaadeeed06208e1bdcf0c  TPL-0013-events-with-outbox-cloudevents-eventbridge-sqs.ja.md
-bc31cc06f40dcb24d09a02968993bfb78e3292a827bd818edafc523a752fb91e  TPL-0013-events-with-outbox-cloudevents-eventbridge-sqs.md
+b249d34781475ba6117e9271f4614a452de03fdd2953a3d21741ad8eac20aec1  TPL-0013-events-with-outbox-cloudevents-eventbridge-sqs.ja.md
+a294f8431bee11306035b6de5e457131eb4cd69632a6799b430175a3cbffe602  TPL-0013-events-with-outbox-cloudevents-eventbridge-sqs.md
 2a14113803487b8bd8e5a65ca198ba1455a12817523df690f13c5787963a84e8  TPL-0014-deploy-each-context-to-ecs.ja.md
 43684a42136bf663f8636ce47621968f440a09fd975fe66e7caf5077649aca0d  TPL-0014-deploy-each-context-to-ecs.md
 ee0506a0ee47ebdd8dec39152b2ee31c419307870e974e9733d60c3dbd15c426  TPL-0015-terraform-and-terragrunt.ja.md
