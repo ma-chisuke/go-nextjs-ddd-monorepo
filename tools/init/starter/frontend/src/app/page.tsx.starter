@@ -1,0 +1,11 @@
+export default function HomePage() {
+  return (
+    <>
+      <h1>go-nextjs-ddd-monorepo</h1>
+      <p>
+        No screen shows a bounded context yet. The guide <code>docs/guides/add-a-screen.md</code>{" "}
+        adds the first one.
+      </p>
+    </>
+  );
+}
