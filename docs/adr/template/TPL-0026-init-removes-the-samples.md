@@ -48,6 +48,7 @@ The rules are as follows.
 - init never touches `docs/adr/template/` and `tools/init/`. The records keep their checksums (TPL-0001), and init keeps the names that it replaces and the markers that it looks for.
 - `-dry-run` lists the removed paths, the files that lose regions with the number of lines, and the starter files that it would write, and writes nothing. A second run with the same arguments changes nothing.
 - `make test-init` (`tools/scripts/init-test.sh`), in `make check-all`, initializes two copies of HEAD outside the checkout, one without the samples and one with `-keep-samples`, and runs `make check` in each. A second run of init in the first copy must change nothing.
+- A team commits the result of init in a clone whose `origin/main` is still the commit of the template, so the checks that compare a change with its base see what init removed. The copies of `make test-init` have that branch too. The check that would stop the commit is `lint-events-breaking`, which fails on a deleted schema of an event: it lets the schemas of a context go when the context publishes nothing any more and no context receives its events (TPL-0013), which holds for the samples after init.
 
 ### Consequences
 
@@ -59,7 +60,6 @@ The rules are as follows.
 - Bad, because the markers are lines of the files of the template that a reader has to skip.
 - Bad, because init writes the i18n-source marker itself instead of importing `tools/internal/i18n`: init keeps its own files as they are, import paths included, and the module path of `tools/` changes under it. When the two disagree, `lint-i18n` fails in `make test-init`.
 - Bad, because `make test-init` runs the fast checks alone in the copies. The slow checks of an initialized repository, such as the local system, the images, the rehearsal of the infrastructure, the mutation tests, and the evaluation, still expect the samples in places, and the documents keep prose about the samples outside the regions. Open since November 30, 2026.
-- Bad, because a clone whose `origin/main` is still the commit of the template compares the change of init with that commit: `lint-events-breaking` reports the deleted schemas of the sample events until the commit of init is the base. Open since November 30, 2026.
 
 ### Confirmation
 
