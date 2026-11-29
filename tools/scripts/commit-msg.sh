@@ -8,10 +8,16 @@
 # The subject is `<type>[(<scope>)][!]: <description>`: at most 72 characters,
 # a description that starts in lower case, and no period at the end.
 # release-please reads these subjects to choose the next version.
+#
+# The subject of an update of a dependency, `build(deps): ...`, may have 100
+# characters. Renovate writes it, and it names the dependency:
+# `build(deps): update module github.com/oapi-codegen/oapi-codegen/v2 to
+# v2.9.0` has 76 characters that nobody can shorten (TPL-0025).
 set -euo pipefail
 
 types='build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test'
 max_length=72
+max_length_deps=100
 
 if [ "${1:--}" = - ]; then
   subject=$(head -n 1)
@@ -45,6 +51,10 @@ esac
 case "$description" in
   *.) fail period "the description ends with a period" ;;
 esac
-if [ "${#subject}" -gt "$max_length" ]; then
-  fail length "the subject has ${#subject} characters, and the limit is $max_length"
+case "$subject" in
+  'build(deps): '* | 'build(deps)!: '*) limit=$max_length_deps ;;
+  *) limit=$max_length ;;
+esac
+if [ "${#subject}" -gt "$limit" ]; then
+  fail length "the subject has ${#subject} characters, and the limit is $limit"
 fi

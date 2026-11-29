@@ -49,5 +49,11 @@ expect bad 'feat:add orders'
 expect bad 'wip: add orders'
 expect bad 'feat: add a description that is far too long to fit in the limit of seventy-two'
 
+# An update of a dependency names the dependency: 76 characters here, and
+# 100 at most.
+expect ok 'build(deps): update module github.com/oapi-codegen/oapi-codegen/v2 to v2.9.0'
+expect bad 'build: update the module github.com/oapi-codegen/oapi-codegen/v2 to v2.9.0 by hand'
+expect bad 'build(deps): update public.ecr.aws/amazonlinux/amazonlinux:2023-minimal docker digest to def78a1 and more'
+
 echo "commit-msg: $((cases - failed)) of $cases cases passed in the locales: $locales"
 [ "$failed" -eq 0 ]
