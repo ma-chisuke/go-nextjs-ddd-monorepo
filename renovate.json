@@ -5,7 +5,8 @@
     "On Mondays (UTC), three days after a release, with Conventional Commit messages (build(deps): ...).",
     "The whole Monday and no limit per hour: the app runs a repository every few hours, and a window of four hours with two pull requests an hour let 2 of 32 updates through in a week. At most ten pull requests are open at a time (prConcurrentLimit of config:recommended).",
     "A rebuild of a base image under the same tag comes at once, without the schedule and the wait.",
-    "Patch, digest, and pin updates merge themselves when the required check passes; people review minor updates.",
+    "Patch, digest, and pin updates merge themselves when the required check passes.",
+    "A minor update of a tool of development merges itself too; a minor update of what runs in the product waits for a person.",
     "A major update gets a pull request only after a person ticks its checkbox on the Dependency Dashboard.",
     "Security fixes skip the schedule."
   ],
@@ -131,6 +132,37 @@
       "groupName": "base images",
       "schedule": ["at any time"],
       "minimumReleaseAge": null
+    },
+    {
+      "description": "A minor update of a tool of development merges itself when the checks pass: the checks are all that a person would look at. These are the tools of mise.toml, the actions of the workflows, the Python tools, and the versions that a comment or a regular expression pins.",
+      "matchManagers": ["mise", "github-actions", "pep621", "custom.regex"],
+      "matchUpdateTypes": ["minor"],
+      "automerge": true
+    },
+    {
+      "description": "The same for the development dependencies of npm, the modules of tools/go.mod, and Mailpit of the local system.",
+      "matchManagers": ["npm"],
+      "matchDepTypes": ["devDependencies"],
+      "matchUpdateTypes": ["minor"],
+      "automerge": true
+    },
+    {
+      "matchManagers": ["gomod"],
+      "matchFileNames": ["tools/go.mod"],
+      "matchUpdateTypes": ["minor"],
+      "automerge": true
+    },
+    {
+      "matchPackageNames": ["axllent/mailpit"],
+      "matchUpdateTypes": ["minor"],
+      "automerge": true
+    },
+    {
+      "description": "What the product is built with, runs on, or is deployed by waits for a person, although mise.toml pins it: Go, Node, pnpm, Terraform, Terragrunt, and pgschema, which the image that prepares the database holds.",
+      "matchManagers": ["mise"],
+      "matchDepNames": ["go", "node", "pnpm", "terraform", "terragrunt", "github:pgplex/pgschema"],
+      "matchUpdateTypes": ["minor"],
+      "automerge": false
     }
   ]
 }
