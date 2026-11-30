@@ -128,7 +128,7 @@ The variables are not secrets: an ARN grants nothing, and the trust policy of ea
 ## Install Renovate
 
 Install the [Renovate GitHub App](https://github.com/apps/renovate) on the repository.
-Renovate reads `renovate.json` and opens one pull request per update, or per group of updates, every Monday:
+Renovate reads `renovate.json` and opens one pull request per update, or per group of updates, on Mondays (UTC), with at most ten open at a time:
 
 - It waits three days after a release, as pnpm and uv do.
 - A new digest of a base image under the same tag comes at once, on any day: `scan-images` fails until the pin moves.
