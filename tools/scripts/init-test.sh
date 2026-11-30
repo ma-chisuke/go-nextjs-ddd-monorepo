@@ -4,8 +4,10 @@
 # starter files of tools/init/starter/ are checked here alone: no check of the
 # template reads them.
 #
-# init runs on two copies of HEAD, each a Git repository of its own outside
-# this checkout (tools/scripts/copy.sh):
+# init runs on copies of HEAD, each a Git repository of its own outside this
+# checkout (tools/scripts/copy.sh).
+#
+# `init-test.sh` (make test-init) makes two copies:
 #   1. without the samples: init -module github.com/example/shop -name shop,
 #      then its result is committed, `make check` passes in it, and a second
 #      run of init changes nothing;
@@ -17,21 +19,48 @@
 #      second run of them in `make check-all` cost a hosted runner more time
 #      than its linter of Go allows.
 # The checks of the two copies run at the same time. When init fails in a
-# copy, no check runs. In a repository that init initialized without the
-# samples, only the second run is left to prove.
+# copy, no check runs.
+#
+# `init-test.sh all` (make test-init-all) makes the first copy alone, and runs
+# `make check-all` in it instead: the local system starts there, the images
+# build, the infrastructure is rehearsed, and the evaluation proves its bare
+# arm. The copy runs its own Docker Compose project, named after the project
+# (shop), on ports of its own, so that a local system of this checkout keeps
+# running; the containers, the volumes, and the images of that project are
+# removed at the end. The copy shares the big caches of this checkout: the
+# providers of Terraform and the databases of Trivy.
+#
+# In a repository that init initialized without the samples, only the second
+# run of init is left to prove, in both modes.
 #
 # Each finding is one line, `<file>:<line>: [init/<rule>] <message>`, followed
-# by what failed in the copy. The copies are removed at the end.
+# by what failed in the copy. The copies are removed at the end. With
+# VERBOSE=1, the output of the checks in the copy is printed when they pass,
+# too.
 #
-# Usage: init-test.sh   (from the root of the repository)
+# Usage: init-test.sh [all]   (from the root of the repository)
 set -uo pipefail
+
+mode="${1:-check}"
+case "$mode" in
+  check | all) ;;
+  *)
+    echo "usage: init-test.sh [all]" >&2
+    exit 2
+    ;;
+esac
+verbose="${VERBOSE:-0}"
 
 # Nothing from the calling make or the scope of a check may reach the copies:
 # their checks look at every file, with no time budget, as in a new clone.
 unset MAKEFLAGS MFLAGS MAKELEVEL MAKEOVERRIDES CHECK_SCOPE CHECK_FILES CHECK_BASE CHECK_STATE_DIR VERBOSE
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
+# Nor anything that would point Docker Compose in the copy at the project of
+# this checkout: the copy names its project in its own compose.yaml.
+unset COMPOSE_PROJECT_NAME COMPOSE_FILE COMPOSE_PROFILES COMPOSE_ENV_FILES
 
 cd "$(git rev-parse --show-toplevel)" || exit 2
+repo=$PWD
 make_cmd="${MAKE:-make}"
 copy=tools/scripts/copy.sh
 module=github.com/example/shop
@@ -42,9 +71,30 @@ starters=tools/init/starter
 samples=(backend/internal/facility backend/internal/notification backend/internal/reservation
   frontend/src/features/facility frontend/src/features/reservation "$starters")
 
+# The ports of the local system of the copy for `make check-all`, next to the
+# defaults of compose.yaml, which a local system of this checkout may hold.
+ports=(POSTGRES_PORT=25432 AWS_PORT=29297 MAILPIT_PORT=28025 FACILITY_PORT=28081 RESERVATION_PORT=28082 WEB_PORT=23000)
+# The caches of this checkout that the copy uses as its own: the providers of
+# Terraform (tools/scripts/terraform-init.sh) and the databases of Trivy for
+# the images (make/security.mk). Hundreds of megabytes each, which the copy
+# would download again.
+caches=(.cache/terraform/plugins .cache/trivy-images)
+
 work_tmp=$(mktemp -d "${TMPDIR:-/tmp}/init-test.XXXXXX") || exit 2
 work=$(cd "$work_tmp" && pwd -P) || exit 2
-trap 'rm -rf "$work"' EXIT
+removed="$work/removed"
+kept="$work/kept"
+# The copy whose Compose project the end tears down, once it may have one.
+system=""
+
+cleanup() {
+  if [ -n "$system" ]; then
+    teardown "$system"
+  fi
+  rm -rf "$work"
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
 # mise gives the copies the pinned tools, as it does this checkout.
 export MISE_TRUSTED_CONFIG_PATHS="${MISE_TRUSTED_CONFIG_PATHS:+$MISE_TRUSTED_CONFIG_PATHS:}$work"
 
@@ -113,6 +163,44 @@ name_checks() {
   (cd "$1" && "$make_cmd" --no-print-directory "${checks_of_names[@]}") > "$1.check" 2>&1
 }
 
+# project_of <dir>: the name of the Compose project of a checkout, from its
+# compose.yaml.
+project_of() {
+  sed -n 's/^name: *//p' "$1/compose.yaml"
+}
+
+# share <dir>: the caches of this checkout, linked into the copy. A cache that
+# is missing here is made here first, so that what the copy downloads stays
+# for the next run.
+share() {
+  local cache
+  for cache in "${caches[@]}"; do
+    mkdir -p "$repo/$cache" "$(dirname "$1/$cache")"
+    ln -s "$repo/$cache" "$1/$cache"
+  done
+}
+
+# all_checks <dir>: `make check-all` in the copy, into <dir>.check, on the
+# ports of the copy.
+all_checks() {
+  (cd "$1" && env "${ports[@]}" "$make_cmd" --no-print-directory check-all) > "$1.check" 2>&1
+}
+
+# teardown <dir>: the containers, the volumes, and the images of the Compose
+# project of the copy, which `make check-all` started and built. The project
+# is not the one of this checkout (all_of_init checks that first).
+teardown() {
+  local dir="$1" project
+  project=$(project_of "$dir")
+  {
+    (cd "$dir" && "$make_cmd" --no-print-directory down)
+    (cd "$dir" && docker compose down --volumes --remove-orphans)
+    if [ -n "$project" ]; then
+      docker image ls --quiet --filter "reference=$project/*" | sort -u | xargs -r docker image rm --force
+    fi
+  } > "$dir.teardown" 2>&1
+}
+
 # failed <dir> <what> <which checks fail>: the finding for a copy whose
 # checks fail, with the output of each check that failed.
 failed() {
@@ -120,9 +208,75 @@ failed() {
   grep -v -E '^ok +' "$1.check" | sed 's/^/    /'
 }
 
-removed="$work/removed"
-kept="$work/kept"
-if ! { prepare "$removed" && prepare "$kept"; } > "$work/prepare.log" 2>&1; then
+# passed <dir>: the output of the checks of a copy that passed, with VERBOSE=1.
+passed() {
+  if [ "$verbose" = 1 ]; then
+    sed 's/^/    /' "$1.check"
+  fi
+}
+
+# twice <dir>: init again in the copy changes nothing.
+twice() {
+  if initialize "$1" && ! grep -q '^Nothing to change' "$1.init"; then
+    finding tools/init/main.go 1 twice "a run of init after init changes the repository again:"
+    indent "$1.init"
+  fi
+}
+
+# samples_gone <dir>: init removed every path of the samples.
+samples_gone() {
+  local path
+  for path in "${samples[@]}"; do
+    [ ! -e "$1/$path" ] || finding "$path" 1 samples "init left $path, which belongs to the samples"
+  done
+}
+
+# check_of_init: `make check` in the copy without the samples, and the checks
+# of the names in the copy with them, at the same time.
+check_of_init() {
+  local path kept_checks
+  if ! { initialize "$removed" && commit_all "$removed" && initialize "$kept" -keep-samples && commit_all "$kept"; }; then
+    exit 1
+  fi
+  samples_gone "$removed"
+  for path in "${samples[@]}"; do
+    [ -e "$kept/$path" ] || finding "$path" 1 keep-samples "init -keep-samples removed $path"
+  done
+
+  name_checks "$kept" &
+  kept_checks=$!
+  if checks "$removed"; then passed "$removed"; else failed "$removed" "init without the samples" "make check fails"; fi
+  if wait "$kept_checks"; then passed "$kept"; else failed "$kept" "init -keep-samples" "make ${checks_of_names[*]} fails"; fi
+}
+
+# all_of_init: `make check-all` in the copy without the samples.
+all_of_init() {
+  if ! { initialize "$removed" && commit_all "$removed"; }; then
+    exit 1
+  fi
+  samples_gone "$removed"
+  if [ "$(project_of "$removed")" = "$(project_of "$repo")" ]; then
+    finding compose.yaml 1 project "the copy would run the Compose project $(project_of "$repo") of this checkout; init must give it the name $name"
+    exit 1
+  fi
+  share "$removed"
+  system=$removed
+  if all_checks "$removed"; then passed "$removed"; else failed "$removed" "init without the samples" "make check-all fails"; fi
+}
+
+# prepare_all <dir>...: the copies of the mode.
+prepare_all() {
+  local dir
+  for dir in "$@"; do
+    prepare "$dir" || return 1
+  done
+}
+
+copies=("$removed")
+if [ "$mode" = check ]; then
+  copies+=("$kept")
+fi
+if ! prepare_all "${copies[@]}" > "$work/prepare.log" 2>&1; then
   finding tools/scripts/copy.sh 1 copy "cannot make a copy of HEAD:"
   indent "$work/prepare.log"
   exit 1
@@ -134,33 +288,16 @@ if ! (cd "$removed/tools" && go build -o "$work/init" ./init) > "$work/build.log
   exit 1
 fi
 
-# twice <dir>: init again in the copy changes nothing.
-twice() {
-  if initialize "$1" && ! grep -q '^Nothing to change' "$1.init"; then
-    finding tools/init/main.go 1 twice "a run of init after init changes the repository again:"
-    indent "$1.init"
-  fi
-}
-
 # A repository that init has initialized without the samples holds no
 # starter files any more, and init has nothing left to do in it.
 if [ ! -d "$removed/$starters" ]; then
   twice "$removed"
-  exit "$status"
+elif [ "$mode" = all ]; then
+  all_of_init
+  twice "$removed"
+else
+  check_of_init
+  twice "$removed"
 fi
-
-if ! { initialize "$removed" && commit_all "$removed" && initialize "$kept" -keep-samples && commit_all "$kept"; }; then
-  exit 1
-fi
-for path in "${samples[@]}"; do
-  [ ! -e "$removed/$path" ] || finding "$path" 1 samples "init left $path, which belongs to the samples"
-  [ -e "$kept/$path" ] || finding "$path" 1 keep-samples "init -keep-samples removed $path"
-done
-
-name_checks "$kept" &
-kept_checks=$!
-checks "$removed" || failed "$removed" "init without the samples" "make check fails"
-wait "$kept_checks" || failed "$kept" "init -keep-samples" "make ${checks_of_names[*]} fails"
-
-twice "$removed"
-exit "$status"
+# The script fails when it printed a finding.
+[ "$status" -eq 0 ]
