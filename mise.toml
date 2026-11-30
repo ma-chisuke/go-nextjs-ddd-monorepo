@@ -59,7 +59,7 @@ trivy = "0.76.2"
 gitleaks = "8.30.1"
 
 # Prose, spelling, and repository hygiene
-vale = "3.27.0"
+vale = "3.29.0"
 lychee = "0.24.2"
 typos = "1.52.2"
 taplo = "0.10.0"
