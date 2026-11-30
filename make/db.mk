@@ -23,11 +23,11 @@ db-down: ## Stop the local PostgreSQL and delete its data
 # Every target that needs the server waits for this one, so the server
 # starts once, before them, and never twice at the same time. It changes no
 # database, and it leaves a running server alone, so a copy of the repository
-# can run the checks too (tools/selftest/selftest.sh).
+# can run the checks too.
 db-server:
 	@$(TASK) $@ '$(DB) server'
 
-test-integration test-db-image selftest gen-db-docs: | db-server
+test-integration test-db-image gen-db-docs: | db-server
 
 # The tests behind the build tag `integration`: the queries, the constraints,
 # and the privileges of the roles, against a real PostgreSQL (TPL-0009), and

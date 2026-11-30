@@ -11,7 +11,8 @@
 //
 // The samples go in three steps, which -keep-samples skips (TPL-0026):
 //
-//   - The paths of samplePaths belong to the samples alone, and are removed.
+//   - The paths of samplePaths belong to the samples alone, or prove the
+//     template on them, and are removed.
 //   - In a file that is partly sample, each region from a line that holds
 //     init:remove:begin to the next line that holds init:remove:end, both
 //     lines included, is removed. A marker line holds the marker in a comment
@@ -19,6 +20,9 @@
 //   - Each file under tools/init/starter/, named after a path of the
 //     repository with the suffix .starter, is written over that path, where a
 //     region is not enough. The directory is removed afterwards.
+//
+// The short name of the sample system then becomes the project name, as the
+// names of the template do.
 //
 // Every file is read and every region checked before anything is written:
 // a marker without its partner changes nothing at all. A translation whose
@@ -44,10 +48,14 @@ import (
 	"strings"
 )
 
-// The names that the template uses for itself.
+// The names that the template uses for itself, and the short name of the
+// sample system in infra/live/system.hcl, which starts the names of its
+// resources in AWS. The short name belongs to the samples: init replaces it
+// with the project name when it removes them.
 const (
 	templateModule = "github.com/ma-chisuke/go-nextjs-ddd-monorepo"
 	templateName   = "go-nextjs-ddd-monorepo"
+	templateSystem = "meeting-rooms"
 )
 
 // Paths that keep the words of the template:
@@ -122,13 +130,34 @@ var sampleProblems = []string{
 	"unknown-time-zone",
 }
 
-// samplePaths returns every path that init removes with the samples.
-func samplePaths() []string {
-	paths := slices.Clone(sampleDirectories)
-	for _, slug := range sampleProblems {
-		paths = append(paths, "docs/problems/"+slug+".md", "docs/problems/"+slug+".ja.md")
+// templatePaths lists what proves the template itself on the samples, and
+// has nothing to prove without them: the self-test of the checks, whose
+// cases use the sample contexts as fixtures, and the evaluation's tasks,
+// which are changes to the samples, with the records of their runs. The
+// machinery of the evaluation stays (evals/run.sh).
+var templatePaths = []string{
+	"evals/results",
+	"evals/tasks",
+	"make/selftest.mk",
+	"tools/selftest",
+}
+
+// samplePaths returns every path that init removes with the samples, by
+// path, each with the reason that the report gives.
+func samplePaths() []change {
+	var paths []change
+	for _, dir := range sampleDirectories {
+		paths = append(paths, change{path: dir, detail: "removed (sample)"})
 	}
-	slices.Sort(paths)
+	for _, slug := range sampleProblems {
+		for _, page := range []string{"docs/problems/" + slug + ".md", "docs/problems/" + slug + ".ja.md"} {
+			paths = append(paths, change{path: page, detail: "removed (sample)"})
+		}
+	}
+	for _, file := range templatePaths {
+		paths = append(paths, change{path: file, detail: "removed (proves the template on the samples)"})
+	}
+	slices.SortFunc(paths, func(a, b change) int { return strings.Compare(a.path, b.path) })
 	return paths
 }
 
@@ -305,13 +334,13 @@ func plan(root *os.Root, o options, tracked []string) (*work, error) {
 	var removals []string
 	if !o.keepSamples {
 		for _, sample := range samplePaths() {
-			if _, err := root.Lstat(sample); errors.Is(err, fs.ErrNotExist) {
+			if _, err := root.Lstat(sample.path); errors.Is(err, fs.ErrNotExist) {
 				continue
 			} else if err != nil {
 				return nil, err
 			}
-			removals = append(removals, sample)
-			w.removed = append(w.removed, change{path: sample, detail: "removed (sample)"})
+			removals = append(removals, sample.path)
+			w.removed = append(w.removed, sample)
 		}
 	}
 	removed := func(file string) bool {
@@ -342,7 +371,7 @@ func plan(root *os.Root, o options, tracked []string) (*work, error) {
 		}
 	}
 
-	replacer := newReplacer(o.module, o.name)
+	replacer := newReplacer(o.module, o.name, o.keepSamples)
 	for file, e := range texts {
 		if file == changelogPath || file == manifestPath {
 			continue
@@ -513,18 +542,27 @@ func overlay(root *os.Root, tracked []string, texts map[string]*edit, removed fu
 	return nil
 }
 
-// newReplacer replaces the module path first, then the name, in one pass.
-// A new value that contains an old one maps to itself and is matched first,
-// so that a second run does not replace it again.
-func newReplacer(module, name string) *strings.Replacer {
+// newReplacer replaces the module path first, then the name, in one pass,
+// and the short name of the sample system with the name unless the samples
+// stay. A new value that contains an old one maps to itself and is matched
+// first, so that a second run does not replace it again.
+func newReplacer(module, name string, keepSamples bool) *strings.Replacer {
+	olds := []string{templateModule, templateName}
+	news := []string{module, name}
+	if !keepSamples {
+		olds = append(olds, templateSystem)
+		news = append(news, name)
+	}
 	var pairs []string
-	for _, value := range []string{module, name} {
-		if value != templateModule && value != templateName &&
-			(strings.Contains(value, templateModule) || strings.Contains(value, templateName)) {
+	for _, value := range news {
+		if !slices.Contains(olds, value) && !slices.Contains(pairs, value) &&
+			slices.ContainsFunc(olds, func(old string) bool { return strings.Contains(value, old) }) {
 			pairs = append(pairs, value, value)
 		}
 	}
-	pairs = append(pairs, templateModule, module, templateName, name)
+	for i, old := range olds {
+		pairs = append(pairs, old, news[i])
+	}
 	return strings.NewReplacer(pairs...)
 }
 

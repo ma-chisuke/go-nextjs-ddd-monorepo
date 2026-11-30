@@ -607,9 +607,13 @@ verify() {
 # --- The records -----------------------------------------------------------
 
 report() {
-  local listed file
+  local listed='' file
   local files=()
-  listed=$(find "$results" -name '*.json' 2> /dev/null | sort)
+  # A repository without the records of the template has no directory of
+  # records until its first run.
+  if [ -d "$results" ]; then
+    listed=$(find "$results" -name '*.json' | sort)
+  fi
   while IFS= read -r file; do
     [ -z "$file" ] || files+=("$file")
   done <<< "$listed"
