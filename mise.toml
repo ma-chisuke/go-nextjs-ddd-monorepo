@@ -15,7 +15,7 @@ lockfile_platforms = ["linux-x64", "linux-arm64", "macos-arm64", "macos-x64"]
 # Runtimes
 go = "1.27.4"
 node = "26.13.1"
-python = "3.14.10"
+python = "3.15.2"
 
 # Package managers
 pnpm = "12.21.0"
