@@ -237,6 +237,7 @@ Use these Japanese terms. The table grows when a new term appears; add the term 
 | grader, grade (of the evaluation) | 採点、採点する |
 | solution (of a task of the evaluation) | 解答 |
 | record (of a run of the evaluation) | 実行の記録（文脈から明らかなときは「記録」） |
+| stretch (of a run of the evaluation, from one wake of the agent to the next) | 区間 |
 | usage (of the account that runs an agent) | 利用枠 |
 | sample (the bounded contexts that the template ships) | 見本 |
 | region (of a file, that `make init` removes) | 区間 |
