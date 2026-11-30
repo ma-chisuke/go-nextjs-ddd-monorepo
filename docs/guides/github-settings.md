@@ -37,7 +37,7 @@ A team that copies the template changes two values at the top of the script befo
 | Merge methods | squash only | Every pull request becomes one commit on `main`, and the history stays linear. |
 | Squash commit message | the title of the pull request, then the messages of its commits | release-please reads the title on `main`, so CI checks that the title is a Conventional Commit (`make lint-pr-title`). |
 | Delete head branches | on | A merged branch has no further use. |
-| Automatic merges | allowed | Renovate merges patch, digest, and pin updates once the required check passes. |
+| Automatic merges | allowed | Renovate merges patch, digest, and pin updates, and minor updates of tools, once the required check passes. |
 
 ### Ruleset of the default branch
 
@@ -132,7 +132,7 @@ Renovate reads `renovate.json` and opens one pull request per update, or per gro
 
 - It waits three days after a release, as pnpm and uv do.
 - A new digest of a base image under the same tag comes at once, on any day: `scan-images` fails until the pin moves.
-- Patch, digest, and pin updates merge by themselves once `check` passes. People review minor updates.
+- Patch, digest, and pin updates merge by themselves once `check` passes, and so do minor updates of the tools of development. People review a minor update of what runs in the product, such as a module of `backend/go.mod` or a dependency of the frontend.
 - A major update waits on the Dependency Dashboard. Tick its checkbox there to get its pull request.
 - Security fixes arrive at once, outside the schedule.
 - The lockfiles are refreshed on the first day of each month.
