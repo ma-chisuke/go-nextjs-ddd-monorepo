@@ -192,21 +192,36 @@ finish() {
 }
 
 # One scenario across the APIs over HTTP, and the mail that follows from it
-# (backend/test/smoke).
+# (backend/test/smoke). The test reads the base URL of each service from the
+# environment. Without a test, the system has started, and that is all there
+# is to prove.
 smoke() {
+  if [ -z "$(find backend/test/smoke -name '*_test.go' 2> /dev/null)" ]; then
+    echo "stack: every service is healthy; backend/test/smoke/ holds no smoke test to run"
+    return 0
+  fi
+  local urls=("MAILPIT_URL=$(url_of mailpit 8025)")
+  # init:remove:begin
+  urls+=("FACILITY_URL=$(url_of facility)" "RESERVATION_URL=$(url_of reservation)")
+  # init:remove:end
   (
     cd backend
-    FACILITY_URL=$(url_of facility) RESERVATION_URL=$(url_of reservation) MAILPIT_URL=$(url_of mailpit 8025) \
-      go test -tags smoke -count=1 -v ./test/smoke/
+    env "${urls[@]}" go test -tags smoke -count=1 -v ./test/smoke/
   )
 }
 
 # The scenarios of a person in a browser, with Playwright (frontend/e2e). The
 # browser is Chromium alone, as Playwright pins it, kept in .cache/ and
-# downloaded when it is missing.
+# downloaded when it is missing. Without a scenario, the system has started,
+# and no browser is needed. Playwright finds the files named *.spec.* and
+# *.test.* (frontend/playwright.config.ts names no other).
 e2e() {
   export PLAYWRIGHT_BROWSERS_PATH="$PWD/.cache/ms-playwright"
   local web mailpit
+  if [ -z "$(find frontend/e2e -type f \( -name '*.spec.*' -o -name '*.test.*' \) 2> /dev/null)" ]; then
+    echo "stack: every service is healthy; frontend/e2e/ holds no scenario to run"
+    return 0
+  fi
   web=$(url_of web 3000)
   mailpit=$(url_of mailpit 8025)
   (

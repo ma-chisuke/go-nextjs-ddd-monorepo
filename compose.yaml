@@ -88,6 +88,7 @@ services:
       - 127.0.0.1:${AWS_PORT:-19297}:9297
     volumes:
       - aws-emulator:/home/emulator/.aws/emulator
+  # init:remove:begin
 
   # The services connect as the runtime role of their context, whose password
   # is public on purpose (db/local.sql), and listen on the loopback address only.
@@ -176,6 +177,7 @@ services:
         condition: service_healthy
       mailpit:
         condition: service_healthy
+  # init:remove:end
 
   # The frontend: the only service that a browser reaches, at
   # http://127.0.0.1:13000. It calls the APIs of the contexts through the
@@ -195,19 +197,23 @@ services:
         - PNPM_FILE_ARM64
         - PNPM_SHA256_ARM64
     image: go-nextjs-ddd-monorepo/web:local
+    # init:remove:begin
     environment:
       FACILITY_API_URL: http://facility:8080
       RESERVATION_API_URL: http://reservation:8080
+    # init:remove:end
     ports:
       # Below the range from which the system hands out ports by itself, so
       # that no other process holds it by chance. 3000 is left to the
       # development server (make frontend-dev).
       - 127.0.0.1:${WEB_PORT:-13000}:3000
+    # init:remove:begin
     depends_on:
       facility:
         condition: service_healthy
       reservation:
         condition: service_healthy
+    # init:remove:end
 
   # Mailpit catches the mail that Notification sends, and shows it at
   # http://127.0.0.1:18025. No mail leaves the machine, and the mail is gone
