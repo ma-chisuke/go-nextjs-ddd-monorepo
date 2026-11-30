@@ -48,7 +48,7 @@ aws-cli = "2.42.4"
 # SQL: lint, typed queries, declarative schema, and schema documents
 "github:sbdchd/squawk" = "v2.74.0"
 "aqua:sqlc-dev/sqlc" = "1.31.1"
-"github:pgplex/pgschema" = "1.14.1"
+"github:pgplex/pgschema" = "v1.15.0"
 "aqua:k1LoW/tbls" = "1.97.0"
 
 # API contracts: breaking changes between two OpenAPI documents
