@@ -70,7 +70,7 @@ make check   # 速いチェック。数秒で終わる
 
 1. GitHub で、このテンプレートからリポジトリを作る。
 2. クローンして `make setup` を実行する。
-3. `make init MODULE=github.com/<owner>/<repository> NAME=<project>` を実行する。見本の区切られた文脈を取り除き、モジュールのパスとプロジェクト名を置き換え、`CHANGELOG.md` を初めの状態に戻す。`KEEP_SAMPLES=1` を付けると、見本は残る。
+3. `make init MODULE=github.com/<owner>/<repository> NAME=<project>` を実行する。見本の区切られた文脈を、それを使う自己テストと評価の作業とともに取り除く。また、モジュールのパスとプロジェクト名を置き換え、`CHANGELOG.md` を初めの状態に戻す。残ったリポジトリでは、`make up`・`make check`・`make check-all` が動く。`KEEP_SAMPLES=1` を付けると、見本は残る。
 4. [GitHub の設定のガイド](docs/guides/github-settings.ja.md)に沿って、リポジトリの設定を適用する。
 5. デプロイするには、stg と prd の AWS アカウントを1つずつ準備する。手順は[AWS にデプロイする](docs/guides/deploy.ja.md)が説明する。それまでは、AWS に届くワークフローはスキップされる。
 6. 自分たちの決定を `docs/adr/` に記録する。`docs/adr/template/` はそのままにしておく。そうすれば、自分たちのコピーをテンプレートの新しいバージョンと比べられる。
@@ -119,4 +119,4 @@ make check   # 速いチェック。数秒で終わる
 
 [MIT No Attribution](LICENSE)。表示を残さずに、テンプレートをコピーして自分のものにできる。
 
-<!-- i18n-source: README.md sha256:79931382e0453fed47dace85963f9cefca5a1af4349de32a018d716bb3b01f17 -->
+<!-- i18n-source: README.md sha256:68f8aa087993ad670ce47668dd0c139fabd3c3305e7e6eaed5f4471b43c011c8 -->
