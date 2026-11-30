@@ -21,7 +21,7 @@ overrides:
   glob: 14.0.6
   # typescript-eslint 8.72.2 requires minimatch 10 (CVE-2026-118764); its next
   # release requires a fixed version but is younger than minimumReleaseAge.
-  minimatch@10: 11.0.8
+  minimatch@10: 11.0.9
   # @stryker-mutator/core 10.1.1 requires typed-rest-client 2.3.1, for its
   # dashboard reporter, which pins qs 6.15.1; qs fixed four advisories by
   # 6.16.1.
