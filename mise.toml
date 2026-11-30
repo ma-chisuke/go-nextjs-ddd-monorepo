@@ -52,7 +52,7 @@ aws-cli = "2.41.0"
 "aqua:k1LoW/tbls" = "1.97.0"
 
 # API contracts: breaking changes between two OpenAPI documents
-"github:oasdiff/oasdiff" = "1.38.0"
+"github:oasdiff/oasdiff" = "v1.41.0"
 
 # Security
 trivy = "0.76.2"
