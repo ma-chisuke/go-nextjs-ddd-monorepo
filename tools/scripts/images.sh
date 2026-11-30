@@ -62,8 +62,9 @@ sources() {
       ;;
     db)
       printf '%s\n' db
+      # Without a context, the pattern stays as it is, and names no file.
       for file in backend/internal/*/internal/adapter/postgres/schema.sql; do
-        [ -f "$file" ] && printf '%s\n' "$file"
+        [ ! -f "$file" ] || printf '%s\n' "$file"
       done
       ;;
     *)

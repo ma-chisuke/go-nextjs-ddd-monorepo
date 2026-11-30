@@ -19,3 +19,13 @@ init: ## Make a copy of the template your own: MODULE=github.com/<owner>/<repo> 
 # file, so any file in scope starts the test.
 test-init:
 	@$(TASK) $@ 'if [ -n "$$($(FILES))" ]; then tools/scripts/init-test.sh; fi'
+
+# The slow checks of what init leaves: `make check-all` in a copy of HEAD
+# without the samples, where the local system starts on ports of its own and
+# in a Compose project of its own, which the test removes at the end
+# (tools/scripts/init-test.sh all). It runs `make check-all` itself and takes
+# many minutes, so it is no part of `make check-all`: CI runs it in a job of
+# its own (.github/workflows/ci.yml).
+.PHONY: test-init-all
+test-init-all: ## Prove that make check-all passes in what make init leaves (slow; needs Docker)
+	@$(TASK) $@ 'tools/scripts/init-test.sh all'

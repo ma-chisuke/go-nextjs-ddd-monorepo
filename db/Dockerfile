@@ -48,10 +48,13 @@ LABEL org.opencontainers.image.title="db" \
 
 COPY --from=pgschema /pgschema /usr/local/bin/pgschema
 
-# The files at the paths of the repository, as db/prepare.sh expects them.
+# The files at the paths of the repository, as db/prepare.sh expects them:
+# the whole build context, which holds db/bootstrap.sql, db/prepare.sh, and
+# the schema.sql of each context, and nothing else (db/Dockerfile.dockerignore).
+# A repository without a context has no schema.sql yet; the image then runs
+# db/bootstrap.sql alone.
 WORKDIR /app
-COPY db/bootstrap.sql db/prepare.sh db/
-COPY backend/internal/ backend/internal/
+COPY . ./
 
 # The user postgres of the base image, by number, so that a runtime can see
 # that it is not root without reading /etc/passwd. The script writes no file,

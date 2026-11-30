@@ -26,6 +26,7 @@ module "event_bus" {
 
   name = "contexts"
 }
+# init:remove:begin
 
 # Notification sends mail to the organizer when a reservation is confirmed or
 # cancelled (contracts/events/notification.asyncapi.yaml).
@@ -40,3 +41,4 @@ module "notification_events" {
     "reservation.ReservationCancelled.v1",
   ]
 }
+# init:remove:end

@@ -51,13 +51,14 @@ enabled = false
 # repeated, and the APIs take no credentials.
 [output.sanitization]
 enabled = false
+# init:remove:begin
 
 # The values that generated requests cannot make up: the ids of rooms that
 # Facility knows, and instants that make periods which the rules of a
 # reservation accept, or break one rule at a time. tools/scripts/api-fuzz.sh
 # registers the rooms and writes these files before Schemathesis starts, and
-# says which values they hold and why (step 4). A path is relative to this
-# file. The operations of the Reservation API below draw from them.
+# says which values they hold and why (the seed data). A path is relative to
+# this file. The operations of the Reservation API below draw from them.
 [dictionaries]
 room-ids = { from-file = "../../.cache/api-fuzz/data/room-ids.dict" }
 starts = { from-file = "../../.cache/api-fuzz/data/starts.dict" }
@@ -197,3 +198,4 @@ checks.positive_data_acceptance.expected-statuses = [
   "429",
   "5xx",
 ]
+# init:remove:end

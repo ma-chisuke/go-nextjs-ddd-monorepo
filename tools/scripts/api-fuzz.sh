@@ -15,17 +15,19 @@
 #      below the range from which the system hands out ports by itself, and
 #      above the ports that Docker Compose publishes. Each API gets the URL of
 #      every API, such as FACILITY_API_URL, as in Docker Compose. No relay
-#      runs: the APIs write their events to the outbox, and nothing reads it,
-#   4. registers rooms through the Facility API, and writes their ids and
-#      instants of tomorrow and yesterday into dictionaries of Schemathesis,
-#      from which generated bookings draw a room and a period (step 4 below
-#      says why and what),
-#   5. runs Schemathesis on each document against its API, with the settings
+#      runs: the APIs write their events to the outbox, and nothing reads it.
+# init:remove:begin
+#      Then it registers rooms through the Facility API, and writes their ids
+#      and instants of tomorrow and yesterday into dictionaries of
+#      Schemathesis, from which generated bookings draw a room and a period
+#      (the seed data below says why and what),
+# init:remove:end
+#   4. runs Schemathesis on each document against its API, with the settings
 #      of tools/schemathesis/schemathesis.toml,
-#   6. prints one line per finding, `<document>:<line>: [schemathesis/<check>]
+#   5. prints one line per finding, `<document>:<line>: [schemathesis/<check>]
 #      <message>`, at the line of the operation (tools/schemathesis/findings.jq),
 #      and fails when there is one,
-#   7. stops the APIs and drops the database, also when it fails or is
+#   6. stops the APIs and drops the database, also when it fails or is
 #      interrupted.
 #
 # Two runs of the same code and the same documents on the same day, in UTC,
@@ -34,24 +36,29 @@
 #     seed from each test, keeps no database of examples, and the cache of
 #     Schemathesis is off. Each run starts in an empty directory, so no file
 #     of an earlier run is read;
-#   - the database is new, and step 4 registers the same rooms in the same
-#     order, so the APIs answer the first request of every run in the same
-#     state;
+#   - the database is new, so the APIs answer the first request of every run
+#     in the same state;
+# init:remove:begin
+#   - the seed data is the same rooms, registered in the same order;
+# init:remove:end
 #   - one worker sends the requests in order, and the documents run one after
 #     the other, so the APIs see the requests in the same order.
 # What differs between runs:
-#   - the instants of step 4 depend on the date, so a run on another day sends
-#     the same periods, moved by whole days;
-#   - what the APIs make themselves: the id of a room or a reservation (a UUID
-#     version 7), which the dictionaries and later requests of a sequence send
-#     back.
+# init:remove:begin
+#   - the instants of the seed data depend on the date, so a run on another
+#     day sends the same periods, moved by whole days;
+# init:remove:end
+#   - what the APIs make themselves, such as the id of a new resource, which
+#     later requests of a sequence send back.
 #
 # Each document leaves its files in .cache/api-fuzz/<context>/:
 #   output.txt      what Schemathesis printed, with a curl command for each
 #                   failure
 #   events.ndjson   every request and answer, which findings.jq reads
 #   api.log         the log of the API, with the error behind each 500
-# The dictionaries of step 4 are in .cache/api-fuzz/data/.
+# init:remove:begin
+# The dictionaries of the seed data are in .cache/api-fuzz/data/.
+# init:remove:end
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
@@ -206,17 +213,19 @@ for attempt in 1 2 3; do
     exit 1
   fi
 done
+# init:remove:begin
 
-# 4. The data that generated requests draw from. A request that Schemathesis
-# makes up cannot know what the APIs hold: a booking names a room that does
-# not exist and meets unknown-room before any rule of a reservation sees it,
-# and a made-up period almost never lies on the grid of 15 minutes, in the
-# future, and inside the opening hours of a room. So the script registers
-# rooms through the Facility API, as any client would, and writes their ids
-# and some instants into dictionaries of Schemathesis (libFuzzer format, one
-# quoted value per line) in $cache/data/. tools/schemathesis/schemathesis.toml
-# draws roomId, startsAt, and endsAt of the Reservation API from them, most of
-# the time; the rest of the time Schemathesis makes them up.
+# The seed data, which generated requests draw from. A request that
+# Schemathesis makes up cannot know what the APIs hold: a booking names a room
+# that does not exist and meets unknown-room before any rule of a reservation
+# sees it, and a made-up period almost never lies on the grid of 15 minutes,
+# in the future, and inside the opening hours of a room. So the script
+# registers rooms through the Facility API, as any client would, and writes
+# their ids and some instants into dictionaries of Schemathesis (libFuzzer
+# format, one quoted value per line) in $cache/data/.
+# tools/schemathesis/schemathesis.toml draws roomId, startsAt, and endsAt of
+# the Reservation API from them, most of the time; the rest of the time
+# Schemathesis makes them up.
 #
 # room-ids.dict, in this order:
 #   - six rooms open around the clock in UTC (00:00 to 23:59) that hold 1,000
@@ -296,6 +305,7 @@ instants 1@13:00 1@12:30 1@12:00 1@11:30 1@11:15 > "$data/accepted-ends.dict"
   cat "$data/accepted-ends.dict"
   instants 1@15:15 1@08:00 -1@11:00
 } > "$data/ends.dict"
+# init:remove:end
 
 # The line of each path and each operation of a document, by "<path>" and by
 # "<METHOD> <path>", as JSON. The documents are formatted by Prettier, so a
@@ -311,7 +321,7 @@ operation_lines() {
   ' "$1" | jq -Rn '[inputs | split("\t") | {(.[0]): (.[1] | tonumber)}] | add // {}'
 }
 
-# 5 and 6. Schemathesis on each document, one after the other.
+# 4 and 5. Schemathesis on each document, one after the other.
 status=0
 for context in "${contexts[@]}"; do
   doc="contracts/http/$context.openapi.yaml"

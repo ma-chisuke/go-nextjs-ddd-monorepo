@@ -35,6 +35,7 @@ dependency "platform" {
   mock_outputs                            = local.mocks.platform
   mock_outputs_allowed_terraform_commands = ["init", "validate", "plan"]
 }
+# init:remove:begin
 
 # The APIs that the server calls. Their units are applied first.
 dependency "facility" {
@@ -54,6 +55,7 @@ dependency "reservation" {
   }
   mock_outputs_allowed_terraform_commands = ["init", "validate", "plan"]
 }
+# init:remove:end
 
 inputs = merge(
   {
@@ -77,8 +79,10 @@ inputs = merge(
 
     # The variables of the service `web` in compose.yaml.
     environment_variables = {
+      # init:remove:begin
       FACILITY_API_URL    = dependency.facility.outputs.api_url
       RESERVATION_API_URL = dependency.reservation.outputs.api_url
+      # init:remove:end
     }
   },
   # AWS Emulator holds no hosted zone of the team and never issues a
