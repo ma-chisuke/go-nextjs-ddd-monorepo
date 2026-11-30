@@ -129,7 +129,7 @@ gh variable set AWS_DEPLOY_ROLE_ARN_STG --body '<ARN of github-deploy in stg>'
 ## Renovate を入れる
 
 リポジトリに [Renovate の GitHub App](https://github.com/apps/renovate) をインストールする。
-Renovate は `renovate.json` を読み、毎週月曜日に、更新ごと、または更新のグループごとに1つのプルリクエストを開く。
+Renovate は `renovate.json` を読み、毎週月曜日（UTC）に、更新ごと、または更新のグループごとに1つのプルリクエストを開く。同時に開くのは10件までである。
 
 - リリースから3日待つ。pnpm と uv も同じだけ待つ。
 - 同じタグのまま出るベースイメージの新しいダイジェストは、曜日を問わず、すぐに届く。固定が動くまで、`scan-images` が失敗するからである。
@@ -155,4 +155,4 @@ pnpm と uv は、リリースから3日たっていないバージョンを拒�
 そうした修正をすぐ取り込むには、そのパッケージを `pnpm-workspace.yaml`（`minimumReleaseAgeExclude`）か `pyproject.toml`（`exclude-newer-package`）で決まりから外す。
 リリースから3日たったら、その例外を消す。
 
-<!-- i18n-source: github-settings.md sha256:f1dc0fd4b216eac0a7de3594a8b39d762ec38ded9b08911faaea563094ab3ce9 -->
+<!-- i18n-source: github-settings.md sha256:dda31e864dc23a38f9443dcdf1eee24037be97282915095eabfe30a92c33afe9 -->
