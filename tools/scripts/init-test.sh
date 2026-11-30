@@ -24,11 +24,13 @@
 # `init-test.sh all` (make test-init-all) makes the first copy alone, and runs
 # `make check-all` in it instead: the local system starts there, the images
 # build, the infrastructure is rehearsed, and the evaluation proves its bare
-# arm. The copy runs its own Docker Compose project, named after the project
-# (shop), on ports of its own, so that a local system of this checkout keeps
-# running; the containers, the volumes, and the images of that project are
-# removed at the end. The copy shares the big caches of this checkout: the
-# providers of Terraform and the databases of Trivy.
+# arm. The copy runs its own Docker Compose project, named after the project,
+# on ports of its own, so that a local system of this checkout keeps running;
+# the containers, the volumes, and the images of that project are removed at
+# the end. The project is therefore named init-test-all here, a name that no
+# other project on the machine has, and the test starts nothing when a
+# Compose project of that name exists already. The copy shares the big caches
+# of this checkout: the providers of Terraform and the databases of Trivy.
 #
 # In a repository that init initialized without the samples, only the second
 # run of init is left to prove, in both modes.
@@ -65,6 +67,12 @@ make_cmd="${MAKE:-make}"
 copy=tools/scripts/copy.sh
 module=github.com/example/shop
 name=shop
+# `make check-all` in the copy starts a Docker Compose project and builds
+# images under the name of the project, and the test removes them at the end:
+# the name must be one that nothing else on the machine has.
+if [ "$mode" = all ]; then
+  name=init-test-all
+fi
 starters=tools/init/starter
 # Paths that only the samples have, and the starter files: init removes them,
 # and keeps them with -keep-samples.
@@ -251,12 +259,24 @@ check_of_init() {
 
 # all_of_init: `make check-all` in the copy without the samples.
 all_of_init() {
+  local project projects
   if ! { initialize "$removed" && commit_all "$removed"; }; then
     exit 1
   fi
   samples_gone "$removed"
-  if [ "$(project_of "$removed")" = "$(project_of "$repo")" ]; then
-    finding compose.yaml 1 project "the copy would run the Compose project $(project_of "$repo") of this checkout; init must give it the name $name"
+  project=$(project_of "$removed")
+  if [ "$project" != "$name" ]; then
+    finding compose.yaml 1 project "the copy would run the Compose project \"$project\"; init must give it the name $name"
+    exit 1
+  fi
+  # The end of the test removes the project by its name, so the test must be
+  # the one that started it.
+  if ! projects=$(docker compose ls --all --quiet 2>&1); then
+    finding tools/scripts/init-test.sh 1 docker "cannot list the Docker Compose projects: $projects"
+    exit 1
+  fi
+  if grep -Fxq "$project" <<< "$projects"; then
+    finding compose.yaml 1 project "a Docker Compose project $project exists already: another run of this test holds it, or a run that was killed left it. Remove it with: docker compose --project-name $project down --volumes"
     exit 1
   fi
   share "$removed"
