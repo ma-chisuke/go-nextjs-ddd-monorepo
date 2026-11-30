@@ -70,6 +70,9 @@ module_of() {
 run_go() {
   local status=0 module report log line id file
   local -a modules=()
+  if [ "$#" -eq 0 ]; then
+    echo "mutation.sh: no Go package to mutate; MUTATION_PACKAGES in make/go.mk names none"
+  fi
   for pkg in "$@"; do
     module=$(module_of "$pkg")
     case " ${modules[*]-} " in
@@ -79,7 +82,7 @@ run_go() {
   done
 
   mkdir -p "$report_dir"
-  for module in "${modules[@]}"; do
+  for module in ${modules[@]+"${modules[@]}"}; do
     local -a targets=()
     for pkg in "$@"; do
       if [ "$(module_of "$pkg")" = "$module" ]; then
