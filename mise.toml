@@ -49,7 +49,7 @@ aws-cli = "2.41.0"
 "github:sbdchd/squawk" = "2.73.0"
 "aqua:sqlc-dev/sqlc" = "1.31.1"
 "github:pgplex/pgschema" = "1.14.1"
-"aqua:k1LoW/tbls" = "1.96.1"
+"aqua:k1LoW/tbls" = "1.97.0"
 
 # API contracts: breaking changes between two OpenAPI documents
 "github:oasdiff/oasdiff" = "1.38.0"
