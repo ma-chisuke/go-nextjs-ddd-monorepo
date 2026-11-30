@@ -49,7 +49,7 @@ lint-schema:
 # Configuration files whose schema is fetched from its publisher.
 lint-schema-remote:
 	@$(TASK) $@ '\
-		$(FILES) "lefthook.yml" | xargs -r check-jsonschema --schemafile https://raw.githubusercontent.com/evilmartians/lefthook/v2.2.2/schema.json; \
+		$(FILES) "lefthook.yml" | xargs -r check-jsonschema --schemafile https://raw.githubusercontent.com/evilmartians/lefthook/v2.2.4/schema.json; \
 		$(FILES) "mise.toml" | xargs -r check-jsonschema --schemafile https://mise.jdx.dev/schema/mise.json; \
 		$(FILES) ".devcontainer/devcontainer.json" | xargs -r check-jsonschema --schemafile https://raw.githubusercontent.com/devcontainers/spec/c95ffeed1d059abfe9ffbe79762dc2fa4e7c2421/schemas/devContainer.schema.json; \
 		$(FILES) ".claude/settings.json" | xargs -r check-jsonschema --schemafile https://json.schemastore.org/claude-code-settings.json'
