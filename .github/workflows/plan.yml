@@ -60,7 +60,7 @@ jobs:
           version: ${{ env.MISE_VERSION }}
           install_args: terraform terragrunt aws-cli jq
       - name: Sign in to the account of stg as the read-only role
-        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         with:
           role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN_STG }}
           aws-region: ${{ vars.AWS_REGION }}
@@ -86,7 +86,7 @@ jobs:
           version: ${{ env.MISE_VERSION }}
           install_args: terraform terragrunt aws-cli jq
       - name: Sign in to the account of prd as the read-only role
-        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         with:
           role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN_PRD }}
           aws-region: ${{ vars.AWS_REGION }}
