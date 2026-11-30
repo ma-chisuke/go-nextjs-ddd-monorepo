@@ -108,16 +108,24 @@ cleanup() {
 # role: the ADMIN OPTION, without inheriting the privileges of the role and
 # without SET ROLE to it.
 create_database() {
-  local roles='' context
-  for context in $(contexts); do
-    roles="$roles, '${context}_owner', '${context}_runtime'"
-  done
+  local roles
+  roles=$(context_roles)
   psql_su --dbname postgres --file - > /dev/null << EOF
 CREATE ROLE $name LOGIN CREATEROLE CREATEDB PASSWORD '$master_password';
 CREATE DATABASE $name OWNER $name;
 SELECT format('GRANT %I TO %I WITH ADMIN TRUE, INHERIT FALSE, SET FALSE', rolname, '$name')
-FROM pg_roles WHERE rolname IN (${roles#, }) \gexec
+FROM pg_roles WHERE rolname = ANY ($roles) \gexec
 EOF
+}
+
+# The roles of the contexts, as an array of SQL, which may be empty:
+# ARRAY['facility_owner', 'facility_runtime', ...]::text[].
+context_roles() {
+  local roles='' context
+  for context in $(contexts); do
+    roles="$roles, '${context}_owner', '${context}_runtime'"
+  done
+  printf 'ARRAY[%s]::text[]' "${roles#, }"
 }
 
 # Run the image once, as the ECS task does; its output goes to the file given.
@@ -142,17 +150,15 @@ run_image() {
 # memberships. The hash of a password is left out: setting the same password
 # again stores it with a new salt.
 fingerprint() {
-  local roles='' context
-  for context in $(contexts); do
-    roles="$roles, '${context}_owner', '${context}_runtime'"
-  done
+  local roles
+  roles=$(context_roles)
   docker compose exec -T postgres pg_dump --username postgres --schema-only --restrict-key=dbimage "$name"
   psql_su --dbname postgres --tuples-only --no-align << EOF
 SELECT rolname, rolsuper, rolinherit, rolcreaterole, rolcreatedb, rolcanlogin, rolconfig
-FROM pg_roles WHERE rolname IN (${roles#, }) ORDER BY rolname;
+FROM pg_roles WHERE rolname = ANY ($roles) ORDER BY rolname;
 SELECT roleid::regrole, member::regrole, grantor::regrole, admin_option, inherit_option, set_option
 FROM pg_auth_members
-WHERE roleid::regrole::text IN (${roles#, }) OR member::regrole::text IN (${roles#, })
+WHERE roleid::regrole::text = ANY ($roles) OR member::regrole::text = ANY ($roles)
 ORDER BY 1, 2, 3;
 EOF
 }

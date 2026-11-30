@@ -150,13 +150,15 @@ apply_schemas() {
   done
 }
 
-if [ -z "$(contexts)" ]; then
-  fail "the image holds no backend/internal/<context>/internal/adapter/postgres/schema.sql"
-fi
 check_passwords
 wait_for_database
 retry run_psql --file db/bootstrap.sql
 echo "prepare: db/bootstrap.sql ran"
+# A repository without a context yet has no role and no schema to prepare.
+if [ -z "$(contexts)" ]; then
+  echo "prepare: the image holds no schema.sql of a context; nothing else to prepare"
+  exit 0
+fi
 retry set_passwords
 echo "prepare: the passwords of the roles are set"
 apply_schemas
