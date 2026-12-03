@@ -2,10 +2,19 @@
 
 The map of the product: its bounded contexts and their processes, the layers inside each, the frontend that shows them, the path of a request from a screen through an API, the path of an event, the database, the environments in AWS, and the checks that keep the structure in place.
 The reasons are in the decision records ([docs/adr/](docs/adr/README.md)), and the procedures in the guides ([docs/guides/](docs/guides/)).
+The sample bounded contexts of the template, Facility, Reservation, and Notification, which book meeting rooms, show each part of this map in full; `make init` removes them, and the README of a repository that it initialized says where to read them.
 
 ## Bounded contexts
 
+- Each context is built from `backend/cmd/<context>` into an image of its own. The contexts share no code but `backend/internal/platform/`, and no data: each sees only its own schema.
+- A context that needs what another holds asks the API of the other over HTTP, through a client that oapi-codegen generates from the API document of the other. An adapter of its own, `adapter/<other>`, translates the answer into its own domain types, so no type of the other context reaches its use cases or its domain (TPL-0005).
+- A context tells the others what happened through integration events (TPL-0013), and does not know which contexts consume them. [The path of an event](#the-path-of-an-event) follows one from the change to what a consumer does with it.
+- A context without an API is a worker that reads the events for it from its own queue.
+- The frontend, in `frontend/`, is not a context. It shows the contexts in screens, with one feature for each, and only its server calls their APIs (TPL-0014). [The frontend](#the-frontend) describes it.
+- Each context has a README and a glossary in `docs/contexts/<context>/`. It also gets a row in a table of the contexts in this section, with its kind of subdomain, what it is responsible for, and its contracts, and a place in a diagram of how the contexts connect ([Add a context](docs/guides/add-a-context.md)).
+
 <!-- init:remove:begin -->
+The samples have three contexts:
 
 ```mermaid
 flowchart LR
@@ -37,16 +46,25 @@ flowchart LR
 | [Reservation](docs/contexts/reservation/README.md) | Core | Booking, rescheduling, and cancelling a room, without overlaps | API: `contracts/http/reservation.openapi.yaml`; the events that it publishes: `contracts/events/reservation.asyncapi.yaml` |
 | [Notification](docs/contexts/notification/README.md) | Supporting | Mail to the organizer when a reservation is confirmed or cancelled | No API; the events that it consumes: `contracts/events/notification.asyncapi.yaml` |
 
-<!-- init:remove:end -->
-- Each context is built from `backend/cmd/<context>` into an image of its own. The contexts share no code but `backend/internal/platform/`, and no data: each sees only its own schema.
-- Reservation needs the capacity, the opening hours, and the time zone of a room for each booking. It asks Facility over HTTP, through a client that oapi-codegen generates from Facility's API document. Its adapter `adapter/facility` translates the answer into Reservation's own `domain.Room`, so no type of Facility reaches its use cases or its domain (TPL-0005). When Facility fails, or does not answer within 3 seconds, the booking fails with status 503 and a `Retry-After` header.
-- Reservation tells Notification about bookings through integration events (TPL-0013), and does not know that Notification exists. [The path of an event](#the-path-of-an-event) follows one from the booking to the mail.
+- Reservation needs the capacity, the opening hours, and the time zone of a room for each booking. It asks Facility over HTTP, through a client that oapi-codegen generates from Facility's API document. Its adapter `adapter/facility` translates the answer into Reservation's own `domain.Room`. When Facility fails, or does not answer within 3 seconds, the booking fails with status 503 and a `Retry-After` header.
+- Reservation tells Notification about bookings through integration events, and does not know that Notification exists. The path of an event follows one from the booking to the mail.
 - Notification has no API. It is a worker that reads the events for it from its own queue, and sends mail.
-- The frontend, in `frontend/`, is not a context. It shows Facility and Reservation in screens, with one feature for each, and only its server calls their APIs (TPL-0014). [The frontend](#the-frontend) describes it.
+- The frontend shows Facility and Reservation, with one feature for each.
 
+<!-- init:remove:end -->
 ## Processes
 
 Each process of a context runs from the image of its context, with the command of the context or one of its modes (TPL-0014). The frontend runs from an image of its own.
+
+| Process | Command | Service in `compose.yaml` | ECS service in AWS |
+|---|---|---|---|
+| The API of a context | `<context>` | `<context>` | `<context>` |
+| A worker next to the API of a context, such as the relay of its outbox | `<context> <mode>` | `<context>-<mode>` | `<context>-<mode>` |
+| The worker of a context without an API | `<context>` | `<context>` | `<context>-<worker>`, after the key of the worker in its unit |
+| The frontend: the server of Next.js | `frontend/server.js`, the standalone server, on Node | `web` | `web` |
+
+<!-- init:remove:begin -->
+The processes of the samples:
 
 | Context | Process | Command | Service in `compose.yaml` | ECS service in AWS |
 |---|---|---|---|---|
@@ -54,16 +72,46 @@ Each process of a context runs from the image of its context, with the command o
 | Reservation | The API | `reservation` | `reservation` | `reservation` |
 | Reservation | The relay of its outbox, a worker | `reservation relay` | `reservation-relay` | `reservation-relay` |
 | Notification | The consumer of its queue, a worker | `notification` | `notification` | `notification-worker` |
-| (none) | The frontend: the server of Next.js | `frontend/server.js`, the standalone server, on Node | `web` | `web` |
 
+The frontend reads the base URLs of the two APIs from `FACILITY_API_URL` and `RESERVATION_API_URL`.
+
+<!-- init:remove:end -->
 - `platform/httpserver.Main` runs the command of a context, a mode named by its argument (`httpserver.Mode`), or the health check (`<command> healthcheck`). A command reads its configuration from the environment, and the comment at the top of `backend/cmd/<context>/main.go` lists the variables.
 - An API runs on `platform/httpserver.Run`. A worker runs on `platform/httpserver.RunWorker`, which serves `GET /healthz` next to the work, so the health check of the image watches an API and a worker the same way. The health check of a worker says only that the process runs: a worker that cannot reach its database or its broker stays healthy, logs the failure, and tries again.
-- The relay and the worker read the configuration of the AWS SDK with `platform/awsconfig`: the region, and locally the endpoint of AWS Emulator and its CA (TPL-0017). In AWS, the SDK reaches the services at their usual names, which resolve to the VPC endpoints.
-- `frontend/Dockerfile` builds the image of the frontend: the standalone output of `next build` on distroless Node. The server reads the base URL of each API from `FACILITY_API_URL` and `RESERVATION_API_URL`. Its health check, `GET /healthz`, answers 200 and calls no API, so a context that is down does not restart the frontend. Node runs the check (`healthcheck.mjs`), because the image has no shell.
+- A process that calls AWS, such as a relay or a worker, reads the configuration of the AWS SDK with `platform/awsconfig`: the region, and locally the endpoint of AWS Emulator and its CA (TPL-0017). In AWS, the SDK reaches the services at their usual names, which resolve to the VPC endpoints.
+- `frontend/Dockerfile` builds the image of the frontend: the standalone output of `next build` on distroless Node. The server reads the base URL of the API of each context from a variable of its own, `<CONTEXT>_API_URL`. Its health check, `GET /healthz`, answers 200 and calls no API, so a context that is down does not restart the frontend. Node runs the check (`healthcheck.mjs`), because the image has no shell.
 
 ## Layers inside a context
 
 The kind of subdomain decides the layers (TPL-0003, TPL-0004).
+
+```text
+backend/internal/<context>/
+├── module.go          wires the adapters, the use cases, and the handler (NewHandler); only cmd/<context> imports it
+└── internal/
+    ├── domain/        in a core context only: the aggregates, their rules, domain events, and business errors; no I/O
+    ├── app/           the use cases, their errors, and the ports, with in-memory fakes of the ports in app/apptest/
+    └── adapter/
+        ├── http/      in a context with an API: the operations of the generated strict server, and the table from
+        │              error to problem
+        ├── postgres/  schema.sql, queries/, and the code that sqlc generates; in a core context also the store over
+        │              it, the mapping from domain events to integration events (events.go), and the outbox (outbox.go)
+        └── <other>/   the client generated from the API document of another context, and the adapter over it
+```
+
+A core context holds the rules that the product exists for, in a domain model with ports and adapters.
+The rules live in `domain`, which takes the current time and new ids as arguments, so a test of a rule is a plain function call.
+The use cases in `app` load what the domain needs through ports, and `module.go` plugs the adapters into them.
+
+A supporting context with few rules of its own is a set of transaction scripts.
+A domain layer, and the mapping between it and the rows, would cost more than such rules, so the use cases call the `Querier` that sqlc generates and map rows to the types of `app` directly.
+
+The use case of a worker is not called by an operation of an API but by the consumer of its queue, through the `event.Handler` that `NewHandler` in `module.go` returns.
+
+`lint-arch` tells the two kinds apart by the directory `internal/domain/`: only in a context without it may `app` import its own `adapter/postgres`.
+
+<!-- init:remove:begin -->
+In the samples, Reservation is the core context, and Facility and Notification are supporting contexts:
 
 ```text
 backend/internal/reservation/    core: a domain model with ports and adapters
@@ -96,17 +144,14 @@ backend/internal/notification/   supporting, a worker: a transaction script
 ```
 
 Reservation holds the rules that the product exists for, and they depend on each other: the time zone of a room decides on which day a period falls, that day decides the opening hours, and an overlap can arise between two requests that arrive at the same moment.
-These rules live in `domain`, which takes the current time and new ids as arguments, so a test of a rule is a plain function call.
-The use cases in `app` load what the domain needs through ports (`Store`, `RoomDirectory`, `Clock`, `IDGenerator`), and `module.go` plugs the adapters into them.
+Its use cases load what the domain needs through the ports `Store`, `RoomDirectory`, `Clock`, and `IDGenerator`.
 
 Facility checks two rules, that a room opens before it closes and that its time zone exists, and stores rows.
-A domain layer, and the mapping between it and the rows, would cost more than these rules, so the use cases call the `Querier` that sqlc generates and map rows to the types of `app` directly.
 
 Notification has one rule of its own, that each event sends its mail once, so it is a transaction script like Facility.
-Its use case is not called by an operation of an API but by the consumer of its queue, through the `event.Handler` that `NewHandler` returns. It sends its mail through the port `Mailer`, so its tests use a fake in `app/apptest/`. The command picks the adapter from its environment: `adapter/smtp` when `SMTP_ADDR` is set, as in the local system, and `adapter/ses` otherwise, as in AWS.
+It sends its mail through the port `Mailer`, so its tests use a fake in `app/apptest/`. The command picks the adapter from its environment: `adapter/smtp` when `SMTP_ADDR` is set, as in the local system, and `adapter/ses` otherwise, as in AWS.
 
-`lint-arch` tells the two kinds apart by the directory `internal/domain/`: only in a context without it may `app` import its own `adapter/postgres`.
-
+<!-- init:remove:end -->
 ## The frontend
 
 `frontend/` is a Next.js 16 app with the App Router, React 19, and TypeScript 6 (TPL-0002).
@@ -115,14 +160,9 @@ The browser talks to it alone. Its server renders the pages, runs the Server Fun
 ```text
 frontend/src/
 ├── app/                         the routes: each page composes features, and wraps what reads live data in <Suspense>
-│   ├── page.tsx                 the rooms (Facility)
-│   ├── rooms/new/               the form that registers a room (Facility)
-│   ├── rooms/[roomId]/          a room (Facility), its reservations on one day, and the form that books it (Reservation)
-│   ├── reservations/[reservationId]/
-│   │                            a reservation (Reservation) with its room (Facility), and the forms that change it
+│   ├── page.tsx                 the home page
 │   ├── healthz/                 the health check
-│   └── _compose/                what one context gives, turned into what another needs: a room of Facility
-│                                into the Room of Reservation
+│   └── _compose/                what one context gives, turned into what another needs
 ├── features/<context>/          one feature per bounded context; a feature never imports another
 │   ├── server/                  the calls to the API of the context, through outcome; server-only
 │   ├── actions.ts               the Server Functions of the forms
@@ -140,13 +180,34 @@ frontend/src/
 - A page is static by default, and each part that reads data of the contexts streams in behind `<Suspense>` (Cache Components). `outcome` waits for the request (`connection()`), so no data of the build reaches a static page.
 - Every call to an API becomes a `Result`: the value of the answer, or a problem. An API that does not answer, or that answers with something other than a problem, becomes a problem too, so a screen shows every failure in one way.
 - A screen chooses its words by `problemKind`, the name of the page of the problem in `docs/problems/`, and shows the invalid parts of a request at their fields (`fieldErrors`). It never parses a title or a detail (TPL-0008).
-- The forms follow the rules of the APIs. A booking sends an Idempotency-Key that the server makes when it renders the form. The form keeps the key with a fingerprint of the booking that went out with it, so the same booking, sent again, books once, and another booking from the same form gets a new key (`features/reservation/booking.ts`). A change sends the version that the page showed in `If-Match`, and nothing goes out without one; on 412, the page shows a notice and the reservation as it is now.
-- A person reads and enters times in the time zone of the room, and `lib/zoned-time.ts` converts them to and from the instants of the APIs with `Intl.DateTimeFormat`. It uses no date library, and not `Temporal`, which not every current browser has.
+- The forms follow the rules of the APIs. A form whose operation takes an Idempotency-Key sends one that the server makes when it renders the form. A form that changes what an API holds sends the version that the page showed in `If-Match`, and nothing goes out without one.
+- `lib/zoned-time.ts` converts dates and times of day in a time zone to and from the instants of the APIs with `Intl.DateTimeFormat`. It uses no date library, and not `Temporal`, which not every current browser has.
 - The CSS is plain, with no component library, and there is no sign-in: the template leaves the design system and the authentication to the team that copies it.
 
+<!-- init:remove:begin -->
+In the samples, the routes are these:
+
+```text
+frontend/src/app/
+├── page.tsx                     the rooms (Facility)
+├── rooms/new/                   the form that registers a room (Facility)
+├── rooms/[roomId]/              a room (Facility), its reservations on one day, and the form that books it (Reservation)
+├── reservations/[reservationId]/
+│                                a reservation (Reservation) with its room (Facility), and the forms that change it
+└── _compose/                    a room of Facility, turned into the Room of Reservation
+```
+
+A booking sends an Idempotency-Key that the server makes when it renders the form. The form keeps the key with a fingerprint of the booking that went out with it, so the same booking, sent again, books once, and another booking from the same form gets a new key (`features/reservation/booking.ts`). A change sends the version that the page showed in `If-Match`; on 412, the page shows a notice and the reservation as it is now.
+A person reads and enters times in the time zone of the room.
+
+<!-- init:remove:end -->
 ## The path of a request from a screen
 
-The page of a room shows the room and its reservations, and a person books the room with the form on that page:
+A page shows what the APIs of the contexts hold, and a person changes it with a form on the page.
+
+<!-- init:remove:begin -->
+In the samples, the page of a room shows the room and its reservations, and a person books the room with the form on that page.
+The page reads the room through the facility feature, turns it into the `Room` of Reservation in `app/_compose/`, and hands it to the components of the reservation feature:
 
 ```mermaid
 sequenceDiagram
@@ -169,15 +230,19 @@ sequenceDiagram
     reservation-->>browser: redirect to /reservations/{id}, or the state of the form with the problem
 ```
 
+<!-- init:remove:end -->
 1. Next.js sends the static shell of the page at once: the layout, the links, and the fallback of each `<Suspense>`. The parts inside render on the server and stream in when their data is there.
-2. The page reads the room through the facility feature, turns it into the `Room` of Reservation in `app/_compose/`, and hands it to the components of the reservation feature. The two features never import each other.
+2. The page reads what it shows through the feature of each context, and hands it to the components of the features. What one context gives and another needs goes through a function in `app/_compose/`, so two features never import each other.
 3. Each server module calls the API through `outcome`, with the typed client of `lib/api/server/clients.ts` and a timeout of 5 seconds, and gets a `Result`. The base URL of each API comes from the environment.
 4. A form posts to its Server Function, which anyone can post to. The function narrows each value of the form, and calls the API. It then goes to the next page (`redirect`), reads the page again (`refresh`), or returns the state that the form shows: the values, a message at each field, and a notice about the whole form.
 5. In each API, the request takes the path of the next section.
 
 ## The path of a request
 
-In the API of Reservation, `POST /reservations` books a room:
+In the API of a core context, a request that changes what the context holds goes through the layers in six steps.
+
+<!-- init:remove:begin -->
+In the samples, `POST /reservations` books a room in the API of Reservation:
 
 ```mermaid
 sequenceDiagram
@@ -203,18 +268,25 @@ sequenceDiagram
     http-->>client: 201 with Location and ETag
 ```
 
-1. `cmd/reservation` reads its configuration from the environment (`platform/config`), opens a connection pool (`platform/postgres`), and serves the handler that `module.go` wires (`platform/httpserver.Run`).
+The use case `BookRoom` looks up the idempotency key, gets the room through the port `RoomDirectory`, a new id from `IDGenerator`, and the time from `Clock`, and calls `domain.Book`, which returns the reservation and its domain event `ReservationConfirmed`.
+`Store` stores the reservation, its idempotency key, and its events in one transaction, and the exclusion constraint of `schema.sql` refuses an overlap that another request stored in the meantime.
+
+<!-- init:remove:end -->
+1. `cmd/<context>` reads its configuration from the environment (`platform/config`), opens a connection pool (`platform/postgres`), and serves the handler that `module.go` wires (`platform/httpserver.Run`).
 2. `platform/httpserver.NewHandler` puts the access log and the recovery from panics around every request, and answers the health check `GET /healthz` itself. It validates every other request against the API document with kin-openapi, and answers a request that the document does not allow with a problem before any code of the context runs.
 3. The generated code in `adapter/http/api.gen.go` routes the request on `http.ServeMux`, decodes its parameters and body into generated types, and calls the operation in `adapter/http/handler.go`. The operation maps those types to the input of the use case, and does nothing else.
-4. The use case `BookRoom` in `app` looks up the idempotency key, gets the room through the port `RoomDirectory`, a new id from `IDGenerator`, and the time from `Clock`, and calls `domain.Book`, which applies the rules and returns the reservation and its domain event `ReservationConfirmed`.
-5. `Store` in `adapter/postgres` stores the reservation, its idempotency key, and its events in one transaction, with the queries that sqlc generated from `queries/*.sql`. The exclusion constraint of `schema.sql` refuses an overlap that another request stored in the meantime, and then no event is stored either.
+4. In a core context, the use case in `app` gets what the domain needs through the ports, new ids and the time included, and calls the domain, which applies the rules and returns the result and its domain events.
+5. The store in `adapter/postgres` stores the result and its events in one transaction, with the queries that sqlc generated from `queries/*.sql`. A constraint of `schema.sql` refuses a change that conflicts with one that another request stored in the meantime, and then no event is stored either.
 6. On the way back, `adapter/http/problems.go` turns a business error of `domain` or `app` into its problem, and `platform/httpserver.ResponseError` writes it as `application/problem+json`. Any other error goes to the log and becomes a 500 that says nothing about its cause.
 
-A request to Facility takes the same path, with steps 4 and 5 in one: the use case calls the generated queries itself.
+A request to a supporting context takes the same path, with steps 4 and 5 in one: the use case calls the generated queries itself.
 
 ## The path of an event
 
-The booking of the preceding section reaches the organizer as a mail:
+An event goes from the transaction of a change in its publisher to the handler of each context that consumes it.
+
+<!-- init:remove:begin -->
+In the samples, the booking of the preceding section reaches the organizer as a mail:
 
 ```mermaid
 sequenceDiagram
@@ -239,19 +311,33 @@ sequenceDiagram
     worker->>queue: DeleteMessage
 ```
 
-1. The store of Reservation turns each domain event into an integration event (`adapter/postgres/events.go`): a CloudEvents 1.0 envelope (`platform/event`) whose `type` is `reservation.ReservationConfirmed.v1` or `reservation.ReservationCancelled.v1`, whose `source` is `/contexts/reservation`, and whose `data` matches the JSON Schema of the type in `contracts/events/reservation/`. It writes the envelope to the table `outbox` in the transaction of the change. A domain event without an integration event fails the change.
-2. The relay is the command `reservation relay`. It runs `platform/outbox.Relay` over the outbox of Reservation (`adapter/postgres.Outbox`), which `NewRelay` in `module.go` builds. Once a second, it takes up to 20 waiting events in the order of their ids with `FOR UPDATE SKIP LOCKED`, so that several relays can run at once. It hands each event to the publisher and marks the published ones in the same transaction. An event that the broker refuses stays in the outbox and comes again with the next look. Published events are deleted after seven days.
+Reservation publishes the types `reservation.ReservationConfirmed.v1` and `reservation.ReservationCancelled.v1`, with the `source` `/contexts/reservation`, and its relay is the command `reservation relay`.
+The rule of Notification selects the two types into the queue `notification-events`, whose dead-letter queue is `notification-events-dlq`, and the worker is the command `notification`.
+Its handler, `Notifier.HandleEvent`, records the id of each event in `notifications`, whose unique constraint refuses a second record, and sends the mail through the `Mailer`.
+
+<!-- init:remove:end -->
+1. The store of the publisher turns each domain event into an integration event (`adapter/postgres/events.go`): a CloudEvents 1.0 envelope (`platform/event`) whose `type` is `<context>.<Name>.v<N>`, whose `source` is `/contexts/<context>`, and whose `data` matches the JSON Schema of the type in `contracts/events/<context>/`. It writes the envelope to the table `outbox` in the transaction of the change. A domain event without an integration event fails the change.
+2. The relay is a mode of the command of the publisher, `<context> relay`. It runs `platform/outbox.Relay` over the outbox of the context (`adapter/postgres.Outbox`), which `NewRelay` in `module.go` builds. Once a second, it takes up to 20 waiting events in the order of their ids with `FOR UPDATE SKIP LOCKED`, so that several relays can run at once. It hands each event to the publisher and marks the published ones in the same transaction. An event that the broker refuses stays in the outbox and comes again with the next look. Published events are deleted after seven days.
 3. `platform/awsevents.Publisher` puts each event on the bus `contexts` with `PutEvents`, as an entry whose `source` and `detail-type` are the `source` and the `type` of the envelope, and whose `detail` is the envelope. Before the relay starts, `Publisher.Ready` checks that the bus exists.
-4. The rule of Notification, which `infra/modules/event-subscription` creates, selects the two types by `source` and `detail-type`, and sends the `detail` alone, the envelope, to the queue `notification-events`.
-5. The worker is the command `notification`. It runs `platform/awsevents.Consumer`, which waits for messages with long polling, reads each body as an envelope, and calls the `event.Handler` of Notification. It deletes a message only after the handler returned nil. Otherwise SQS shows the message again after its visibility timeout, and moves it to `notification-events-dlq` after five receives.
-6. The handler, `Notifier.HandleEvent`, reads the data of the event in its anticorruption layer (`internal/app/events.go`) and ignores a type that it does not handle. In one transaction, it records the id of the event in `notifications`, whose unique constraint refuses a second record, sends the mail through the `Mailer`, and commits. A second delivery of the event finds the record and sends nothing.
+4. The rule of each consuming context, which `infra/modules/event-subscription` creates, selects the types that it consumes by `source` and `detail-type`, and sends the `detail` alone, the envelope, to the queue `<context>-events` of the consumer.
+5. The worker of the consumer runs `platform/awsevents.Consumer`, which waits for messages with long polling, reads each body as an envelope, and calls the `event.Handler` of its context. It deletes a message only after the handler returned nil. Otherwise SQS shows the message again after its visibility timeout, and moves it to `<context>-events-dlq` after five receives.
+6. The handler reads the data of the event in its anticorruption layer (`internal/app/events.go`) and ignores a type that it does not handle. In one transaction, it records the id of the event under a unique constraint, which refuses a second record, does its work, and commits. A second delivery of the event finds the record and does nothing.
 
 Delivery is at least once, and events can arrive out of order, so every consumer is idempotent (TPL-0013).
-In AWS, the bus and the queue come from the same modules as locally, through the units `platform` and `contexts/notification` ([Infrastructure](#infrastructure)); in the local environment, Terraform applies them to AWS Emulator (`infra/local/`, TPL-0015, TPL-0017).
+In AWS, the bus and the queues come from the same modules as locally, through the unit `platform` and the unit of each consuming context, `contexts/<context>` ([Infrastructure](#infrastructure)); in the local environment, Terraform applies them to AWS Emulator (`infra/local/`, TPL-0015, TPL-0017).
 
 ## The database
 
-One PostgreSQL 18 database holds every context (TPL-0009). `db/bootstrap.sql` creates what pgschema does not manage:
+One PostgreSQL 18 database holds every context (TPL-0009). `db/bootstrap.sql` creates for each context what pgschema does not manage: the schema `<context>`, the owner role `<context>_owner`, which owns the schema and as which pgschema runs, and the runtime role `<context>_runtime`, as which the service connects. The tables come from the `schema.sql` of the context.
+
+- The runtime role may use its own schema, and the `schema.sql` of the context grants it `SELECT`, `INSERT`, `UPDATE`, and `DELETE` on each table. It has no privilege in another schema, cannot change its own, and nobody may create objects in `public`.
+- Each role of a context has the search path `<context>, extensions`, so no SQL names a schema. Extensions live in the schema `extensions`.
+- The `schema.sql` of a context is its desired state. pgschema applies it to a database (`make db-apply`), sqlc reads it to type the queries (`make gen`), and tbls writes `docs/generated/db/<context>/` from it (`make gen-db-docs`).
+- Locally, `compose.yaml` runs PostgreSQL on `127.0.0.1:15432`, and `db/local.sql` gives each role its own name as its password. The local system uses the database `app`, and the integration tests a database of their own, `app_test`, on the same server.
+- In AWS, the database is Aurora PostgreSQL. Before each deployment, a task runs the image of `db/Dockerfile` as the master user, which is not a superuser: it runs `db/bootstrap.sql`, sets the password of each role from its secret in Secrets Manager, and applies every `schema.sql` (TPL-0016).
+
+<!-- init:remove:begin -->
+The parts of the samples:
 
 | Part | Facility | Reservation | Notification |
 |---|---|---|---|
@@ -260,12 +346,9 @@ One PostgreSQL 18 database holds every context (TPL-0009). `db/bootstrap.sql` cr
 | Runtime role: the service connects as it | `facility_runtime` | `reservation_runtime` | `notification_runtime` |
 | Tables, from `schema.sql` | `rooms` | `reservations`, `idempotency_keys`, `outbox` | `notifications` |
 
-- The runtime role may use its own schema, and the `schema.sql` of the context grants it `SELECT`, `INSERT`, `UPDATE`, and `DELETE` on each table. It has no privilege in another schema, cannot change its own, and nobody may create objects in `public`.
-- Each role of a context has the search path `<context>, extensions`, so no SQL names a schema. The extension `btree_gist`, which the exclusion constraint of Reservation needs, lives in the schema `extensions`.
-- The `schema.sql` of a context is its desired state. pgschema applies it to a database (`make db-apply`), sqlc reads it to type the queries (`make gen`), and tbls writes `docs/generated/db/<context>/` from it (`make gen-db-docs`).
-- Locally, `compose.yaml` runs PostgreSQL on `127.0.0.1:15432`, and `db/local.sql` gives each role its own name as its password. The local system uses the database `app`, and the integration tests a database of their own, `app_test`, on the same server.
-- In AWS, the database is Aurora PostgreSQL. Before each deployment, a task runs the image of `db/Dockerfile` as the master user, which is not a superuser: it runs `db/bootstrap.sql`, sets the password of each role from its secret in Secrets Manager, and applies every `schema.sql` (TPL-0016).
+The extension `btree_gist`, which the exclusion constraint of Reservation needs, lives in the schema `extensions`.
 
+<!-- init:remove:end -->
 ## Infrastructure
 
 `infra/` holds the Terraform of the environments in AWS, stg and prd, and of the local environment (TPL-0015).
@@ -273,7 +356,12 @@ Nothing has been applied to AWS yet: the modules are tested against a mock of th
 
 ### What runs in an account
 
-Each environment is an AWS account of its own, with the same parts:
+Each environment is an AWS account of its own, with the same parts.
+A VPC holds the one load balancer in its public subnets, the services on ECS on Fargate, with Service Connect, and the VPC endpoints of the AWS services in its private subnets, and Aurora PostgreSQL 18 in its database subnets.
+The event bus of EventBridge and the queues of SQS lie outside the VPC.
+
+<!-- init:remove:begin -->
+In the samples:
 
 ```mermaid
 flowchart LR
@@ -314,12 +402,14 @@ flowchart LR
     endpoints --> ses
 ```
 
+The diagram leaves out the task that prepares the database before each deployment, the image repositories, the logs in CloudWatch Logs, and the roles of GitHub Actions.
+
+<!-- init:remove:end -->
 - Each process of `compose.yaml` runs as an ECS service, from the same image and with the same command: the API of a context is the service `<context>`, and each worker the service `<context>-<worker>` ([Processes](#processes)). The services of a context share one task execution role and one task role, and the task role allows only what the context calls (TPL-0014).
 - Only the load balancer of the module `web` can be reached from the internet. The APIs have no load balancer and no public address: a service calls an API through ECS Service Connect at `http://<context>:8080`, the address that it has in Docker Compose (TPL-0014).
 - The private subnets have no route to the internet. The tasks reach the AWS services through VPC endpoints, and no security group names an address range outside the VPC (TPL-0014).
 - Each service gets `DATABASE_URL` from the secret of its runtime role in Secrets Manager. The cluster is Aurora Serverless v2 from 0 ACU in stg, and two provisioned instances in prd (TPL-0016).
-- The unit `platform` creates the event bus, and the unit of Notification its queue, its dead-letter queue, and its rule, with the modules that the local environment applies too (TPL-0013).
-- Not drawn: the task that prepares the database before each deployment, the image repositories, the logs in CloudWatch Logs, and the roles of GitHub Actions.
+- The unit `platform` creates the event bus, and the unit of each consuming context its queue, its dead-letter queue, and its rule, with the modules that the local environment applies too (TPL-0013).
 
 ### The units
 
@@ -355,11 +445,15 @@ On a pull request, the workflow `Plan` runs `make infra-plan` for stg and for pr
 |---|---|
 | `infra/modules/event-bus` | The EventBridge bus that carries the integration events of every context |
 | `infra/modules/event-subscription` | The subscription of one consuming context: its queue, its dead-letter queue, and the rule that selects its events into the queue |
-| `infra/local/` | The root that applies both modules to AWS Emulator: the bus `contexts`, and the subscription of Notification. It accepts only an endpoint on this machine |
+| `infra/local/` | The root that applies both modules to AWS Emulator: the bus `contexts`, and the subscription of each consuming context. It accepts only an endpoint on this machine |
 | `infra/local/aws-emulator/` | The Dockerfile of the image of AWS Emulator, with the public key that checks its package |
 
 `make up`, `make smoke`, and `make e2e` apply `infra/local/` with `tools/scripts/aws.sh apply` (`make aws-apply`), in the Region `us-east-1` of the emulator. `make rehearse-infra` applies the units of stg to the same emulator, in `ap-northeast-1`, and leaves the local system alone (TPL-0017).
 
+<!-- init:remove:begin -->
+In the samples, Notification is the one consuming context: the unit `contexts/notification` and `infra/local/` create its subscription.
+
+<!-- init:remove:end -->
 ## Rules and what enforces them
 
 Each rule below holds because a check fails when a change breaks it.
@@ -384,20 +478,19 @@ Each rule below holds because a check fails when a change breaks it.
 | An API document breaks no client unless its version says so (TPL-0007, layer 6) | oasdiff (`lint-contracts-breaking`) | `make check` |
 | The JSON Schema of each event is well formed, stays open, has examples that match it, and a message of the AsyncAPI document of its context refers to it (TPL-0013) | `lint-events`; Redocly CLI on the AsyncAPI documents (`lint-contracts`) | `make check` |
 | A change to the JSON Schema of an event breaks no consumer of its version, and no schema file is deleted (TPL-0013) | `lint-events-breaking` | `make check` |
-| Each integration event that a publisher makes matches the JSON Schema of its type (TPL-0013) | `eventtest.AssertMatchesContract` in the tests of the publisher (`adapter/postgres/events_test.go` of Reservation) | `make check` |
-| Each domain event has an integration event; none is dropped (TPL-0013) | A test of Reservation that fails when the domain gains a type of event without a sample, and then without a mapping and a contract; the store refuses the change at run time | `make check`, run time |
-| A consumer reads every example of the events that it consumes (TPL-0013) | The tests of Notification, which turn every example of the JSON Schemas into a mail (`internal/app/events_test.go`) | `make check` |
-| An event is stored if and only if its change commits (TPL-0013) | The outbox is written in the transaction of the change; the integration tests of the store of Reservation | `make check-all` |
+| Each integration event that a publisher makes matches the JSON Schema of its type (TPL-0013) | `eventtest.AssertMatchesContract` in the tests of the publisher (`adapter/postgres/events_test.go`) | `make check` |
+| Each domain event has an integration event; none is dropped (TPL-0013) | A test of the publisher that fails when the domain gains a type of event without a sample, and then without a mapping and a contract; the store refuses the change at run time | `make check`, run time |
+| A consumer reads every example of the events that it consumes (TPL-0013) | The tests of the consumer, which turn every example of the JSON Schemas into what it does (`internal/app/events_test.go`) | `make check` |
+| An event is stored if and only if its change commits (TPL-0013) | The outbox is written in the transaction of the change; the integration tests of the store of the publisher | `make check-all` |
 | Two relays never publish the same event at once (TPL-0013) | `FOR UPDATE SKIP LOCKED` in the query of the outbox; the integration tests of the outbox, with overlapping drains | `make check-all` |
-| A consumer sends each mail once, however often its event is delivered (TPL-0013) | The unique constraint `notifications_event_id_key`; the integration tests of Notification, with a repeated and a concurrent delivery | Run time, `make check-all` |
+| A consumer handles each event once, however often it is delivered (TPL-0013) | A unique constraint on the ids of the events that it handled; the integration tests of the consumer, with a repeated and a concurrent delivery | Run time, `make check-all` |
 | A message is deleted from the queue only after its handler took it, and one that keeps failing moves to the dead-letter queue (TPL-0013) | `platform/awsevents.Consumer`; its integration tests against AWS Emulator | `make check-all` |
-| An event travels from the outbox through the bus and the queue to the mail (TPL-0013, TPL-0017) | `make smoke`, which waits for the mails of a booking in Mailpit | `make check-all` |
+| An event travels from the outbox through the bus and the queue to its consumer (TPL-0013, TPL-0017) | `make smoke`, whose tests in `backend/test/smoke/` wait for what a consumer does | `make check-all` |
 | A context queries only its own tables (TPL-0005, TPL-0009) | sqlc, which reads only the `schema.sql` of the context; the privileges of the runtime role, which the integration tests of each context try | `make check`, run time, `make check-all` |
 | No SQL names the schema of another context, as a foreign key would, or its own (TPL-0005, TPL-0009) | `lint-arch` rule `arch/schema-reference` | `make check` |
 | Each query prepares against its schema, and no `UPDATE` or `DELETE` lacks `WHERE` (TPL-0011) | `sqlc vet` (`lint-sqlc`) | `make check-all` |
 | A schema change is safe on a database in use (TPL-0010) | squawk on the plan of pgschema from the base commit (`lint-sql-plan`); a dangerous statement passes only with a reviewed line in `schema-changes.allow` | `make check-all` |
 | Each table and column has a comment, and the schema documents are current (TPL-0023) | tbls (`lint-db-docs`) | `make check-all` |
-| Two confirmed reservations of one room never overlap (TPL-0009) | The exclusion constraint `reservations_no_overlap`, tried with concurrent bookings by the integration tests of Reservation | Run time, `make check-all` |
 | The glossary of a context lists each exported type of its `domain` package, or of `app` in a context without one, in both languages (TPL-0003) | `lint-arch` rule `arch/glossary` | `make check` |
 | The tests of the domain and the use cases of a core context notice each change to their code: no mutant lives, and every line runs in a test, unless a reviewed line of `equivalent-mutants.allow` proves a mutant equivalent (TPL-0003, TPL-0023) | gomutants, on the packages of `MUTATION_PACKAGES` in `make/go.mk` (`test-mutation`) | `make check-all` |
 | The unit tests of the pure logic of the frontend notice each change to it: no mutant lives, and every line runs in a test, unless a reviewed line of `equivalent-mutants.allow` proves a mutant equivalent (TPL-0023) | StrykerJS, on each module of `frontend/src/` with a `*.test.ts` next to it (`test-mutation-frontend`) | `make check-all` |
@@ -406,7 +499,7 @@ Each rule below holds because a check fails when a change breaks it.
 | A link of the frontend leads to a route that exists | The typed routes of Next.js, through the TypeScript compiler (`lint-frontend-types`) | `make check` |
 | No page renders data of the contexts at build time | `outcome`, which waits for the request; `next build`, when a page reads uncached data outside `<Suspense>` | Build of the image |
 | The pure logic of the frontend does what its tests say: forms, problems, and times in a time zone | Unit tests on the test runner of Node (`test-frontend`) | `make check` |
-| A person registers a room, books it, reschedules, and cancels in a browser, and gets the mails; a refused change shows in the words of the screen (TPL-0008, TPL-0017) | `make e2e`: the scenarios of `frontend/e2e/`, with Playwright in Chromium, against the local system | `make check-all` |
+| What a person does in a browser works, from a screen to what the change causes, and a refused change shows in the words of the screen (TPL-0008, TPL-0017) | `make e2e`: the scenarios of `frontend/e2e/`, with Playwright in Chromium, against the local system | `make check-all` |
 | No API of a context can be reached from outside the VPC (TPL-0014) | The tests of `infra/modules/context-service` (`validate-terraform`); Trivy, which accepts a public load balancer in `infra/modules/web/main.tf` alone (`scan-config`, `.trivyignore.yaml`) | `make check`, `make check-all` |
 | No task sends to an address range outside the VPC (TPL-0014) | Trivy, check AWS-0104 (`scan-config`); the tests of the modules | `make check`, `make check-all` |
 | A deployment restarts only the contexts that changed (TPL-0014) | The tag of each image, a hash of its sources (`tools/scripts/images.sh`); `lint-arch` rule `arch/context-import`, which keeps the sources of a context complete | `make check` |
@@ -418,6 +511,16 @@ Each rule below holds because a check fails when a change breaks it.
 | prd changes only through the workflow, after a reviewer approved the job (TPL-0018) | `tools/scripts/infra.sh`, which refuses prd outside GitHub Actions; the GitHub environment `prd` | Run time |
 | Each task of the evaluation of the harness fails on the repository as it is, and passes every criterion with its solution, `make check` included (TPL-0020) | The graders, run without an agent (`test-evals`) | `make check-all` |
 
+<!-- init:remove:begin -->
+In the samples, Reservation is the publisher whose tests and store the rules of the events name, and Notification the consumer: it sends each mail once, under the unique constraint `notifications_event_id_key`.
+`make smoke` waits for the mails of a booking in Mailpit, and the scenarios of `make e2e` have a person register a room, book it, reschedule, and cancel, and get the mails.
+One rule belongs to the samples alone:
+
+| Rule | What enforces it | Fails in |
+|---|---|---|
+| Two confirmed reservations of one room never overlap (TPL-0009) | The exclusion constraint `reservations_no_overlap`, tried with concurrent bookings by the integration tests of Reservation | Run time, `make check-all` |
+
+<!-- init:remove:end -->
 No check enforces these rules yet, so review does:
 
 - the kind of subdomain of a context and its README (TPL-0003);
