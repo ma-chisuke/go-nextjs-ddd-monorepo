@@ -242,3 +242,4 @@ Use these Japanese terms. The table grows when a new term appears; add the term 
 | sample (the bounded contexts that the template ships) | 見本 |
 | region (of a file, that `make init` removes) | 区間 |
 | starter file (`tools/init/starter/`) | スターターファイル |
+| placeholder (of a starter file, that `make init` fills in) | プレースホルダー |
