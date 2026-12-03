@@ -1,0 +1,78 @@
+# go-nextjs-ddd-monorepo
+
+ここに、製品が何をし、誰のためのものかを1、2文で書く。
+
+[English](README.md)
+
+## 始め方
+
+Git、GNU Make、[mise](https://mise.jdx.dev/installing-mise.html) が要る。ほかの道具はすべて、mise が `mise.toml` で固定したバージョンを入れる。
+
+```sh
+make setup   # 道具、依存、Git フック
+make check   # 速いチェック。数秒で終わる
+```
+
+| コマンド | 使いどころ |
+|---|---|
+| `make setup` | 固定した道具・依存・Git フックを入れる。 |
+| `make fmt` | ファイルを整形する。 |
+| `make gen` | 生成物を作り直す。 |
+| `make check` | 速いチェック。ネットワークを使わない。コミットの前に必ず実行する。 |
+| `make check-all` | 速いチェックと遅いチェック。手元の PostgreSQL と AWS Emulator を要するチェックも含む。CI が実行する。 |
+| `make up` | 手元のシステムを Docker で起動する。各文脈のスキーマを適用した PostgreSQL、イベントバスを作った AWS Emulator、Mailpit、各文脈のプロセス、<http://127.0.0.1:13000> のフロントエンドである。`make down` で止める。 |
+| `make db-up` | 手元の PostgreSQL を Docker で起動し、各文脈のスキーマを適用する。 |
+| `make help` | 主なターゲットの一覧を出す。`make check` と `make check-all` は、実行するチェックをそれぞれ名前で示す。 |
+
+`.devcontainer/` の dev container を使うと、手元に何も入れずに同じ環境が手に入る。
+
+手元のシステムと `make check-all` には Docker が要る。システムのことは[サービスを手元で動かす](docs/guides/run-locally.ja.md)が説明する。
+
+| サービス | アドレス |
+|---|---|
+| フロントエンド | <http://127.0.0.1:13000> |
+| Mailpit（手元のシステムのメール） | <http://127.0.0.1:18025> |
+| PostgreSQL、AWS Emulator | `127.0.0.1:15432`、`https://localhost:19297` |
+
+## 次にすること
+
+1. [文脈を足す](docs/guides/add-a-context.ja.md)に沿って、最初の区切られた文脈を足す。続いて、[エンドポイントを足す](docs/guides/add-an-endpoint.ja.md)で最初のエンドポイントを、[画面を足す](docs/guides/add-a-screen.ja.md)で最初の画面を作る。
+2. [GitHub の設定のガイド](docs/guides/github-settings.ja.md)に沿って、リポジトリの設定を適用する。
+3. デプロイするには、stg と prd の AWS アカウントを1つずつ準備する。手順は[AWS にデプロイする](docs/guides/deploy.ja.md)が説明する。それまでは、AWS に届くワークフローはスキップされる。
+4. 自分たちの決定を `docs/adr/` に記録する。`docs/adr/template/` はそのままにしておく。そうすれば、自分たちのコピーをテンプレートの新しいバージョンと比べられる。
+5. ライセンスを選ぶ。`LICENSE` はまだテンプレートのもので、MIT No Attribution と、テンプレートの著作権者が書いてある。
+
+## テンプレートから作ったリポジトリ
+
+このリポジトリは、<init:template:url> のテンプレートから作り、`make init` で独立したプロジェクトにした。
+アーキテクチャ・道具・チェックは、テンプレートが決めた。その決定の記録は、理由と選ばなかった選択肢とともに `docs/adr/template/` にあり、[docs/adr/](docs/adr/README.ja.md) が一覧にしている。
+
+テンプレートは、会議室の予約という見本のシステムを含む。見本は、施設（Facility）・予約（Reservation）・通知（Notification）の3つの区切られた文脈からなる。
+`docs/guides/` のガイドは、新しい文脈でコピーする手本などとして、見本の文脈の名前を挙げる。
+`make init` は見本を作業ツリーから取り除いたが、見本はこのリポジトリの履歴に残っている。コミット init:template:commit である。
+そのコミットのファイルを1つ表示するか、そのツリー全体をこのリポジトリの隣に置く。
+
+```sh
+git show init:template:commit:docs/contexts/reservation/README.md
+git worktree add ../samples init:template:commit
+```
+
+そのツリーは、`git worktree remove ../samples` でまた取り除ける。
+履歴をまとめたか作り直したかで、そのコミットがないときは、テンプレートで見本を読む。
+どちらでも、ファイルにはテンプレートの名前が残っている。このリポジトリが自分の名前を使うところ、たとえばモジュールのパスでもそうである。
+
+## 文書
+
+- [ARCHITECTURE.ja.md](ARCHITECTURE.ja.md)：製品の地図。文脈とそのプロセス、層、フロントエンド、画面からのリクエストの流れとイベントの流れ、データベース、AWS の環境と、それらを保つチェック。
+- [AGENTS.ja.md](AGENTS.ja.md)：コーディングエージェント向けの指示。バックエンドとフロントエンドについての指示は、`backend/AGENTS.ja.md` と `frontend/AGENTS.ja.md` にある。
+- [docs/adr/](docs/adr/README.ja.md)：決定の記録。
+- [docs/guides/](docs/guides/)：繰り返す作業のやり方。
+- `evals/README.ja.md`：エージェントのハーネスの評価。作業はまだない。
+- [SECURITY.ja.md](SECURITY.ja.md)：脆弱性の報告のしかた。文面はまだテンプレートのものである。
+
+## 第三者のファイル
+
+- `.vale/styles/Google/`：Vale 用の Google developer documentation style。MIT License。
+- `.claude/skills/japanese-tech-writing/`：鹿野桂一郎さんによる日本語の技術文書の文章規範。Unlicense。
+
+<!-- i18n-source: README.md sha256:0000000000000000000000000000000000000000000000000000000000000000 -->

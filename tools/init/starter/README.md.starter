@@ -1,0 +1,76 @@
+# go-nextjs-ddd-monorepo
+
+Describe the product here in a sentence or two: what it does, and for whom.
+
+[日本語](README.ja.md)
+
+## Get started
+
+You need Git, GNU Make, and [mise](https://mise.jdx.dev/installing-mise.html). mise installs every other tool at the version that `mise.toml` pins.
+
+```sh
+make setup   # tools, dependencies, and Git hooks
+make check   # fast checks; takes a few seconds
+```
+
+| Command | Use |
+|---|---|
+| `make setup` | Install the pinned tools, the dependencies, and the Git hooks. |
+| `make fmt` | Format files. |
+| `make gen` | Regenerate generated files. |
+| `make check` | Fast checks, without the network. Run it before every commit. |
+| `make check-all` | Fast and slow checks, including those that need the local PostgreSQL and AWS Emulator. CI runs this. |
+| `make up` | Start the local system in Docker: PostgreSQL with the schema of each context, AWS Emulator with the event bus, Mailpit, the processes of each context, and the frontend at <http://127.0.0.1:13000>. `make down` stops it. |
+| `make db-up` | Start the local PostgreSQL in Docker, and apply the schema of each context. |
+| `make help` | List the main targets. `make check` and `make check-all` name each check that they run. |
+
+A dev container in `.devcontainer/` gives the same environment without installing anything on your machine.
+
+The local system and `make check-all` need Docker. [Run the services locally](docs/guides/run-locally.md) describes the system.
+
+| Service | Address |
+|---|---|
+| The frontend | <http://127.0.0.1:13000> |
+| Mailpit, the mail of the local system | <http://127.0.0.1:18025> |
+| PostgreSQL, AWS Emulator | `127.0.0.1:15432`, `https://localhost:19297` |
+
+## Next steps
+
+1. Add the first bounded context with [Add a context](docs/guides/add-a-context.md). Then give it its first endpoint with [Add an endpoint](docs/guides/add-an-endpoint.md), and its first screen with [Add a screen](docs/guides/add-a-screen.md).
+2. Apply the repository settings with the [GitHub settings guide](docs/guides/github-settings.md).
+3. To deploy, prepare an AWS account for stg and one for prd with [Deploy to AWS](docs/guides/deploy.md). Until then, the workflows that reach AWS are skipped.
+4. Record your own decisions in `docs/adr/`. Leave `docs/adr/template/` as it is, so that you can compare your copy with later versions of the template.
+5. Choose a license. `LICENSE` is still that of the template: the MIT No Attribution, with the copyright holder of the template.
+
+## Created from a template
+
+This repository was created from the template at <init:template:url>, and `make init` made it a project of its own.
+The template decided the architecture, the tools, and the checks. Its decision records are in `docs/adr/template/`, with their reasons and the options that lost, and [docs/adr/](docs/adr/README.md) lists them.
+
+The template ships a sample system for booking meeting rooms, with three bounded contexts: Facility, Reservation, and Notification.
+The guides in `docs/guides/` name them as models, such as the context to copy for a new one.
+`make init` removed them from the working tree, and they are still in the history of this repository, at the commit init:template:commit.
+Show one file of that commit, or put its whole tree next to this one:
+
+```sh
+git show init:template:commit:docs/contexts/reservation/README.md
+git worktree add ../samples init:template:commit
+```
+
+`git worktree remove ../samples` removes that tree again.
+Without that commit, as in a history that was squashed or started anew, read the samples in the template.
+In both places, the files carry the names of the template, its module path among them, where this repository has its own.
+
+## Documents
+
+- [ARCHITECTURE.md](ARCHITECTURE.md): the map of the product: its contexts and their processes, layers, the frontend, the path of a request from a screen and of an event, the database, the environments in AWS, and the checks that hold them in place.
+- [AGENTS.md](AGENTS.md): instructions for coding agents, with those for the backend and the frontend in `backend/AGENTS.md` and `frontend/AGENTS.md`.
+- [docs/adr/](docs/adr/README.md): decision records.
+- [docs/guides/](docs/guides/): how to do recurring work.
+- `evals/README.md`: the evaluation of the agent harness. It has no task yet.
+- [SECURITY.md](SECURITY.md): how to report a vulnerability, still in the words of the template.
+
+## Third-party files
+
+- `.vale/styles/Google/`: the Google developer documentation style for Vale, under the MIT License.
+- `.claude/skills/japanese-tech-writing/`: a writing norm for Japanese technical documents by Keiichiro Shikano, under the Unlicense.
