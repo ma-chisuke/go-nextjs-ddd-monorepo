@@ -12,7 +12,7 @@ What every service of one environment shares (TPL-0014, TPL-0015): the ECS clust
 ## How a context calls another
 
 The APIs of the contexts are private, and no load balancer stands in front of them.
-A context calls another through ECS Service Connect, by the name of the other context: Reservation calls `http://facility:8080`, the address that it has in Docker Compose too.
+A context calls another through ECS Service Connect, by the name of the other context, at the address that it has in Docker Compose too, such as `http://facility:8080` for Facility, a sample context of the template.
 ECS adds a proxy to each task of a service that enables Service Connect. The proxy resolves the name in the namespace of the environment and connects to a task of that context, in round robin, with retries and passive health checks.
 
 The security group `<environment>-services` allows only the traffic that every task needs:

@@ -24,8 +24,8 @@
 #                          (Playwright, frontend/e2e) instead of the smoke test
 #
 # Each service publishes its port on the loopback address; compose.yaml holds
-# the defaults (POSTGRES_PORT, AWS_PORT, MAILPIT_PORT, FACILITY_PORT,
-# RESERVATION_PORT, WEB_PORT).
+# the defaults, and a variable of each service changes its port, such as
+# POSTGRES_PORT or WEB_PORT.
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
