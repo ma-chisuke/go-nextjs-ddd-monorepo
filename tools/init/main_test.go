@@ -417,6 +417,91 @@ func TestInitRefusesAStarterWithoutItsSuffix(t *testing.T) {
 	}
 }
 
+// A starter file in both languages with the placeholders of the template, and
+// a file that is no starter, whose placeholders stay.
+func placeholderFiles() map[string]string {
+	files := sampleFiles()
+	files["tools/init/starter/docs/start.md.starter"] = "# go-nextjs-ddd-monorepo\n\nFrom <init:template:url>, at init:template:commit:\n\n" +
+		"    git show init:template:commit:README.md\n"
+	files["tools/init/starter/docs/start.ja.md.starter"] = "# go-nextjs-ddd-monorepo\n\n<init:template:url> の init:template:commit から。\n\n" +
+		"<!-- i18n-source: start.md sha256:0 -->\n"
+	files["docs/other.md"] = "No starter: <init:template:url>, init:template:commit.\n"
+	return files
+}
+
+func TestInitFillsInThePlaceholdersOfTheStarters(t *testing.T) {
+	files := placeholderFiles()
+	dir := newRepository(t, files)
+	head, err := git(t.Context(), dir, "rev-parse", "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	head = strings.TrimSpace(head)
+	out, code, stderr := initialized(t, "-C", dir, "-module", "github.com/acme/shop")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr)
+	}
+
+	// The names are replaced first; the URL of the template keeps them.
+	start := "# shop\n\nFrom <https://github.com/ma-chisuke/go-nextjs-ddd-monorepo>, at " + head + ":\n\n" +
+		"    git show " + head + ":README.md\n"
+	want := map[string]string{
+		"docs/start.md": start,
+		// The marker of the translation is that of the English text with the
+		// placeholders filled in.
+		"docs/start.ja.md": "# shop\n\n<https://github.com/ma-chisuke/go-nextjs-ddd-monorepo> の " + head + " から。\n\n" +
+			restamp("<!-- i18n-source: x -->", "start.md", start) + "\n",
+		"docs/other.md": files["docs/other.md"],
+	}
+	for name, content := range want {
+		if got := read(t, dir, name); got != content {
+			t.Errorf("%s:\n got %q\nwant %q", name, got, content)
+		}
+	}
+	if !strings.Contains(out, "written from tools/init/starter/docs/start.md.starter; renamed 1 line; the URL and the commit of the template filled in") {
+		t.Errorf("the report lacks the placeholders of docs/start.md:\n%s", out)
+	}
+	if strings.Contains(out, "docs/other.md") {
+		t.Errorf("the report lists a file that is no starter:\n%s", out)
+	}
+
+	commitAll(t, dir)
+	out, code, stderr = initialized(t, "-C", dir, "-module", "github.com/acme/shop")
+	if code != 0 || !strings.HasPrefix(out, "Nothing to change") {
+		t.Errorf("second run: exit %d, %s%s", code, out, stderr)
+	}
+	if got := read(t, dir, "docs/start.md"); got != start {
+		t.Errorf("docs/start.md after the second run:\n got %q\nwant %q", got, start)
+	}
+}
+
+func TestInitDryRunListsThePlaceholdersAndWritesNothing(t *testing.T) {
+	dir := newRepository(t, placeholderFiles())
+	out, code, stderr := initialized(t, "-C", dir, "-module", "github.com/acme/shop", "-dry-run")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr)
+	}
+	if !strings.Contains(out, "docs/start.ja.md") || !strings.Contains(out, "the URL and the commit of the template filled in") {
+		t.Errorf("the dry run report lacks the placeholders:\n%s", out)
+	}
+	if status, err := git(t.Context(), dir, "status", "--porcelain", "--ignored"); err != nil || status != "" {
+		t.Errorf("dry run changed the working tree: %q %v", status, err)
+	}
+}
+
+func TestInitRefusesAURLOfTheTemplateOutsideAnAutolink(t *testing.T) {
+	files := sampleFiles()
+	files["tools/init/starter/docs/start.md.starter"] = "From init:template:url.\n"
+	dir := newRepository(t, files)
+	_, code, stderr := initialized(t, "-C", dir, "-module", "github.com/acme/shop")
+	if code == 0 || !strings.Contains(stderr, "tools/init/starter/docs/start.md.starter: a starter writes the URL of the template as an autolink") {
+		t.Errorf("exit %d, stderr %q; want a refusal", code, stderr)
+	}
+	if status, err := git(t.Context(), dir, "status", "--porcelain"); err != nil || status != "" {
+		t.Errorf("init changed the working tree after refusing: %q %v", status, err)
+	}
+}
+
 func TestCutRegions(t *testing.T) {
 	tests := []struct {
 		name, text, want string
