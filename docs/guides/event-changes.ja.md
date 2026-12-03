@@ -3,6 +3,7 @@
 `contracts/events/<context>/<Name>.v<N>.json` にあるイベントの JSON Schema は、そのイベントを受け取る文脈との契約である（TPL-0013）。
 受け取る側は、スキーマの1つのバージョンに合わせて書かれており、発行側が変わったあとも、そのバージョンのイベントを読み続ける。
 `make check` の2つのチェックが、この契約を守る。`lint-events` は、各スキーマが正しい形をしているかを調べる。`lint-events-breaking` は、各スキーマをベースブランチ上のバージョンと比べ、そのバージョンの受け取る側が読めなくなる変更で失敗する。
+ここで手本に挙げるものは、テンプレートの見本の文脈である Facility・Reservation・Notification にある。`make init` が見本を取り除いたリポジトリでは、見本を読める場所をルートの `README.md` が示す。
 
 ## 変更の仕方
 
@@ -101,6 +102,6 @@
 3. ハンドラーとコマンド。`module.go` の `NewHandler` は `event.Handler` を返し、`cmd/<context>` はそれを使って `platform/awsevents` の受け取る側を動かす（[文脈を足す](add-a-context.ja.md)の手順3）。ハンドラーは冪等にする。処理した各イベントの id を、その効果と同じトランザクションの中で、一意制約のもとに記録する。処理しない種類のイベントには nil を返す。
 4. `compose.yaml` のサービス。形は `notification` にならい、`EVENTS_QUEUE_URL` を `https://sqs.us-east-1.amazonaws.com/000000000000/<context>-events` にする。エミュレーターはキューに AWS と同じ形の名前を付け、その URL に自分のエンドポイントで答える。
 
-確認：`make up` がワーカーを起動し、`make test-integration` がその結合テストを実行する。`make smoke` が購読まで確かめるのは、Notification のメールを待つように、ワーカーの結果を待つときだけである。
+確認：`make up` がワーカーを起動し、`make test-integration` がその結合テストを実行する。`make smoke` が購読まで確かめるのは、そのシナリオがワーカーの結果を待つときだけである。見本のスモークテストは、Notification のメールを待つ。
 
-<!-- i18n-source: event-changes.md sha256:46eee7fcae5533f6e22e6133e8bf16f0e3b78eb44bb2c664da0f0aeac7be33b2 -->
+<!-- i18n-source: event-changes.md sha256:b32475322507a46c2995067f3b25692a0644503a185f2ef9a0772aa469a2b73e -->

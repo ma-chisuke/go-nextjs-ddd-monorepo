@@ -6,6 +6,7 @@ description: Add a bounded context to the backend, with its contracts, code, com
 # Add a context
 
 Follow `docs/guides/add-a-context.md`. It has the steps and a table of the check that reports each missing piece; this skill adds only what to decide and to verify.
+The models named here belong to the sample contexts of the template, Facility, Reservation, and Notification; in a repository where `make init` removed them, the `README.md` at the root says where to read them.
 
 ## Steps
 

@@ -3,6 +3,7 @@
 An endpoint starts as an operation in the API document of its context, and it is finished when `make check` passes.
 The steps name the files of a context `<context>`; [ARCHITECTURE.md](../../ARCHITECTURE.md) shows what each layer holds.
 In a supporting context such as Facility, which has no domain layer, skip step 3.
+The models named here belong to the sample contexts of the template, Facility, Reservation, and Notification; in a repository where `make init` removed them, the `README.md` at the root says where to read them.
 
 ## Steps
 

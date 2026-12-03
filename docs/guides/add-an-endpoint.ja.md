@@ -3,6 +3,7 @@
 エンドポイントは、文脈の API の文書の操作として始まり、`make check` が通ったときに完成する。
 手順では、文脈 `<context>` のファイルを名指しする。各層が何を持つかは [ARCHITECTURE.ja.md](../../ARCHITECTURE.ja.md) にある。
 Facility のようにドメイン層のない補完の文脈では、手順3を飛ばす。
+ここで手本に挙げるものは、テンプレートの見本の文脈である Facility・Reservation・Notification にある。`make init` が見本を取り除いたリポジトリでは、見本を読める場所をルートの `README.md` が示す。
 
 ## 手順
 
@@ -66,4 +67,4 @@ Facility のようにドメイン層のない補完の文脈では、手順3を�
 
     確認：`test-api-fuzz` は、Schemathesis が文書から生成したリクエストを、チェックアウトからビルドした API に送る。送るのは、文書の例、各制約を両側から試すリクエスト、生成したリクエスト、それらを続けて送る一連のリクエストである。指摘は、文書が許さない答えか 5xx である。指摘の読み方、そのリクエストの送り直し方、どちらの側を直すかの決め方は、[API を変更する](api-changes.ja.md#文書から生成したリクエストで-api-を確かめる)にある。
 
-<!-- i18n-source: add-an-endpoint.md sha256:27872a6dbe02444b9d20a25b5c411c7d907b4c9b5051ab2aab42966d9177fd14 -->
+<!-- i18n-source: add-an-endpoint.md sha256:f70b37ba0c4e1c017f2044bdf833ddca56340625527d66bac02cce9723ac6be9 -->

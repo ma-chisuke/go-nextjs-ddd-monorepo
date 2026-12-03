@@ -17,7 +17,7 @@ Follow `docs/guides/add-a-screen.md`. It has the steps, the files, and the check
    - every call to an API goes through `outcome` in a module under `server/`, and every part of a page that reads data of a context sits inside `<Suspense>`;
    - the Server Function narrows each value of its `FormData` before it uses one, and returns a state for an expected failure instead of throwing;
    - the screen tells problems apart by `problemKind`, never by a title or a detail, and each problem that the operation can answer shows either words of its own or its title and detail;
-   - a form that books sends the Idempotency-Key of the form, and a form that changes a reservation sends the version that the page showed;
+   - a form that creates something sends the Idempotency-Key of the form, and a form that changes something sends the version that the page showed;
    - a page that shows two contexts hands data from one feature to the other through `src/app/_compose/`, and no feature imports another;
    - the part on screens in the README of each context, and its translation, name the page.
 6. Run `make fmt`, then `make check`. Run `make e2e` too when Docker is available; it builds the image, which fails on data read outside `<Suspense>`, and runs the scenarios.

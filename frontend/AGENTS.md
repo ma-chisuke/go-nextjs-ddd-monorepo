@@ -48,6 +48,6 @@ A module with unit tests imports nothing of Next.js, and imports other modules b
 
 - A screen tells problems apart by `problemKind` and maps invalid parts to fields with `problemFieldErrors`; it never parses a title or a detail. (TPL-0008)
 - A Server Function narrows each value of its `FormData` with `lib/input.ts`, and returns a state for an expected failure instead of throwing.
-- A booking sends the Idempotency-Key of its form, and a change sends the version that the page showed in `If-Match`: read the comments at the top of `features/reservation/booking.ts` and `changes.ts`.
+- A form that creates something sends the Idempotency-Key of the form, and a form that changes something sends the version that the page showed in `If-Match`. The sample feature `features/reservation/` of the template does both: read the comments at the top of its `booking.ts` and `changes.ts`.
 - A new form on a page that exists has a scenario in `e2e/`. A change to what a page shows has the unit test of its logic, and needs no scenario of its own.
 - Plain CSS in `app/globals.css`, no component library, no date library. Known limits are in the guide [add a screen](../docs/guides/add-a-screen.md#known-limits).
