@@ -160,7 +160,7 @@ Notification に固有の決まりは、イベント1つにつきメールを1�
 ```text
 frontend/src/
 ├── app/                         ルート。各ページは機能を組み合わせ、リクエストのたびにデータを読む部分を <Suspense> で包む
-│   ├── page.tsx                 最初のページ
+│   ├── page.tsx                 ホームページ
 │   ├── healthz/                 ヘルスチェック
 │   └── _compose/                ある文脈が渡すものを、別の文脈が必要とする形にする変換
 ├── features/<context>/          区切られた文脈ごとの機能。機能はほかの機能を import しない
@@ -485,7 +485,7 @@ flowchart LR
 | 2つの中継が、同じイベントを同時に発行することはない（TPL-0013） | 送信箱のクエリの `FOR UPDATE SKIP LOCKED`。重なって送信箱を読む、送信箱の結合テスト | `make check-all` |
 | 受け取る側は、イベントが何回配信されても、それを1回だけ処理する（TPL-0013） | 処理したイベントの id に対する一意制約。繰り返しの配信と同時の配信を試す、受け取る側の結合テスト | 実行時・`make check-all` |
 | メッセージをキューから消すのは、ハンドラーが受け取ったあとだけであり、失敗し続けるメッセージはデッドレターキューに移る（TPL-0013） | `platform/awsevents.Consumer`。AWS Emulator に対するその結合テスト | `make check-all` |
-| イベントは、送信箱からバスとキューを通って受け取る側まで届く（TPL-0013、TPL-0017） | `make smoke`。`backend/test/smoke/` のテストが、受け取る側の処理の結果を待つ | `make check-all` |
+| イベントは、送信箱からバスとキューを通って受け取る側まで届く（TPL-0013、TPL-0017） | `make smoke`。ただし、`backend/test/smoke/` のテストが受け取る側の処理の結果を待つときに限る | `make check-all` |
 | 文脈は自分のテーブルにだけクエリを出す（TPL-0005、TPL-0009） | 文脈の `schema.sql` だけを読む sqlc。実行時のロールの権限（各文脈の結合テストが試す） | `make check`・実行時・`make check-all` |
 | SQL には、ほかの文脈のスキーマの名前も、自分のスキーマの名前も書かない。外部キーで文脈をまたぐと、前者を書くことになる（TPL-0005、TPL-0009） | `lint-arch` のルール `arch/schema-reference` | `make check` |
 | 各クエリはスキーマに対して prepare でき、`WHERE` のない `UPDATE` や `DELETE` はない（TPL-0011） | `sqlc vet`（`lint-sqlc`） | `make check-all` |
@@ -532,4 +532,4 @@ flowchart LR
 - `.trivyignore.yaml` の項目を人が承認していること（TPL-0024）
 - `equivalent-mutants.allow` の行が示す証明を、人が認めていること（TPL-0023）
 
-<!-- i18n-source: ARCHITECTURE.md sha256:92239ed8c7685d2d7322c6bdd586401f7408a521a19227290b8d8373ce934b1a -->
+<!-- i18n-source: ARCHITECTURE.md sha256:1e6525151c5f4250a3de2188346bc55a0d1bae264dc9c022e9521fb6fe298b82 -->

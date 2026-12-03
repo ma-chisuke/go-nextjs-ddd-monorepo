@@ -485,7 +485,7 @@ Each rule below holds because a check fails when a change breaks it.
 | Two relays never publish the same event at once (TPL-0013) | `FOR UPDATE SKIP LOCKED` in the query of the outbox; the integration tests of the outbox, with overlapping drains | `make check-all` |
 | A consumer handles each event once, however often it is delivered (TPL-0013) | A unique constraint on the ids of the events that it handled; the integration tests of the consumer, with a repeated and a concurrent delivery | Run time, `make check-all` |
 | A message is deleted from the queue only after its handler took it, and one that keeps failing moves to the dead-letter queue (TPL-0013) | `platform/awsevents.Consumer`; its integration tests against AWS Emulator | `make check-all` |
-| An event travels from the outbox through the bus and the queue to its consumer (TPL-0013, TPL-0017) | `make smoke`, whose tests in `backend/test/smoke/` wait for what a consumer does | `make check-all` |
+| An event travels from the outbox through the bus and the queue to its consumer (TPL-0013, TPL-0017) | `make smoke`, when its tests in `backend/test/smoke/` wait for what a consumer does | `make check-all` |
 | A context queries only its own tables (TPL-0005, TPL-0009) | sqlc, which reads only the `schema.sql` of the context; the privileges of the runtime role, which the integration tests of each context try | `make check`, run time, `make check-all` |
 | No SQL names the schema of another context, as a foreign key would, or its own (TPL-0005, TPL-0009) | `lint-arch` rule `arch/schema-reference` | `make check` |
 | Each query prepares against its schema, and no `UPDATE` or `DELETE` lacks `WHERE` (TPL-0011) | `sqlc vet` (`lint-sqlc`) | `make check-all` |
