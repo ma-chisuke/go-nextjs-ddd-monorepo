@@ -11,7 +11,7 @@ The sample bounded contexts of the template, Facility, Reservation, and Notifica
 - A context tells the others what happened through integration events (TPL-0013), and does not know which contexts consume them. [The path of an event](#the-path-of-an-event) follows one from the change to what a consumer does with it.
 - A context without an API is a worker that reads the events for it from its own queue.
 - The frontend, in `frontend/`, is not a context. It shows the contexts in screens, with one feature for each, and only its server calls their APIs (TPL-0014). [The frontend](#the-frontend) describes it.
-- Each context has a README and a glossary in `docs/contexts/<context>/`. It also gets a row in a table of the contexts in this section, with its kind of subdomain, what it is responsible for, and its contracts, and a place in a diagram of how the contexts connect ([Add a context](docs/guides/add-a-context.md)).
+- Each context has a README and a glossary in `docs/contexts/<context>/`. It also gets a row in the table of the contexts in this section, with its kind of subdomain, what it is responsible for, and its contracts, and a place in the diagram of how the contexts connect; the first context of a repository starts both ([Add a context](docs/guides/add-a-context.md)).
 
 <!-- init:remove:begin -->
 The samples have three contexts:
