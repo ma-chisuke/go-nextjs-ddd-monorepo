@@ -4,7 +4,7 @@
 要るのは、Docker と、`make setup` で入れる道具である。
 
 <!-- init:remove:begin -->
-テンプレートの見本があれば、ブラウザーと、API を通した curl とで会議室を予約する。そして、その予約について Notification が送るメールを見る。
+テンプレートの見本があれば、さらに、ブラウザーと、API を通した curl とで会議室を予約する。そして、その予約について Notification が送るメールを見る。
 
 <!-- init:remove:end -->
 ## システムを起動する
