@@ -527,6 +527,7 @@ No check enforces these rules yet, so review does:
 - the kind of subdomain of a context and its README (TPL-0003);
 - the type `uuid` of each primary key (TPL-0012);
 - an AsyncAPI document of each consumer that declares what it consumes (TPL-0013);
+- the tests that the rules of the events above name, in each context that publishes or consumes: a context without them fails no check (TPL-0013);
 - a feature of the frontend that calls the API of its own context only (TPL-0003);
 - a screen that never parses the title or the detail of a problem (TPL-0008);
 - a public entry in no module but `infra/modules/web` (TPL-0014);

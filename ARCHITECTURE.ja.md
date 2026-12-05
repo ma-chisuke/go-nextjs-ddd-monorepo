@@ -526,10 +526,11 @@ flowchart LR
 - 文脈の業務領域の種類とその README（TPL-0003）
 - 各主キーの型が `uuid` であること（TPL-0012）
 - 受け取る側がそれぞれ、受け取るものを AsyncAPI 文書で宣言すること（TPL-0013）
+- 上の表のイベントの決まりが挙げるテストを、発行側と受け取る側の文脈がそれぞれ持つこと。文脈にこのテストがなくても、落ちるチェックはない（TPL-0013）
 - フロントエンドの機能が、自分の文脈の API だけを呼ぶこと（TPL-0003）
 - 画面が、problem の title や detail を解析しないこと（TPL-0008）
 - 公開の入口を作るモジュールが `infra/modules/web` だけであること（TPL-0014）
 - `.trivyignore.yaml` の項目を人が承認していること（TPL-0024）
 - `equivalent-mutants.allow` の行が示す証明を、人が認めていること（TPL-0023）
 
-<!-- i18n-source: ARCHITECTURE.md sha256:bbe73868524ac687d5f79c9368bcc16d8a33069f73e71d09f66a93a6371b3c6f -->
+<!-- i18n-source: ARCHITECTURE.md sha256:28f24282099a49880925d093f284800a3cee5d6dd10fa290c880cc5e793b7800 -->
