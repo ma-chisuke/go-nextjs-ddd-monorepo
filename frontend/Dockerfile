@@ -75,7 +75,7 @@ RUN node_modules/.bin/next build \
 
 # distroless Node: the runtime, CA certificates, time zone data, and a user
 # "nonroot"; no shell and no package manager.
-FROM gcr.io/distroless/nodejs26-debian13:nonroot@sha256:a84242e747fbb5aaaa0180c273b6f7130ca34b3300082192ef58eea96089eb3c
+FROM gcr.io/distroless/nodejs26-debian13:nonroot@sha256:856db4bb580bcae43603aeba041fb63ed778add6d65a48a09dcdf6005a271b2c
 
 LABEL org.opencontainers.image.title="web" \
       org.opencontainers.image.description="The Next.js frontend" \
