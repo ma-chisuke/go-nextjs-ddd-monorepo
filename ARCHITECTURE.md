@@ -7,9 +7,9 @@ The sample bounded contexts of the template, Facility, Reservation, and Notifica
 ## Bounded contexts
 
 - Each context is built from `backend/cmd/<context>` into an image of its own. The contexts share no code but `backend/internal/platform/`, and no data: each sees only its own schema.
-- A context that needs what another holds asks the API of the other over HTTP, through a client that oapi-codegen generates from the API document of the other. An adapter of its own, `adapter/<other>`, translates the answer into its own domain types, so no type of the other context reaches its use cases or its domain (TPL-0005).
+- A context that needs what another holds asks the API of the other over HTTP, through a client that oapi-codegen generates from the API document of the other. An adapter of its own, `adapter/<other>`, translates the answer into its own types, so no type of the other context reaches its use cases or its domain (TPL-0005).
 - A context tells the others what happened through integration events (TPL-0013), and does not know which contexts consume them. [The path of an event](#the-path-of-an-event) follows one from the change to what a consumer does with it.
-- A context without an API is a worker that reads the events for it from its own queue.
+- A context without an API runs as a worker (TPL-0014). A worker that consumes events reads them from the queue of its context.
 - The frontend, in `frontend/`, is not a context. It shows the contexts in screens, with one feature for each, and only its server calls their APIs (TPL-0014). [The frontend](#the-frontend) describes it.
 - Each context has a README and a glossary in `docs/contexts/<context>/`. It also gets a row in the table of the contexts in this section, with its kind of subdomain, what it is responsible for, and its contracts, and a place in the diagram of how the contexts connect; the first context of a repository starts both ([Add a context](docs/guides/add-a-context.md)).
 
@@ -95,7 +95,8 @@ backend/internal/<context>/
         ├── http/      in a context with an API: the operations of the generated strict server, and the table from
         │              error to problem
         ├── postgres/  schema.sql, queries/, and the code that sqlc generates; in a core context also the store over
-        │              it, the mapping from domain events to integration events (events.go), and the outbox (outbox.go)
+        │              it; in a context that publishes events also the mapping to integration events (events.go)
+        │              and the outbox (outbox.go)
         └── <other>/   the client generated from the API document of another context, and the adapter over it
 ```
 
@@ -103,8 +104,8 @@ A core context holds the rules that the product exists for, in a domain model wi
 The rules live in `domain`, which takes the current time and new ids as arguments, so a test of a rule is a plain function call.
 The use cases in `app` load what the domain needs through ports, and `module.go` plugs the adapters into them.
 
-A supporting context with few rules of its own is a set of transaction scripts.
-A domain layer, and the mapping between it and the rows, would cost more than such rules, so the use cases call the `Querier` that sqlc generates and map rows to the types of `app` directly.
+A supporting context is a set of transaction scripts (TPL-0003).
+It has few rules of its own, and a domain layer, with the mapping between it and the rows, would cost more than they do, so the use cases call the `Querier` that sqlc generates and map rows to the types of `app` directly.
 
 The use case of a worker is not called by an operation of an API but by the consumer of its queue, through the `event.Handler` that `NewHandler` in `module.go` returns.
 
@@ -162,7 +163,7 @@ frontend/src/
 ├── app/                         the routes: each page composes features, and wraps what reads live data in <Suspense>
 │   ├── page.tsx                 the home page
 │   ├── healthz/                 the health check
-│   └── _compose/                what one context gives, turned into what another needs
+│   └── _compose/                what one context gives, turned into what another needs, once a page shows two contexts
 ├── features/<context>/          one feature per bounded context; a feature never imports another
 │   ├── server/                  the calls to the API of the context, through outcome; server-only
 │   ├── actions.ts               the Server Functions of the forms
