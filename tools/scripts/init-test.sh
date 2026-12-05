@@ -9,8 +9,9 @@
 #
 # `init-test.sh` (make test-init) makes two copies:
 #   1. without the samples: init -module github.com/example/shop -name shop,
-#      then its result is committed, `make check` passes in it, and a second
-#      run of init changes nothing;
+#      then its result is committed, its READMEs and ARCHITECTURE name no
+#      sample (samples_named), `make check` passes in it, and a second run of
+#      init changes nothing;
 #   2. with the samples: init -keep-samples, then the samples are still
 #      there, and the checks that new names can break pass in it: the
 #      generated code, the build and the tests of the Go code, the rules of
@@ -239,6 +240,35 @@ samples_gone() {
   done
 }
 
+# samples_named <dir>: the READMEs and ARCHITECTURE of a copy without the
+# samples name none of them, in English or in Japanese, outside the places
+# that say where to read them: the section of the README on the template, and
+# the sentence at the top of ARCHITECTURE that says what make init does with
+# them. These four files alone, because they describe the repository as a
+# whole and a team reads them first. A guide may name a sample as its model,
+# as it says near its top; a decision record of the template and a test of a
+# tool may name the samples, because both belong to the template.
+samples_named() {
+  local file line word
+  for file in README.md README.ja.md ARCHITECTURE.md ARCHITECTURE.ja.md; do
+    [ -f "$1/$file" ] || continue
+    while IFS=$'\t' read -r line word; do
+      finding "$file" "$line" samples-named "names the samples, which init removed: \"$word\". Put it in a region of the template, or say it without the samples."
+    done < <(awk -v architecture="${file%%.*}" '
+      NR == 1 { intro = 1 }
+      /^## / { intro = 0; template = ($0 == "## Created from a template" || $0 == "## テンプレートから作ったリポジトリ") }
+      template || (architecture == "ARCHITECTURE" && intro && /make init/) { next }
+      match(tolower($0), /(^|[^a-z])(facility|facilities|reservations?|notifications?|rooms?|book|books|booked|booking|bookings)([^a-z]|$)/) {
+        word = substr($0, RSTART, RLENGTH)
+        gsub(/^[^A-Za-z]+|[^A-Za-z]+$/, "", word)
+        print NR "\t" word
+        next
+      }
+      match($0, /施設|予約|通知|会議室/) { print NR "\t" substr($0, RSTART, RLENGTH) }
+    ' "$1/$file")
+  done
+}
+
 # check_of_init: `make check` in the copy without the samples, and the checks
 # of the names in the copy with them, at the same time.
 check_of_init() {
@@ -247,6 +277,7 @@ check_of_init() {
     exit 1
   fi
   samples_gone "$removed"
+  samples_named "$removed"
   for path in "${samples[@]}"; do
     [ -e "$kept/$path" ] || finding "$path" 1 keep-samples "init -keep-samples removed $path"
   done
@@ -264,6 +295,7 @@ all_of_init() {
     exit 1
   fi
   samples_gone "$removed"
+  samples_named "$removed"
   project=$(project_of "$removed")
   if [ "$project" != "$name" ]; then
     finding compose.yaml 1 project "the copy would run the Compose project \"$project\"; init must give it the name $name"

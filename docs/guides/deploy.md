@@ -30,8 +30,8 @@ A unit is a directory with a `terragrunt.hcl`; it has one Terraform state, and T
 
 Do this once for stg, and once for prd, with the name of the environment in place of `stg`.
 
-1. **Fill in the environment.** In `infra/live/stg/env.hcl`, replace the placeholders: the account ID, the Region and its Availability Zones, the domain name of the site and the ID of its public hosted zone in Amazon Route 53, and the address and the identity that the mail comes from. In `infra/live/system.hcl`, set the name of the system, which starts the name of the state bucket, and the repository.
-2. **Verify the mail identity.** In Amazon SES, in the Region of the environment, verify the domain of `mail_identity`, and ask for production access. In the sandbox, SES sends only to verified addresses.
+1. **Fill in the environment.** In `infra/live/stg/env.hcl`, replace the placeholders: the account ID, the Region and its Availability Zones, the domain name of the site and the ID of its public hosted zone in Amazon Route 53, and each value that a context reads, such as the address that its mail comes from. In `infra/live/system.hcl`, set the name of the system, which starts the name of the state bucket, and the repository.
+2. **Verify the mail identity, if a context sends mail.** In Amazon SES, in the Region of the environment, verify the domain that the mail comes from, and ask for production access. In the sandbox, SES sends only to verified addresses.
 3. **Create the state bucket and the roles.** With credentials that have administrator access to the account:
 
    ```sh
@@ -43,6 +43,10 @@ Do this once for stg, and once for prd, with the name of the environment in plac
    - Create the Environment `stg`, and allow deployments from `main` only. For `prd`, also require a reviewer: the job of prd then waits for that person.
    - Set the repository variables `AWS_REGION`, `AWS_PLAN_ROLE_ARN_STG`, and `AWS_DEPLOY_ROLE_ARN_STG` (for prd, the two variables that end in `_PRD`). They are not secrets. Until the variable of a role is set, the job that needs it is skipped.
 
+<!-- init:remove:begin -->
+With the samples, `env.hcl` holds the address that the mail of Notification comes from, `mail_from`, and the identity that covers it, `mail_identity`. Step 2 verifies the domain of `mail_identity`.
+
+<!-- init:remove:end -->
 ## Deploy
 
 After the preparation, a merge into `main` deploys: the workflow `Deploy` runs `make deploy ENV=stg`, and then, after the approval, `make deploy ENV=prd`.
@@ -92,7 +96,7 @@ The rehearsal is not a deployment. The emulator keeps what Terraform creates and
 
 ## What the first apply must confirm
 
-- **The start of a task.** Pulling the image through the endpoints, reading the secret of the database, and resolving `http://facility:8080` through Service Connect.
+- **The start of a task.** Pulling the image through the endpoints, reading the secret of the database, and resolving the name of another context, such as `http://<context>:8080`, through Service Connect.
 - **The endpoint of the API of Amazon SES.** Its service name, `email`, follows the documentation of SES, which does not spell the name out ([README of the module](../../infra/modules/network/README.md)).
 - **The subjects of the tokens.** Whether AWS accepts the subject of a pull request and of an Environment in the form that the roles expect ([README of the module](../../infra/modules/github-oidc/README.md)).
 - **The plan with the read-only role.** Whether `ReadOnlyAccess` is enough to refresh every resource, the versions of the secrets in particular.

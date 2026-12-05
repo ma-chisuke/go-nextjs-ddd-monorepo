@@ -242,5 +242,6 @@
 | sample（テンプレートに入っている区切られた文脈） | 見本 |
 | region（`make init` が取り除く、ファイルの一部） | 区間 |
 | starter file（`tools/init/starter/`） | スターターファイル |
+| placeholder（`make init` が埋める、スターターファイルの一部） | プレースホルダー |
 
-<!-- i18n-source: translation.md sha256:8e78e7edcb0c46d166023afc611aa0461d44d62d97c54bdfac26f2e8383160c8 -->
+<!-- i18n-source: translation.md sha256:bcdbc123e1c2c8067375268bc16ef3c77fd5b15dc982cc2286912a2dc9eab142 -->

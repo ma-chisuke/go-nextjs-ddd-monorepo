@@ -40,8 +40,9 @@ export async function registerRoom(page: Page, name: string): Promise<void> {
 /**
  * The field with the label, on the page that a person sees. Next.js keeps the
  * page that a person came from in the document, hidden, so that going back
- * restores it as it was. A label of that page, such as "Start" of the booking
- * form, would otherwise match next to the same label of the page in front.
+ * restores it as it was. A label of that page, such as "Start" when both
+ * pages have a field of that name, would otherwise match next to the same
+ * label of the page in front.
  */
 export function field(page: Page, label: string): Locator {
   return page.getByLabel(label, { exact: true }).filter({ visible: true });

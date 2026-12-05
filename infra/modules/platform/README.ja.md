@@ -12,7 +12,7 @@
 ## 文脈が別の文脈を呼ぶ方法
 
 文脈の API は非公開で、その前にロードバランサーは置かない。
-文脈は、別の文脈を ECS Service Connect を通じてその文脈の名前で呼ぶ。たとえば Reservation は `http://facility:8080` を呼ぶ。Docker Compose の中でも同じアドレスである。
+文脈は、別の文脈を ECS Service Connect を通じてその文脈の名前で呼ぶ。アドレスは Docker Compose の中と同じで、たとえばテンプレートの見本の文脈 Facility なら `http://facility:8080` である。
 Service Connect を有効にしたサービスでは、ECS が各タスクにプロキシを足す。プロキシは環境の名前空間で名前を解決し、その文脈のタスクの 1 つに接続する。接続先はラウンドロビンで選び、再試行と受動的なヘルスチェックも行う。
 
 セキュリティグループ `<environment>-services` が許可するのは、すべてのタスクに要る通信だけである。
@@ -32,4 +32,4 @@ AWS にはまだ適用していない。AWS Emulator は、モジュール netwo
 
 入力、出力、リソースの一覧は、terraform-docs がコードから[英語版](README.md)に書き出す。コードの中の説明は英語なので、一覧は英語版だけにある。
 
-<!-- i18n-source: README.md sha256:b9923fa2ab529b55d4f5371a67c0354e22b0fb298d022b83d63206e44051f1a2 -->
+<!-- i18n-source: README.md sha256:98591dd7872b346f6b8f7edf07361957be7dbc4ea6cc0c5380e769fe04cc2139 -->
