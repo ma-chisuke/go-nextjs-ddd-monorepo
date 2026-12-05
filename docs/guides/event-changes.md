@@ -3,6 +3,7 @@
 The JSON Schema of an event, in `contracts/events/<context>/<Name>.v<N>.json`, is its contract with the contexts that consume it (TPL-0013).
 A consumer is written against one version of the schema, and it goes on reading events of that version after the publisher changes.
 Two checks in `make check` guard the contract: `lint-events` checks that each schema is well formed, and `lint-events-breaking` compares each schema with its version on the base branch and fails on a change that a consumer of that version could not read.
+The models named here belong to the sample contexts of the template, Facility, Reservation, and Notification; in a repository where `make init` removed them, the `README.md` at the root says where to read them.
 
 ## Make a change
 
@@ -101,4 +102,4 @@ A new consumer subscribes without a change to the publisher (TPL-0013). It needs
 3. Its handler and its command: `NewHandler` in `module.go` returns an `event.Handler`, and `cmd/<context>` runs the consumer of `platform/awsevents` with it ([Add a context](add-a-context.md), step 3). The handler is idempotent: it records the id of each event that it handled under a unique constraint, in the transaction of its effect, and returns nil for an event of a type that it does not handle.
 4. Its service in `compose.yaml`, in the form of `notification`, with `EVENTS_QUEUE_URL` set to `https://sqs.us-east-1.amazonaws.com/000000000000/<context>-events`: the emulator names its queues as AWS does, and answers for that URL on its own endpoint.
 
-Check: `make up` starts the worker, and `make test-integration` runs its integration tests. `make smoke` covers the subscription only if it waits for what the worker does, as it waits for the mail of Notification.
+Check: `make up` starts the worker, and `make test-integration` runs its integration tests. `make smoke` covers the subscription only if its scenario waits for what the worker does, as the smoke test of the samples waits for the mail of Notification.

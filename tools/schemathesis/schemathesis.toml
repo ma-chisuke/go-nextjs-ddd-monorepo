@@ -35,9 +35,10 @@ deterministic = true
 # and of sequences in the stateful phase. The examples and the coverage phase
 # send what the document gives, whatever this number. With 100, the default
 # of Hypothesis, `make test-api-fuzz` sent about 2,600 test cases to the two
-# APIs (764 to Facility, 1,842 to Reservation, about 3,400 requests) and took
-# 22 seconds on a quiet laptop in November 2026, with the APIs built before;
-# 2 minutes 26 seconds while other work kept the same laptop busy.
+# APIs of the samples of the template (764 to Facility, 1,842 to Reservation,
+# about 3,400 requests) and took 22 seconds on a quiet laptop in November
+# 2026, with the APIs built before; 2 minutes 26 seconds while other work kept
+# the same laptop busy.
 max-examples = 100
 
 # The cache keeps what a run discovered, and the next run sends it again: a
