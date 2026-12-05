@@ -18,7 +18,8 @@ Both follow the same rules.
 ### Go: test-mutation
 
 `make test-mutation` runs gomutants, which `tools/go.mod` pins, on the packages that `MUTATION_PACKAGES` lists in `make/go.mk`: the domain and the use cases of each core context, where the rules of the business live (TPL-0003).
-For Reservation, the sample core context of the template, these rules are the overlap of periods, the capacity of a room, the grid of 15 minutes, the longest period, the past, and the notice before a cancellation.
+The examples and the numbers of this guide come from Reservation, the sample core context of the template; in a repository where `make init` removed it, the `README.md` at the root says where to read it.
+Its rules are the overlap of periods, the capacity of a room, the grid of 15 minutes, the longest period, the past, and the notice before a cancellation.
 The supporting contexts are not mutated. Their use cases are transaction scripts whose tests run against a database, so a run would be slow and would say little.
 A mutant runs only the tests of its own package, so the tests of the domain must hold the rules of the domain themselves.
 A mutant that compiles to the same machine code as the code is equivalent, and gomutants drops it by itself (`--detect-equivalent`).
