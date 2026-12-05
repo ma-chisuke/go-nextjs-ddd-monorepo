@@ -180,7 +180,7 @@ frontend/src/
 - A page is static by default, and each part that reads data of the contexts streams in behind `<Suspense>` (Cache Components). `outcome` waits for the request (`connection()`), so no data of the build reaches a static page.
 - Every call to an API becomes a `Result`: the value of the answer, or a problem. An API that does not answer, or that answers with something other than a problem, becomes a problem too, so a screen shows every failure in one way.
 - A screen chooses its words by `problemKind`, the name of the page of the problem in `docs/problems/`, and shows the invalid parts of a request at their fields (`fieldErrors`). It never parses a title or a detail (TPL-0008).
-- The forms follow the rules of the APIs. A form whose operation takes an Idempotency-Key sends one that the server makes when it renders the form. A form that changes what an API holds sends the version that the page showed in `If-Match`, and nothing goes out without one.
+- The forms follow the rules of the APIs. A form whose operation takes an Idempotency-Key sends one that the server makes when it renders the form. A form whose operation takes `If-Match` sends the version that the page showed, and nothing goes out without one.
 - `lib/zoned-time.ts` converts dates and times of day in a time zone to and from the instants of the APIs with `Intl.DateTimeFormat`. It uses no date library, and not `Temporal`, which not every current browser has.
 - The CSS is plain, with no component library, and there is no sign-in: the template leaves the design system and the authentication to the team that copies it.
 

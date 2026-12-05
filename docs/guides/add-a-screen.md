@@ -66,7 +66,7 @@ Next.js 16 differs from what you may know. Before you write a part, read its gui
 
 - A screen that reads the title or the detail of a problem to decide what to do.
 - A Server Function that uses a value of the form before it narrows it.
-- A form that creates something without the Idempotency-Key of the form, or that changes something without the version that the page showed. The comments at the top of `features/reservation/booking.ts` and `changes.ts` describe both.
+- A form whose operation takes an Idempotency-Key without the key of the form, or a form whose operation takes `If-Match` without the version that the page showed. The comments at the top of `features/reservation/booking.ts` and `changes.ts` describe both.
 - A screen that the README of its context does not name.
 - A new form on a page that exists, without a scenario: `lint-new-pages` sees new pages alone.
 
