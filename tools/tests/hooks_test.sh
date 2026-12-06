@@ -87,6 +87,30 @@ allowed() { # <command> [cwd] [agent type]: the Bash guard lets it through
   expect guard-bash.sh 0 "" "$(bash_event "$@")"
 }
 
+asked() { # <command> [cwd] [agent type]: the Bash guard makes Claude Code ask the person
+  expect guard-bash.sh 0 "\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"${want:-}" "$(bash_event "$@")"
+}
+
+# A stand-in for gh, which the Bash guard asks for the branch of a pull
+# request: 7 is the release pull request, 8 is another, and GitHub does not
+# answer for any other. It answers for the repository acme/shop alone when
+# one is named.
+mkdir -p "$tmp/bin"
+cat > "$tmp/bin/gh" << 'EOF'
+#!/usr/bin/env bash
+[ "$1 $2" = "pr view" ] || exit 1
+case "$*" in
+  *--repo*) [[ "$*" == *"--repo acme/shop"* ]] || exit 1 ;;
+esac
+case "$3" in
+  7 | https://github.com/acme/shop/pull/7) echo release-please--branches--main ;;
+  8) echo feature ;;
+  *) exit 1 ;;
+esac
+EOF
+chmod +x "$tmp/bin/gh"
+PATH="$tmp/bin:$PATH"
+
 # A scratch project: a Makefile whose fmt and check targets record their
 # calls, and the real file lister.
 project="$tmp/project"
@@ -107,6 +131,7 @@ fi
 git -C "$project" add --all
 git -C "$project" -c user.name=test -c user.email=test@example.com -c commit.gpgsign=false \
   commit --quiet --message "init"
+git -C "$project" tag v1.0.0
 check_runs() {
   wc -l < "$project/.cache/check.log" | tr -d ' '
 }
@@ -176,9 +201,50 @@ want="--mirror also push main"
 blocked 'git push --all origin'
 allowed 'git push origin feature'
 allowed 'git push -u origin feature'
-allowed 'git push --follow-tags origin feature'
 allowed 'git push origin main:feature'
 allowed 'git status'
+
+# --- guard-bash.sh: releases, which a person decides -------------------------
+want="This merges the release pull request"
+asked 'gh pr merge 7 --squash'
+asked 'gh pr merge --squash --subject "chore: release" 7'
+asked 'gh pr merge https://github.com/acme/shop/pull/7 --auto'
+asked 'gh pr merge 7 -R acme/shop --squash'
+asked 'gh --repo acme/shop pr merge 7'
+asked 'gh pr merge release-please--branches--main --squash'
+asked 'cd sub && gh pr merge 7 --squash'
+asked 'bash -c "gh pr merge 7"'
+want="GitHub did not say which pull request this merges"
+asked 'gh pr merge 9 --squash'
+asked 'gh pr merge 7 --repo other/place'
+want="This creates a release."
+asked 'gh release create v1.0.0 --generate-notes'
+want="This push sends tags."
+asked 'git push --tags origin feature'
+asked 'git push --follow-tags origin feature'
+want="This push sends the tag v1.0.0."
+asked 'git push origin v1.0.0' "$project"
+asked "git -C $project push origin v1.0.0"
+asked 'git push origin refs/tags/v1.0.0'
+asked 'git push origin tag v1.0.0'
+asked 'git push origin feature refs/tags/v1.0.0'
+# Every question names the decision record.
+want="This creates a release. This makes a release, and a release is a decision of a person (TPL-0028)."
+asked 'gh release create v1.0.0'
+# What blocks still blocks, and a reviewer may not merge at all.
+want="Force pushes"
+blocked 'gh release create v1.0.0 && git push --force origin feature'
+want="is read-only"
+blocked 'gh pr merge 8 --squash' "$root" design-reviewer
+allowed 'gh pr merge 8 --squash'
+allowed 'gh pr merge feature --squash --delete-branch'
+allowed 'gh pr merge' "$project"
+allowed 'gh pr view 7'
+allowed 'gh pr list --head release-please--branches--main'
+allowed 'gh release list'
+allowed 'gh release view v1.0.0'
+allowed 'git push origin v1.0.0'
+allowed 'git tag --list'
 
 # --- guard-bash.sh: skipping the Git hooks ---------------------------------
 want="agents may not skip them"
