@@ -18,7 +18,9 @@
 
    イベントを受け取る文脈では、`notification.asyncapi.yaml` の形で `contracts/events/<context>.asyncapi.yaml` を書く。受け取るイベントごとに `receive` の操作を置き、発行側の文書のチャネルとメッセージを参照する。ワーカーには API の文書がない。購読に要るほかのものは、[イベントを変更する](event-changes.ja.md#イベントを購読する)にある。
 
-   確認：`make check` が、どちらの文書にも `lint-contracts` を実行する。
+   イベントを発行する文脈では、`reservation.asyncapi.yaml` の形で AsyncAPI 文書を書き、各イベントの JSON Schema を `contracts/events/<context>/` に書く。書き方は[イベントを足す](event-changes.ja.md#イベントを足す)にある。
+
+   確認：`make check` が、どちらの文書にも `lint-contracts` を実行し、イベントのスキーマに `lint-events` を実行する。
 
 2. 手本の文脈のコードを `backend/internal/<context>/` にコピーし、古い名前を含むものの名前を変える。
 
@@ -27,6 +29,10 @@
    - `internal/domain/`。中核の文脈だけに置く。
    - `internal/adapter/http/`。API を持つ文脈だけに置く。変えずに使う `oapi-codegen.yaml` と、`handler.go`・`problems.go`・`problems_test.go` である。
    - `internal/adapter/postgres/`。`schema.sql`・`queries/`・`sqlc.yaml` である。`sqlc.yaml` の設定 `database`・`analyzer`・`rules` と、末尾のルール `no-unfiltered-write` は、`lint-sqlc` が頼るので変えない。
+   - イベントを発行する文脈では、Reservation がイベントのために持つ次のもの（TPL-0013）。
+     - `module.go` の `RelayDeps` と `NewRelay`。文脈の送信箱の上に `platform/outbox` の中継を組み立てる。
+     - `internal/adapter/postgres/` の次のもの。各ドメインイベントを統合イベントに詰め替える `events.go` と、そのテスト `events_test.go` である。次に、中継がイベントを取り出す `outbox.go` と `queries/outbox.sql`、インデックス・`GRANT`・コメントを含む `schema.sql` のテーブル `outbox` である。最後に、変更のイベントをその変更と同じトランザクションで書くストアである。
+     - 送信箱の結合テスト `outbox_integration_test.go` と、`store_integration_test.go` のうち各変更のイベントを確かめるテスト。
 
    生成された `*.gen.go` のファイルはコピーせず、`make gen` を実行する。API を持つ文脈では、`gen-backend.sh` が、ディレクトリ `adapter/http/` と文脈の名前から API の文書を見つける。`gen-frontend.sh` は、フロントエンドのための API の TypeScript の型 `frontend/src/lib/api/<context>.gen.ts` を書く。文脈に画面を持たせるには、[画面を足す](add-a-screen.ja.md)に従う。
    ほかの文脈の API を呼ぶには、`internal/adapter/<other>/oapi-codegen.yaml` を足す。中身は Reservation の `adapter/facility/` と同じく、`client: true` と `models: true` である。`make gen` は、そのために `contracts/http/<other>.openapi.yaml` を読む。
@@ -39,9 +45,10 @@
 
    - API なら、`cmd/facility/main.go` をもとにする。コマンドは `DATABASE_URL`・`HTTP_ADDR`・`LOG_LEVEL` を読み、`time/tzdata` を import し、`<context>.NewHandler` を `httpserver.Run` で動かす。
    - ワーカーなら、`cmd/notification/main.go` をもとにする。コマンドはさらにキュー（`EVENTS_QUEUE_URL`）とリージョン（`AWS_REGION`）を読み、`awsconfig.Load` で AWS SDK の設定を読み込む。そして、`platform/awsevents` の受け取る側を、文脈のハンドラーとともに `httpserver.RunWorker` の中で動かす。`httpserver.RunWorker` は、その隣でヘルスチェックに答える。
-   - API の隣のワーカーは、Reservation の `relay` のように、同じコマンドのモードにする。`httpserver.Main` に `httpserver.Mode{Name: "<mode>", Run: ...}` を渡す。
+   - API の隣のワーカーは、Reservation の `relay` のように、同じコマンドのモードにする。`httpserver.Main` に `httpserver.Mode{Name: "<mode>", Run: ...}` を渡す。イベントを発行する文脈は、中継をこのモードとして持つ。`cmd/reservation/main.go` の `runRelay` をもとにする。`runRelay` はさらにバス（`EVENT_BUS_NAME`）とリージョン（`AWS_REGION`）を読み、中継を動かす前にバスがあることを確かめる。
 
    確認：ほかのパッケージが `module.go` のパッケージを import すると、`make check` が失敗する（`arch/module-import`）。
+   この手順から手順6までは、`lint-infra-live` でも失敗する。`backend/cmd/` の各ディレクトリは、空であっても、`contexts` にその名前があり、ユニットを持たなければならない。一方、`contexts` に書けるのはコマンドを持つ文脈だけである。そのため、コマンドは手順6のユニットと同じコミットに入れる。
 
 4. 文脈にスキーマとロールを与える。`db/bootstrap.sql` の Facility の部分をコピーし、`facility` を文脈の名前に置き換える。中身は、ロール `<context>_owner` と `<context>_runtime`、所有者のロールが所有するスキーマとそれに対する実行時のロールの権限、両方のロールの検索パス `<context>, extensions` である。2つのロールのパスワードを `db/local.sql` に足す。そのうえで、[スキーマを変える](change-a-schema.ja.md)のとおりに `schema.sql` を書き、各テーブルについて `<context>_runtime` への `GRANT` を含める。
 
@@ -53,9 +60,13 @@
    PostgreSQL がこの2つのファイルを自分で実行するのは、データディレクトリを作るときだけである。そのため、すでにある手元のデータベースでは `make db-up` がそれらを実行する。
    Git のワークツリーでは、`make db-up` は別のチェックアウトが起動したコンテナを作り直してしまう。代わりに `make db-server` を実行し、作業に専用のデータベースを与える。`PGDATABASE=<name> tools/scripts/db.sh init` が、そのデータベースを作り、2つのファイルを実行し、すべてのスキーマを適用する。
 
-5. ワーカーを手元のシステムで動かす。`compose.yaml` に、`notification` の形でサービスを足す。中身は、`backend` からビルド引数 `CONTEXT` でビルドするイメージ、`x-aws-emulator` の環境変数、CA のためのボリューム `aws-emulator`、自分のキューの URL である。`infra/local/main.tf` では、[イベントを変更する](event-changes.ja.md#イベントを購読する)のとおりに、受け取るイベントを文脈に購読させる。
+5. 文脈のプロセスを手元のシステムで動かす。プロセスごとのサービスを `compose.yaml` に置き、`ARCHITECTURE.md` の[プロセス](../../ARCHITECTURE.ja.md#プロセス)の節のとおりに名前を付ける。文脈のどのサービスも、`<<: *context-service`、`backend` からビルド引数 `CONTEXT` に文脈の名前を渡してビルドするイメージ、実行時のロールの `DATABASE_URL`、`postgres` への依存を持つ。`DATABASE_URL` は `postgres://<context>_runtime:<context>_runtime@postgres:5432/app?sslmode=disable` である。
 
-   確認：`make up` がワーカーを起動し、正常になるまで待つ。
+   - API は、`reservation` の形のサービス `<context>` である。そのポートをループバックアドレスで公開する。書き方は `127.0.0.1:${<CONTEXT>_PORT:-<port>}:8080` で、変数名には文脈の名前を大文字で入れる。ポートは、見本の 18081 と 18082 のように、20000 より小さく、ほかのサービスが公開していないものを選ぶ。`make test-api-fuzz` は 20000 以上のポートで API を起動し、32768 以上のポートはシステムが自分で割り当てるからである。ほかの API を呼ぶなら、サービスはその API ごとに `FACILITY_API_URL: http://facility:8080` のようなベース URL と、そのサービスへの依存を持つ。[サービスを手元で動かす](run-locally.ja.md#システムを起動する)のポートの表には、この API の行を足す。
+   - イベントを発行する文脈の中継は、`reservation-relay` の形のサービス `<context>-relay` である。同じイメージを `command: [relay]` で動かす。`DATABASE_URL` に加えて、`x-aws-emulator` の環境変数（`<<: *aws-emulator`）と `EVENT_BUS_NAME: contexts` を持つ。CA のためにボリューム `aws-emulator` を `/aws-emulator` にマウントし、`aws` にも依存する。ポートは公開しない。
+   - API を持たない文脈のワーカーは、`notification` の形のサービス `<context>` である。`x-aws-emulator` の環境変数、ボリューム `aws-emulator`、`EVENTS_QUEUE_URL` に書く自分のキューの URL、`aws` への依存を持つ。`infra/local/main.tf` では、[イベントを変更する](event-changes.ja.md#イベントを購読する)のとおりに、受け取るイベントを文脈に購読させる。
+
+   確認：`make up` がすべてのサービスを起動し、どれも正常になるまで待つ。API には、`curl -i http://127.0.0.1:<port>/healthz` が `204 No Content` を返す。
 
 6. AWS での文脈のユニットを用意する（TPL-0014、TPL-0015）。どの環境も同じユニットを持つので、次の変更はどれも1回だけ行い、stg と prd の両方に効かせる。
 
@@ -79,6 +90,20 @@
 8. 文脈の README `docs/contexts/<context>/README.md` とその対訳を、Facility・Reservation・Notification の README と同じ形で書く。受け持つもの・業務領域の種類とその理由・API と problem（ないならそのこと）・イベント・決まり・ほかの文脈から必要とするものである。`ARCHITECTURE.md` の区切られた文脈の節が書くとおりに、この文脈をその文書に足す。文脈の表の行、文脈のつながりを描く図での位置、プロセスの節でのそのプロセスである。
 
 9. API を持つ文脈では、`problems.go` の新しい slug ごとに `docs/problems/` のページを書く。そして `make i18n-stamp` を実行する。
+
+   API の操作のどれかが、文書の許すリクエストを、宣言したステータスで拒むなら、その API 専用のブロックを `tools/schemathesis/schemathesis.toml` に置く。そうした答えは JSON Schema からは予測できない。拒むのは、2つのプロパティにまたがる決まりを破るリクエストや、`Idempotency-Key` が以前に別の本文とともに届いたリクエスト（422）である。`If-Match` がないリクエスト（428）と、`If-Match` が古いバージョンを挙げるリクエスト（412）も拒む。ブロックがなければ、`make test-api-fuzz` がそうした拒否をそれぞれ指摘する。ブロックの `title` は、API の文書の `info.title` とまったく同じにする。Schemathesis は、`title` の違うブロックを警告なしに無視する。手本は、このファイルにある Facility と Reservation のブロックである。操作が足すステータスは、[エンドポイントを足す](add-an-endpoint.ja.md)の手順7にある。`Idempotency-Key` を受け取る操作なら、次のようになる。
+
+   ```toml
+   [[project]]
+   title = "<Context> API"
+
+   # The Idempotency-Key came before with another body: <slug>, 422.
+   [[project.operations]]
+   include-operation-id = "<operationId>"
+   checks.positive_data_acceptance.expected-statuses = ["2xx", "3xx", "401", "403", "404", "409", "422", "429", "5xx"]
+   ```
+
+   一覧には、チェックが既定で受け入れるステータスと、決まりのステータスを並べる。
 
 10. 仕上げる。
 
@@ -105,9 +130,12 @@
 | 実行時のロールへの `GRANT` | そのロールで接続する、文脈の結合テスト（`test-integration`） |
 | テーブルや列のコメント、またはスキーマの文書 | `lint-db-docs` |
 | 文脈が発行するイベントの JSON Schema、または AsyncAPI 文書のそのメッセージ | `lint-events` |
+| イベントを発行する文脈の、統合イベントへの詰め替え、送信箱、それらのテスト、または中継 | まだチェックはなく、レビューで見つける（TPL-0013）。`lint-events` が読むのはスキーマと AsyncAPI 文書で、コードは読まない |
 | `infra/live/system.hcl` の `contexts` にある文脈の名前、`infra/live/_units/contexts/` にあるユニットの定義、またはある環境のそのユニット | `lint-infra-live` |
 | あるユニットが読むのにほかのユニットにない出力、またはモジュールが拒む入力 | `validate-live`、`rehearse-infra` |
+| `tools/schemathesis/schemathesis.toml` にある API のブロック | `test-api-fuzz`。ブロックがあれば許される拒否を、それぞれ指摘する。`title` が文書の `info.title` と違うブロックは無視され、それに気づくチェックはない |
+| `compose.yaml` にある文脈のプロセスのサービス、または `run-locally.md` にあるそのポートの行 | まだチェックはなく、レビューで見つける。`make up`・`make smoke`・`make e2e` が起動するのは、`compose.yaml` にあるサービスだけである |
 | 受け取る側の AsyncAPI 文書、または `infra/local/main.tf` かそのユニットの購読 | まだチェックはなく、レビューで見つける（TPL-0013）。購読がないことに `make smoke` が気づくのは、ワーカーの結果を待つときだけである |
 | 文脈の README | まだチェックはなく、レビューで見つける（TPL-0003） |
 
-<!-- i18n-source: add-a-context.md sha256:1cf26307c25f894b596c17cefe7fb416865d7e9f4540186c2af63d39234454a8 -->
+<!-- i18n-source: add-a-context.md sha256:52932668b66e736afc47fd7cb8ec1e46211355611c0067ae9d96c5235f09fab3 -->

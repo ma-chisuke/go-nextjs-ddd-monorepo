@@ -232,9 +232,31 @@ passed() {
 
 # twice <dir>: init again in the copy changes nothing.
 twice() {
+  plant "$1" || return 0
   if initialize "$1" && ! grep -q '^Nothing to change' "$1.init"; then
     finding tools/init/main.go 1 twice "a run of init after init changes the repository again:"
     indent "$1.init"
+  fi
+}
+
+# plant <dir>: what a project writes after init, at paths that the samples
+# had: the units of a context of its own, and the page of a problem under a
+# slug of a sample. The second run of init must leave them, as it leaves
+# everything else.
+planted=(infra/live/_units/contexts/planted.hcl infra/live/stg/contexts/planted/terragrunt.hcl
+  infra/live/prd/contexts/planted/terragrunt.hcl docs/problems/cancellation-too-late.md)
+plant() {
+  local path
+  for path in "${planted[@]}"; do
+    [ ! -e "$1/$path" ] || continue
+    mkdir -p "$(dirname "$1/$path")" && printf '# A file of the project.\n' > "$1/$path"
+  done
+  if [ -n "$(git -C "$1" status --porcelain)" ]; then
+    (cd "$1" && git add --all && git commit --quiet --message "feat: add what a project adds") > "$1.commit" 2>&1 || {
+      finding tools/scripts/init-test.sh 1 commit "cannot commit the files of a project in $1:"
+      indent "$1.commit"
+      return 1
+    }
   fi
 }
 
