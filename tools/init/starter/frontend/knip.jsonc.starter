@@ -17,6 +17,10 @@
     // first scenario, which nothing imports yet. knip does not look for the
     // exports that nothing uses in an entry: remove the line of a file when a
     // feature or a scenario imports it, so that knip watches the file again.
+    // knip then reports each export of the file that nothing uses yet. Delete
+    // one that the project will not use, such as the helper for mail in
+    // e2e/support.ts in a project that sends none, and take `export` from
+    // `client` in clients.ts, which is exported for this list alone.
     "src/lib/api/server/clients.ts",
     "src/lib/api/server/outcome.ts",
     "src/lib/components/field.tsx",

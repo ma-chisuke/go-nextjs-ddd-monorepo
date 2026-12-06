@@ -702,3 +702,98 @@ func TestInitDryRunDoesNotRecordTheVersion(t *testing.T) {
 		t.Errorf("the dry run does not list %s:\n%s", originPath, out)
 	}
 }
+
+// write puts files of the project into the repository and commits them.
+func write(t *testing.T, dir string, files map[string]string) {
+	t.Helper()
+	for name, content := range files {
+		file := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(file), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	commitAll(t, dir)
+}
+
+// Files that a project writes after init, at paths that the samples or the
+// repository of the template had.
+var projectFiles = map[string]string{
+	"infra/live/_units/contexts/ordering.hcl":         "# The unit of Ordering.\n",
+	"infra/live/stg/contexts/ordering/terragrunt.hcl": "# Ordering in stg.\n",
+	"docs/problems/cancellation-too-late.md":          "# The order can no longer be canceled\n",
+	"docs/problems/cancellation-too-late.ja.md":       "# 注文はもう取り消せない\n",
+	"backend/internal/reservation/doc.go":             "package reservation\n",
+	".claude/skills/triage-feedback/SKILL.md":         "# A skill of the project\n",
+	".github/ISSUE_TEMPLATE/template-feedback.yml":    "name: A form of the project\n",
+}
+
+func TestInitRemovesNothingAgain(t *testing.T) {
+	for _, args := range [][]string{nil, {"-keep-samples"}} {
+		t.Run(strings.Join(append([]string{"init"}, args...), " "), func(t *testing.T) {
+			dir := newRepository(t, repositoryFiles())
+			run := append([]string{"-C", dir, "-module", "github.com/acme/shop"}, args...)
+			if _, code, stderr := initialized(t, run...); code != 0 {
+				t.Fatalf("first run: exit %d: %s", code, stderr)
+			}
+			commitAll(t, dir)
+			files := projectFiles
+			if args != nil {
+				// With the samples, the paths of the samples are still theirs.
+				files = map[string]string{
+					".claude/skills/triage-feedback/SKILL.md":      projectFiles[".claude/skills/triage-feedback/SKILL.md"],
+					".github/ISSUE_TEMPLATE/template-feedback.yml": projectFiles[".github/ISSUE_TEMPLATE/template-feedback.yml"],
+				}
+			}
+			write(t, dir, files)
+			out, code, stderr := initialized(t, run...)
+			if code != 0 {
+				t.Fatalf("second run: exit %d: %s", code, stderr)
+			}
+			if !strings.HasPrefix(out, "Nothing to change") {
+				t.Errorf("second run changed files:\n%s", out)
+			}
+			for name, content := range files {
+				if !exists(t, dir, name) {
+					t.Errorf("%s of the project is gone", name)
+				} else if got := read(t, dir, name); got != content {
+					t.Errorf("%s: got %q, want %q", name, got, content)
+				}
+			}
+		})
+	}
+}
+
+// A project that kept the samples removes them later, and keeps the units of
+// its own contexts, which are in the directories of the units of the samples.
+func TestInitRemovesTheSamplesLaterAndKeepsTheUnitsOfTheProject(t *testing.T) {
+	files := sampleFiles()
+	files["infra/live/_units/contexts/reservation.hcl"] = "# The unit of Reservation.\n"
+	files["infra/live/stg/contexts/reservation/terragrunt.hcl"] = "# Reservation in stg.\n"
+	dir := newRepository(t, files)
+	run := []string{"-C", dir, "-module", "github.com/acme/shop"}
+	if _, code, stderr := initialized(t, append(run, "-keep-samples")...); code != 0 {
+		t.Fatalf("first run: exit %d: %s", code, stderr)
+	}
+	commitAll(t, dir)
+	units := map[string]string{
+		"infra/live/_units/contexts/ordering.hcl":         projectFiles["infra/live/_units/contexts/ordering.hcl"],
+		"infra/live/stg/contexts/ordering/terragrunt.hcl": projectFiles["infra/live/stg/contexts/ordering/terragrunt.hcl"],
+	}
+	write(t, dir, units)
+	if _, code, stderr := initialized(t, run...); code != 0 {
+		t.Fatalf("second run: exit %d: %s", code, stderr)
+	}
+	for _, name := range []string{"infra/live/_units/contexts/reservation.hcl", "infra/live/stg/contexts/reservation", "backend/internal/reservation"} {
+		if exists(t, dir, name) {
+			t.Errorf("%s of the samples is still there", name)
+		}
+	}
+	for name := range units {
+		if !exists(t, dir, name) {
+			t.Errorf("%s of the project is gone", name)
+		}
+	}
+}

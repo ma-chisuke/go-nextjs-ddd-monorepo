@@ -41,7 +41,8 @@ The models named here belong to the sample contexts of the template, Facility, R
 
 7. Give each new kind of business error a problem. In `internal/adapter/http/problems.go`, add a `problem.Type` with a new slug, a title, and a status that the operation declares in the API document, and a case for the kind to the switch. Write its page `docs/problems/<slug>.md` in the form of the other pages, and the translation `docs/problems/<slug>.ja.md`, then run `make i18n-stamp`.
 
-   A rule that a JSON Schema cannot express, such as one across two properties, refuses some requests that the document allows. Add the status of its problem to `positive_data_acceptance` of the operation in `tools/schemathesis/schemathesis.toml`, with the rule as the reason; otherwise `test-api-fuzz` reports each such refusal (step 10).
+   A JSON Schema cannot express every rule, so an operation refuses some requests that its document allows: a request that breaks a rule across two properties, one whose `Idempotency-Key` an earlier request with another body used (422), or one whose `If-Match` is missing (428) or names an old version (412). Add the status of each such problem to `positive_data_acceptance` of the operation in `tools/schemathesis/schemathesis.toml`, with the rule as the reason; otherwise `test-api-fuzz` reports each such refusal (step 10).
+   The operation goes in a `[[project.operations]]` block under the `[[project]]` block of its API, whose `title` is exactly the `info.title` of the API document. Schemathesis ignores a `[[project]]` block with another title without a warning, and the finding stays. Step 9 of [Add a context](add-a-context.md) shows the form of the block for a new API.
 
    Check: `make check` fails while the switch lacks the kind (the linter exhaustive, in `lint-go`), and while the page is missing (the test in `problems_test.go`).
 

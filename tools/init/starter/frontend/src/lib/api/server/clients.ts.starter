@@ -37,7 +37,11 @@ function baseUrl(variable: string): string {
   return value;
 }
 
-/** The client of the API whose base URL the environment variable holds. */
+/**
+ * The client of the API whose base URL the environment variable holds. It is
+ * exported only while no context has its client above: take `export` away
+ * together with the line of this file in knip.jsonc.
+ */
 export function client<Paths extends object>(variable: string): Client<Paths> {
   return createClient<Paths>({
     baseUrl: baseUrl(variable),
