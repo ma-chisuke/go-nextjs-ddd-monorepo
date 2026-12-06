@@ -15,8 +15,10 @@ go.sum
 .terraform.lock.hcl
 */.terraform.lock.hcl
 
-# Generated
+# Generated. release-please writes the changelog and its manifest, in a
+# format of its own, in every release pull request.
 CHANGELOG.md
+.github/release-please-manifest.json
 docs/generated
 *.gen.go
 *.gen.ts
