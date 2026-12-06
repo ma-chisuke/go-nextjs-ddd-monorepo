@@ -612,7 +612,7 @@ func TestInitRemovesWhatServesTheRepositoryOfTheTemplate(t *testing.T) {
 func TestInitRecordsTheVersionOfTheTemplate(t *testing.T) {
 	for _, args := range [][]string{nil, {"-keep-samples"}} {
 		t.Run(strings.Join(append([]string{"init"}, args...), " "), func(t *testing.T) {
-			dir := newRepository(t, sampleFiles())
+			dir := newRepository(t, repositoryFiles())
 			hash := func(rev string) string {
 				out, err := git(t.Context(), dir, "rev-parse", rev)
 				if err != nil {
@@ -636,6 +636,7 @@ func TestInitRecordsTheVersionOfTheTemplate(t *testing.T) {
 				"# repository was made from. Feedback on the template names it\n" +
 				"# (docs/guides/template-feedback.md).\n" +
 				"url = \"https://github.com/ma-chisuke/go-nextjs-ddd-monorepo\"\n" +
+				"version = \"1.2.3\"\n" +
 				"commit = \"" + commit + "\"\n" +
 				"tree = \"" + tree + "\"\n" +
 				"date = \"" + strings.TrimSpace(date) + "\"\n"
@@ -660,6 +661,46 @@ func TestInitRecordsTheVersionOfTheTemplate(t *testing.T) {
 			}
 			if got := read(t, dir, originPath); got != want {
 				t.Errorf("%s after two runs:\n got %q\nwant %q", originPath, got, want)
+			}
+		})
+	}
+}
+
+// The record names a release only where the manifest of the template holds
+// one: not before the first release, not without a manifest, not for a
+// version that is none, and not in a project that was initialized before init
+// wrote the record, whose manifest names its own releases.
+func TestInitRecordsNoReleaseWhereTheTemplateHasNone(t *testing.T) {
+	released := "{\n  \".\": \"1.2.3\"\n}\n"
+	cases := []struct {
+		name     string
+		files    func() map[string]string
+		manifest string
+	}{
+		{"before the first release", repositoryFiles, "{}\n"},
+		{"without a manifest", repositoryFiles, ""},
+		{"the version of a project", repositoryFiles, "{\n  \".\": \"0.0.0\"\n}\n"},
+		{"no version", repositoryFiles, "{\n  \".\": \"1.2\\\"\\nurl = \\\"x\"\n}\n"},
+		{"a project that has releases", sampleFiles, released},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			files := c.files()
+			if c.manifest == "" {
+				delete(files, manifestPath)
+			} else {
+				files[manifestPath] = c.manifest
+			}
+			dir := newRepository(t, files)
+			if _, code, stderr := initialized(t, "-C", dir, "-module", "github.com/acme/shop"); code != 0 {
+				t.Fatalf("exit %d: %s", code, stderr)
+			}
+			got := read(t, dir, originPath)
+			if strings.Contains(got, "\nversion = ") || strings.Count(got, "url = ") != 1 {
+				t.Errorf("%s names a release that the template does not have:\n%s", originPath, got)
+			}
+			if !strings.Contains(got, "commit = ") {
+				t.Errorf("%s lacks the commit:\n%s", originPath, got)
 			}
 		})
 	}

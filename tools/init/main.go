@@ -42,7 +42,8 @@
 // of the template alone (repositoryPaths), and records the version of the
 // template in .template-origin.toml, once: the commit that it runs on, the
 // tree of that commit, and its day, which the feedback of the project on the
-// template names (TPL-0027). A run that changes nothing else writes no
+// template names (TPL-0027), and the last release of the template, where it
+// has one (TPL-0028). A run that changes nothing else writes no
 // record: the repository was initialized before, on another commit.
 //
 // Every file is read and every region checked before anything is written:
@@ -240,8 +241,9 @@ const (
 )
 
 // originPath is the file in which init records the version of the template
-// that the repository was made from: the commit that init runs on, the tree
-// of that commit, and the day of that commit. A repository that GitHub
+// that the repository was made from: the last release of the template, where
+// it has one (TPL-0028), the commit that init runs on, the tree of that
+// commit, and the day of that commit. A repository that GitHub
 // created from the template has a first commit of its own, with the tree of
 // a commit of the template, so the tree names the version where the commit
 // cannot; where the files changed before init, the day is all that is left
@@ -249,15 +251,42 @@ const (
 // is on a later commit.
 const originPath = ".template-origin.toml"
 
-// origin is the text of originPath.
-func origin(commit, tree, date string) string {
+// origin is the text of originPath. The line of the release is left out
+// where the template had none.
+func origin(release, commit, tree, date string) string {
+	version := ""
+	if release != "" {
+		version = "version = \"" + release + "\"\n"
+	}
 	return "# Written by `make init`, once: the version of the template that this\n" +
 		"# repository was made from. Feedback on the template names it\n" +
 		"# (docs/guides/template-feedback.md).\n" +
 		"url = \"" + templateURL + "\"\n" +
+		version +
 		"commit = \"" + commit + "\"\n" +
 		"tree = \"" + tree + "\"\n" +
 		"date = \"" + date + "\"\n"
+}
+
+// releasePattern is a version as release-please writes it into its manifest.
+var releasePattern = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$`)
+
+// released is the last release that the manifest of release-please names for
+// the root of the repository: the release of the template at the commit that
+// init runs on. It is empty before the first release, and for the 0.0.0
+// that init writes into the manifest of a project. plan asks only in the
+// repository of the template: the manifest of a project names the releases
+// of the project.
+func released(manifest string) string {
+	versions := map[string]string{}
+	if err := json.Unmarshal([]byte(manifest), &versions); err != nil {
+		return ""
+	}
+	version := versions["."]
+	if version == initialRelease || !releasePattern.MatchString(version) {
+		return ""
+	}
+	return version
 }
 
 var (
@@ -444,6 +473,17 @@ func plan(root *os.Root, o options, tracked []string) (*work, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The files that serve the repository of the template alone tell it
+	// apart from a project, also from one that was initialized before init
+	// wrote the record of the version.
+	template := false
+	for _, file := range repositoryPaths {
+		found, err := present(root, file)
+		if err != nil {
+			return nil, err
+		}
+		template = template || found
+	}
 	var removals []string
 	var paths []change
 	if !initialized {
@@ -509,7 +549,11 @@ func plan(root *os.Root, o options, tracked []string) (*work, error) {
 		e.after = initialChangelog
 		e.details = append(e.details, "reset")
 	}
+	release := ""
 	if e, ok := texts[manifestPath]; ok {
+		if template {
+			release = released(e.before)
+		}
 		reset, err := resetManifest(e.after)
 		if err != nil {
 			return nil, err
@@ -536,7 +580,7 @@ func plan(root *os.Root, o options, tracked []string) (*work, error) {
 	}
 	if _, err := root.Lstat(originPath); errors.Is(err, fs.ErrNotExist) {
 		w.edits[originPath] = &edit{
-			after:   origin(o.commit, o.tree, o.date),
+			after:   origin(release, o.commit, o.tree, o.date),
 			mode:    0o644,
 			details: []string{"written: the version of the template"},
 		}

@@ -79,6 +79,7 @@ A workflow on another branch therefore cannot read the key, even if someone edit
 `.github/workflows/release.yml` runs release-please on every push to `main`.
 release-please keeps a release pull request open, titled `chore(main): release <version>`, which updates `CHANGELOG.md` and the version in `.github/release-please-manifest.json`.
 Merging that pull request tags the release (`v0.1.0`) and publishes its release notes.
+What a release needs, when one happens, and that a person merges that pull request, is decided in TPL-0028.
 
 release-please writes with the token of a GitHub App, because the settings above forbid GitHub Actions to create pull requests, and because CI does not run on a pull request opened with `GITHUB_TOKEN`.
 Until the App exists, the release workflow is skipped. To create it:
