@@ -27,6 +27,7 @@ The models named here belong to the sample contexts of the template, Facility, R
    - `db/bootstrap.sql` and `db/local.sql` have the roles, the schema, and the passwords of the context, with the membership of the caller in the owner role that the block of Facility grants, and `make db-up` applies its schema;
    - the glossary, the README, and their translations exist, and `ARCHITECTURE.md` and its translation name the context and its processes, with the ECS service of each process;
    - the integration tests of the context connect as its runtime role;
+   - for an API whose operations refuse requests that the document allows, such as a reused `Idempotency-Key` (422) or an `If-Match` that is missing (428) or stale (412), `tools/schemathesis/schemathesis.toml` has a `[[project]]` block whose `title` is exactly the `info.title` of the document, as step 9 of the guide shows. Schemathesis ignores a block with another title, and no check notices;
    - for a publisher, `events_test.go` passes each integration event through `eventtest.AssertMatchesContract`, and `make test-integration` runs the integration tests of its outbox and its store;
    - for a worker, its AsyncAPI document exists, its tests turn every example of the schemas that it reads into what it does, and both `infra/local/main.tf` and its unit subscribe it. No check reports a missing subscription;
    - `make check` passes `lint-infra-live`, which fails until the context is in `contexts` and has a unit in every environment.

@@ -91,6 +91,20 @@ The models named here belong to the sample contexts of the template, Facility, R
 
 9. For a context with an API, write a page in `docs/problems/` for each new slug of `problems.go`. Then run `make i18n-stamp`.
 
+   Give the API a block of its own in `tools/schemathesis/schemathesis.toml` when one of its operations refuses, with a status that it declares, a request that its document allows, because a JSON Schema cannot predict that answer: a request that breaks a rule across two properties, one whose `Idempotency-Key` an earlier request with another body used (422), or one whose `If-Match` is missing (428) or names an old version (412). Without the block, `make test-api-fuzz` reports each such refusal. The `title` of the block is exactly the `info.title` of the API document: Schemathesis ignores a block with another title without a warning. The blocks of Facility and Reservation in that file are the models, and [Add an endpoint](add-an-endpoint.md) step 7 says which statuses an operation adds. For an operation that takes an `Idempotency-Key`:
+
+   ```toml
+   [[project]]
+   title = "<Context> API"
+
+   # The Idempotency-Key came before with another body: <slug>, 422.
+   [[project.operations]]
+   include-operation-id = "<operationId>"
+   checks.positive_data_acceptance.expected-statuses = ["2xx", "3xx", "401", "403", "404", "409", "422", "429", "5xx"]
+   ```
+
+   The list holds the statuses that the check accepts by default, and the status of the rule.
+
 10. Finish:
 
    ```sh
@@ -119,6 +133,7 @@ The models named here belong to the sample contexts of the template, Facility, R
 | The mapping to integration events, the outbox, their tests, or the relay of a context that publishes events | No check yet; review (TPL-0013). `lint-events` reads the schemas and the AsyncAPI document, not the code |
 | The context in `contexts` of `infra/live/system.hcl`, the definition of its unit in `infra/live/_units/contexts/`, or its unit in an environment | `lint-infra-live` |
 | An output that a unit reads and another unit does not have, or an input that a module rejects | `validate-live`, `rehearse-infra` |
+| The block of an API in `tools/schemathesis/schemathesis.toml` | `test-api-fuzz`, which reports each refusal that the block would allow. A block whose `title` is not the `info.title` of the document is ignored, and no check notices it |
 | The service of a process of the context in `compose.yaml`, or the row of its port in `run-locally.md` | No check yet; review. `make up`, `make smoke`, and `make e2e` start only the services that `compose.yaml` lists |
 | The AsyncAPI document of a consumer, or its subscription in `infra/local/main.tf` or in its unit | No check yet; review (TPL-0013). `make smoke` notices a missing subscription only if it waits for what the worker does |
 | The README of the context | No check yet; review (TPL-0003) |

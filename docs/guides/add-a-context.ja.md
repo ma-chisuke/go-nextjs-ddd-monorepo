@@ -91,6 +91,20 @@
 
 9. API を持つ文脈では、`problems.go` の新しい slug ごとに `docs/problems/` のページを書く。そして `make i18n-stamp` を実行する。
 
+   API の操作のどれかが、文書の許すリクエストを、宣言したステータスで拒むなら、その API 専用のブロックを `tools/schemathesis/schemathesis.toml` に置く。そうした答えは JSON Schema からは予測できない。拒むのは、2つのプロパティにまたがる決まりを破るリクエストや、`Idempotency-Key` が以前に別の本文とともに届いたリクエスト（422）である。`If-Match` がないリクエスト（428）と、`If-Match` が古いバージョンを挙げるリクエスト（412）も拒む。ブロックがなければ、`make test-api-fuzz` がそうした拒否をそれぞれ指摘する。ブロックの `title` は、API の文書の `info.title` とまったく同じにする。Schemathesis は、`title` の違うブロックを警告なしに無視する。手本は、このファイルにある Facility と Reservation のブロックである。操作が足すステータスは、[エンドポイントを足す](add-an-endpoint.ja.md)の手順7にある。`Idempotency-Key` を受け取る操作なら、次のようになる。
+
+   ```toml
+   [[project]]
+   title = "<Context> API"
+
+   # The Idempotency-Key came before with another body: <slug>, 422.
+   [[project.operations]]
+   include-operation-id = "<operationId>"
+   checks.positive_data_acceptance.expected-statuses = ["2xx", "3xx", "401", "403", "404", "409", "422", "429", "5xx"]
+   ```
+
+   一覧には、チェックが既定で受け入れるステータスと、決まりのステータスを並べる。
+
 10. 仕上げる。
 
    ```sh
@@ -119,8 +133,9 @@
 | イベントを発行する文脈の、統合イベントへの詰め替え、送信箱、それらのテスト、または中継 | まだチェックはなく、レビューで見つける（TPL-0013）。`lint-events` が読むのはスキーマと AsyncAPI 文書で、コードは読まない |
 | `infra/live/system.hcl` の `contexts` にある文脈の名前、`infra/live/_units/contexts/` にあるユニットの定義、またはある環境のそのユニット | `lint-infra-live` |
 | あるユニットが読むのにほかのユニットにない出力、またはモジュールが拒む入力 | `validate-live`、`rehearse-infra` |
+| `tools/schemathesis/schemathesis.toml` にある API のブロック | `test-api-fuzz`。ブロックがあれば許される拒否を、それぞれ指摘する。`title` が文書の `info.title` と違うブロックは無視され、それに気づくチェックはない |
 | `compose.yaml` にある文脈のプロセスのサービス、または `run-locally.md` にあるそのポートの行 | まだチェックはなく、レビューで見つける。`make up`・`make smoke`・`make e2e` が起動するのは、`compose.yaml` にあるサービスだけである |
 | 受け取る側の AsyncAPI 文書、または `infra/local/main.tf` かそのユニットの購読 | まだチェックはなく、レビューで見つける（TPL-0013）。購読がないことに `make smoke` が気づくのは、ワーカーの結果を待つときだけである |
 | 文脈の README | まだチェックはなく、レビューで見つける（TPL-0003） |
 
-<!-- i18n-source: add-a-context.md sha256:5f7ec6872c07f07c730a03c58c3956b399cfe6c23c291c6bbd70d4e8a94e7bc6 -->
+<!-- i18n-source: add-a-context.md sha256:52932668b66e736afc47fd7cb8ec1e46211355611c0067ae9d96c5235f09fab3 -->
