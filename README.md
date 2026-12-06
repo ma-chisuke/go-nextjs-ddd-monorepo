@@ -20,7 +20,7 @@ The sample business is meeting-room booking, with three bounded contexts: Facili
 
 ## The shape of a product
 
-A product made from the template is one repository. Its bounded contexts are separate processes that share no code and no data, and its contracts are the source of the code between them. A context that needs what another holds asks the API of the other over HTTP, or reads its events.
+A product made from the template is one repository. The repository holds what the product runs on too: Terraform in `infra/` creates the database, the event bus, the queues, and what runs each process, and the `schema.sql` of a context is the desired state of its tables. Its bounded contexts are separate processes that share no code and no data, and its contracts are the source of the code between them. A context that needs what another holds asks the API of the other over HTTP, or reads its events.
 
 ```mermaid
 flowchart LR
@@ -30,9 +30,11 @@ flowchart LR
         web["frontend/<br/>Next.js, the one public entry"]
         api["backend/, a context with an API<br/>domain, use cases, adapters"]
         worker["backend/, a context that consumes events<br/>a worker"]
+        subgraph infra["infra/, what Terraform creates"]
+            db[("PostgreSQL<br/>a schema per context")]
+            events["EventBridge and SQS"]
+        end
     end
-    db[("PostgreSQL<br/>a schema per context")]
-    events["EventBridge and SQS"]
     browser --> web
     web -- "HTTP" --> api
     api -- "its own schema" --> db
