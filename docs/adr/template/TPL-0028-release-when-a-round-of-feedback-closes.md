@@ -46,7 +46,7 @@ The rules are as follows.
   - `perf`, `revert`, `build`, `ci`, and `docs` raise the patch as `fix` does, and appear in the notes. `refactor`, `test`, `style`, and `chore` appear in no notes, and changes of these types alone make no release.
 - A release needs two things. The last run of CI on `main` passed, and so did the checks of the release pull request: the ruleset of `main` requires the checks of each pull request, and not of what the pull requests make together. And no report of feedback waits: every open issue with the label `feedback` has a result of the check (TPL-0027), and none has the label `confirmed`.
 - A release has no date. A maintainer makes one when a round of feedback has closed, which means that the reports of a trial or of a project are all checked and the confirmed ones fixed; or when a decision record was added, superseded, or reversed. Between such moments the release pull request stays open and collects changes.
-- A person makes a release, by merging the release pull request. An agent never merges that pull request, and never creates a tag or a release.
+- A release is a decision of a person. A person merges the release pull request, or asks an agent to: an agent merges that pull request, creates a release, or pushes a tag only when a person asked for that release. The hook `.claude/hooks/guard-bash.sh` does not leave this to the agent: before such a command runs, Claude Code asks the person to approve it.
 - Version 1.0.0 needs two more things: the environment stg was applied to AWS and one deployment ran there from `.github/workflows/deploy.yml`, and a project that is no trial of the maintainers sent feedback that went through the checks of TPL-0027. Until then the versions are 0.x, and `README.md` says what is not proven. A maintainer reaches 1.0.0 with a commit whose message ends with the footer `Release-As: 1.0.0`, which release-please follows; the setting that keeps a breaking change at a minor version stays as it is.
 - Fixes go into `main` and the next release. No branch keeps an older release alive (`SECURITY.md`).
 - `make init` records the release in `.template-origin.toml`, as `version`: the last release of the template at the commit that init ran on, read from the manifest of release-please. The line is left out before the first release, and in a repository that init has initialized before, whose manifest names the releases of the project. The commit of that file stays the exact version, because `main` moves on after a release.
@@ -59,7 +59,8 @@ The rules are as follows.
 - Good, because a released version names a state without a known defect: every confirmed report is fixed before it.
 - Good, because 0.x says plainly that the infrastructure has not run on AWS.
 - Bad, because the type of a commit decides the version, and the type is chosen when the pull request is written, mostly by an agent. A `fix` that a project cannot take over without work goes out as a patch unless a reviewer notices.
-- Bad, because what a release needs, and the moment of a release, are rules for a person. No check holds them, and no hook stops an agent that merges the release pull request or creates a tag.
+- Bad, because what a release needs, and the moment of a release, are rules for a person. No check holds them.
+- Bad, because the hook knows `gh pr merge`, `gh release create`, and a push of a tag, in Claude Code. A call of the API of GitHub goes past it, and so does another agent: the hook guards against a mistake, and is no lock.
 - Bad, because CI checks the title of a pull request when its commits change, and not when someone edits the title alone or changes it in the dialog of the merge. release-please leaves out a commit whose subject it cannot read.
 - Bad, because the release workflow needs a GitHub App that a maintainer sets up by hand (`docs/guides/github-settings.md`). Until then the template has no release, and this record describes what will happen.
 - Bad, because a project that started between two releases is on neither: its version line names the earlier one, and only the commit tells what it has.
@@ -69,7 +70,8 @@ The rules are as follows.
 - `lint-pr-title` in CI and the hook `commit-msg` (both tested by `test-commit-msg`) hold the form of the subjects that release-please reads, for a title as it was when the commits of the pull request last changed.
 - The tests of `tools/init` (`test-go`, in `make check`) prove that init writes the release of the manifest into `.template-origin.toml`, and writes no such line where the manifest is missing, has no release, or belongs to a project: one that holds the 0.0.0 that init wrote, or one in a repository without the files that serve the template alone.
 - `make github-settings` reports whether the variable and the secret of the release App exist.
-- No check sees that no report waits at a release, that a person merged the release pull request, or that a breaking change is marked as one. Review of the release pull request confirms the first and the third. The second is a rule of this record alone.
+- `test-hooks` (in `make check`) proves that the guard makes Claude Code ask before the release pull request is merged, a release is created, or a tag is pushed, and that it lets the merge of another pull request through.
+- No check sees that no report waits at a release, or that a breaking change is marked as one. Review of the release pull request confirms both.
 
 ## Pros and Cons of the Options
 

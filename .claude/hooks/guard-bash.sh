@@ -7,6 +7,13 @@
 #   - terraform or terragrunt apply and destroy against prd
 #   - anything but reading, in the read-only reviewer subagents
 #
+# A release is a decision of a person (TPL-0028). The guard does not block
+# what makes one, and makes Claude Code ask the person instead:
+#
+#   - merging the release pull request of release-please
+#   - creating a release with gh
+#   - pushing a tag
+#
 # segments.jq splits the command into simple commands. This guards against
 # mistakes; it is not a sandbox. permissions.deny in .claude/settings.json is
 # the second layer.
@@ -32,11 +39,21 @@ Run a plan and hand it to a person; changes to prd go through review and CI."
 all_envs_message="An apply or destroy over every unit must name a non-prd directory, such as \
 --working-dir infra/live/stg; prd is blocked for agents."
 
+release_message="This makes a release, and a release is a decision of a person (TPL-0028). \
+Approve it only if you asked for this release."
+
 # Regular expressions live in variables: bash 3.2 misparses some inline ones.
 short_options_re='^-[A-Za-z]+$'
 duration_re='^[0-9.]+[smhd]?$'
 prd_re='(^|[^A-Za-z0-9_-])prd([^A-Za-z0-9_-]|$)'
 stg_re='(^|[^A-Za-z0-9_-])stg([^A-Za-z0-9_-]|$)'
+
+# Ask the person before the command runs. A later part of the command may
+# still block, so the question waits until every part is checked.
+question=""
+ask() {
+  [ -n "$question" ] || question="$1 $release_message"
+}
 
 lower() {
   printf '%s' "$1" | tr '[:upper:]' '[:lower:]'
@@ -105,6 +122,7 @@ check_push() {
     case "$arg" in
       --force | --force-with-lease | --force-with-lease=* | --force-if-includes) block "$force_message" ;;
       --all | --branches | --mirror) block "$all_message" ;;
+      --tags | --follow-tags) ask "This push sends tags." ;;
       --repo | --push-option | --receive-pack | --exec | -o) [ $# -eq 0 ] || shift ;;
       --)
         while [ $# -gt 0 ]; do
@@ -136,6 +154,11 @@ check_push() {
     [ "$dst" != HEAD ] || dst=$(current_branch "$dir")
     dst=${dst#refs/heads/}
     [ "$dst" != main ] || block "$main_message"
+    # A tag: named as one, after the word tag, or a name that is a tag here.
+    if [[ $dst == refs/tags/* ]] || [ "${positional[$((i - 1))]}" = tag ] \
+      || git -C "$dir" show-ref --verify --quiet "refs/tags/$dst" 2> /dev/null; then
+      ask "This push sends the tag ${dst#refs/tags/}."
+    fi
   done
 }
 
@@ -175,6 +198,74 @@ check_git() {
       for arg in "$@"; do
         check_git_config_key "$arg"
       done
+      ;;
+  esac
+}
+
+# The branch of a pull request, by its number or its URL. gh asks GitHub, and
+# the hook must answer before Claude Code stops waiting for it, so the
+# question gets five seconds. No answer prints nothing.
+head_branch() {
+  local file pid waited=0
+  file=$(mktemp "${TMPDIR:-/tmp}/guard-bash.XXXXXX")
+  (cd "$cwd" && gh pr view "$@" --json headRefName --jq .headRefName > "$file" 2> /dev/null) &
+  pid=$!
+  while kill -0 "$pid" 2> /dev/null && [ "$waited" -lt 50 ]; do
+    sleep 0.1
+    waited=$((waited + 1))
+  done
+  kill "$pid" 2> /dev/null || true
+  wait "$pid" 2> /dev/null || true
+  cat "$file"
+  rm -f "$file"
+}
+
+# release-please keeps the release pull request on a branch of this name.
+release_branch_re='(^|[:/])release-please--'
+pull_request_re='^([0-9]+|https?://.*)$'
+
+check_gh() {
+  local repo="" selector="" branch
+  local -a words=()
+  shift
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      -R | --repo)
+        repo=${2:-}
+        shift 2 2> /dev/null || shift $#
+        ;;
+      --repo=*)
+        repo=${1#--repo=}
+        shift
+        ;;
+      # Options of `gh pr merge` that take a value.
+      -b | --body | -F | --body-file | -t | --subject | -A | --author-email | --match-head-commit) shift 2 2> /dev/null || shift $# ;;
+      -*) shift ;;
+      *)
+        words+=("$1")
+        shift
+        ;;
+    esac
+  done
+  case "${words[0]:-} ${words[1]:-}" in
+    'release create') ask "This creates a release." ;;
+    'pr merge')
+      selector=${words[2]:-}
+      if [ -z "$selector" ]; then
+        branch=$(current_branch "$cwd")
+      elif ! [[ $selector =~ $pull_request_re ]]; then
+        # Neither a number nor a URL: the name of the branch itself.
+        branch=$selector
+      elif [ -n "$repo" ]; then
+        branch=$(head_branch "$selector" --repo "$repo")
+      else
+        branch=$(head_branch "$selector")
+      fi
+      if [ -z "$branch" ]; then
+        ask "GitHub did not say which pull request this merges, and it may be the release pull request."
+      elif [[ $branch =~ $release_branch_re ]]; then
+        ask "This merges the release pull request, which tags a release and publishes its notes."
+      fi
       ;;
   esac
 }
@@ -285,6 +376,7 @@ check_segment() {
   esac
   case "${1##*/}" in
     git) check_git "$@" ;;
+    gh) check_gh "$@" ;;
     terraform | terragrunt | tofu) check_infrastructure "$@" ;;
     lefthook) [ "${2:-}" != uninstall ] || block "$hooks_message" ;;
   esac
@@ -301,3 +393,8 @@ check_command() {
 }
 
 check_command "$command"
+
+if [ -n "$question" ]; then
+  jq -cn --arg reason "$question" \
+    '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "ask", permissionDecisionReason: $reason}}'
+fi

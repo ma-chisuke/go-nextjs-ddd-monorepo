@@ -36,8 +36,8 @@ bbd7155eee5f672da08a9fa2589f1ea2ae1cf4846a1da636e9917875db821bdb  TPL-0018-githu
 4ee03c77e92e3b7ff59babe06005bd88123fdb31f7642f18483f0238fe163764  TPL-0018-github-actions-with-oidc.md
 43eb0eb050aba6d1771a24ae8cde6faeec2e9f57ed7ab613d400f00a2128ac28  TPL-0019-mit-0-license.ja.md
 7cee9b099324afb799ee4d591811d8056c6d931bff401cdb94e79d8dfd131677  TPL-0019-mit-0-license.md
-8bb649fa793efd5296efa626f10b8201bc661bf72b4055c9a6b07185ee83b024  TPL-0020-agent-harness-prefers-deterministic-checks.ja.md
-9ddaa2bf9aada63c9ecd354979532091ad26ce9fb31b40b2ebd18953d3a821af  TPL-0020-agent-harness-prefers-deterministic-checks.md
+ef09d33d2d7f9e0b4e14102909d552b0574c4dc41490b062b3ef601ba0366b9a  TPL-0020-agent-harness-prefers-deterministic-checks.ja.md
+bcc154214126254c16e4b7e234f57e0aa163511795d15f39cfdb0885a4fe3d3c  TPL-0020-agent-harness-prefers-deterministic-checks.md
 0e27dc6b1c2008db54f6a2623b10a47c3f84f4c6d9bb43686e00e209cd32ee3a  TPL-0021-english-source-japanese-translation.ja.md
 36c6d31c25f8ec46c7cb64a25f201678d68c65980386f28d08e37b833e651cfa  TPL-0021-english-source-japanese-translation.md
 d366946983cbfc41529a5632f0d349a6f61fe3d59c6986cc1bed13319c765fe5  TPL-0022-pin-tool-versions-with-mise.ja.md
@@ -52,5 +52,5 @@ d0d5ddb8966ee038081c8463ac9a14387dedeaf9c6dedc436a59c190d7b23fea  TPL-0025-depen
 14c4474c8805a21d4220aea185c7f3b49c792b7ab6f4f5632ff38ca8602f49cc  TPL-0026-init-removes-the-samples.md
 91826b9eee2253a5f03e3e4c81d39e75e32c47dfbb4605f0c1639ed4369a74f6  TPL-0027-feedback-from-projects.ja.md
 eeaa52a03a0770b947658899acefa73d9af380c45f56bdff172e06669a3c55e9  TPL-0027-feedback-from-projects.md
-267f4dca01c5c9532d7a3bbede8686e6821fc40f8aeddd9a8f279656ddd11236  TPL-0028-release-when-a-round-of-feedback-closes.ja.md
-33ec75b956bef98ce94be13e371c798f0c7516e4a54ac073fc1a783b59a36066  TPL-0028-release-when-a-round-of-feedback-closes.md
+d5946e6a64c2d81b5ba8fbe9958f82af5e89fc38fe89c173389e8f6423159b3f  TPL-0028-release-when-a-round-of-feedback-closes.ja.md
+ac0839fffbd7a4c61dab34d89b74227b1d0c88cb126242ab5d18f38f0c843b24  TPL-0028-release-when-a-round-of-feedback-closes.md
