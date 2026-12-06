@@ -6,18 +6,45 @@ A template for a product with a Go API and a Next.js front end in one repository
 
 ## Status
 
-The template was built in milestones. The quality foundation came first, so that every line of app code was checked from its first commit. Every milestone is done; the table says what M4 and M5 leave open.
+The template has no release yet. Its versions will be 0.x until the infrastructure has run in AWS and a project outside the maintainers has sent feedback ([TPL-0028](docs/adr/template/TPL-0028-release-when-a-round-of-feedback-closes.md)).
 
-| Milestone | Content | State |
-|---|---|---|
-| M0 | Quality foundation: pinned tools, `make check`, formatters and linters, security scans, CI, Git hooks, agent hooks, decision records | Done |
-| M1 | One core and one supporting bounded context, from OpenAPI through the use case and the domain to PostgreSQL | Done |
-| M2 | Events: outbox, EventBridge, SQS, and the local AWS emulator, with the Notification context | Done |
-| M3 | Next.js front end and end-to-end tests | Done |
-| M4 | Terraform and Terragrunt for stg and prd, and deployment | Done, and not yet applied to AWS: the modules are tested against a mock of the AWS provider, every unit is validated, and stg is rehearsed on AWS Emulator |
-| M5 | Evaluation of the agent harness, property-based API tests, mutation tests | Done, with one thing open: the evaluation has twenty runs, one or two for each arm of six tasks, a first look rather than a measurement |
+| Part | How far it is proven |
+|---|---|
+| The sample contexts, the frontend, and the checks | On every commit. CI runs `make check-all`: the integration tests, the end-to-end test in a browser, requests generated from the API documents, and the self-test, which makes every check fail on a bad input. |
+| `make init` | On every commit. CI initializes two copies of the repository, one without the samples and one with them, and runs the checks in both. |
+| Building a project by the guides | In one trial. A coding agent added a first bounded context to an initialized copy, and its thirteen reports were checked: nine led to a fix ([TPL-0027](docs/adr/template/TPL-0027-feedback-from-projects.md)). No project outside the maintainers has reported yet. |
+| The infrastructure in AWS | Not applied to AWS yet. The modules are tested against a mock of the AWS provider, every unit is validated, and stg is rehearsed on AWS Emulator. |
+| The agent harness | A first look, not a measurement. The evaluation has twenty runs, one or two for each arm of six tasks. |
 
 The sample business is meeting-room booking, with three bounded contexts: Facility, Reservation, and Notification.
+
+## The shape of a product
+
+A product made from the template is one repository. Its bounded contexts are separate processes that share no code and no data, and its contracts are the source of the code between them. A context that needs what another holds asks the API of the other over HTTP, or reads its events.
+
+```mermaid
+flowchart LR
+    browser["Browser"]
+    subgraph repository["One repository"]
+        contracts["contracts/<br/>OpenAPI, AsyncAPI, JSON Schema"]
+        web["frontend/<br/>Next.js, the one public entry"]
+        api["backend/, a context with an API<br/>domain, use cases, adapters"]
+        worker["backend/, a context that consumes events<br/>a worker"]
+    end
+    db[("PostgreSQL<br/>a schema per context")]
+    events["EventBridge and SQS"]
+    browser --> web
+    web -- "HTTP" --> api
+    api -- "its own schema" --> db
+    api -- "events, through<br/>an outbox and a relay" --> events
+    events --> worker
+    worker -- "its own schema" --> db
+    contracts -. "server code and clients" .-> api
+    contracts -. "types" .-> web
+    contracts -. "the form of each event" .-> worker
+```
+
+[ARCHITECTURE.md](ARCHITECTURE.md) draws the same for the three sample contexts, and follows a request and an event through the layers, the database, and the environments in AWS.
 
 ## What the template decides for you
 
