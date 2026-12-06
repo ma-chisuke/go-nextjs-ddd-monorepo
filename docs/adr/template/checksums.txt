@@ -50,5 +50,5 @@ b76550fdfa4eb8e6ac1cd1c336b32f3b8be9e90043a5676b97d7ed7a80d4cdcc  TPL-0023-one-t
 d0d5ddb8966ee038081c8463ac9a14387dedeaf9c6dedc436a59c190d7b23fea  TPL-0025-dependency-updates-with-renovate.md
 8c35ba02bbe43c9da100b073f1a03042e874868592d956c81732a727106b1d51  TPL-0026-init-removes-the-samples.ja.md
 14c4474c8805a21d4220aea185c7f3b49c792b7ab6f4f5632ff38ca8602f49cc  TPL-0026-init-removes-the-samples.md
-c47ad37d376273e10c21419f8454819e85f718c12aa8c06558be612acc2f0f7d  TPL-0027-feedback-from-projects.ja.md
-c60cc23738d853c0c0338d81b20a92468d55e2017b53f81d770bab56825bd3b3  TPL-0027-feedback-from-projects.md
+83468318fb52793a6b46edbdaa4d1053e538cb4733311dc9523374093e8c377b  TPL-0027-feedback-from-projects.ja.md
+5194ca2212268cca670240e70467ce7cab673391d7bd748f69fb61a7680377d0  TPL-0027-feedback-from-projects.md
