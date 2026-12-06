@@ -79,6 +79,12 @@ starters=tools/init/starter
 # and keeps them with -keep-samples.
 samples=(backend/internal/facility backend/internal/notification backend/internal/reservation
   frontend/src/features/facility frontend/src/features/reservation "$starters")
+# Paths that serve the repository of the template alone (TPL-0027): init
+# removes them, with the samples and without them.
+repository=(.claude/skills/triage-feedback .github/ISSUE_TEMPLATE/template-feedback.yml)
+# What a project needs to send its feedback on the template: init keeps the
+# guide and the skill, and writes the version of the template.
+feedback=(.claude/skills/template-feedback/SKILL.md docs/guides/template-feedback.md .template-origin.toml)
 
 # The ports of the local system of the copy for `make check-all`, next to the
 # defaults of compose.yaml, which a local system of this checkout may hold.
@@ -240,6 +246,22 @@ samples_gone() {
   done
 }
 
+# feedback_kept <dir>: init removed what serves the repository of the
+# template alone, kept what a project sends its feedback with, and recorded
+# the commit of the copy that it ran on.
+feedback_kept() {
+  local path commit
+  for path in "${repository[@]}"; do
+    [ ! -e "$1/$path" ] || finding "$path" 1 feedback "init left $path, which serves the repository of the template alone"
+  done
+  for path in "${feedback[@]}"; do
+    [ -e "$1/$path" ] || finding "$path" 1 feedback "init left no $path, which a project needs to send its feedback"
+  done
+  commit=$(git -C "$1" rev-parse --verify --quiet 'HEAD~1^{commit}') || commit=none
+  grep -qx "commit = \"$commit\"" "$1/.template-origin.toml" 2> /dev/null \
+    || finding .template-origin.toml 1 feedback "the file does not name the commit that init ran on, $commit"
+}
+
 # samples_named <dir>: the READMEs and ARCHITECTURE of a copy without the
 # samples name none of them, in English or in Japanese, outside the places
 # that say where to read them: the section of the README on the template, and
@@ -278,6 +300,8 @@ check_of_init() {
   fi
   samples_gone "$removed"
   samples_named "$removed"
+  feedback_kept "$removed"
+  feedback_kept "$kept"
   for path in "${samples[@]}"; do
     [ -e "$kept/$path" ] || finding "$path" 1 keep-samples "init -keep-samples removed $path"
   done
@@ -296,6 +320,7 @@ all_of_init() {
   fi
   samples_gone "$removed"
   samples_named "$removed"
+  feedback_kept "$removed"
   project=$(project_of "$removed")
   if [ "$project" != "$name" ]; then
     finding compose.yaml 1 project "the copy would run the Compose project \"$project\"; init must give it the name $name"

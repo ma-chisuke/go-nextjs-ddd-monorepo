@@ -38,3 +38,4 @@ None yet.
 | [TPL-0024](template/TPL-0024-supply-chain-defenses.md) | Defend the supply chain in layers | accepted | 2026-11-19 |
 | [TPL-0025](template/TPL-0025-dependency-updates-with-renovate.md) | Update dependencies and tools with Renovate | accepted | 2026-11-19 |
 | [TPL-0026](template/TPL-0026-init-removes-the-samples.md) | Let `make init` remove the sample contexts, and test what it leaves | accepted | 2026-11-30 |
+| [TPL-0027](template/TPL-0027-feedback-from-projects.md) | Take feedback from projects as issues, and let the template check each one itself | accepted | 2026-12-06 |

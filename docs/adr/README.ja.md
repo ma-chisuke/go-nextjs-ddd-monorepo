@@ -38,5 +38,6 @@
 | [TPL-0024](template/TPL-0024-supply-chain-defenses.ja.md) | サプライチェーンを層を重ねて守る | accepted | 2026-11-19 |
 | [TPL-0025](template/TPL-0025-dependency-updates-with-renovate.ja.md) | 依存と道具の更新を Renovate に任せる | accepted | 2026-11-19 |
 | [TPL-0026](template/TPL-0026-init-removes-the-samples.ja.md) | `make init` で見本の文脈を取り除き、残ったものをテストする | accepted | 2026-11-30 |
+| [TPL-0027](template/TPL-0027-feedback-from-projects.ja.md) | プロジェクトからのフィードバックを issue で受け取り、テンプレート自身が1件ずつ確かめる | accepted | 2026-12-06 |
 
-<!-- i18n-source: README.md sha256:d8bc65d5469a26e6762314130a69f89f01cf57295eb5cdf2e7109333f91d8535 -->
+<!-- i18n-source: README.md sha256:f12f54645affefccdffdbcd7db932839d8ea2e5b568022006d5535566fe228cb -->
