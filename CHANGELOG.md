@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.1.1](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/compare/v0.1.0...v0.1.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* **checks:** try again when a schema of a publisher does not come ([#148](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/148)) ([fa6b519](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/fa6b519d86142fdb6b14fe70e3922c5c4c63adbe))
+* **db:** set a lock timeout when pgschema applies a schema ([#161](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/161)) ([739a0e0](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/739a0e0582efc751dd19c8f48475714ff3b3b86e))
+* **infra:** give a task time to stop before ECS kills it ([#163](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/163)) ([dd59c10](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/dd59c10cbc1fa8f96c7f9a6321dc0db969d6ea1e))
+* **reservation:** answer a repeated booking that races its first try ([#162](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/162)) ([f49da5f](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/f49da5f277535eb6dc9c5a18b2975347365ac78c))
+
+
+### Documentation
+
+* draw the database and the events inside the repository ([#147](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/147)) ([583ee28](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/583ee28443e6f8478e2b77eda82c008c11d1f650))
+* stop saying in the README that the template has no release ([#145](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/145)) ([feffc53](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/feffc5341152ca5194c875270bc146ddb947cb87))
+
 ## 0.1.0 (2026-12-06)
 
 
