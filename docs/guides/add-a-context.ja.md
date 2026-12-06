@@ -60,9 +60,13 @@
    PostgreSQL がこの2つのファイルを自分で実行するのは、データディレクトリを作るときだけである。そのため、すでにある手元のデータベースでは `make db-up` がそれらを実行する。
    Git のワークツリーでは、`make db-up` は別のチェックアウトが起動したコンテナを作り直してしまう。代わりに `make db-server` を実行し、作業に専用のデータベースを与える。`PGDATABASE=<name> tools/scripts/db.sh init` が、そのデータベースを作り、2つのファイルを実行し、すべてのスキーマを適用する。
 
-5. ワーカーを手元のシステムで動かす。`compose.yaml` に、`notification` の形でサービスを足す。中身は、`backend` からビルド引数 `CONTEXT` でビルドするイメージ、`x-aws-emulator` の環境変数、CA のためのボリューム `aws-emulator`、自分のキューの URL である。`infra/local/main.tf` では、[イベントを変更する](event-changes.ja.md#イベントを購読する)のとおりに、受け取るイベントを文脈に購読させる。
+5. 文脈のプロセスを手元のシステムで動かす。プロセスごとのサービスを `compose.yaml` に置き、`ARCHITECTURE.md` の[プロセス](../../ARCHITECTURE.ja.md#プロセス)の節のとおりに名前を付ける。文脈のどのサービスも、`<<: *context-service`、`backend` からビルド引数 `CONTEXT` に文脈の名前を渡してビルドするイメージ、実行時のロールの `DATABASE_URL`、`postgres` への依存を持つ。`DATABASE_URL` は `postgres://<context>_runtime:<context>_runtime@postgres:5432/app?sslmode=disable` である。
 
-   確認：`make up` がワーカーを起動し、正常になるまで待つ。
+   - API は、`reservation` の形のサービス `<context>` である。そのポートをループバックアドレスで公開する。書き方は `127.0.0.1:${<CONTEXT>_PORT:-<port>}:8080` で、変数名には文脈の名前を大文字で入れる。ポートは、見本の 18081 と 18082 のように、20000 より小さく、ほかのサービスが公開していないものを選ぶ。`make test-api-fuzz` は 20000 以上のポートで API を起動し、32768 以上のポートはシステムが自分で割り当てるからである。ほかの API を呼ぶなら、サービスはその API ごとに `FACILITY_API_URL: http://facility:8080` のようなベース URL と、そのサービスへの依存を持つ。[サービスを手元で動かす](run-locally.ja.md#システムを起動する)のポートの表には、この API の行を足す。
+   - イベントを発行する文脈の中継は、`reservation-relay` の形のサービス `<context>-relay` である。同じイメージを `command: [relay]` で動かす。`DATABASE_URL` に加えて、`x-aws-emulator` の環境変数（`<<: *aws-emulator`）と `EVENT_BUS_NAME: contexts` を持つ。CA のためにボリューム `aws-emulator` を `/aws-emulator` にマウントし、`aws` にも依存する。ポートは公開しない。
+   - API を持たない文脈のワーカーは、`notification` の形のサービス `<context>` である。`x-aws-emulator` の環境変数、ボリューム `aws-emulator`、`EVENTS_QUEUE_URL` に書く自分のキューの URL、`aws` への依存を持つ。`infra/local/main.tf` では、[イベントを変更する](event-changes.ja.md#イベントを購読する)のとおりに、受け取るイベントを文脈に購読させる。
+
+   確認：`make up` がすべてのサービスを起動し、どれも正常になるまで待つ。API には、`curl -i http://127.0.0.1:<port>/healthz` が `204 No Content` を返す。
 
 6. AWS での文脈のユニットを用意する（TPL-0014、TPL-0015）。どの環境も同じユニットを持つので、次の変更はどれも1回だけ行い、stg と prd の両方に効かせる。
 
@@ -115,7 +119,8 @@
 | イベントを発行する文脈の、統合イベントへの詰め替え、送信箱、それらのテスト、または中継 | まだチェックはなく、レビューで見つける（TPL-0013）。`lint-events` が読むのはスキーマと AsyncAPI 文書で、コードは読まない |
 | `infra/live/system.hcl` の `contexts` にある文脈の名前、`infra/live/_units/contexts/` にあるユニットの定義、またはある環境のそのユニット | `lint-infra-live` |
 | あるユニットが読むのにほかのユニットにない出力、またはモジュールが拒む入力 | `validate-live`、`rehearse-infra` |
+| `compose.yaml` にある文脈のプロセスのサービス、または `run-locally.md` にあるそのポートの行 | まだチェックはなく、レビューで見つける。`make up`・`make smoke`・`make e2e` が起動するのは、`compose.yaml` にあるサービスだけである |
 | 受け取る側の AsyncAPI 文書、または `infra/local/main.tf` かそのユニットの購読 | まだチェックはなく、レビューで見つける（TPL-0013）。購読がないことに `make smoke` が気づくのは、ワーカーの結果を待つときだけである |
 | 文脈の README | まだチェックはなく、レビューで見つける（TPL-0003） |
 
-<!-- i18n-source: add-a-context.md sha256:851143cf418714d8bee72ae12b40bb17e2450447b2280cffd39acc487f1c837e -->
+<!-- i18n-source: add-a-context.md sha256:5f7ec6872c07f07c730a03c58c3956b399cfe6c23c291c6bbd70d4e8a94e7bc6 -->

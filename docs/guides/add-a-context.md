@@ -60,9 +60,13 @@ The models named here belong to the sample contexts of the template, Facility, R
    PostgreSQL runs the two files by itself only when it creates its data directory, so on a local database that exists already, `make db-up` runs them.
    In a Git worktree, `make db-up` recreates the container that another checkout started. Run `make db-server` instead, and give the work a database of its own: `PGDATABASE=<name> tools/scripts/db.sh init` creates that database, runs the two files, and applies every schema to it.
 
-5. Run a worker in the local system. In `compose.yaml`, add a service in the form of `notification`: the image built from `backend` with the build argument `CONTEXT`, the environment of `x-aws-emulator`, the volume `aws-emulator` for the CA, and the URL of its queue. In `infra/local/main.tf`, subscribe the context to the events that it consumes, as [Change an event](event-changes.md#subscribe-to-events) describes.
+5. Run the processes of the context in the local system: give each a service in `compose.yaml`, named as the section [Processes](../../ARCHITECTURE.md#processes) of `ARCHITECTURE.md` says. Every service of a context takes `<<: *context-service`, the image built from `backend` with the build argument `CONTEXT` set to the name of the context, the `DATABASE_URL` of its runtime role, `postgres://<context>_runtime:<context>_runtime@postgres:5432/app?sslmode=disable`, and a dependency on `postgres`.
 
-   Check: `make up` starts the worker and waits until it is healthy.
+   - The API, the service `<context>`, in the form of `reservation`, publishes its port on the loopback address: `127.0.0.1:${<CONTEXT>_PORT:-<port>}:8080`, whose variable carries the name of the context in upper case. Choose a port below 20000 that no other service publishes, as the samples did with 18081 and 18082: `make test-api-fuzz` starts APIs on ports from 20000 up, and the system hands out ports from 32768 up. For each API that it calls, the service gets its base URL, such as `FACILITY_API_URL: http://facility:8080`, and a dependency on its service. Add a row for the API to the table of ports in [Run the services locally](run-locally.md#start-the-system).
+   - The relay of a context that publishes events, the service `<context>-relay`, in the form of `reservation-relay`, runs the same image with `command: [relay]`. It takes the environment of `x-aws-emulator` (`<<: *aws-emulator`) and `EVENT_BUS_NAME: contexts` next to `DATABASE_URL`, mounts the volume `aws-emulator` at `/aws-emulator` for the CA, depends on `aws` too, and publishes no port.
+   - The worker of a context without an API, the service `<context>`, in the form of `notification`, takes the environment of `x-aws-emulator`, the volume `aws-emulator`, the URL of its queue in `EVENTS_QUEUE_URL`, and a dependency on `aws`. In `infra/local/main.tf`, subscribe the context to the events that it consumes, as [Change an event](event-changes.md#subscribe-to-events) describes.
+
+   Check: `make up` starts every service and waits until each is healthy, and `curl -i http://127.0.0.1:<port>/healthz` answers `204 No Content` for the API.
 
 6. Give the context its units in AWS (TPL-0014, TPL-0015). Every environment has the same units, so each change below is made once, for stg and prd together.
 
@@ -115,5 +119,6 @@ The models named here belong to the sample contexts of the template, Facility, R
 | The mapping to integration events, the outbox, their tests, or the relay of a context that publishes events | No check yet; review (TPL-0013). `lint-events` reads the schemas and the AsyncAPI document, not the code |
 | The context in `contexts` of `infra/live/system.hcl`, the definition of its unit in `infra/live/_units/contexts/`, or its unit in an environment | `lint-infra-live` |
 | An output that a unit reads and another unit does not have, or an input that a module rejects | `validate-live`, `rehearse-infra` |
+| The service of a process of the context in `compose.yaml`, or the row of its port in `run-locally.md` | No check yet; review. `make up`, `make smoke`, and `make e2e` start only the services that `compose.yaml` lists |
 | The AsyncAPI document of a consumer, or its subscription in `infra/local/main.tf` or in its unit | No check yet; review (TPL-0013). `make smoke` notices a missing subscription only if it waits for what the worker does |
 | The README of the context | No check yet; review (TPL-0003) |
