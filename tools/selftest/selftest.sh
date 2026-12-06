@@ -1713,6 +1713,17 @@ case_scope__check_files() {
   fails 'a.sh' CHECK_FILES=a.sh
   omits 'b.sh'
   passes CHECK_FILES=LICENSE
+  # A path is found by any way of writing it, and a directory names its files.
+  fails 'a.sh' CHECK_FILES=./a.sh
+  fails 'a.sh' CHECK_FILES="$COPY/a.sh"
+  put scripts/c.sh << 'EOF'
+#!/usr/bin/env bash
+echo $1
+EOF
+  fails 'scripts/c.sh' CHECK_FILES=scripts
+  omits 'a.sh'
+  # A path that names nothing fails, and does not pass without a file.
+  fails 'check/no-file' CHECK_FILES=missing.sh
 }
 
 case_scope__staged() {
