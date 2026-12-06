@@ -99,6 +99,11 @@ run "the_server_gets_its_settings_and_can_be_rolled_back" {
   }
 
   assert {
+    condition     = jsondecode(aws_ecs_task_definition.this.container_definitions)[0].stopTimeout == 60
+    error_message = "ECS lets the server finish its requests for 60 seconds after SIGTERM before it kills it."
+  }
+
+  assert {
     condition     = aws_ecs_service.this.deployment_circuit_breaker[0].rollback == true
     error_message = "A deployment that fails is rolled back."
   }

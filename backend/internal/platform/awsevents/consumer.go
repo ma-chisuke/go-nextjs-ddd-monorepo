@@ -19,7 +19,9 @@ type ConsumerConfig struct {
 	WaitSeconds int32
 	// HandleTimeout bounds the handling of one event. Keep it below the
 	// visibility timeout of the queue, or the event comes again while it is
-	// still being handled. Default: 25 seconds.
+	// still being handled, and below the time that ECS lets a task stop
+	// (stop_timeout in infra/modules/context-service, 60 seconds), or a task
+	// that stops is killed in the middle of an event. Default: 25 seconds.
 	HandleTimeout time.Duration
 	// RetryDelay is the pause after a request to SQS failed. Default: one
 	// second.
