@@ -13,7 +13,8 @@
 #   4. Apply the schema.sql of each context with pgschema, as its owner role,
 #      as `tools/scripts/db.sh apply` does locally (TPL-0010). pgschema
 #      validates the desired state in a scratch schema of the same database,
-#      as the master user.
+#      as the master user. A statement of the change waits for its lock no
+#      longer than the lock timeout (lock_timeout below).
 #
 # The environment says where the database is and who signs in, as libpq reads
 # it:
@@ -25,6 +26,8 @@
 #   PGCONNECT_TIMEOUT (30), DB_CONNECT_TRIES (5)
 #                                     how long one connection waits, and how
 #                                     many times the first one is tried
+#   DB_LOCK_TIMEOUT (3s)              how long a statement of pgschema waits
+#                                     for a lock
 #
 # No password is printed or put on a command line, where the list of
 # processes would show it: psql reads the passwords from the environment
@@ -41,6 +44,16 @@ export PGCONNECT_TIMEOUT="${PGCONNECT_TIMEOUT:-30}"
 port="${PGPORT:-5432}"
 sslmode="${PGSSLMODE:-prefer}"
 connect_tries="${DB_CONNECT_TRIES:-5}"
+# While a statement such as ALTER TABLE waits for its lock on a table, every
+# later query on that table waits behind it, reads included, so the services
+# that still run stall for as long as the wait lasts. Three seconds keeps that
+# under the five seconds after which the frontend gives up on a call to an
+# API. pgschema sets lock_timeout on its session, and runs a group of
+# statements that timed out twice more, after one and then two seconds: a
+# table that stays busy fails the apply, and the deployment with it, after
+# about 12 seconds, instead of holding up every write.
+# tools/scripts/db.sh applies locally with the same value.
+lock_timeout="${DB_LOCK_TIMEOUT:-3s}"
 
 fail() {
   echo "prepare: $*" >&2
@@ -145,7 +158,7 @@ apply_schemas() {
       --user "${context}_owner" --schema "$context" --file "$file" \
       --plan-host "$PGHOST" --plan-port "$port" --plan-db "$PGDATABASE" --plan-sslmode "$sslmode" \
       --plan-user "$PGUSER" \
-      --no-color --auto-approve
+      --lock-timeout "$lock_timeout" --no-color --auto-approve
     echo "prepare: the schema $context is up to date"
   done
 }
