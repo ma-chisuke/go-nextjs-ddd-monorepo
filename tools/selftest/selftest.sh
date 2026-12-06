@@ -143,6 +143,13 @@ case_fmt_check_prettier() {
   passes
 }
 
+case_fmt_check_prettier__release() {
+  # release-please writes its manifest on one line, as Prettier would not.
+  # The file is generated, so the release pull request must pass.
+  put .github/release-please-manifest.json '{".":"0.1.0"}'
+  passes
+}
+
 case_fmt_check_toml() {
   put selftest.toml 'a=1'
   fails 'selftest.toml'
