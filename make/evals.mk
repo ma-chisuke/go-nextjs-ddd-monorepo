@@ -24,7 +24,7 @@ test-evals: | db-server
 # The targets below start a coding agent, which costs time and money, so no
 # check runs them.
 
-eval: ## Let the agent do a task and grade the result (EVAL_TASK=read-the-logs EVAL_ARM=harness, or EVAL_ARM=bare)
+eval: ## Let the agent do a task and grade the result (EVAL_TASK=<task> EVAL_ARM=harness, or EVAL_ARM=bare)
 	@$(EVALS) run "$(EVAL_TASK)" "$(EVAL_ARM)"
 
 eval-report: ## A table of the evaluation runs recorded in evals/results/

@@ -365,3 +365,23 @@ run "the_task_gets_the_secrets_of_every_role" {
     error_message = "The output db_task has what aws ecs run-task needs."
   }
 }
+
+# A repository without a context yet: the task runs db/bootstrap.sql alone
+# (db/prepare.sh), and needs only the master user.
+run "no_context_yet" {
+  command = apply
+
+  variables {
+    contexts = []
+  }
+
+  assert {
+    condition     = length(aws_secretsmanager_secret.role) == 0 && length(output.runtime_secret_arns) == 0
+    error_message = "Without a context, no role gets a secret."
+  }
+
+  assert {
+    condition     = toset([for secret in local.container.secrets : secret.name]) == toset(["PGUSER", "PGPASSWORD"])
+    error_message = "Without a context, the task needs the master user alone."
+  }
+}

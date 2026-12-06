@@ -1,4 +1,4 @@
-/* The styles of the sample: plain CSS, no framework, so that a team that
+/* The styles of the frontend: plain CSS, no framework, so that a team that
    copies the template brings its own design system. Colors follow the color
    scheme of the system. */
 
@@ -235,9 +235,10 @@ button:disabled {
   margin: 0;
   color: var(--muted);
 }
+/* init:remove:begin */
 
-/* The reservations of a day. A cancelled one says so in words, and its
-   times are struck through. */
+/* The screens of the samples. The reservations of a day: a cancelled one says
+   so in words, and its times are struck through. */
 .day-nav {
   display: flex;
   flex-wrap: wrap;
@@ -297,3 +298,4 @@ button:disabled {
 .details {
   margin-bottom: var(--space);
 }
+/* init:remove:end */

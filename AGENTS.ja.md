@@ -33,7 +33,7 @@
 | `docs/adr/` | 決定の記録。`template/` はテンプレートのもの。 |
 | `docs/contexts/` | 区切られた文脈ごとの README と用語集。 |
 | `docs/problems/` | API が返す problem の種類ごとのページ。 |
-| `docs/guides/` | エンドポイントを足す、スキーマを変える、といった繰り返す作業のやり方。`.claude/skills/` のスキルはこれに従う。 |
+| `docs/guides/` | エンドポイントを足す、スキーマを変える、といった繰り返す作業のやり方。`.claude/skills/` のスキルはこれに従う。手本はテンプレートの見本の文脈である。`make init` が見本を取り除いたなら、見本を読める場所を `README.md` が示す。 |
 | `evals/` | ハーネスの評価。作業、採点、実行の記録を置く（`evals/README.ja.md`）。 |
 | `.claude/` | Claude Code のフック・スキル・サブエージェント。 |
 
@@ -53,4 +53,4 @@
 - **環境。** `infra/live/stg/` と `infra/live/prd/` の違いは `env.hcl` だけである。ユニットは `infra/live/_units/` で、両方の環境について変える。（TPL-0015）
 - **禁止。** `.env` を読まない。force push をしない。`main` に push しない。prd にインフラを適用しない。
 
-<!-- i18n-source: AGENTS.md sha256:6253414678792634d51a738272a6b5c0a473a1c4b2e5f8bdc6d093f803d78998 -->
+<!-- i18n-source: AGENTS.md sha256:0915381bdabbadd661760e8680c4dc57fb5e33fe102365edbda06326dbca5f38 -->

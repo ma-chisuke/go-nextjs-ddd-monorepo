@@ -111,25 +111,25 @@ checksum = "sha256:c5af76772e3785d21663a62697056b383f07629979b1bd25b93872e73dbd5
 url = "https://downloads.sqlc.dev/sqlc_1.31.1_darwin_amd64.tar.gz"
 
 [[tools.aws-cli]]
-version = "2.42.4"
+version = "2.42.5"
 backend = "aqua:aws/aws-cli"
-specifiers = ["2.42.4"]
+specifiers = ["2.42.5"]
 
 [tools.aws-cli."platforms.linux-arm64"]
-checksum = "sha256:d0203a83caa162118c128ad16bc6c11835e998bd23763a3b195aeb323c78d010"
-url = "https://awscli.amazonaws.com/awscli-exe-linux-aarch64-2.42.4.zip"
+checksum = "sha256:57cb17bdd0327a5685a12d3255b7a3b223f639f566e934ef3d2fa4557bd71675"
+url = "https://awscli.amazonaws.com/awscli-exe-linux-aarch64-2.42.5.zip"
 
 [tools.aws-cli."platforms.linux-x64"]
-checksum = "sha256:8998885d7fc32370c50efc2e44746c34b222a03d70015113a5554f98be79165c"
-url = "https://awscli.amazonaws.com/awscli-exe-linux-x86_64-2.42.4.zip"
+checksum = "sha256:7694a5b0bdd31ddccdbe9c103849cfe1a2aa4b4768e803a50ae94610aa970800"
+url = "https://awscli.amazonaws.com/awscli-exe-linux-x86_64-2.42.5.zip"
 
 [tools.aws-cli."platforms.macos-arm64"]
-checksum = "sha256:6f5a5d523f128bfa736841523fabe936a9a4c9da7fce7273c535043a53016ea5"
-url = "https://awscli.amazonaws.com/AWSCLIV2-2.42.4.pkg"
+checksum = "sha256:9f69f236d7ceb66945c83daa39f95b692c7a6ad8da73bed67d570ee3cfe503d0"
+url = "https://awscli.amazonaws.com/AWSCLIV2-2.42.5.pkg"
 
 [tools.aws-cli."platforms.macos-x64"]
-checksum = "sha256:6f5a5d523f128bfa736841523fabe936a9a4c9da7fce7273c535043a53016ea5"
-url = "https://awscli.amazonaws.com/AWSCLIV2-2.42.4.pkg"
+checksum = "sha256:9f69f236d7ceb66945c83daa39f95b692c7a6ad8da73bed67d570ee3cfe503d0"
+url = "https://awscli.amazonaws.com/AWSCLIV2-2.42.5.pkg"
 
 [[tools.editorconfig-checker]]
 version = "4.0.2"
@@ -883,33 +883,33 @@ url_api = "https://api.github.com/repos/astral-sh/uv/releases/assets/788884988"
 provenance = "github-attestations"
 
 [[tools.vale]]
-version = "3.27.0"
+version = "3.29.0"
 backend = "aqua:vale-cli/vale"
-specifiers = ["3.27.0"]
+specifiers = ["3.29.0"]
 
 [tools.vale."platforms.linux-arm64"]
-checksum = "sha256:dcaee812fd892c5750702d16ed348a1f7113be57c73cf36fe9e016c789cae6e2"
+checksum = "sha256:ffff63b3aaf97ca3c7e0a0c5226a8ddf7c21f21f1695e40461b0037d2189ba74"
 checksum_source = "mise-versions"
-url = "https://github.com/vale-cli/vale/releases/download/v3.27.0/vale_3.27.0_Linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/vale-cli/vale/releases/assets/740781556"
+url = "https://github.com/vale-cli/vale/releases/download/v3.29.0/vale_3.29.0_Linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/vale-cli/vale/releases/assets/796243519"
 
 [tools.vale."platforms.linux-x64"]
-checksum = "sha256:c80d62f6bce87b81843ac5b512a26e63213927b957adba0a64fc594570da2000"
+checksum = "sha256:00356ae1bacd1160aa415664f3ed0d34ce9ef5319c61d31123a97366ea1a2f64"
 checksum_source = "mise-versions"
-url = "https://github.com/vale-cli/vale/releases/download/v3.27.0/vale_3.27.0_Linux_64-bit.tar.gz"
-url_api = "https://api.github.com/repos/vale-cli/vale/releases/assets/740781554"
+url = "https://github.com/vale-cli/vale/releases/download/v3.29.0/vale_3.29.0_Linux_64-bit.tar.gz"
+url_api = "https://api.github.com/repos/vale-cli/vale/releases/assets/796243509"
 
 [tools.vale."platforms.macos-arm64"]
-checksum = "sha256:91bcd6352a832e5995a61dde73ee6367c5006669c6efa4091e0404ec8d7dd7e3"
+checksum = "sha256:62b0eb911aa9255ad4520afa5284d0b8a27f11eea5ffe40390a1eaaca9baab73"
 checksum_source = "mise-versions"
-url = "https://github.com/vale-cli/vale/releases/download/v3.27.0/vale_3.27.0_macOS_arm64.tar.gz"
-url_api = "https://api.github.com/repos/vale-cli/vale/releases/assets/740781550"
+url = "https://github.com/vale-cli/vale/releases/download/v3.29.0/vale_3.29.0_macOS_arm64.tar.gz"
+url_api = "https://api.github.com/repos/vale-cli/vale/releases/assets/796243521"
 
 [tools.vale."platforms.macos-x64"]
-checksum = "sha256:0288ab603ee6d67240ac5b97e67b0915efcfc28bb33f212a885110a2a5a6e2bc"
+checksum = "sha256:5c983d634074ea0a7a9b40e6450dff1035f2b406a3f79b130ec4cddd8ff14675"
 checksum_source = "mise-versions"
-url = "https://github.com/vale-cli/vale/releases/download/v3.27.0/vale_3.27.0_macOS_64-bit.tar.gz"
-url_api = "https://api.github.com/repos/vale-cli/vale/releases/assets/740781555"
+url = "https://github.com/vale-cli/vale/releases/download/v3.29.0/vale_3.29.0_macOS_64-bit.tar.gz"
+url_api = "https://api.github.com/repos/vale-cli/vale/releases/assets/796243505"
 
 [[tools.zizmor]]
 version = "1.33.1"

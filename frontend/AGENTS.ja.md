@@ -48,8 +48,8 @@
 
 - 画面は、problem を `problemKind` で見分け、不正な部分を `problemFieldErrors` で項目に対応づける。title や detail を解析しない。（TPL-0008）
 - サーバー関数は、`FormData` の各値を `lib/input.ts` で絞り込み、想定内の失敗では例外を投げずに状態を返す。
-- 予約はフォームの冪等キーを送り、変更はページが表示したバージョンを `If-Match` で送る。`features/reservation/booking.ts` と `changes.ts` の先頭のコメントを読む。
+- 操作が冪等キーを受け取るフォームはフォームの冪等キーを送り、操作が `If-Match` を受け取るフォームはページが表示したバージョンを送る。テンプレートの見本の機能 `features/reservation/` が両方を行う。その `booking.ts` と `changes.ts` の先頭のコメントを読む。
 - すでにあるページに足す新しいフォームには、`e2e/` のシナリオがある。ページの表示を変えるだけなら、ロジックの単体テストがあればよく、そのためのシナリオは要らない。
 - CSS は `app/globals.css` の素の CSS で書き、コンポーネントライブラリも日付のライブラリも使わない。既知の制限は、ガイド[画面を足す](../docs/guides/add-a-screen.ja.md#既知の制限)にある。
 
-<!-- i18n-source: AGENTS.md sha256:59b7867318f2e982d3398f408dbc5f40d7e73139d3540c1bf558106743c366d8 -->
+<!-- i18n-source: AGENTS.md sha256:67781549a3894bea60919a42badfefa6fc639b37a754bacc68735bd229f6a8a9 -->

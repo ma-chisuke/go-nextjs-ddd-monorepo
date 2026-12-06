@@ -28,8 +28,10 @@ export TF_IN_AUTOMATION=1
 export TF_INPUT=0
 mkdir -p "$TF_PLUGIN_CACHE_DIR"
 
-# A lock whose process is gone is taken over.
-lock="$cache/init.lock"
+# A lock whose process is gone is taken over. It lies next to the cache that
+# it guards, which a copy of the repository may share through a link
+# (tools/scripts/init-test.sh).
+lock="$(cd -P "$TF_PLUGIN_CACHE_DIR/.." && pwd)/init.lock"
 tries=0
 until mkdir "$lock" 2> /dev/null; do
   owner=$(cat "$lock/pid" 2> /dev/null || true)

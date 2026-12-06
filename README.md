@@ -70,7 +70,7 @@ The local system and `make check-all` need Docker. After `make up`, open <http:/
 
 1. Create a repository from this template on GitHub.
 2. Clone it, and run `make setup`.
-3. Run `make init MODULE=github.com/<owner>/<repository> NAME=<project>`. It removes the sample bounded contexts, replaces the module path and the project name, and resets `CHANGELOG.md`. With `KEEP_SAMPLES=1`, the samples stay.
+3. Run `make init MODULE=github.com/<owner>/<repository> NAME=<project>`. It removes the sample bounded contexts, with the self-test and the tasks of the evaluation that use them, replaces the module path and the project name, resets `CHANGELOG.md`, and replaces this README with one for the project, which says where the samples can still be read. `make up`, `make check`, and `make check-all` work in what it leaves. With `KEEP_SAMPLES=1`, the samples and this README stay.
 4. Apply the repository settings with the [GitHub settings guide](docs/guides/github-settings.md).
 5. To deploy, prepare an AWS account for stg and one for prd with [Deploy to AWS](docs/guides/deploy.md). Until then, the workflows that reach AWS are skipped.
 6. Record your own decisions in `docs/adr/`. Leave `docs/adr/template/` as it is, so that you can compare your copy with later versions of the template.
@@ -101,9 +101,7 @@ The local system and `make check-all` need Docker. After `make up`, open <http:/
 ## Documents
 
 - [ARCHITECTURE.md](ARCHITECTURE.md): the map of the product: its contexts and their processes, layers, the frontend, the path of a request from a screen and of an event, the database, the environments in AWS, and the checks that hold them in place.
-<!-- init:remove:begin -->
 - [docs/contexts/](docs/contexts/): the README and the glossary of each bounded context.
-<!-- init:remove:end -->
 - [AGENTS.md](AGENTS.md): instructions for coding agents, with those for the backend and the frontend in `backend/AGENTS.md` and `frontend/AGENTS.md`.
 - [docs/adr/](docs/adr/README.md): decision records.
 - [docs/guides/](docs/guides/): how to do recurring work.

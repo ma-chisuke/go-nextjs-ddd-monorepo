@@ -40,12 +40,15 @@ vuln-go:
 # test passes fails the check, unless a reviewed line of
 # equivalent-mutants.allow shows that no test can tell it apart. The list
 # holds the domain and the use cases of each core context (TPL-0003): add
-# those of a new core context. Run one package with
+# those of a new core context, one line each. Without a package, the check
+# says that there is nothing to mutate. Run one package with
 # `make test-mutation MUTATION_PACKAGES=<directory>`, and one mutant with
 # `make mutant ID=<mutant>`. See docs/guides/mutation-tests.md.
-MUTATION_PACKAGES := \
-	backend/internal/reservation/internal/domain \
-	backend/internal/reservation/internal/app
+MUTATION_PACKAGES :=
+# init:remove:begin
+MUTATION_PACKAGES += backend/internal/reservation/internal/domain
+MUTATION_PACKAGES += backend/internal/reservation/internal/app
+# init:remove:end
 MUTATION := tools/scripts/mutation.sh
 MUTATION_SOURCES := $(foreach p,$(MUTATION_PACKAGES),"$(p)/*.go") "backend/go.mod" "equivalent-mutants.allow" "tools/gomutants"
 

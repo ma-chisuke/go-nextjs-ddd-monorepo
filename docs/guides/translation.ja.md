@@ -237,9 +237,11 @@
 | grader、grade（評価の） | 採点、採点する |
 | solution（評価の作業の） | 解答 |
 | record（評価の実行の） | 実行の記録（文脈から明らかなときは「記録」） |
+| stretch（評価の実行の、エージェントが起こされてから次に起こされるまで） | 区間 |
 | usage（エージェントを動かすアカウントの） | 利用枠 |
 | sample（テンプレートに入っている区切られた文脈） | 見本 |
 | region（`make init` が取り除く、ファイルの一部） | 区間 |
 | starter file（`tools/init/starter/`） | スターターファイル |
+| placeholder（`make init` が埋める、スターターファイルの一部） | プレースホルダー |
 
-<!-- i18n-source: translation.md sha256:f49594a9f9275e2b16b59e038a870cda77f96941d2926f6fe951d32944e9759e -->
+<!-- i18n-source: translation.md sha256:bcdbc123e1c2c8067375268bc16ef3c77fd5b15dc982cc2286912a2dc9eab142 -->

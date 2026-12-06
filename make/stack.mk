@@ -18,9 +18,10 @@ up: ## Start the local system: PostgreSQL with every schema, and every service
 down: ## Stop the local system; the data of PostgreSQL stays (db-down deletes it)
 	@$(STACK) down
 
-# One scenario across Facility and Reservation over real HTTP, with every
-# response checked against the API documents, and the mail that the events of
-# the scenario cause (backend/test/smoke). It starts the services on the
+# The smoke test of backend/test/smoke: a scenario across the APIs over real
+# HTTP, with every response checked against the API documents, and the mail
+# that the events of the scenario cause. Without a smoke test, it shows that
+# every service starts and is healthy. It starts the services on the
 # PostgreSQL and the AWS Emulator that db-server and aws-server started
 # (make/db.mk, make/aws.mk), stops the services that it started, and leaves
 # those two running.

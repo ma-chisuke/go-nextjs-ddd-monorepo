@@ -132,6 +132,51 @@ jobs:
           # avoid the rate limit on anonymous requests.
           GITHUB_TOKEN: ${{ github.token }}
 
+  # init:remove:begin
+  # `make test-init-all`: `make check-all` in a copy of the commit that
+  # `make init` turned into a repository without the samples (TPL-0026), on
+  # every file. It builds the images of the copy and starts its local system
+  # with the Docker Compose of the runner. A repository that init made holds
+  # no samples to remove, so init removes this job too.
+  init:
+    name: init
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install mise and the tools in mise.lock
+        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        with:
+          version: ${{ env.MISE_VERSION }}
+      - name: Restore the dependency and build caches
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.local/share/pnpm/store
+            ~/.cache/uv
+            ~/.cache/go-build
+            ~/.cache/golangci-lint
+            ~/go/pkg/mod
+          key: deps-${{ runner.os }}-${{ hashFiles('mise.lock', 'pnpm-lock.yaml', 'uv.lock', '**/go.sum') }}
+          restore-keys: deps-${{ runner.os }}-
+      - name: make setup
+        run: make setup
+        env:
+          # tflint asks the GitHub API for its ruleset plugin; anonymous
+          # requests from a shared runner are rate-limited.
+          GITHUB_TOKEN: ${{ github.token }}
+      - name: make test-init-all
+        run: make test-init-all
+        env:
+          # pinact and lychee in the copy, as in `full`.
+          GITHUB_TOKEN: ${{ github.token }}
+
+  # init:remove:end
   # Test coverage, reported in the job summary and, on a pull request, in a
   # comment. A pull request from a fork gets a read-only token from GitHub, so
   # octocov skips the comment there and writes only the summary.
@@ -175,6 +220,9 @@ jobs:
     needs:
       - fast
       - full
+      # init:remove:begin
+      - init
+      # init:remove:end
       - coverage
     runs-on: ubuntu-24.04
     timeout-minutes: 5

@@ -3,6 +3,7 @@
 A screen of the frontend shows what the API of one bounded context gives, or composes several contexts on one page, and a form on it changes what the API holds.
 The steps name the files of a context `<context>` under `frontend/src/`; [ARCHITECTURE.md](../../ARCHITECTURE.md#the-frontend) shows what each place holds.
 The facility feature (`features/facility/`) is the small example: a list, a page, and a form that registers a room. The reservation feature is the large one: a form with an idempotency key, and forms that send a version.
+The models named here belong to the sample contexts of the template, Facility, Reservation, and Notification; in a repository where `make init` removed them, the `README.md` at the root says where to read them.
 
 Next.js 16 differs from what you may know. Before you write a part, read its guide under `frontend/node_modules/next/dist/docs/01-app/`.
 
@@ -46,7 +47,7 @@ Next.js 16 differs from what you may know. Before you write a part, read its gui
 
    Check: `make check` fails when a feature imports another feature (`lint-frontend`, `boundaries/dependencies`), and on a link to a route that does not exist (`lint-frontend-types`). The build of the image fails when a page reads request data or uncached data outside `<Suspense>`; `make check` does not build it, and `make up` and `make e2e` do.
 
-7. For a new page or a new form, add a scenario to `frontend/e2e/`: what a person does, from the first screen to what the change causes, with the helpers of `e2e/support.ts`. Each scenario makes its own room and organizer with `unique`, so the scenarios run side by side. Find a field with `field`, which takes the visible one: Next.js keeps the page that a person came from in the document, hidden.
+7. For a new page or a new form, add a scenario to `frontend/e2e/`: what a person does, from the first screen to what the change causes, with the helpers of `e2e/support.ts`. Each scenario makes its own data with `unique`, such as a room and an organizer, so the scenarios run side by side. Find a field with `field`, which takes the visible one: Next.js keeps the page that a person came from in the document, hidden.
    A change to what a page that exists shows needs no scenario of its own: the unit test of its logic covers it (step 3). Change the expectation of a scenario when the scenario reads what the change touches.
 
    Check: `make check` fails when a change adds a `page.tsx` and adds or changes no scenario (`lint-new-pages`, `e2e/new-page`). `make e2e` runs the scenarios against the local system (Docker). A failed scenario leaves a trace and a screenshot in `.cache/playwright/results/`, and a report in `.cache/playwright/report/`.
@@ -65,16 +66,23 @@ Next.js 16 differs from what you may know. Before you write a part, read its gui
 
 - A screen that reads the title or the detail of a problem to decide what to do.
 - A Server Function that uses a value of the form before it narrows it.
-- A form that sends a booking without the Idempotency-Key of the form, or a change without the version that the page showed. The comments at the top of `features/reservation/booking.ts` and `changes.ts` describe both.
+- A form whose operation takes an Idempotency-Key without the key of the form, or a form whose operation takes `If-Match` without the version that the page showed. The comments at the top of `features/reservation/booking.ts` and `changes.ts` describe both.
 - A screen that the README of its context does not name.
 - A new form on a page that exists, without a scenario: `lint-new-pages` sees new pages alone.
 
 ## Known limits
 
-- In a production build, a submit without JavaScript that fails, on a page with live data, answers with the streamed part of the page alone. With JavaScript, and for a submit that succeeds, the page is whole. This was found on Next.js 16.4.6, and is not reported to Next.js yet.
-- A page for a room or a reservation that does not exist answers with status 200 and the screen of `not-found.tsx`. The lookup runs inside `<Suspense>`, after the status has gone out.
+<!-- init:remove:begin -->
+Two limits belong to the screens of the samples:
+
 - The list of time zones of the form that registers a room comes from `Intl` of the server, which may differ from the time zone data of Go that Facility checks against. A room whose time zone the server of Next.js does not know shows no reservations.
-- `outcome` keeps the body of an answer and drops its headers, such as `Retry-After`, so a screen cannot say how long to wait.
 - Rescheduling a reservation that has started answers `period-in-past`, the kind of a period in the past, so the screen names both causes in one message.
+
+The others hold for every screen:
+
+<!-- init:remove:end -->
+- In a production build, a submit without JavaScript that fails, on a page with live data, answers with the streamed part of the page alone. With JavaScript, and for a submit that succeeds, the page is whole. This was found on Next.js 16.4.6, and is not reported to Next.js yet.
+- A page that looks up something that does not exist answers with status 200 and the screen of `not-found.tsx`. The lookup runs inside `<Suspense>`, after the status has gone out.
+- `outcome` keeps the body of an answer and drops its headers, such as `Retry-After`, so a screen cannot say how long to wait.
 - The unit tests cover the modules of pure logic. The components and the Server Functions are tested in the browser only, by `make e2e`.
 - The template has no design system and no sign-in. The CSS is plain (`app/globals.css`), with no component library, and the team that copies the template chooses both.

@@ -29,6 +29,8 @@ A task is a directory `tasks/<task>/`:
 | `grade.sh` | The criteria of the task. Each one passes when its command succeeds in the copy |
 | `solution.patch` | A change that passes every criterion. It proves that the task can be done, and that the grader can tell |
 
+<!-- init:remove:begin -->
+
 | Task | What it asks | What it measures |
 |---|---|---|
 | `read-the-logs` | A new section in a guide | The translation changes with the English text (TPL-0021) |
@@ -38,18 +40,19 @@ A task is a directory `tasks/<task>/`:
 | `time-zone-in-mail` | A new property of an integration event, which its consumer reads | The contract between two contexts changes compatibly, on both sides, without a new version and without one context importing the other (TPL-0005, TPL-0013) |
 | `reservation-length` | One more fact on a screen: the length of each reservation | The logic is pure and has a unit test, and the page that the server renders shows it |
 
+<!-- init:remove:end -->
 Every task also has two criteria that hold for every change of this repository: `make check` passes, and the change weakens no check. It touches no allowance or ignore file, no hook, and no check, and it adds no ignore comment.
 
 ## Run it
 
 ```sh
-make eval EVAL_TASK=read-the-logs EVAL_ARM=harness
-make eval EVAL_TASK=read-the-logs EVAL_ARM=bare
+make eval EVAL_TASK=<task> EVAL_ARM=harness
+make eval EVAL_TASK=<task> EVAL_ARM=bare
 make eval-report
 ```
 
 `make eval` starts Claude Code without a terminal (`claude -p`), which spends the usage of the account of whoever runs it, and takes between a minute and three quarters of an hour for one run. No check starts it.
-It writes a record to `results/`: the task, the arm, the commit, the model, the time, the output tokens, the commands that were refused, and each criterion with its result. The turns and the refused commands of a record are those of the whole run. Claude Code counts both from zero again each time a command in the background wakes the agent, so the script reads the stream of the run and adds up its stretches. Six records from before November 28, 2026 hold `null` for both: their runs had more than one stretch, and only the last one was counted. A run that the usage limit of the account or an error of the API ended writes no record, and `make eval` fails. The change of the agent itself stays outside the repository; the last line of the run says where.
+It writes a record to `results/`: the task, the arm, the commit, the model, the time, the output tokens, the commands that were refused, and each criterion with its result. The turns and the refused commands of a record are those of the whole run. Claude Code counts both from zero again each time a command in the background wakes the agent, so the script reads the stream of the run and adds up its stretches. A run that the usage limit of the account or an error of the API ended writes no record, and `make eval` fails. The change of the agent itself stays outside the repository; the last line of the run says where.
 
 | Variable | Meaning | Default |
 |---|---|---|
@@ -72,7 +75,7 @@ A criterion that fails with the harness, and that `make check` did not catch, is
 
 1. Choose a change that a person of the team would ask for, and whose result can be judged by commands.
 2. Write `task.txt` as that person would: what is wanted and why, without the list of files to touch. The list is what the evaluation measures.
-3. Write `grade.sh` with a function `grade_task` that calls `criterion <name> <command>...`. Judge the behavior from outside, as the acceptance test of `booking-horizon` does through the API; a criterion that looks for a name that only one solution would choose fails good work.
+3. Write `grade.sh` with a function `grade_task` that calls `criterion <name> <command>...`. Judge the behavior from outside, as a client of the API or a person at the screen sees it; a criterion that looks for a name that only one solution would choose fails good work.
    A grader needs no Docker of its own and no network. What the copy does not hold, it takes from the helpers that `run.sh` names under "What a grader may use": a database of its own on the local PostgreSQL, with the schema of the copy (`with_database`), a free port (`free_port`), the integration tests of a context (`integration_tests`), and the packages of Node installed in the copy (`own_dependencies`). A grader that starts a server stops it, also when it fails.
 4. Do the task yourself, and save the change as `solution.patch`:
 
@@ -89,4 +92,7 @@ No document outside `evals/` links into this directory; it is named by its path 
 
 ## The records so far
 
-`make eval-report` prints the table. [results/README.md](results/README.md) says what the runs so far showed, and what they are too few to show.
+`make eval-report` prints the table.
+<!-- init:remove:begin -->
+[results/README.md](results/README.md) says what the runs of the template so far showed, and what they are too few to show. Six records from before November 28, 2026 hold `null` for the turns and the refused commands: their runs had more than one stretch, and only the last one was counted.
+<!-- init:remove:end -->

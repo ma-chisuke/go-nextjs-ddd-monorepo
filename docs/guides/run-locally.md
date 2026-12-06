@@ -1,8 +1,12 @@
 # Run the services locally
 
-This guide starts the local system on your machine, books a room in the browser and through the APIs with curl, and shows the mail that Notification sends about the booking.
+This guide starts the local system on your machine, shows where to see what it does, runs its parts from their source, and stops it.
 You need Docker, and the tools that `make setup` installs.
 
+<!-- init:remove:begin -->
+With the samples of the template, it also books a room in the browser and through the APIs with curl, and shows the mail that Notification sends about the booking.
+
+<!-- init:remove:end -->
 ## Start the system
 
 ```sh
@@ -13,11 +17,15 @@ make up
 
 1. PostgreSQL 18, with `db/bootstrap.sql`, `db/local.sql`, and the `schema.sql` of each context applied (`tools/scripts/db.sh up`).
 2. AWS Emulator, built from `infra/local/aws-emulator/Dockerfile` (TPL-0017).
-3. The event bus `contexts`, and the queue of Notification with its dead-letter queue and its rule, which Terraform creates in the emulator from `infra/local/` (`tools/scripts/aws.sh apply`). The first apply after the emulator starts takes about a minute, because the AWS provider waits about 25 seconds after it creates each queue. An apply without changes takes a few seconds.
-4. Mailpit, every process of every context, built from `backend/Dockerfile`, and the frontend, built from `frontend/Dockerfile`. The processes are the APIs of Facility and Reservation, the relay of Reservation (`reservation relay`), and the worker of Notification (`notification`). `make up` waits until each one is healthy.
+3. The event bus `contexts`, and the queue of each context that consumes events, with its dead-letter queue and its rule, which Terraform creates in the emulator from `infra/local/` (`tools/scripts/aws.sh apply`). The first apply after the emulator starts takes about 25 seconds for each queue, because the AWS provider waits that long after it creates one. An apply without changes takes a few seconds.
+4. Mailpit, every process of every context, built from `backend/Dockerfile`, and the frontend, built from `frontend/Dockerfile`. `make up` waits until each one is healthy.
 5. If step 2 started the emulator anew, a restart of the services that call it, so that they read its new CA ([When AWS Emulator restarts](#when-aws-emulator-restarts)).
 
-Start the system with `make up`, not with `docker compose up` alone: the schemas and the AWS resources are applied from the host, with the pgschema and the Terraform that mise pins, and the relay refuses to start without its bus.
+<!-- init:remove:begin -->
+With the samples, step 3 creates the queue of Notification and its dead-letter queue, and the first apply takes about a minute. The processes of step 4 are the APIs of Facility and Reservation, the relay of Reservation (`reservation relay`), and the worker of Notification (`notification`).
+
+<!-- init:remove:end -->
+Start the system with `make up`, not with `docker compose up` alone: the schemas and the AWS resources are applied from the host, with the pgschema and the Terraform that mise pins, and a relay refuses to start without its bus.
 
 Each service listens on the loopback address only:
 
@@ -26,15 +34,25 @@ Each service listens on the loopback address only:
 | PostgreSQL | `127.0.0.1:15432` | `POSTGRES_PORT` |
 | AWS Emulator | `https://localhost:19297` | `AWS_PORT` |
 | Mailpit, its web interface | `http://127.0.0.1:18025` | `MAILPIT_PORT` |
-| Facility | `http://127.0.0.1:18081` | `FACILITY_PORT` |
-| Reservation | `http://127.0.0.1:18082` | `RESERVATION_PORT` |
 | The frontend (`web`) | `http://127.0.0.1:13000` | `WEB_PORT` |
 
-The relay and the worker publish no port. Mailpit accepts SMTP on port 1025 from the other containers only.
+<!-- init:remove:begin -->
+The APIs of the samples listen next to them:
+
+| Service | Address | Variable for another port |
+|---|---|---|
+| Facility | `http://127.0.0.1:18081` | `FACILITY_PORT` |
+| Reservation | `http://127.0.0.1:18082` | `RESERVATION_PORT` |
+
+<!-- init:remove:end -->
+The API of a context publishes a port of its own, which its service in `compose.yaml` names. A relay or a worker publishes no port. Mailpit accepts SMTP on port 1025 from the other containers only.
 
 Every published port lies below 32768, and a port that you choose with a variable should too. From 32768 up, Linux and macOS hand out ports by themselves, also to outgoing connections. A test that holds a connection to PostgreSQL can then sit on the port that a service is about to publish, and the service fails to start with "address already in use".
 
-Check: `curl -i http://127.0.0.1:18081/healthz` and `curl -i http://127.0.0.1:18082/healthz` answer `204 No Content`, `curl -i http://127.0.0.1:13000/healthz` answers `200 OK`, and `docker compose ps` shows every service as healthy.
+Check: `curl -i http://127.0.0.1:13000/healthz` answers `200 OK`, the `/healthz` of each API answers `204 No Content`, and `docker compose ps` shows every service as healthy.
+
+<!-- init:remove:begin -->
+With the samples, `curl -i http://127.0.0.1:18081/healthz` and `curl -i http://127.0.0.1:18082/healthz` are the health checks of the two APIs.
 
 ## Book a room in the browser
 
@@ -108,18 +126,27 @@ The mail of these changes reaches Mailpit, as [See the mail](#see-the-mail) desc
    docker compose start facility
    ```
 
+<!-- init:remove:end -->
 ## See the mail
 
+The mail that the services send in the local system reaches Mailpit, which shows it at <http://127.0.0.1:18025>.
+
+<!-- init:remove:begin -->
 The booking, the rescheduling, and the cancellation each wrote an event to the outbox of Reservation. Within a few seconds, the relay publishes each to the bus, the rule of Notification sends it to its queue, and the worker sends a mail to Mailpit.
 
 Open <http://127.0.0.1:18025>. It holds three mails to `organizer@example.com`: two whose subject starts with `Reservation confirmed`, for the booking and for the rescheduling, and one that starts with `Reservation cancelled`. The repeated booking of step 2 and the refused requests sent none.
 
-Each process writes one JSON record per line to its log. To follow an event, read the logs of the relay and the worker; each record names the `event_id`:
+<!-- init:remove:end -->
+Each process writes one JSON record per line to its log. To follow an event, read the logs of the relay that published it and of the worker that consumed it; each record names the `event_id`:
 
 ```sh
-docker compose logs reservation-relay notification
+docker compose logs <relay> <worker>
 ```
 
+<!-- init:remove:begin -->
+With the samples, these are the relay of Reservation and the worker of Notification: `docker compose logs reservation-relay notification`.
+
+<!-- init:remove:end -->
 Mailpit keeps the mail on a temporary file system, so the mail is gone when its container stops.
 
 ## Look at the queues
@@ -130,17 +157,21 @@ Mailpit keeps the mail on a temporary file system, so the mail is gone when its 
 eval "$(tools/scripts/aws.sh env)"
 aws sqs list-queues
 aws sqs get-queue-attributes --attribute-names ApproximateNumberOfMessages \
-  --queue-url https://sqs.us-east-1.amazonaws.com/000000000000/notification-events-dlq
+  --queue-url https://sqs.us-east-1.amazonaws.com/000000000000/<context>-events-dlq
 aws events list-rules --event-bus-name contexts
 ```
 
 The environment sets `AWS_ENDPOINT_URL` to the port of the emulator, `AWS_CA_BUNDLE` to the CA that `make up` copied to `.cache/aws-emulator/ca.pem`, and placeholder credentials: the emulator checks no signature. The emulator names its queues as AWS does, with the account `000000000000`, and answers for those URLs on its own endpoint.
 
-A message that the worker could not handle five times waits in `notification-events-dlq`, and the log of the worker names the error of each attempt.
+A message that the worker of a context could not handle five times waits in the dead-letter queue of the context, `<context>-events-dlq`, and the log of the worker names the error of each attempt.
 
+<!-- init:remove:begin -->
+With the samples, the one dead-letter queue is `notification-events-dlq`.
+
+<!-- init:remove:end -->
 ## When AWS Emulator restarts
 
-AWS Emulator keeps its state in memory, and makes a new CA at every start. After its container restarts, the bus and the queues are gone, and the relay and the worker no longer trust its certificate: they log errors about the certificate or a missing queue, and try again.
+AWS Emulator keeps its state in memory, and makes a new CA at every start. After its container restarts, the bus and the queues are gone, and the relays and the workers no longer trust its certificate: they log errors about the certificate or a missing queue, and try again.
 
 1. Create the bus and the queues again, and copy the new CA to `.cache/aws-emulator/ca.pem`:
 
@@ -148,12 +179,16 @@ AWS Emulator keeps its state in memory, and makes a new CA at every start. After
    make aws-apply
    ```
 
-2. Restart the services that call the emulator, so that they read the new CA:
+2. Restart the services that call the emulator, those that mount its CA, so that they read the new CA:
 
    ```sh
-   docker compose restart reservation-relay notification
+   docker compose restart <service>...
    ```
 
+<!-- init:remove:begin -->
+With the samples, these services are `reservation-relay` and `notification`.
+
+<!-- init:remove:end -->
 `make up` does both steps when it starts the emulator anew. After the emulator restarts in any other way, such as `docker compose restart aws`, run them by hand.
 Events wait in the outbox meanwhile, so none is lost; the relay publishes them once it can.
 `make aws-server` starts the emulator alone, without the other services, and copies its CA. The tests use it: `make test-integration`, `make smoke`, and `make e2e` start the emulator before they run.
@@ -162,12 +197,38 @@ Events wait in the outbox meanwhile, so none is lost; the relay publishes them o
 
 ## Run an API from its source
 
-To run an API with your own build, start it with `go run` against the local PostgreSQL. Each command reads its configuration from the environment; the comment at the top of `backend/cmd/<context>/main.go` lists the variables. Both APIs listen on `:8080` by default, so give each a port of its own.
+To run an API with your own build, start it with `go run` against the local PostgreSQL. Each command reads its configuration from the environment; the comment at the top of `backend/cmd/<context>/main.go` lists the variables. Every API listens on `:8080` by default, so give each a port of its own.
 `mise exec --` puts the Go of `mise.toml` on the `PATH`; a shell in which mise is active does not need it.
 
 `make db-up` starts PostgreSQL alone and applies the schemas, if `make up` has not. In a Git worktree, `make db-server` starts it only if it does not run, and leaves a container that another checkout started alone.
 
-In one terminal, start Facility as its runtime role:
+Start the API of a context as the runtime role of the context. In the local database, the password of a role is its name (`db/local.sql`):
+
+```sh
+cd backend
+DATABASE_URL='postgres://<context>_runtime:<context>_runtime@127.0.0.1:15432/app?sslmode=disable' \
+HTTP_ADDR=127.0.0.1:8081 \
+mise exec -- go run ./cmd/<context>
+```
+
+An API that calls the API of another context also reads the base URL of the other from the environment, as the same comment says.
+
+To run a relay from its source, point it at the emulator with the environment of `tools/scripts/aws.sh`:
+
+```sh
+make aws-server aws-apply
+eval "$(tools/scripts/aws.sh env)"
+cd backend
+DATABASE_URL='postgres://<context>_runtime:<context>_runtime@127.0.0.1:15432/app?sslmode=disable' \
+EVENT_BUS_NAME=contexts \
+HTTP_ADDR=127.0.0.1:8083 \
+mise exec -- go run ./cmd/<context> relay
+```
+
+Several relays can run on one outbox, so this one and the one of `make up` share the events. A worker that sends mail needs Mailpit over SMTP, which only the containers reach, so run it with `make up`.
+
+<!-- init:remove:begin -->
+With the samples, start Facility in one terminal:
 
 ```sh
 cd backend
@@ -187,21 +248,9 @@ mise exec -- go run ./cmd/reservation
 ```
 
 The calls of [Book a room through the APIs](#book-a-room-through-the-apis) work against these ports, `8081` and `8082`, as well. The events of these bookings reach Mailpit too, if the relay and the worker of `make up` run: the relay reads the same outbox.
+The relay of the samples is that of Reservation, `go run ./cmd/reservation relay` as the role `reservation_runtime`. The worker of Notification sends mail, so it runs with `make up`.
 
-To run the relay from its source, point it at the emulator with the environment of `tools/scripts/aws.sh`:
-
-```sh
-make aws-server aws-apply
-eval "$(tools/scripts/aws.sh env)"
-cd backend
-DATABASE_URL='postgres://reservation_runtime:reservation_runtime@127.0.0.1:15432/app?sslmode=disable' \
-EVENT_BUS_NAME=contexts \
-HTTP_ADDR=127.0.0.1:8083 \
-mise exec -- go run ./cmd/reservation relay
-```
-
-Several relays can run on one outbox, so this one and the one of `make up` share the events. The worker of Notification needs Mailpit over SMTP, which only the containers reach, so run it with `make up`.
-
+<!-- init:remove:end -->
 ## Run the frontend from its source
 
 To see a change to the frontend without building its image, run the development server of Next.js against the APIs of the local system:
@@ -210,17 +259,21 @@ To see a change to the frontend without building its image, run the development 
 make frontend-dev
 ```
 
-It serves the frontend at <http://127.0.0.1:3000>, and reloads a page when its source changes. It calls the APIs at the ports of the table in [Start the system](#start-the-system), or at the ports that `FACILITY_PORT` and `RESERVATION_PORT` name. To call the APIs that you run from their source, set the base URLs: `FACILITY_API_URL=http://127.0.0.1:8081 RESERVATION_API_URL=http://127.0.0.1:8082 make frontend-dev`.
+It serves the frontend at <http://127.0.0.1:3000>, and reloads a page when its source changes. It calls each API at the port that `compose.yaml` publishes for it, unless the environment names another base URL, one variable for each API (`make/frontend.mk`).
 
+<!-- init:remove:begin -->
+With the samples, it calls the APIs at the ports of the table in [Start the system](#start-the-system), or at the ports that `FACILITY_PORT` and `RESERVATION_PORT` name. To call the APIs that you run from their source, set the base URLs: `FACILITY_API_URL=http://127.0.0.1:8081 RESERVATION_API_URL=http://127.0.0.1:8082 make frontend-dev`.
+
+<!-- init:remove:end -->
 ## The test database
 
 `make test-integration` runs the tests behind the build tag `integration` on a database of their own, `app_test`, on the same PostgreSQL. `tools/scripts/db.sh init` creates it with every schema. The local system uses the database `app`, so the relay of the running system never takes an event that a test wrote to an outbox, and a test never meets the rows of the system.
 
 ## The smoke test, the end-to-end test, and stopping
 
-`make smoke` starts the services if they are not running, runs one booking across Facility and Reservation over HTTP, checks every response against the two API documents, and waits for the three mails of the booking in Mailpit. `make check-all` runs it.
+`make smoke` starts the services if they are not running, and runs the smoke test of `backend/test/smoke/` against them over HTTP. Without a smoke test, it shows that every service starts and is healthy. `make check-all` runs it.
 
-`make e2e` starts the services in the same way, and runs the scenarios of `frontend/e2e/` in a browser with Playwright: a person registers a room, books it, reschedules, and cancels, and gets the three mails. Three more scenarios send what a form refuses: a period that is booked already, a change from a page that is out of date, and a form that is not filled in. `make check-all` runs it too. The browser is Chromium, in the build that the version of Playwright names. The first run downloads it into `.cache/ms-playwright/`; `make setup` does not.
+`make e2e` starts the services in the same way, and runs the scenarios of `frontend/e2e/` in a browser with Playwright. `make check-all` runs it too. The browser is Chromium, in the build that the version of Playwright names. The first run with a scenario downloads it into `.cache/ms-playwright/`; `make setup` does not.
 
 ```sh
 make smoke
@@ -229,6 +282,10 @@ make e2e
 
 Each of the two tests stops the services that it started, and leaves those that ran before, such as the services of `make up`. When both run at once, as in `make check-all`, the second waits for the first.
 
+<!-- init:remove:begin -->
+With the samples, the smoke test runs one booking across Facility and Reservation over HTTP, checks every response against the two API documents, and waits for the three mails of the booking in Mailpit. In the main scenario of `make e2e`, a person registers a room, books it, reschedules, and cancels, and gets the three mails. Three more scenarios send what a form refuses: a period that is booked already, a change from a page that is out of date, and a form that is not filled in.
+
+<!-- init:remove:end -->
 `make down` stops every container, and keeps the data of PostgreSQL. The state of AWS Emulator and the mail in Mailpit are gone. `make db-down` deletes the data of PostgreSQL.
 
 ## Update AWS Emulator
@@ -237,4 +294,4 @@ No Renovate rule updates the version of AWS Emulator yet (TPL-0017), so the upda
 
 1. Find the new version in the list that the comment at the top of the Dockerfile names.
 2. Change `EMULATOR_VERSION`, and the two checksums `EMULATOR_SHA256_ARM64` and `EMULATOR_SHA256_AMD64`. `curl --location <URL of the package> | shasum -a 256` gives the checksum of each package, the one for `aarch64` and the one for `x86_64`. The URL of a package is in the `RUN` instruction of the Dockerfile.
-3. Run `make up`, which builds the image and recreates the container of the emulator, and `make test-integration smoke rehearse-infra`. The integration tests of `platform/awsevents` and of `notification/internal/adapter/ses`, the smoke test, and the rehearsal show whether the new version still does what the template relies on. The build fails when the package does not match its checksum or the signature of AWS.
+3. Run `make up`, which builds the image and recreates the container of the emulator, and `make test-integration smoke rehearse-infra`. The integration tests that call the emulator, such as those of `platform/awsevents` and of an adapter to Amazon SES, the smoke test, and the rehearsal show whether the new version still does what the template relies on. The build fails when the package does not match its checksum or the signature of AWS.

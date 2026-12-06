@@ -219,8 +219,15 @@ func sampleFiles() map[string]string {
 		"docs/problems/not-found.md":                   "# Nothing is at this URL\n",
 		"docs/problems/room-not-found.md":              "# The room does not exist\n",
 		"docs/problems/room-not-found.ja.md":           "# 会議室がない\n",
-		"infra/live/system.hcl": "locals {\n  contexts = [\n    # init:remove:begin\n    \"facility\",\n" +
+		"infra/live/system.hcl": "locals {\n  system = \"meeting-rooms\"\n  contexts = [\n    # init:remove:begin\n    \"facility\",\n" +
 			"    # init:remove:end\n  ]\n}\n",
+		// What proves the template on the samples, and the machinery of the
+		// evaluation, which stays.
+		"tools/selftest/selftest.sh":                           "#!/usr/bin/env bash\n",
+		"make/selftest.mk":                                     "CHECK_ALL_TARGETS += selftest\n",
+		"evals/tasks/rename-room/task.txt":                     "Rename a room.\n",
+		"evals/results/README.md":                              "# The runs so far\n",
+		"evals/run.sh":                                         "#!/usr/bin/env bash\n",
 		"frontend/src/app/page.tsx":                            "export default function RoomsPage() {}\n",
 		"frontend/src/app/globals.css":                         "/* init:remove:begin */\n.room {}\n/* init:remove:end */\nbody {}\n",
 		"tools/init/starter/frontend/src/app/page.tsx.starter": "// go-nextjs-ddd-monorepo\nexport default function HomePage() {}\n",
@@ -257,8 +264,9 @@ func TestInitRemovesTheSamples(t *testing.T) {
 	for _, name := range []string{
 		"backend/cmd/facility", "docs/contexts/facility", "docs/problems/room-not-found.md",
 		"docs/problems/room-not-found.ja.md", "tools/init/starter",
+		"tools/selftest", "make/selftest.mk", "evals/tasks", "evals/results",
 		// Directories that the removal leaves empty go too, as Git keeps none.
-		"backend/cmd", "docs/contexts",
+		"backend/cmd", "docs/contexts", "make",
 	} {
 		if exists(t, dir, name) {
 			t.Errorf("%s is still there", name)
@@ -270,7 +278,8 @@ func TestInitRemovesTheSamples(t *testing.T) {
 		"README.ja.md": "# shop\n\n- [ガイド](docs/guide.ja.md)\n\n" + marker(readme) + "\n",
 		"backend/internal/platform/problem/problem.go": "package problem\n",
 		"docs/problems/not-found.md":                   "# Nothing is at this URL\n",
-		"infra/live/system.hcl":                        "locals {\n  contexts = [\n  ]\n}\n",
+		"infra/live/system.hcl":                        "locals {\n  system = \"shop\"\n  contexts = [\n  ]\n}\n",
+		"evals/run.sh":                                 "#!/usr/bin/env bash\n",
 		"frontend/src/app/globals.css":                 "body {}\n",
 		"frontend/src/app/page.tsx":                    "// shop\nexport default function HomePage() {}\n",
 		"frontend/src/lib/new.ts":                      "export const name = \"shop\";\n",
@@ -285,6 +294,8 @@ func TestInitRemovesTheSamples(t *testing.T) {
 	for _, line := range []string{
 		"backend/cmd/facility",
 		"removed (sample)",
+		"tools/selftest",
+		"removed (proves the template on the samples)",
 		"README.md",
 		"removed 3 lines in 1 sample region; renamed 1 line",
 		"i18n-source marker updated",
@@ -311,6 +322,7 @@ func TestInitKeepsTheSamples(t *testing.T) {
 		"backend/cmd/facility/main.go", "docs/problems/room-not-found.md", "infra/live/system.hcl",
 		"frontend/src/app/page.tsx", "frontend/src/app/globals.css",
 		"tools/init/starter/frontend/src/app/page.tsx.starter",
+		"tools/selftest/selftest.sh", "evals/tasks/rename-room/task.txt",
 	} {
 		if got := read(t, dir, name); got != files[name] {
 			t.Errorf("%s:\n got %q\nwant %q", name, got, files[name])
@@ -330,7 +342,9 @@ func TestInitKeepsTheSamples(t *testing.T) {
 }
 
 func TestInitTwiceChangesNothingWithTheSamples(t *testing.T) {
-	for _, args := range [][]string{{}, {"-keep-samples"}} {
+	// A name that holds the short name of the sample system is not replaced
+	// again by the second run.
+	for _, args := range [][]string{{}, {"-keep-samples"}, {"-name", "meeting-rooms-2"}} {
 		t.Run(strings.Join(append([]string{"init"}, args...), " "), func(t *testing.T) {
 			dir := newRepository(t, sampleFiles())
 			args = append([]string{"-C", dir, "-module", "github.com/acme/shop"}, args...)
@@ -396,6 +410,91 @@ func TestInitRefusesAStarterWithoutItsSuffix(t *testing.T) {
 	dir := newRepository(t, files)
 	_, code, stderr := initialized(t, "-C", dir, "-module", "github.com/acme/shop")
 	if code == 0 || !strings.Contains(stderr, "tools/init/starter/frontend/page.tsx: the name of a starter file") {
+		t.Errorf("exit %d, stderr %q; want a refusal", code, stderr)
+	}
+	if status, err := git(t.Context(), dir, "status", "--porcelain"); err != nil || status != "" {
+		t.Errorf("init changed the working tree after refusing: %q %v", status, err)
+	}
+}
+
+// A starter file in both languages with the placeholders of the template, and
+// a file that is no starter, whose placeholders stay.
+func placeholderFiles() map[string]string {
+	files := sampleFiles()
+	files["tools/init/starter/docs/start.md.starter"] = "# go-nextjs-ddd-monorepo\n\nFrom <init:template:url>, at init:template:commit:\n\n" +
+		"    git show init:template:commit:README.md\n"
+	files["tools/init/starter/docs/start.ja.md.starter"] = "# go-nextjs-ddd-monorepo\n\n<init:template:url> の init:template:commit から。\n\n" +
+		"<!-- i18n-source: start.md sha256:0 -->\n"
+	files["docs/other.md"] = "No starter: <init:template:url>, init:template:commit.\n"
+	return files
+}
+
+func TestInitFillsInThePlaceholdersOfTheStarters(t *testing.T) {
+	files := placeholderFiles()
+	dir := newRepository(t, files)
+	head, err := git(t.Context(), dir, "rev-parse", "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	head = strings.TrimSpace(head)
+	out, code, stderr := initialized(t, "-C", dir, "-module", "github.com/acme/shop")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr)
+	}
+
+	// The names are replaced first; the URL of the template keeps them.
+	start := "# shop\n\nFrom <https://github.com/ma-chisuke/go-nextjs-ddd-monorepo>, at " + head + ":\n\n" +
+		"    git show " + head + ":README.md\n"
+	want := map[string]string{
+		"docs/start.md": start,
+		// The marker of the translation is that of the English text with the
+		// placeholders filled in.
+		"docs/start.ja.md": "# shop\n\n<https://github.com/ma-chisuke/go-nextjs-ddd-monorepo> の " + head + " から。\n\n" +
+			restamp("<!-- i18n-source: x -->", "start.md", start) + "\n",
+		"docs/other.md": files["docs/other.md"],
+	}
+	for name, content := range want {
+		if got := read(t, dir, name); got != content {
+			t.Errorf("%s:\n got %q\nwant %q", name, got, content)
+		}
+	}
+	if !strings.Contains(out, "written from tools/init/starter/docs/start.md.starter; renamed 1 line; the URL and the commit of the template filled in") {
+		t.Errorf("the report lacks the placeholders of docs/start.md:\n%s", out)
+	}
+	if strings.Contains(out, "docs/other.md") {
+		t.Errorf("the report lists a file that is no starter:\n%s", out)
+	}
+
+	commitAll(t, dir)
+	out, code, stderr = initialized(t, "-C", dir, "-module", "github.com/acme/shop")
+	if code != 0 || !strings.HasPrefix(out, "Nothing to change") {
+		t.Errorf("second run: exit %d, %s%s", code, out, stderr)
+	}
+	if got := read(t, dir, "docs/start.md"); got != start {
+		t.Errorf("docs/start.md after the second run:\n got %q\nwant %q", got, start)
+	}
+}
+
+func TestInitDryRunListsThePlaceholdersAndWritesNothing(t *testing.T) {
+	dir := newRepository(t, placeholderFiles())
+	out, code, stderr := initialized(t, "-C", dir, "-module", "github.com/acme/shop", "-dry-run")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr)
+	}
+	if !strings.Contains(out, "docs/start.ja.md") || !strings.Contains(out, "the URL and the commit of the template filled in") {
+		t.Errorf("the dry run report lacks the placeholders:\n%s", out)
+	}
+	if status, err := git(t.Context(), dir, "status", "--porcelain", "--ignored"); err != nil || status != "" {
+		t.Errorf("dry run changed the working tree: %q %v", status, err)
+	}
+}
+
+func TestInitRefusesAURLOfTheTemplateOutsideAnAutolink(t *testing.T) {
+	files := sampleFiles()
+	files["tools/init/starter/docs/start.md.starter"] = "From init:template:url.\n"
+	dir := newRepository(t, files)
+	_, code, stderr := initialized(t, "-C", dir, "-module", "github.com/acme/shop")
+	if code == 0 || !strings.Contains(stderr, "tools/init/starter/docs/start.md.starter: a starter writes the URL of the template as an autolink") {
 		t.Errorf("exit %d, stderr %q; want a refusal", code, stderr)
 	}
 	if status, err := git(t.Context(), dir, "status", "--porcelain"); err != nil || status != "" {

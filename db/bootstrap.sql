@@ -18,12 +18,15 @@
 
 -- Extensions live in a schema of their own, on the search path of every role.
 CREATE SCHEMA IF NOT EXISTS extensions;
+-- init:remove:begin
 -- btree_gist lets an exclusion constraint compare a uuid with "=" next to a
 -- range with "&&" (the Reservation context).
 CREATE EXTENSION IF NOT EXISTS btree_gist WITH SCHEMA extensions;
+-- init:remove:end
 
 -- Nobody creates objects in the public schema.
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+-- init:remove:begin
 
 -- Facility ------------------------------------------------------------------
 
@@ -97,3 +100,4 @@ GRANT USAGE ON SCHEMA notification TO notification_runtime;
 GRANT USAGE ON SCHEMA extensions TO notification_owner, notification_runtime;
 ALTER ROLE notification_owner SET search_path = notification, extensions;
 ALTER ROLE notification_runtime SET search_path = notification, extensions;
+-- init:remove:end

@@ -8,6 +8,8 @@
 - 中核の文脈なら、Reservation をコピーする。ポートとアダプターを備えたドメインモデルである。
 - API を持たない文脈なら、Notification をコピーする。ほかの文脈のイベントを受け取るワーカーで、トランザクションスクリプトで書く。
 
+ここで手本に挙げるものは、テンプレートの見本の文脈である Facility・Reservation・Notification にある。`make init` が見本を取り除いたリポジトリでは、見本を読める場所をルートの `README.md` が示す。
+
 ## 手順
 
 1. 文脈の契約を書く。
@@ -74,7 +76,7 @@
 
    確認：エクスポートされた型に行がないと、`make check` が失敗する（`arch/glossary`）。
 
-8. 文脈の README `docs/contexts/<context>/README.md` とその対訳を、Facility・Reservation・Notification の README と同じ形で書く。受け持つもの・業務領域の種類とその理由・API と problem（ないならそのこと）・イベント・決まり・ほかの文脈から必要とするものである。`ARCHITECTURE.md` の表にこの文脈を足し、プロセスの表にそのプロセスを足す。
+8. 文脈の README `docs/contexts/<context>/README.md` とその対訳を、Facility・Reservation・Notification の README と同じ形で書く。受け持つもの・業務領域の種類とその理由・API と problem（ないならそのこと）・イベント・決まり・ほかの文脈から必要とするものである。`ARCHITECTURE.md` の区切られた文脈の節が書くとおりに、この文脈をその文書に足す。文脈の表の行、文脈のつながりを描く図での位置、プロセスの節でのそのプロセスである。
 
 9. API を持つ文脈では、`problems.go` の新しい slug ごとに `docs/problems/` のページを書く。そして `make i18n-stamp` を実行する。
 
@@ -108,4 +110,4 @@
 | 受け取る側の AsyncAPI 文書、または `infra/local/main.tf` かそのユニットの購読 | まだチェックはなく、レビューで見つける（TPL-0013）。購読がないことに `make smoke` が気づくのは、ワーカーの結果を待つときだけである |
 | 文脈の README | まだチェックはなく、レビューで見つける（TPL-0003） |
 
-<!-- i18n-source: add-a-context.md sha256:b4ba6321cfef467f78ce5f0d4d92926c212fa816d9576d8200ae1093eac249b8 -->
+<!-- i18n-source: add-a-context.md sha256:1cf26307c25f894b596c17cefe7fb416865d7e9f4540186c2af63d39234454a8 -->

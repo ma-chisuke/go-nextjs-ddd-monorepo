@@ -8,6 +8,8 @@ Then decide the kind of subdomain, and whether the context answers requests or o
 - Reservation, for a core context: a domain model with ports and adapters.
 - Notification, for a context without an API: a worker that consumes the events of other contexts, with transaction scripts.
 
+The models named here belong to the sample contexts of the template, Facility, Reservation, and Notification; in a repository where `make init` removed them, the `README.md` at the root says where to read them.
+
 ## Steps
 
 1. Write the contracts of the context.
@@ -74,7 +76,7 @@ Then decide the kind of subdomain, and whether the context answers requests or o
 
    Check: `make check` fails on each exported type without a row (`arch/glossary`).
 
-8. Write the README of the context, `docs/contexts/<context>/README.md` and its translation, in the form of those of Facility, Reservation, and Notification: what it is responsible for, its kind of subdomain and why, its API and problems or that it has none, its events, its rules, and what it needs from other contexts. Add the context to the tables of `ARCHITECTURE.md`, and its processes to the table of processes.
+8. Write the README of the context, `docs/contexts/<context>/README.md` and its translation, in the form of those of Facility, Reservation, and Notification: what it is responsible for, its kind of subdomain and why, its API and problems or that it has none, its events, its rules, and what it needs from other contexts. Add the context to `ARCHITECTURE.md`, as its section on the bounded contexts says: a row in the table of the contexts, a place in the diagram of how they connect, and its processes in the section on the processes.
 
 9. For a context with an API, write a page in `docs/problems/` for each new slug of `problems.go`. Then run `make i18n-stamp`.
 

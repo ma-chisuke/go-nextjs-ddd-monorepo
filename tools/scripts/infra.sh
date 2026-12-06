@@ -249,9 +249,14 @@ lint() {
   return "$status"
 }
 
-# The four platforms of mise.toml: the laptops and the runners.
+# The four platforms of mise.toml: the laptops and the runners. The lock file
+# is written anew: `terraform providers lock` keeps the version that a lock
+# file holds, and fails when providers.hcl names another one. The versions in
+# providers.hcl are exact, so the new file differs from the old one only where
+# a version changed.
 lock() {
   pins_root
+  rm -f "$pins/.terraform.lock.hcl"
   terraform -chdir="$pins" providers lock \
     -platform=linux_amd64 -platform=linux_arm64 -platform=darwin_arm64 -platform=darwin_amd64
   cp "$pins/.terraform.lock.hcl" "$live/providers.lock.hcl"

@@ -1,8 +1,12 @@
 # サービスを手元で動かす
 
-このガイドでは、手元のシステムを起動し、ブラウザーと、API を通した curl とで会議室を予約する。そして、その予約について Notification が送るメールを見る。
+このガイドでは、手元のシステムを起動して止める。あわせて、システムの動きを見る場所を示し、その各部分をソースから動かす。
 要るのは、Docker と、`make setup` で入れる道具である。
 
+<!-- init:remove:begin -->
+テンプレートの見本があれば、さらに、ブラウザーと、API を通した curl とで会議室を予約する。そして、その予約について Notification が送るメールを見る。
+
+<!-- init:remove:end -->
 ## システムを起動する
 
 ```sh
@@ -13,10 +17,14 @@ make up
 
 1. PostgreSQL 18。`db/bootstrap.sql` と `db/local.sql` を実行し、各文脈の `schema.sql` を適用する（`tools/scripts/db.sh up`）。
 2. AWS Emulator。`infra/local/aws-emulator/Dockerfile` からビルドする（TPL-0017）。
-3. イベントバス `contexts` と、Notification のキュー（デッドレターキューとルールも含む）。Terraform が `infra/local/` からエミュレーターの中に作る（`tools/scripts/aws.sh apply`）。エミュレーターの起動後の最初の適用には1分ほどかかる。AWS の provider が、キューを1つ作るたびに25秒ほど待つからである。変更のない適用は数秒で終わる。
-4. Mailpit と、すべての文脈のすべてのプロセスと、フロントエンド。プロセスは `backend/Dockerfile` から、フロントエンドは `frontend/Dockerfile` からビルドする。プロセスは、Facility と Reservation の API、Reservation の中継（`reservation relay`）、Notification のワーカー（`notification`）である。`make up` は、それぞれが正常になるまで待つ。
+3. イベントバス `contexts` と、イベントを受け取る各文脈のキュー（デッドレターキューとルールも含む）。Terraform が `infra/local/` からエミュレーターの中に作る（`tools/scripts/aws.sh apply`）。エミュレーターの起動後の最初の適用には、キュー1つにつき25秒ほどかかる。AWS の provider が、キューを1つ作るたびにそれだけ待つからである。変更のない適用は数秒で終わる。
+4. Mailpit と、すべての文脈のすべてのプロセスと、フロントエンド。プロセスは `backend/Dockerfile` から、フロントエンドは `frontend/Dockerfile` からビルドする。`make up` は、それぞれが正常になるまで待つ。
 5. 手順2でエミュレーターが新しく起動した場合は、エミュレーターを呼ぶサービスの再起動。新しい CA を読ませるためである（[AWS Emulator が再起動したとき](#aws-emulator-が再起動したとき)）。
 
+<!-- init:remove:begin -->
+見本では、手順3が Notification のキューとそのデッドレターキューを作り、最初の適用には1分ほどかかる。手順4のプロセスは、Facility と Reservation の API、Reservation の中継（`reservation relay`）、Notification のワーカー（`notification`）である。
+
+<!-- init:remove:end -->
 起動には `make up` を使い、`docker compose up` だけでは起動しない。スキーマと AWS のリソースは、mise が固定した pgschema と Terraform で、ホストから適用する。中継は、自分のバスがなければ起動しない。
 
 各サービスは、ループバックアドレスでだけ待ち受ける。
@@ -26,15 +34,25 @@ make up
 | PostgreSQL | `127.0.0.1:15432` | `POSTGRES_PORT` |
 | AWS Emulator | `https://localhost:19297` | `AWS_PORT` |
 | Mailpit の Web の画面 | `http://127.0.0.1:18025` | `MAILPIT_PORT` |
-| Facility | `http://127.0.0.1:18081` | `FACILITY_PORT` |
-| Reservation | `http://127.0.0.1:18082` | `RESERVATION_PORT` |
 | フロントエンド（`web`） | `http://127.0.0.1:13000` | `WEB_PORT` |
 
-中継とワーカーは、ポートを公開しない。Mailpit は、ポート 1025 の SMTP をほかのコンテナからだけ受け付ける。
+<!-- init:remove:begin -->
+見本の API は、これらと並んで待ち受ける。
+
+| サービス | アドレス | 別のポートにする変数 |
+|---|---|---|
+| Facility | `http://127.0.0.1:18081` | `FACILITY_PORT` |
+| Reservation | `http://127.0.0.1:18082` | `RESERVATION_PORT` |
+
+<!-- init:remove:end -->
+文脈の API は、それぞれ自分のポートを公開する。ポートは、`compose.yaml` にあるその API のサービスが示す。中継とワーカーは、ポートを公開しない。Mailpit は、ポート 1025 の SMTP をほかのコンテナからだけ受け付ける。
 
 公開するポートは、どれも 32768 より小さい。変数で選ぶポートも、そうするとよい。32768 以上のポートは、Linux と macOS が自分で割り当てる。外へ向かう接続にも割り当てる。そのため、PostgreSQL への接続を保っているテストが、サービスがこれから公開するポートを先に使っていることがある。そのときサービスは「address already in use」で起動に失敗する。
 
-確認：`curl -i http://127.0.0.1:18081/healthz` と `curl -i http://127.0.0.1:18082/healthz` が `204 No Content` を返す。`curl -i http://127.0.0.1:13000/healthz` は `200 OK` を返す。`docker compose ps` は、すべてのサービスを healthy と示す。
+確認：`curl -i http://127.0.0.1:13000/healthz` が `200 OK` を返す。各 API の `/healthz` は `204 No Content` を返す。`docker compose ps` は、すべてのサービスを healthy と示す。
+
+<!-- init:remove:begin -->
+見本では、`curl -i http://127.0.0.1:18081/healthz` と `curl -i http://127.0.0.1:18082/healthz` が、2つの API の正常性の確認である。
 
 ## ブラウザーで会議室を予約する
 
@@ -108,18 +126,27 @@ make up
    docker compose start facility
    ```
 
+<!-- init:remove:end -->
 ## メールを見る
 
+手元のシステムでサービスが送るメールは Mailpit に届き、<http://127.0.0.1:18025> で見られる。
+
+<!-- init:remove:begin -->
 予約・変更・取り消しは、それぞれ Reservation の送信箱にイベントを1つ書いた。数秒のうちに、中継が各イベントをバスに発行し、Notification のルールがそれを自分のキューに送り、ワーカーが Mailpit にメールを送る。
 
 <http://127.0.0.1:18025> を開く。`organizer@example.com` 宛てのメールが3通ある。予約と変更の2通は件名が `Reservation confirmed` で始まり、取り消しの1通は `Reservation cancelled` で始まる。手順2で繰り返した予約と、拒まれたリクエストは、メールを送っていない。
 
-各プロセスは、ログに1行ずつ JSON のレコードを書く。イベントを追うには、中継とワーカーのログを読む。各レコードには `event_id` がある。
+<!-- init:remove:end -->
+各プロセスは、ログに1行ずつ JSON のレコードを書く。イベントを追うには、そのイベントを発行した中継と、受け取ったワーカーのログを読む。各レコードには `event_id` がある。
 
 ```sh
-docker compose logs reservation-relay notification
+docker compose logs <relay> <worker>
 ```
 
+<!-- init:remove:begin -->
+見本では、これらは Reservation の中継と Notification のワーカーである。`docker compose logs reservation-relay notification` で読む。
+
+<!-- init:remove:end -->
 Mailpit はメールを一時的なファイルシステムに置くので、コンテナが止まるとメールは消える。
 
 ## キューを見る
@@ -130,14 +157,18 @@ Mailpit はメールを一時的なファイルシステムに置くので、コ
 eval "$(tools/scripts/aws.sh env)"
 aws sqs list-queues
 aws sqs get-queue-attributes --attribute-names ApproximateNumberOfMessages \
-  --queue-url https://sqs.us-east-1.amazonaws.com/000000000000/notification-events-dlq
+  --queue-url https://sqs.us-east-1.amazonaws.com/000000000000/<context>-events-dlq
 aws events list-rules --event-bus-name contexts
 ```
 
 この環境変数は、`AWS_ENDPOINT_URL` でエミュレーターのポートを指し、`AWS_CA_BUNDLE` で CA を指す。CA は、`make up` が `.cache/aws-emulator/ca.pem` にコピーしたものである。認証情報は仮のものを設定する。エミュレーターは署名を確かめない。エミュレーターはキューに AWS と同じ形の名前を付け（アカウントは `000000000000`）、その URL に自分のエンドポイントで答える。
 
-ワーカーが5回処理できなかったメッセージは、`notification-events-dlq` で待つ。ワーカーのログには、試すたびのエラーが残る。
+文脈のワーカーが5回処理できなかったメッセージは、その文脈のデッドレターキュー `<context>-events-dlq` で待つ。ワーカーのログには、試すたびのエラーが残る。
 
+<!-- init:remove:begin -->
+見本のデッドレターキューは、`notification-events-dlq` の1つだけである。
+
+<!-- init:remove:end -->
 ## AWS Emulator が再起動したとき
 
 AWS Emulator は状態をメモリにしか持たず、起動のたびに新しい CA を作る。そのコンテナが再起動すると、バスとキューは消え、中継とワーカーはその証明書を信頼しなくなる。中継とワーカーは、証明書やキューがないことについてのエラーをログに書き、試し直し続ける。
@@ -148,12 +179,16 @@ AWS Emulator は状態をメモリにしか持たず、起動のたびに新し�
    make aws-apply
    ```
 
-2. エミュレーターを呼ぶサービスを再起動し、新しい CA を読ませる。
+2. エミュレーターを呼ぶサービス、つまりその CA をマウントするサービスを再起動し、新しい CA を読ませる。
 
    ```sh
-   docker compose restart reservation-relay notification
+   docker compose restart <service>...
    ```
 
+<!-- init:remove:begin -->
+見本では、これらのサービスは `reservation-relay` と `notification` である。
+
+<!-- init:remove:end -->
 エミュレーターを新しく起動したときは、`make up` がこの2つの手順を行う。`docker compose restart aws` など、ほかの方法でエミュレーターが再起動したときは、手で行う。
 その間、イベントは送信箱で待つので、失われない。中継は、発行できるようになった時点でそれらを発行する。
 `make aws-server` は、ほかのサービスを起動せずにエミュレーターだけを起動し、その CA をコピーする。テストはこれを使い、`make test-integration`・`make smoke`・`make e2e` は動く前にエミュレーターを起動する。
@@ -162,12 +197,38 @@ AWS Emulator は状態をメモリにしか持たず、起動のたびに新し�
 
 ## API をソースから動かす
 
-自分でビルドした API を動かすには、`go run` で手元の PostgreSQL に対して起動する。各コマンドは設定を環境変数から読む。変数の一覧は、`backend/cmd/<context>/main.go` の先頭のコメントにある。どちらの API も既定では `:8080` で待ち受けるので、それぞれに別のポートを与える。
+自分でビルドした API を動かすには、`go run` で手元の PostgreSQL に対して起動する。各コマンドは設定を環境変数から読む。変数の一覧は、`backend/cmd/<context>/main.go` の先頭のコメントにある。どの API も既定では `:8080` で待ち受けるので、それぞれに別のポートを与える。
 `mise exec --` は、`mise.toml` で指定した Go を `PATH` に入れる。mise を有効にしたシェルでは要らない。
 
 `make up` を実行していなければ、`make db-up` が PostgreSQL だけを起動し、スキーマを適用する。Git のワークツリーでは `make db-server` を使う。これは PostgreSQL が動いていないときだけ起動し、別のチェックアウトが起動したコンテナには手を触れない。
 
-1つ目のターミナルで、Facility を実行時のロールで起動する。
+文脈の API は、その文脈の実行時のロールで起動する。手元のデータベースでは、ロールのパスワードはロールの名前と同じである（`db/local.sql`）。
+
+```sh
+cd backend
+DATABASE_URL='postgres://<context>_runtime:<context>_runtime@127.0.0.1:15432/app?sslmode=disable' \
+HTTP_ADDR=127.0.0.1:8081 \
+mise exec -- go run ./cmd/<context>
+```
+
+ほかの文脈の API を呼ぶ API は、その API のベース URL も環境変数から読む。変数は、同じコメントにある。
+
+中継をソースから動かすには、`tools/scripts/aws.sh` の環境変数でエミュレーターに向ける。
+
+```sh
+make aws-server aws-apply
+eval "$(tools/scripts/aws.sh env)"
+cd backend
+DATABASE_URL='postgres://<context>_runtime:<context>_runtime@127.0.0.1:15432/app?sslmode=disable' \
+EVENT_BUS_NAME=contexts \
+HTTP_ADDR=127.0.0.1:8083 \
+mise exec -- go run ./cmd/<context> relay
+```
+
+1つの送信箱の上で複数の中継が動けるので、この中継と `make up` の中継はイベントを分け合う。メールを送るワーカーは Mailpit に SMTP で送る必要があり、そこに届くのはコンテナだけなので、そのワーカーは `make up` で動かす。
+
+<!-- init:remove:begin -->
+見本では、1つ目のターミナルで Facility を起動する。
 
 ```sh
 cd backend
@@ -187,21 +248,9 @@ mise exec -- go run ./cmd/reservation
 ```
 
 [API を通して会議室を予約する](#api-を通して会議室を予約する)の呼び出しは、これらのポート `8081` と `8082` に対してもそのまま使える。`make up` の中継とワーカーが動いていれば、これらの予約のイベントも Mailpit に届く。中継は同じ送信箱を読むからである。
+見本の中継は Reservation のもので、ロール `reservation_runtime` で `go run ./cmd/reservation relay` として動かす。Notification のワーカーはメールを送るので、`make up` で動かす。
 
-中継をソースから動かすには、`tools/scripts/aws.sh` の環境変数でエミュレーターに向ける。
-
-```sh
-make aws-server aws-apply
-eval "$(tools/scripts/aws.sh env)"
-cd backend
-DATABASE_URL='postgres://reservation_runtime:reservation_runtime@127.0.0.1:15432/app?sslmode=disable' \
-EVENT_BUS_NAME=contexts \
-HTTP_ADDR=127.0.0.1:8083 \
-mise exec -- go run ./cmd/reservation relay
-```
-
-1つの送信箱の上で複数の中継が動けるので、この中継と `make up` の中継はイベントを分け合う。Notification のワーカーは Mailpit に SMTP で送る必要があり、そこに届くのはコンテナだけなので、ワーカーは `make up` で動かす。
-
+<!-- init:remove:end -->
 ## フロントエンドをソースから動かす
 
 イメージをビルドせずにフロントエンドの変更を見るには、Next.js の開発サーバーを、手元のシステムの API に対して動かす。
@@ -210,17 +259,21 @@ mise exec -- go run ./cmd/reservation relay
 make frontend-dev
 ```
 
-開発サーバーは、フロントエンドを <http://127.0.0.1:3000> で配信し、ソースが変わるとページを読み込み直す。呼ぶ API は、[システムを起動する](#システムを起動する)の表のポートか、`FACILITY_PORT` と `RESERVATION_PORT` が示すポートにあるものである。ソースから動かした API を呼ぶには、ベース URL を設定する。`FACILITY_API_URL=http://127.0.0.1:8081 RESERVATION_API_URL=http://127.0.0.1:8082 make frontend-dev` のようにする。
+開発サーバーは、フロントエンドを <http://127.0.0.1:3000> で配信し、ソースが変わるとページを読み込み直す。各 API は、`compose.yaml` がその API に公開するポートで呼ぶ。環境変数が別のベース URL を示していれば、そちらを呼ぶ。変数は API ごとに1つある（`make/frontend.mk`）。
 
+<!-- init:remove:begin -->
+見本では、呼ぶ API は、[システムを起動する](#システムを起動する)の表のポートか、`FACILITY_PORT` と `RESERVATION_PORT` が示すポートにあるものである。ソースから動かした API を呼ぶには、ベース URL を設定する。`FACILITY_API_URL=http://127.0.0.1:8081 RESERVATION_API_URL=http://127.0.0.1:8082 make frontend-dev` のようにする。
+
+<!-- init:remove:end -->
 ## テスト用のデータベース
 
 `make test-integration` は、ビルドタグ `integration` の付いたテストを、同じ PostgreSQL にある専用のデータベース `app_test` で動かす。`tools/scripts/db.sh init` が、すべてのスキーマとともにこれを作る。手元のシステムはデータベース `app` を使う。そのため、動いているシステムの中継がテストの書いた送信箱のイベントを取ることはなく、テストがシステムの行に出会うこともない。
 
 ## スモークテスト、エンドツーエンドテスト、止め方
 
-`make smoke` は、サービスが動いていなければ起動し、HTTP で Facility と Reservation をまたぐ予約を1件通す。そして、すべての応答を2つの API の文書と突き合わせ、その予約の3通のメールを Mailpit で待つ。`make check-all` がこれを実行する。
+`make smoke` は、サービスが動いていなければ起動し、`backend/test/smoke/` のスモークテストを HTTP で実行する。スモークテストがなければ、すべてのサービスが起動して正常であることを示す。`make check-all` がこれを実行する。
 
-`make e2e` は、同じやり方でサービスを起動し、`frontend/e2e/` のシナリオを Playwright でブラウザーに実行させる。主なシナリオでは、人が会議室を登録して予約し、それを変更してから取り消し、3通のメールを受け取る。ほかの3つのシナリオは、フォームが拒むものを送る。送るのは、予約済みの時間帯と、古くなったページからの変更と、入力していないフォームである。`make check-all` はこれも実行する。ブラウザーは Chromium で、Playwright のバージョンが指すビルドを使う。最初の実行が、それを `.cache/ms-playwright/` にダウンロードする。`make setup` はダウンロードしない。
+`make e2e` は、同じやり方でサービスを起動し、`frontend/e2e/` のシナリオを Playwright でブラウザーに実行させる。`make check-all` はこれも実行する。ブラウザーは Chromium で、Playwright のバージョンが指すビルドを使う。シナリオのある最初の実行が、それを `.cache/ms-playwright/` にダウンロードする。`make setup` はダウンロードしない。
 
 ```sh
 make smoke
@@ -229,6 +282,10 @@ make e2e
 
 2つのテストはそれぞれ、自分が起動したサービスを止め、前から動いていたサービス（`make up` のサービスなど）は残す。`make check-all` のように2つが同時に動くときは、後のテストが先のテストを待つ。
 
+<!-- init:remove:begin -->
+見本のスモークテストは、HTTP で Facility と Reservation をまたぐ予約を1件通す。そして、すべての応答を2つの API の文書と突き合わせ、その予約の3通のメールを Mailpit で待つ。`make e2e` の主なシナリオでは、人が会議室を登録して予約し、それを変更してから取り消し、3通のメールを受け取る。ほかの3つのシナリオは、フォームが拒むものを送る。送るのは、予約済みの時間帯と、古くなったページからの変更と、入力していないフォームである。
+
+<!-- init:remove:end -->
 `make down` はすべてのコンテナを止め、PostgreSQL のデータは残す。AWS Emulator の状態と Mailpit のメールは消える。PostgreSQL のデータを消すのは `make db-down` である。
 
 ## AWS Emulator を更新する
@@ -237,6 +294,6 @@ AWS Emulator のバージョンを更新する Renovate のルールはまだな
 
 1. Dockerfile の先頭のコメントが示す一覧で、新しいバージョンを探す。
 2. `EMULATOR_VERSION` と、2つのチェックサム `EMULATOR_SHA256_ARM64` と `EMULATOR_SHA256_AMD64` を変える。各パッケージ（`aarch64` 用と `x86_64` 用）のチェックサムは、`curl --location <パッケージの URL> | shasum -a 256` で得る。パッケージの URL は、Dockerfile の `RUN` 命令にある。
-3. `make up` でイメージをビルドしてエミュレーターのコンテナを作り直し、`make test-integration smoke rehearse-infra` を実行する。新しいバージョンがテンプレートの頼る動きを続けているかは、次のものでわかる。`platform/awsevents` と `notification/internal/adapter/ses` の結合テスト、スモークテスト、リハーサルである。パッケージがチェックサムや AWS の署名に合わなければ、ビルドが失敗する。
+3. `make up` でイメージをビルドしてエミュレーターのコンテナを作り直し、`make test-integration smoke rehearse-infra` を実行する。新しいバージョンがテンプレートの頼る動きを続けているかは、次のものでわかる。エミュレーターを呼ぶ結合テスト（`platform/awsevents` や Amazon SES へのアダプターのものなど）、スモークテスト、リハーサルである。パッケージがチェックサムや AWS の署名に合わなければ、ビルドが失敗する。
 
-<!-- i18n-source: run-locally.md sha256:874be7bafcaf3e497d99e5b09ceb910505251e200e6ae449c2fed1e977d14133 -->
+<!-- i18n-source: run-locally.md sha256:3da3d7eecf7d0ab227b1fdc8d80b793d89385cd129517a6afcd343357a04f319 -->

@@ -11,7 +11,8 @@
 //
 // The samples go in three steps, which -keep-samples skips (TPL-0026):
 //
-//   - The paths of samplePaths belong to the samples alone, and are removed.
+//   - The paths of samplePaths belong to the samples alone, or prove the
+//     template on them, and are removed.
 //   - In a file that is partly sample, each region from a line that holds
 //     init:remove:begin to the next line that holds init:remove:end, both
 //     lines included, is removed. A marker line holds the marker in a comment
@@ -19,6 +20,20 @@
 //   - Each file under tools/init/starter/, named after a path of the
 //     repository with the suffix .starter, is written over that path, where a
 //     region is not enough. The directory is removed afterwards.
+//
+// The short name of the sample system then becomes the project name, as the
+// names of the template do.
+//
+// After the names, init fills in two placeholders in each starter file, and
+// in no other file, so that the project can still find the samples:
+//
+//   - init:template:url becomes the URL of the template, https:// and the
+//     module path of the template. A starter writes it as an autolink of
+//     Markdown, <init:template:url>, and init leaves the names of the
+//     template in that link alone when it replaces them, so that a second run
+//     changes nothing.
+//   - init:template:commit becomes the full hash of the commit that init runs
+//     on: the working tree is clean, so that commit still holds the samples.
 //
 // Every file is read and every region checked before anything is written:
 // a marker without its partner changes nothing at all. A translation whose
@@ -44,10 +59,14 @@ import (
 	"strings"
 )
 
-// The names that the template uses for itself.
+// The names that the template uses for itself, and the short name of the
+// sample system in infra/live/system.hcl, which starts the names of its
+// resources in AWS. The short name belongs to the samples: init replaces it
+// with the project name when it removes them.
 const (
 	templateModule = "github.com/ma-chisuke/go-nextjs-ddd-monorepo"
 	templateName   = "go-nextjs-ddd-monorepo"
+	templateSystem = "meeting-rooms"
 )
 
 // Paths that keep the words of the template:
@@ -122,13 +141,34 @@ var sampleProblems = []string{
 	"unknown-time-zone",
 }
 
-// samplePaths returns every path that init removes with the samples.
-func samplePaths() []string {
-	paths := slices.Clone(sampleDirectories)
-	for _, slug := range sampleProblems {
-		paths = append(paths, "docs/problems/"+slug+".md", "docs/problems/"+slug+".ja.md")
+// templatePaths lists what proves the template itself on the samples, and
+// has nothing to prove without them: the self-test of the checks, whose
+// cases use the sample contexts as fixtures, and the evaluation's tasks,
+// which are changes to the samples, with the records of their runs. The
+// machinery of the evaluation stays (evals/run.sh).
+var templatePaths = []string{
+	"evals/results",
+	"evals/tasks",
+	"make/selftest.mk",
+	"tools/selftest",
+}
+
+// samplePaths returns every path that init removes with the samples, by
+// path, each with the reason that the report gives.
+func samplePaths() []change {
+	var paths []change
+	for _, dir := range sampleDirectories {
+		paths = append(paths, change{path: dir, detail: "removed (sample)"})
 	}
-	slices.Sort(paths)
+	for _, slug := range sampleProblems {
+		for _, page := range []string{"docs/problems/" + slug + ".md", "docs/problems/" + slug + ".ja.md"} {
+			paths = append(paths, change{path: page, detail: "removed (sample)"})
+		}
+	}
+	for _, file := range templatePaths {
+		paths = append(paths, change{path: file, detail: "removed (proves the template on the samples)"})
+	}
+	slices.SortFunc(paths, func(a, b change) int { return strings.Compare(a.path, b.path) })
 	return paths
 }
 
@@ -138,6 +178,22 @@ const (
 	regionEnd     = "init:remove:end"
 	starterDir    = "tools/init/starter"
 	starterSuffix = ".starter"
+)
+
+// The placeholders of a starter file: the URL of the template, and the commit
+// that init runs on, which still holds the samples.
+const (
+	placeholderURL    = "init:template:url"
+	placeholderCommit = "init:template:commit"
+)
+
+// templateURL is the URL of the template, and templateLink the autolink of
+// Markdown in which a starter writes it. The replacement of the names leaves
+// the link alone: elsewhere, such as in the labels of the images, the URL of
+// the template becomes that of the project.
+const (
+	templateURL  = "https://" + templateModule
+	templateLink = "<" + templateURL + ">"
 )
 
 // markerLine matches a line that holds a marker in a comment and nothing
@@ -170,6 +226,9 @@ type options struct {
 	name        string
 	keepSamples bool
 	dryRun      bool
+	// commit is the full hash of the commit that init runs on, which fills in
+	// init:template:commit. Without the samples only, when starters are written.
+	commit string
 }
 
 // A change is one path that init removed or rewrote, or would in a dry run.
@@ -230,6 +289,13 @@ func initialize(ctx context.Context, o options) (string, error) {
 		}
 		warning = "The working tree has uncommitted changes; a real run would refuse to start.\n"
 	}
+	if !o.keepSamples {
+		head, err := git(ctx, top, "rev-parse", "--verify", "HEAD^{commit}")
+		if err != nil {
+			return "", err
+		}
+		o.commit = strings.TrimSpace(head)
+	}
 
 	root, err := os.OpenRoot(top)
 	if err != nil {
@@ -286,11 +352,13 @@ func under(file, dir string) bool {
 	return file == dir || strings.HasPrefix(file, dir+"/")
 }
 
-// An edit is the new text of one file, and what made it.
+// An edit is the new text of one file, and what made it. A file that a
+// starter wrote has its placeholders filled in.
 type edit struct {
 	before, after string
 	mode          fs.FileMode
 	details       []string
+	starter       bool
 }
 
 // A work is everything that init does, worked out before it writes anything.
@@ -305,13 +373,13 @@ func plan(root *os.Root, o options, tracked []string) (*work, error) {
 	var removals []string
 	if !o.keepSamples {
 		for _, sample := range samplePaths() {
-			if _, err := root.Lstat(sample); errors.Is(err, fs.ErrNotExist) {
+			if _, err := root.Lstat(sample.path); errors.Is(err, fs.ErrNotExist) {
 				continue
 			} else if err != nil {
 				return nil, err
 			}
-			removals = append(removals, sample)
-			w.removed = append(w.removed, change{path: sample, detail: "removed (sample)"})
+			removals = append(removals, sample.path)
+			w.removed = append(w.removed, sample)
 		}
 	}
 	removed := func(file string) bool {
@@ -342,7 +410,7 @@ func plan(root *os.Root, o options, tracked []string) (*work, error) {
 		}
 	}
 
-	replacer := newReplacer(o.module, o.name)
+	replacer := newReplacer(o.module, o.name, o.keepSamples)
 	for file, e := range texts {
 		if file == changelogPath || file == manifestPath {
 			continue
@@ -352,6 +420,9 @@ func plan(root *os.Root, o options, tracked []string) (*work, error) {
 			e.details = append(e.details, "renamed "+describeLines(e.after, renamed))
 			e.after = renamed
 		}
+	}
+	if err := fillPlaceholders(texts, o.commit); err != nil {
+		return nil, err
 	}
 	if e, ok := texts[changelogPath]; ok && e.after != initialChangelog {
 		e.after = initialChangelog
@@ -505,6 +576,7 @@ func overlay(root *os.Root, tracked []string, texts map[string]*edit, removed fu
 			texts[target] = e
 		}
 		e.after = text
+		e.starter = true
 		e.details = append(e.details, "written from "+file)
 	}
 	if found {
@@ -513,18 +585,55 @@ func overlay(root *os.Root, tracked []string, texts map[string]*edit, removed fu
 	return nil
 }
 
-// newReplacer replaces the module path first, then the name, in one pass.
-// A new value that contains an old one maps to itself and is matched first,
-// so that a second run does not replace it again.
-func newReplacer(module, name string) *strings.Replacer {
-	var pairs []string
-	for _, value := range []string{module, name} {
-		if value != templateModule && value != templateName &&
-			(strings.Contains(value, templateModule) || strings.Contains(value, templateName)) {
+// fillPlaceholders fills in the placeholders of each file that a starter
+// wrote: the URL of the template, which a starter writes as an autolink, and
+// the commit that init runs on. A placeholder in any other file stays.
+func fillPlaceholders(texts map[string]*edit, commit string) error {
+	placeholders := strings.NewReplacer(placeholderURL, templateURL, placeholderCommit, commit)
+	files := make([]string, 0, len(texts))
+	for file, e := range texts {
+		if e.starter {
+			files = append(files, file)
+		}
+	}
+	slices.Sort(files)
+	for _, file := range files {
+		e := texts[file]
+		if strings.Count(e.after, placeholderURL) != strings.Count(e.after, "<"+placeholderURL+">") {
+			return fmt.Errorf("%s/%s%s: a starter writes the URL of the template as an autolink, <%s>, so that a second run leaves it alone",
+				starterDir, file, starterSuffix, placeholderURL)
+		}
+		filled := placeholders.Replace(e.after)
+		if filled != e.after {
+			e.after = filled
+			e.details = append(e.details, "the URL and the commit of the template filled in")
+		}
+	}
+	return nil
+}
+
+// newReplacer replaces the module path first, then the name, in one pass,
+// and the short name of the sample system with the name unless the samples
+// stay. A new value that contains an old one maps to itself and is matched
+// first, so that a second run does not replace it again; so does the link to
+// the template that a starter file wrote (templateLink).
+func newReplacer(module, name string, keepSamples bool) *strings.Replacer {
+	olds := []string{templateModule, templateName}
+	news := []string{module, name}
+	if !keepSamples {
+		olds = append(olds, templateSystem)
+		news = append(news, name)
+	}
+	pairs := []string{templateLink, templateLink}
+	for _, value := range news {
+		if !slices.Contains(olds, value) && !slices.Contains(pairs, value) &&
+			slices.ContainsFunc(olds, func(old string) bool { return strings.Contains(value, old) }) {
 			pairs = append(pairs, value, value)
 		}
 	}
-	pairs = append(pairs, templateModule, module, templateName, name)
+	for i, old := range olds {
+		pairs = append(pairs, old, news[i])
+	}
 	return strings.NewReplacer(pairs...)
 }
 

@@ -147,12 +147,12 @@ variable "backup_retention_days" {
 # Roles of the contexts -------------------------------------------------------
 
 variable "contexts" {
-  description = "The bounded contexts, such as `[\"facility\", \"reservation\", \"notification\"]`: the directories of `backend/internal/` with a `schema.sql`. Each one gets two secrets, for its roles `<context>_owner` and `<context>_runtime` (TPL-0009)."
+  description = "The bounded contexts, such as `[\"facility\", \"reservation\", \"notification\"]`: the directories of `backend/internal/` with a `schema.sql`, none before the first context. Each one gets two secrets, for its roles `<context>_owner` and `<context>_runtime` (TPL-0009)."
   type        = set(string)
 
   validation {
-    condition     = length(var.contexts) >= 1 && alltrue([for context in var.contexts : can(regex("^[a-z][a-z0-9_]{0,50}$", context))])
-    error_message = "Name one context at least, each in lowercase letters, digits, and underscores, as its directory in backend/internal/."
+    condition     = alltrue([for context in var.contexts : can(regex("^[a-z][a-z0-9_]{0,50}$", context))])
+    error_message = "Name each context in lowercase letters, digits, and underscores, as its directory in backend/internal/."
   }
 }
 
