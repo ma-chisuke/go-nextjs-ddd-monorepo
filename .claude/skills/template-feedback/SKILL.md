@@ -18,7 +18,7 @@ Follow `docs/guides/template-feedback.md`. It says what counts as feedback, what
 ## Steps
 
 1. Note the finding when you meet it, before you work around it: the file and the line, what it says or does, what you saw with the command and its output, what you did next, and the minutes it cost.
-2. Read the version of the template from `.template-origin.toml` at the root: its lines `url`, `commit`, and `tree`. Without that file, the repository is the template itself, or `make init` ran before the template wrote the file: take the commit on which `make init` ran, or `HEAD` in the template itself, and print the commit and its tree with `git rev-parse <commit> "<commit>^{tree}"`.
+2. Read the version of the template from `.template-origin.toml` at the root: its lines `url`, `commit`, `tree`, and `date`. Without that file, `make init` ran before the template wrote the file, or has not run, or the repository is the template itself: take the commit on which `make init` ran, or `HEAD` where it has not run, and print its three lines with `git show --no-patch --format='commit = "%H"%ntree = "%T"%ndate = "%cs"' <commit>`. The `url` is then that of the template.
 3. Make sure that the finding is about the template: the file is as the template wrote it. `git diff <commit> -- <file>` shows what the project changed since; a change that `make init` made, such as a new name, does not count. If the project changed the file in a way that matters, the report says so.
 4. Look for a report of the same finding: `gh issue list --repo <owner>/<name> --state all --search "<words of the finding>"`, with the owner and the name from `url`. If there is one, draft a comment for it instead of a new report.
 5. Write the report into a file outside the repository, from the outline under "The report" below. Keep its headings as they are: the form of the template has the same parts. Fill in every part; write "none" where there is nothing to say.
@@ -41,6 +41,7 @@ The parts of the form `.github/ISSUE_TEMPLATE/template-feedback.yml` of the temp
 url = ""
 commit = ""
 tree = ""
+date = ""
 ```
 
 ### The sample contexts

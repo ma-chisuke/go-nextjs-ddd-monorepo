@@ -621,6 +621,10 @@ func TestInitRecordsTheVersionOfTheTemplate(t *testing.T) {
 				return strings.TrimSpace(out)
 			}
 			commit, tree := hash("HEAD"), hash("HEAD^{tree}")
+			date, err := git(t.Context(), dir, "show", "--no-patch", "--format=%cs", "HEAD")
+			if err != nil {
+				t.Fatal(err)
+			}
 			// A module path that holds the URL of the template must not change the record.
 			module := "github.com/ma-chisuke/go-nextjs-ddd-monorepo-fork"
 			run := append([]string{"-C", dir, "-module", module}, args...)
@@ -633,9 +637,13 @@ func TestInitRecordsTheVersionOfTheTemplate(t *testing.T) {
 				"# (docs/guides/template-feedback.md).\n" +
 				"url = \"https://github.com/ma-chisuke/go-nextjs-ddd-monorepo\"\n" +
 				"commit = \"" + commit + "\"\n" +
-				"tree = \"" + tree + "\"\n"
+				"tree = \"" + tree + "\"\n" +
+				"date = \"" + strings.TrimSpace(date) + "\"\n"
 			if got := read(t, dir, originPath); got != want {
 				t.Errorf("%s:\n got %q\nwant %q", originPath, got, want)
+			}
+			if len(strings.TrimSpace(date)) != len("2006-01-02") {
+				t.Errorf("the day of the commit is %q", date)
 			}
 			if !strings.Contains(out, "written: the version of the template") {
 				t.Errorf("the report lacks the record:\n%s", out)
@@ -654,6 +662,30 @@ func TestInitRecordsTheVersionOfTheTemplate(t *testing.T) {
 				t.Errorf("%s after two runs:\n got %q\nwant %q", originPath, got, want)
 			}
 		})
+	}
+}
+
+// A repository that was initialized before init wrote the record gets none
+// from a later run: the commit of that run is not the version of the template.
+func TestInitRecordsNoVersionWhenNothingElseChanges(t *testing.T) {
+	dir := newTemplate(t)
+	run := []string{"-C", dir, "-module", "github.com/acme/shop"}
+	if _, code, stderr := initialized(t, run...); code != 0 {
+		t.Fatalf("first run: exit %d: %s", code, stderr)
+	}
+	if err := os.Remove(filepath.Join(dir, originPath)); err != nil {
+		t.Fatal(err)
+	}
+	commitAll(t, dir)
+	out, code, stderr := initialized(t, run...)
+	if code != 0 {
+		t.Fatalf("second run: exit %d: %s", code, stderr)
+	}
+	if !strings.HasPrefix(out, "Nothing to change") {
+		t.Errorf("second run changed files:\n%s", out)
+	}
+	if exists(t, dir, originPath) {
+		t.Errorf("a run that changed nothing else wrote %s", originPath)
 	}
 }
 

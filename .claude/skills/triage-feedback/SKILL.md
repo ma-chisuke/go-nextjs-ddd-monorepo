@@ -17,7 +17,7 @@ A project that was made from the template reports where the template failed it (
 ## Steps
 
 1. Read the issue: `gh issue view <number>`. If the version or what the reporter did is missing, ask for it in a comment, add the label `question`, and stop.
-2. Find the commit of the template that the report names. If the repository has the `commit` of the report, that is it: `git cat-file -e "<commit>^{commit}"`. Otherwise the project was created by GitHub from the template, with a first commit of its own, and the `tree` names the commit: `git log --format='%H %T' origin/main | grep <tree>`. If neither is found, the project changed files before `make init`: take the last commit of `main` before the day that the report names, and say so in the result.
+2. Find the commit of the template that the report names, after `git fetch origin`. If the repository has the `commit` of the report, that is it: `git cat-file -e "<commit>^{commit}"`. Otherwise the project was created by GitHub from the template, with a first commit of its own, and the `tree` names the commit: `git log --format='%H %T' origin/main | grep <tree>`. If neither is found, the project changed files before `make init`: take the last commit of `main` on the day that `date` names, `git log -1 --before='<date> 23:59:59' --format=%H origin/main`, and say so in the result.
 3. Make a copy of that commit outside the checkout, and initialize it as the report says, the way `tools/scripts/init-test.sh` does:
 
    ```sh
@@ -25,6 +25,7 @@ A project that was made from the template reports where the template failed it (
    tools/scripts/copy.sh commit <dir> template "The template at <commit>"
    git -C <dir> update-ref refs/remotes/origin/main HEAD
    tools/scripts/copy.sh link <dir>
+   export MISE_TRUSTED_CONFIG_PATHS=<dir>   # mise gives the copy the pinned tools
    (cd <dir> && make init MODULE=github.com/example/shop NAME=shop)   # KEEP_SAMPLES=1 if the report says so
    (cd <dir> && git add --all && git commit --message "chore: initialize from the template")
    ```

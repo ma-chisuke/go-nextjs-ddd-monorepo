@@ -37,9 +37,10 @@
 //
 // With the samples and without them, init removes what serves the repository
 // of the template alone (repositoryPaths), and records the version of the
-// template in .template-origin.toml, once: the commit that it runs on and
-// the tree of that commit, which the feedback of the project on the template
-// names (TPL-0027).
+// template in .template-origin.toml, once: the commit that it runs on, the
+// tree of that commit, and its day, which the feedback of the project on the
+// template names (TPL-0027). A run that changes nothing else writes no
+// record: the repository was initialized before, on another commit.
 //
 // Every file is read and every region checked before anything is written:
 // a marker without its partner changes nothing at all. A translation whose
@@ -228,21 +229,24 @@ const (
 )
 
 // originPath is the file in which init records the version of the template
-// that the repository was made from: the commit that init runs on, and the
-// tree of that commit. A repository that GitHub created from the template has
-// a first commit of its own, with the tree of a commit of the template, so
-// the tree names the version where the commit cannot. init writes the file
-// once, and never rewrites it: a second run is on a later commit.
+// that the repository was made from: the commit that init runs on, the tree
+// of that commit, and the day of that commit. A repository that GitHub
+// created from the template has a first commit of its own, with the tree of
+// a commit of the template, so the tree names the version where the commit
+// cannot; where the files changed before init, the day is all that is left
+// to go by. init writes the file once, and never rewrites it: a second run
+// is on a later commit.
 const originPath = ".template-origin.toml"
 
 // origin is the text of originPath.
-func origin(commit, tree string) string {
+func origin(commit, tree, date string) string {
 	return "# Written by `make init`, once: the version of the template that this\n" +
 		"# repository was made from. Feedback on the template names it\n" +
 		"# (docs/guides/template-feedback.md).\n" +
 		"url = \"" + templateURL + "\"\n" +
 		"commit = \"" + commit + "\"\n" +
-		"tree = \"" + tree + "\"\n"
+		"tree = \"" + tree + "\"\n" +
+		"date = \"" + date + "\"\n"
 }
 
 var (
@@ -260,11 +264,13 @@ type options struct {
 	name        string
 	keepSamples bool
 	dryRun      bool
-	// commit is the full hash of the commit that init runs on, and tree the
-	// hash of its tree. Both go into originPath, and the commit fills in
+	// commit is the full hash of the commit that init runs on, tree the hash
+	// of its tree, and date the day of the commit, as the commit records it.
+	// All three go into originPath, and the commit fills in
 	// init:template:commit in the starters.
 	commit string
 	tree   string
+	date   string
 }
 
 // A change is one path that init removed or rewrote, or would in a dry run.
@@ -335,6 +341,11 @@ func initialize(ctx context.Context, o options) (string, error) {
 		return "", err
 	}
 	o.tree = strings.TrimSpace(tree)
+	date, err := git(ctx, top, "show", "--no-patch", "--format=%cs", "HEAD")
+	if err != nil {
+		return "", err
+	}
+	o.date = strings.TrimSpace(date)
 
 	root, err := os.OpenRoot(top)
 	if err != nil {
@@ -485,20 +496,26 @@ func plan(root *os.Root, o options, tracked []string) (*work, error) {
 	if err := stampTranslations(root, texts); err != nil {
 		return nil, err
 	}
-	if _, err := root.Lstat(originPath); errors.Is(err, fs.ErrNotExist) {
-		texts[originPath] = &edit{
-			after:   origin(o.commit, o.tree),
-			mode:    0o644,
-			details: []string{"written: the version of the template"},
-		}
-	} else if err != nil {
-		return nil, err
-	}
 
 	for file, e := range texts {
 		if e.after != e.before {
 			w.edits[file] = e
 		}
+	}
+	// The record of the version belongs to the run that initializes. A run
+	// that changes nothing else is on a repository that was initialized
+	// before, and its commit is not the version of the template.
+	if len(w.edits) == 0 && len(w.removed) == 0 {
+		return w, nil
+	}
+	if _, err := root.Lstat(originPath); errors.Is(err, fs.ErrNotExist) {
+		w.edits[originPath] = &edit{
+			after:   origin(o.commit, o.tree, o.date),
+			mode:    0o644,
+			details: []string{"written: the version of the template"},
+		}
+	} else if err != nil {
+		return nil, err
 	}
 	return w, nil
 }

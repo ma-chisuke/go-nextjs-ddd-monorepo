@@ -132,12 +132,13 @@ jq -n --argjson names "$desired" '{names: $names}' > "$tmp/topics.json"
 settle topics "$current" "$desired" api_with PUT "repos/$repo/topics" "$tmp/topics.json"
 
 # Labels. The script adds the listed ones and corrects them, and removes none.
+gh api --paginate "repos/$repo/labels?per_page=100" --jq '.[] | {name, color, description}' > "$tmp/labels.jsonl"
 for label in ${labels[@]+"${labels[@]}"}; do
   IFS='|' read -r label_name label_color label_description <<< "$label"
   desired="$(jq -cn --arg color "$label_color" --arg description "$label_description" \
     '{color: $color, description: $description}')"
-  if current="$(gh api "repos/$repo/labels/$label_name" --jq '{color, description}' 2> /dev/null)"; then
-    current="$(jq -c . <<< "$current")"
+  current="$(jq -c --arg name "$label_name" 'select(.name == $name) | {color, description}' "$tmp/labels.jsonl")"
+  if [ -n "$current" ]; then
     printf '%s\n' "$desired" > "$tmp/label.json"
     settle "label.$label_name" "$current" "$desired" api_with PATCH "repos/$repo/labels/$label_name" "$tmp/label.json"
   else

@@ -25,7 +25,7 @@ When you are not sure, report. A report says what you saw, and the template chec
 
 | Part | Content |
 |---|---|
-| Version of the template | The lines `url`, `commit`, and `tree` of `.template-origin.toml` |
+| Version of the template | The lines `url`, `commit`, `tree`, and `date` of `.template-origin.toml` |
 | The sample contexts | Whether `make init` removed them, kept them, or has not run |
 | Kind of finding | One of the four kinds above, or something else |
 | What you were doing | The guide, the skill, or the command that you followed, with its step |
@@ -34,15 +34,16 @@ When you are not sure, report. A report says what you saw, and the template chec
 | What you found instead | What is true in your repository, and how you saw it |
 | How you went on | What you did to get past it, or that you could not |
 | What it cost | Minutes, roughly |
-| Who wrote the report | A person, or a coding agent |
+| Who wrote the report | A person, a coding agent whose draft a person read, or a coding agent in a trial of the template |
 
 One report holds one finding.
 
 `make init` writes `.template-origin.toml` at the root of the repository, once.
-The file names the repository of the template, the commit that `make init` ran on, and the tree of that commit.
+The file names the repository of the template, the commit that `make init` ran on, the tree of that commit, and its day.
 A repository that GitHub creates from a template starts with a commit of its own, which the template has never seen, and with the files of one commit of the template.
 The tree is the hash of those files, so the template finds its own commit by it.
-Without the file, a report names the commit on which `make init` ran and its tree, which `git rev-parse <commit> "<commit>^{tree}"` prints, and the day on which the repository was created.
+Where the files changed before `make init` ran, the tree matches no commit, and the template goes by the day.
+Without the file, a report names the commit on which `make init` ran: `git show --no-patch --format='commit = "%H"%ntree = "%T"%ndate = "%cs"' <commit>` prints its three lines.
 
 ## What to leave out
 

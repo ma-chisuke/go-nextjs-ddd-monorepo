@@ -248,18 +248,28 @@ samples_gone() {
 
 # feedback_kept <dir>: init removed what serves the repository of the
 # template alone, kept what a project sends its feedback with, and recorded
-# the commit of the copy that it ran on.
+# the commit of the copy that it ran on, with its tree. A project that kept
+# the samples holds the record of its own first run, which init leaves as it
+# is.
 feedback_kept() {
-  local path commit
+  local path commit tree
   for path in "${repository[@]}"; do
     [ ! -e "$1/$path" ] || finding "$path" 1 feedback "init left $path, which serves the repository of the template alone"
   done
   for path in "${feedback[@]}"; do
     [ -e "$1/$path" ] || finding "$path" 1 feedback "init left no $path, which a project needs to send its feedback"
   done
+  if git -C "$1" cat-file -e 'HEAD~1:.template-origin.toml' 2> /dev/null; then
+    git -C "$1" diff --quiet HEAD~1 HEAD -- .template-origin.toml \
+      || finding .template-origin.toml 1 feedback "init changed the record of an earlier run"
+    return
+  fi
   commit=$(git -C "$1" rev-parse --verify --quiet 'HEAD~1^{commit}') || commit=none
+  tree=$(git -C "$1" rev-parse --verify --quiet 'HEAD~1^{tree}') || tree=none
   grep -qx "commit = \"$commit\"" "$1/.template-origin.toml" 2> /dev/null \
     || finding .template-origin.toml 1 feedback "the file does not name the commit that init ran on, $commit"
+  grep -qx "tree = \"$tree\"" "$1/.template-origin.toml" 2> /dev/null \
+    || finding .template-origin.toml 1 feedback "the file does not name the tree of the commit that init ran on, $tree"
 }
 
 # samples_named <dir>: the READMEs and ARCHITECTURE of a copy without the
