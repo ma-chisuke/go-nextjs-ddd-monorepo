@@ -79,7 +79,7 @@ fill_provider_cache() {
   pins_root
   if ! out=$(tools/scripts/terraform-init.sh "$pins" -backend=false -lockfile=readonly 2>&1); then
     printf '%s\n' "$out" >&2
-    echo "infra: cannot install the providers of $live/providers.hcl; after a change to it, run \`make infra-lock\`" >&2
+    echo "infra: cannot install the providers of $live/providers.hcl. If the lines above name the registry or the network, run the same command again; after a change to that file, run \`make infra-lock\`." >&2
     exit 1
   fi
 }
@@ -137,15 +137,12 @@ end_run() {
   return "$3"
 }
 
-# What Terragrunt and Terraform printed, as findings: without the time and
-# the level of each line, with paths from the root of the repository, and
-# with the environment in front.
+# What Terragrunt and Terraform printed, as findings: each line at its unit,
+# or at the environment, and a failure of the network named as one
+# (tools/scripts/infra-findings.sh).
 findings() {
   local rule="$1" environment="$2"
-  sed -E -e '/^[[:space:]]*$/d' \
-    -e 's/^[0-9:.]+ (ERROR|WARN|INFO|STDERR|STDOUT) +//' \
-    -e "s|$PWD/||g" \
-    -e "s|^|$live/$environment/env.hcl:1: [$rule] |"
+  tools/scripts/infra-findings.sh "$rule" "$live/$environment"
 }
 
 # One environment stands for all: `lint` proves that they have the same
