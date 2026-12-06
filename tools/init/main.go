@@ -35,6 +35,9 @@
 //   - init:template:commit becomes the full hash of the commit that init runs
 //     on: the working tree is clean, so that commit still holds the samples.
 //
+// init removes the samples once: in a repository without the starter files,
+// the samples are gone, and a path that a sample had belongs to the project.
+//
 // With the samples and without them, init removes what serves the repository
 // of the template alone (repositoryPaths), and records the version of the
 // template in .template-origin.toml, once: the commit that it runs on, the
@@ -118,9 +121,17 @@ var sampleDirectories = []string{
 	"frontend/src/features/reservation",
 	"frontend/src/lib/api/facility.gen.ts",
 	"frontend/src/lib/api/reservation.gen.ts",
-	"infra/live/_units/contexts",
-	"infra/live/prd/contexts",
-	"infra/live/stg/contexts",
+	// The units of the samples, each by its path: a project keeps the units
+	// of its own contexts in the same directories.
+	"infra/live/_units/contexts/facility.hcl",
+	"infra/live/_units/contexts/notification.hcl",
+	"infra/live/_units/contexts/reservation.hcl",
+	"infra/live/prd/contexts/facility",
+	"infra/live/prd/contexts/notification",
+	"infra/live/prd/contexts/reservation",
+	"infra/live/stg/contexts/facility",
+	"infra/live/stg/contexts/notification",
+	"infra/live/stg/contexts/reservation",
 }
 
 // sampleProblems lists the problems that only a sample context answers with.
@@ -420,12 +431,27 @@ type work struct {
 // plan reads the files and works out the changes. It writes nothing.
 func plan(root *os.Root, o options, tracked []string) (*work, error) {
 	w := &work{edits: map[string]*edit{}}
+	// What init removed once, it never removes again. A path of these names
+	// in a repository that init has initialized is a path of the project: a
+	// unit of its own context, or the page of a problem under a slug that a
+	// sample had. The record of the version says that init has run, and the
+	// starter files go with the samples.
+	initialized, err := present(root, originPath)
+	if err != nil {
+		return nil, err
+	}
+	samples, err := present(root, starterDir)
+	if err != nil {
+		return nil, err
+	}
 	var removals []string
 	var paths []change
-	for _, file := range repositoryPaths {
-		paths = append(paths, change{path: file, detail: "removed (serves the repository of the template)"})
+	if !initialized {
+		for _, file := range repositoryPaths {
+			paths = append(paths, change{path: file, detail: "removed (serves the repository of the template)"})
+		}
 	}
-	if !o.keepSamples {
+	if !o.keepSamples && samples {
 		paths = append(paths, samplePaths()...)
 	}
 	for _, p := range paths {
@@ -518,6 +544,16 @@ func plan(root *os.Root, o options, tracked []string) (*work, error) {
 		return nil, err
 	}
 	return w, nil
+}
+
+// present reports whether the working tree holds the path.
+func present(root *os.Root, file string) (bool, error) {
+	if _, err := root.Lstat(file); errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // load reads a text file of the working tree. A file that is missing, a
