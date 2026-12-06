@@ -74,6 +74,7 @@ make check   # 速いチェック。数秒で終わる
 4. [GitHub の設定のガイド](docs/guides/github-settings.ja.md)に沿って、リポジトリの設定を適用する。
 5. デプロイするには、stg と prd の AWS アカウントを1つずつ準備する。手順は[AWS にデプロイする](docs/guides/deploy.ja.md)が説明する。それまでは、AWS に届くワークフローはスキップされる。
 6. 自分たちの決定を `docs/adr/` に記録する。`docs/adr/template/` はそのままにしておく。そうすれば、自分たちのコピーをテンプレートの新しいバージョンと比べられる。
+7. テンプレートのガイド・スキル・チェック・スターターファイルのせいで作業が進まなかったときは、[テンプレートにフィードバックを送る](docs/guides/template-feedback.ja.md)に従って、テンプレートのリポジトリの issue として報告する。`make init` は、テンプレートのバージョンを `.template-origin.toml` に記録する。報告にはそのバージョンを書く。
 
 ## `make check` が見るもの
 
@@ -117,4 +118,4 @@ make check   # 速いチェック。数秒で終わる
 
 [MIT No Attribution](LICENSE)。表示を残さずに、テンプレートをコピーして自分のものにできる。
 
-<!-- i18n-source: README.md sha256:601826f65d1e78f60ee1ea57390ee3ff5b1a8abf46f356f2c2da988f392ba062 -->
+<!-- i18n-source: README.md sha256:c8d9686213b7dcad099338c14a7c9739780aba24e0b151ea40c3519d96408fb8 -->

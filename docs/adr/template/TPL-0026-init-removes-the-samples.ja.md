@@ -41,7 +41,7 @@ date: 2026-11-30
 
 決まりは次のとおりである。
 
-- `make init MODULE=<module> NAME=<name>` は見本を取り除く。`KEEP_SAMPLES=1` を付けると見本を残し、これまでどおり名前の置き換えと変更履歴の初期化だけを行う。
+- `make init MODULE=<module> NAME=<name>` は見本を取り除く。`KEEP_SAMPLES=1` を付けると見本を残し、これまでどおり名前の置き換えと変更履歴の初期化を行う。どちらの場合も、テンプレートのリポジトリだけに役立つものを取り除き、プロジェクトの元になったテンプレートのバージョンを記録する（TPL-0027）。
 - init は、3つの操作で見本を取り除く（`tools/init/main.go`）。
   1. 見本だけに属するパスを取り除く。一覧 `sampleDirectories` と、`docs/problems/` のページのうち見本の文脈だけが返す problem のもの（`sampleProblems`）である。`backend/internal/platform/` のパッケージが返す problem のページは残す。取り除いた結果として空になったディレクトリも取り除く。
      見本を使ってテンプレートを確かめるものも取り除く（`templatePaths`）。見本がなければ、それらには確かめるものがない。
@@ -140,4 +140,4 @@ date: 2026-11-30
 - チームが実行するものは、`README.md` の「テンプレートの使い方」にある。
 - 対訳とそのマーカーについては TPL-0021 に、`make check-all` と `make check` の時間の上限については TPL-0023 に書いてある。
 
-<!-- i18n-source: TPL-0026-init-removes-the-samples.md sha256:3fcf577d20eb91cf1aa226747d50796104b05694a0a5ab0c64e1dee20980706c -->
+<!-- i18n-source: TPL-0026-init-removes-the-samples.md sha256:fb8f4a8df61f1ec0df627c0a13a862e4e30925115872e6b9afe8afb1d777851a -->

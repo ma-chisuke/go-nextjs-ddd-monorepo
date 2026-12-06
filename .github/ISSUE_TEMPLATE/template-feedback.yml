@@ -1,0 +1,99 @@
+# The form in which a project that was made from the template reports where
+# the template failed it (docs/guides/template-feedback.md, TPL-0027). The
+# skill template-feedback holds the same parts, under the same headings, for
+# a report that an agent drafts: change both together. `make init` removes
+# this file from a project: the issues of a project are not about the
+# template.
+name: Feedback on the template
+description: A guide, a skill, a check, or a starter file of the template failed a project that was made from it.
+title: "feedback: "
+labels: [feedback]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for telling the template where it failed you. One report holds one finding.
+
+        This repository is public. Leave out what belongs to your project alone: the names, the code, and the data of your business. Describe the finding with the names of the template, or with placeholders such as `<context>`.
+
+        The template checks each report itself, on a copy of the version that you name, before it changes anything. What you report is what you saw, and it need not be proven.
+  - type: textarea
+    id: version
+    attributes:
+      label: Version of the template
+      description: |
+        The four lines `url`, `commit`, `tree`, and `date` of `.template-origin.toml` at the root of your repository, which `make init` wrote. Without that file, name the commit on which you ran `make init`, or `HEAD` if it has not run: `git show --no-patch --format='commit = "%H"%ntree = "%T"%ndate = "%cs"' <commit>` prints its three lines.
+      render: toml
+    validations:
+      required: true
+  - type: dropdown
+    id: samples
+    attributes:
+      label: The sample contexts
+      description: Whether your repository still holds the sample contexts of the template, Facility, Reservation, and Notification.
+      options:
+        - make init removed them
+        - make init kept them (KEEP_SAMPLES=1)
+        - make init has not run
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind of finding
+      options:
+        - A document or a comment says something that is not true
+        - A step is missing from a guide or a skill
+        - A check or a command fails without a fault of the project
+        - A model is hard to find or does not fit
+        - Something else
+    validations:
+      required: true
+  - type: input
+    id: task
+    attributes:
+      label: What you were doing
+      description: The guide, the skill, or the command that you followed, with its step.
+      placeholder: docs/guides/add-a-context.md, step 4
+    validations:
+      required: true
+  - type: input
+    id: where
+    attributes:
+      label: Where the template is wrong
+      description: The file of the template and the line, if the finding has one place.
+      placeholder: docs/guides/add-a-context.md:42
+  - type: textarea
+    id: says
+    attributes:
+      label: What the template says or does
+      description: The sentence of the document, or the command and what it printed.
+    validations:
+      required: true
+  - type: textarea
+    id: found
+    attributes:
+      label: What you found instead
+      description: What is true in your repository, and how you saw it.
+    validations:
+      required: true
+  - type: textarea
+    id: workaround
+    attributes:
+      label: How you went on
+      description: What you did to get past it, or that you could not.
+  - type: input
+    id: cost
+    attributes:
+      label: What it cost
+      description: Roughly, in minutes.
+  - type: dropdown
+    id: author
+    attributes:
+      label: Who wrote this report
+      options:
+        - A person
+        - A coding agent, and a person read it before it was sent
+        - A coding agent in a trial of the template
+    validations:
+      required: true

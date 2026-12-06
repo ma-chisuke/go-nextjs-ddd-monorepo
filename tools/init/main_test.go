@@ -564,3 +564,141 @@ func TestRestamp(t *testing.T) {
 		t.Error("restamp() changed a translation without a marker")
 	}
 }
+
+// The paths that serve the repository of the template alone.
+func repositoryFiles() map[string]string {
+	files := map[string]string{
+		".github/ISSUE_TEMPLATE/template-feedback.yml": "name: Feedback on the template\n",
+		".github/workflows/ci.yml":                     "name: CI\n",
+		".claude/skills/triage-feedback/SKILL.md":      "# Check feedback on the template\n",
+		".claude/skills/template-feedback/SKILL.md":    "# Send feedback on the template\n",
+	}
+	for name, content := range sampleFiles() {
+		files[name] = content
+	}
+	return files
+}
+
+func TestInitRemovesWhatServesTheRepositoryOfTheTemplate(t *testing.T) {
+	for _, args := range [][]string{nil, {"-keep-samples"}} {
+		t.Run(strings.Join(append([]string{"init"}, args...), " "), func(t *testing.T) {
+			dir := newRepository(t, repositoryFiles())
+			out, code, stderr := initialized(t, append([]string{"-C", dir, "-module", "github.com/acme/shop"}, args...)...)
+			if code != 0 {
+				t.Fatalf("exit %d: %s", code, stderr)
+			}
+			for _, name := range []string{
+				".github/ISSUE_TEMPLATE/template-feedback.yml", ".claude/skills/triage-feedback",
+				// The directory that the removal leaves empty goes too.
+				".github/ISSUE_TEMPLATE",
+			} {
+				if exists(t, dir, name) {
+					t.Errorf("%s is still there", name)
+				}
+			}
+			// What a project uses to send its feedback stays.
+			for _, name := range []string{".claude/skills/template-feedback/SKILL.md", ".github/workflows/ci.yml"} {
+				if !exists(t, dir, name) {
+					t.Errorf("%s is gone", name)
+				}
+			}
+			if !strings.Contains(out, "removed (serves the repository of the template)") {
+				t.Errorf("the report lacks the removal:\n%s", out)
+			}
+		})
+	}
+}
+
+func TestInitRecordsTheVersionOfTheTemplate(t *testing.T) {
+	for _, args := range [][]string{nil, {"-keep-samples"}} {
+		t.Run(strings.Join(append([]string{"init"}, args...), " "), func(t *testing.T) {
+			dir := newRepository(t, sampleFiles())
+			hash := func(rev string) string {
+				out, err := git(t.Context(), dir, "rev-parse", rev)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return strings.TrimSpace(out)
+			}
+			commit, tree := hash("HEAD"), hash("HEAD^{tree}")
+			date, err := git(t.Context(), dir, "show", "--no-patch", "--format=%cs", "HEAD")
+			if err != nil {
+				t.Fatal(err)
+			}
+			// A module path that holds the URL of the template must not change the record.
+			module := "github.com/ma-chisuke/go-nextjs-ddd-monorepo-fork"
+			run := append([]string{"-C", dir, "-module", module}, args...)
+			out, code, stderr := initialized(t, run...)
+			if code != 0 {
+				t.Fatalf("exit %d: %s", code, stderr)
+			}
+			want := "# Written by `make init`, once: the version of the template that this\n" +
+				"# repository was made from. Feedback on the template names it\n" +
+				"# (docs/guides/template-feedback.md).\n" +
+				"url = \"https://github.com/ma-chisuke/go-nextjs-ddd-monorepo\"\n" +
+				"commit = \"" + commit + "\"\n" +
+				"tree = \"" + tree + "\"\n" +
+				"date = \"" + strings.TrimSpace(date) + "\"\n"
+			if got := read(t, dir, originPath); got != want {
+				t.Errorf("%s:\n got %q\nwant %q", originPath, got, want)
+			}
+			if len(strings.TrimSpace(date)) != len("2006-01-02") {
+				t.Errorf("the day of the commit is %q", date)
+			}
+			if !strings.Contains(out, "written: the version of the template") {
+				t.Errorf("the report lacks the record:\n%s", out)
+			}
+
+			// A second run is on a later commit, and leaves the record alone.
+			commitAll(t, dir)
+			out, code, stderr = initialized(t, run...)
+			if code != 0 {
+				t.Fatalf("second run: exit %d: %s", code, stderr)
+			}
+			if !strings.HasPrefix(out, "Nothing to change") {
+				t.Errorf("second run changed files:\n%s", out)
+			}
+			if got := read(t, dir, originPath); got != want {
+				t.Errorf("%s after two runs:\n got %q\nwant %q", originPath, got, want)
+			}
+		})
+	}
+}
+
+// A repository that was initialized before init wrote the record gets none
+// from a later run: the commit of that run is not the version of the template.
+func TestInitRecordsNoVersionWhenNothingElseChanges(t *testing.T) {
+	dir := newTemplate(t)
+	run := []string{"-C", dir, "-module", "github.com/acme/shop"}
+	if _, code, stderr := initialized(t, run...); code != 0 {
+		t.Fatalf("first run: exit %d: %s", code, stderr)
+	}
+	if err := os.Remove(filepath.Join(dir, originPath)); err != nil {
+		t.Fatal(err)
+	}
+	commitAll(t, dir)
+	out, code, stderr := initialized(t, run...)
+	if code != 0 {
+		t.Fatalf("second run: exit %d: %s", code, stderr)
+	}
+	if !strings.HasPrefix(out, "Nothing to change") {
+		t.Errorf("second run changed files:\n%s", out)
+	}
+	if exists(t, dir, originPath) {
+		t.Errorf("a run that changed nothing else wrote %s", originPath)
+	}
+}
+
+func TestInitDryRunDoesNotRecordTheVersion(t *testing.T) {
+	dir := newTemplate(t)
+	out, code, stderr := initialized(t, "-C", dir, "-module", "github.com/acme/shop", "-dry-run")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr)
+	}
+	if exists(t, dir, originPath) {
+		t.Errorf("a dry run wrote %s", originPath)
+	}
+	if !strings.Contains(out, originPath) {
+		t.Errorf("the dry run does not list %s:\n%s", originPath, out)
+	}
+}

@@ -74,6 +74,7 @@ The local system and `make check-all` need Docker. After `make up`, open <http:/
 4. Apply the repository settings with the [GitHub settings guide](docs/guides/github-settings.md).
 5. To deploy, prepare an AWS account for stg and one for prd with [Deploy to AWS](docs/guides/deploy.md). Until then, the workflows that reach AWS are skipped.
 6. Record your own decisions in `docs/adr/`. Leave `docs/adr/template/` as it is, so that you can compare your copy with later versions of the template.
+7. When a guide, a skill, a check, or a starter file of the template fails you, report it to the template, as an issue in its repository, with [Send feedback to the template](docs/guides/template-feedback.md). `make init` records the version of the template in `.template-origin.toml`, which a report names.
 
 ## What `make check` covers
 

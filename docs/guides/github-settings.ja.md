@@ -24,7 +24,7 @@ make github-settings REPO=<owner>/<name>    # 今いるリポジトリ以外を�
 
 スクリプトは書き込む前にすべての設定を比べる。そのため、`APPLY=1` で2回目を実行すると、変える設定は見つからない。
 
-テンプレートをコピーしたチームは、初めて実行する前に、スクリプトの先頭にある2つの値を変える。`is_template=false` と、自分たちの `topics` である。
+テンプレートをコピーしたチームは、初めて実行する前に、スクリプトの先頭にある3つの値を変える。`is_template=false`、自分たちの `topics`、自分たちの `labels` である。ラベルは、なくてもよい（`labels=()`）。
 
 ## スクリプトが変える設定
 
@@ -34,6 +34,7 @@ make github-settings REPO=<owner>/<name>    # 今いるリポジトリ以外を�
 |---|---|---|
 | テンプレートリポジトリ | オン | 利用者はこのリポジトリから自分のプロジェクトを作る。 |
 | トピック | `go`、`nextjs`、`ddd` など | 利用者はトピックからテンプレートを見つける。 |
+| ラベル | `feedback`、`confirmed` | プロジェクトからのフィードバックのフォームが、issue に1つ目を付ける。2つ目は、テンプレートが報告を再現できたときに付ける（[ガイド](template-feedback.ja.md)）。スクリプトは、一覧にあるラベルを足し、直す。ラベルを取り除くことはない。 |
 | マージの方法 | スカッシュだけ | どのプルリクエストも `main` では1つのコミットになり、履歴は一直線のまま保たれる。 |
 | スカッシュのコミットメッセージ | プルリクエストのタイトルと、そのコミットのメッセージ | release-please は `main` 上のタイトルを読む。そのため CI は、タイトルが Conventional Commit の形かどうかを確かめる（`make lint-pr-title`）。 |
 | マージ後のブランチ削除 | オン | マージしたブランチはもう使わない。 |
@@ -155,4 +156,4 @@ pnpm と uv は、リリースから3日たっていないバージョンを拒�
 そうした修正をすぐ取り込むには、そのパッケージを `pnpm-workspace.yaml`（`minimumReleaseAgeExclude`）か `pyproject.toml`（`exclude-newer-package`）で決まりから外す。
 リリースから3日たったら、その例外を消す。
 
-<!-- i18n-source: github-settings.md sha256:10042a90e1de85f3835494db9f60c428018aa0195df3df8f78679da6722b4fd8 -->
+<!-- i18n-source: github-settings.md sha256:18dd6fc4463edd3dbfb946963aae485dae4f23febb5d6a58b083653a5c300041 -->

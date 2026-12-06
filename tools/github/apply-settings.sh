@@ -12,9 +12,17 @@
 # logged in as an administrator of the repository.
 set -euo pipefail
 
-# A copy of the template sets these two for itself.
+# A copy of the template sets these three for itself.
 is_template=true
 topics=(coding-agents ddd domain-driven-design go golang monorepo nextjs template typescript)
+# The labels that the repository has besides those of GitHub, each as
+# "<name>|<color>|<description>", with a name that needs no encoding in a URL.
+# The template has the two of the feedback from its projects
+# (docs/guides/template-feedback.md); a copy has no use for them: labels=().
+labels=(
+  "feedback|1d76db|A project made from the template reports where the template failed it"
+  "confirmed|0e8a16|The template reproduced what the report of this issue says"
+)
 
 # The ruleset of the default branch. GitHub Actions (app 15368) must report
 # the check `check`, the last job of .github/workflows/ci.yml.
@@ -122,6 +130,22 @@ desired="$(printf '%s\n' "${topics[@]}" | jq -R . | jq -cs 'sort')"
 current="$(gh api "repos/$repo/topics" --jq '.names | sort' | jq -c .)"
 jq -n --argjson names "$desired" '{names: $names}' > "$tmp/topics.json"
 settle topics "$current" "$desired" api_with PUT "repos/$repo/topics" "$tmp/topics.json"
+
+# Labels. The script adds the listed ones and corrects them, and removes none.
+gh api --paginate "repos/$repo/labels?per_page=100" --jq '.[] | {name, color, description}' > "$tmp/labels.jsonl"
+for label in ${labels[@]+"${labels[@]}"}; do
+  IFS='|' read -r label_name label_color label_description <<< "$label"
+  desired="$(jq -cn --arg color "$label_color" --arg description "$label_description" \
+    '{color: $color, description: $description}')"
+  current="$(jq -c --arg name "$label_name" 'select(.name == $name) | {color, description}' "$tmp/labels.jsonl")"
+  if [ -n "$current" ]; then
+    printf '%s\n' "$desired" > "$tmp/label.json"
+    settle "label.$label_name" "$current" "$desired" api_with PATCH "repos/$repo/labels/$label_name" "$tmp/label.json"
+  else
+    jq -cn --arg name "$label_name" --argjson rest "$desired" '{name: $name} + $rest' > "$tmp/label.json"
+    settle "label.$label_name" absent "$desired" api_with POST "repos/$repo/labels" "$tmp/label.json"
+  fi
+done
 
 # Secret scanning with push protection; Dependabot security updates off
 # (Renovate proposes the fixes).

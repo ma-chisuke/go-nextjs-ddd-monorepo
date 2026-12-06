@@ -40,7 +40,7 @@ Chosen option: "init removes the samples by default, through a list of paths, ma
 
 The rules are as follows.
 
-- `make init MODULE=<module> NAME=<name>` removes the samples. With `KEEP_SAMPLES=1`, it keeps them, and only replaces the names and resets the changelog, as before.
+- `make init MODULE=<module> NAME=<name>` removes the samples. With `KEEP_SAMPLES=1`, it keeps them, and replaces the names and resets the changelog, as before. In both cases it removes what serves the repository of the template alone, and records the version of the template that the project was made from (TPL-0027).
 - init removes the samples in three operations (`tools/init/main.go`):
   1. It removes the paths that belong to the samples alone: the list `sampleDirectories`, and the pages of `docs/problems/` whose problem only a sample context answers with (`sampleProblems`). A page stays when a package of `backend/internal/platform/` answers with its problem. A directory that the removal leaves empty goes too.
      It also removes what proves the template on the samples, and has nothing to prove without them (`templatePaths`): the self-test of the checks (`tools/selftest/`, `make/selftest.mk`), whose cases use the sample contexts as fixtures, and the tasks of the evaluation of the harness with the records of their runs (`evals/tasks/`, `evals/results/`). The machinery of the evaluation stays, and `make test-evals` still proves its bare arm.

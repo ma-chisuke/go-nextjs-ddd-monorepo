@@ -24,7 +24,7 @@ Each line of the output names one setting:
 
 The script compares every setting before it writes, so a second run with `APPLY=1` finds nothing to change.
 
-A team that copies the template changes two values at the top of the script before the first run: `is_template=false`, and its own `topics`.
+A team that copies the template changes three values at the top of the script before the first run: `is_template=false`, its own `topics`, and its own `labels`, which may be none (`labels=()`).
 
 ## What the script sets
 
@@ -34,6 +34,7 @@ A team that copies the template changes two values at the top of the script befo
 |---|---|---|
 | Template repository | on | People create their projects from this repository. |
 | Topics | `go`, `nextjs`, `ddd`, and others | People find the template by them. |
+| Labels | `feedback`, `confirmed` | The form of the feedback from projects gives an issue the first, and the template gives it the second when it reproduced the report ([guide](template-feedback.md)). The script adds and corrects the labels that it lists, and removes none. |
 | Merge methods | squash only | Every pull request becomes one commit on `main`, and the history stays linear. |
 | Squash commit message | the title of the pull request, then the messages of its commits | release-please reads the title on `main`, so CI checks that the title is a Conventional Commit (`make lint-pr-title`). |
 | Delete head branches | on | A merged branch has no further use. |
