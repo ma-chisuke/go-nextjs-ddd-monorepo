@@ -6,7 +6,7 @@ A template for a product with a Go API and a Next.js front end in one repository
 
 ## Status
 
-The template has no release yet. Its versions will be 0.x until the infrastructure has run in AWS and a project outside the maintainers has sent feedback ([TPL-0028](docs/adr/template/TPL-0028-release-when-a-round-of-feedback-closes.md)).
+The versions of the template are 0.x until the infrastructure has run in AWS and a project outside the maintainers has sent feedback ([TPL-0028](docs/adr/template/TPL-0028-release-when-a-round-of-feedback-closes.md)). [CHANGELOG.md](CHANGELOG.md) says what changed in each release.
 
 | Part | How far it is proven |
 |---|---|
