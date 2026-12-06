@@ -220,7 +220,7 @@ asked 'gh pr merge 7 --repo other/place'
 want="This creates a release."
 asked 'gh release create v1.0.0 --generate-notes'
 want="This push sends tags."
-asked 'git push --tags origin'
+asked 'git push --tags origin feature'
 asked 'git push --follow-tags origin feature'
 want="This push sends the tag v1.0.0."
 asked 'git push origin v1.0.0' "$project"
