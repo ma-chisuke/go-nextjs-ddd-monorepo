@@ -35,6 +35,12 @@
 //   - init:template:commit becomes the full hash of the commit that init runs
 //     on: the working tree is clean, so that commit still holds the samples.
 //
+// With the samples and without them, init removes what serves the repository
+// of the template alone (repositoryPaths), and records the version of the
+// template in .template-origin.toml, once: the commit that it runs on and
+// the tree of that commit, which the feedback of the project on the template
+// names (TPL-0027).
+//
 // Every file is read and every region checked before anything is written:
 // a marker without its partner changes nothing at all. A translation whose
 // English file changed gets a new i18n-source marker (TPL-0021).
@@ -153,6 +159,16 @@ var templatePaths = []string{
 	"tools/selftest",
 }
 
+// repositoryPaths lists what serves the repository of the template alone, and
+// no project made from it: the form in which a project sends its feedback on
+// the template, and the skill with which the template checks that feedback
+// (docs/guides/template-feedback.md). init removes them with the samples and
+// with -keep-samples.
+var repositoryPaths = []string{
+	".claude/skills/triage-feedback",
+	".github/ISSUE_TEMPLATE/template-feedback.yml",
+}
+
 // samplePaths returns every path that init removes with the samples, by
 // path, each with the reason that the report gives.
 func samplePaths() []change {
@@ -211,6 +227,24 @@ const (
 	initialRelease   = "0.0.0"
 )
 
+// originPath is the file in which init records the version of the template
+// that the repository was made from: the commit that init runs on, and the
+// tree of that commit. A repository that GitHub created from the template has
+// a first commit of its own, with the tree of a commit of the template, so
+// the tree names the version where the commit cannot. init writes the file
+// once, and never rewrites it: a second run is on a later commit.
+const originPath = ".template-origin.toml"
+
+// origin is the text of originPath.
+func origin(commit, tree string) string {
+	return "# Written by `make init`, once: the version of the template that this\n" +
+		"# repository was made from. Feedback on the template names it\n" +
+		"# (docs/guides/template-feedback.md).\n" +
+		"url = \"" + templateURL + "\"\n" +
+		"commit = \"" + commit + "\"\n" +
+		"tree = \"" + tree + "\"\n"
+}
+
 var (
 	modulePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]*\.[a-z]{2,}(/[A-Za-z0-9._~-]+)+$`)
 	namePattern   = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,213}$`)
@@ -226,9 +260,11 @@ type options struct {
 	name        string
 	keepSamples bool
 	dryRun      bool
-	// commit is the full hash of the commit that init runs on, which fills in
-	// init:template:commit. Without the samples only, when starters are written.
+	// commit is the full hash of the commit that init runs on, and tree the
+	// hash of its tree. Both go into originPath, and the commit fills in
+	// init:template:commit in the starters.
 	commit string
+	tree   string
 }
 
 // A change is one path that init removed or rewrote, or would in a dry run.
@@ -289,13 +325,16 @@ func initialize(ctx context.Context, o options) (string, error) {
 		}
 		warning = "The working tree has uncommitted changes; a real run would refuse to start.\n"
 	}
-	if !o.keepSamples {
-		head, err := git(ctx, top, "rev-parse", "--verify", "HEAD^{commit}")
-		if err != nil {
-			return "", err
-		}
-		o.commit = strings.TrimSpace(head)
+	head, err := git(ctx, top, "rev-parse", "--verify", "HEAD^{commit}")
+	if err != nil {
+		return "", err
 	}
+	o.commit = strings.TrimSpace(head)
+	tree, err := git(ctx, top, "rev-parse", "--verify", "HEAD^{tree}")
+	if err != nil {
+		return "", err
+	}
+	o.tree = strings.TrimSpace(tree)
 
 	root, err := os.OpenRoot(top)
 	if err != nil {
@@ -371,16 +410,21 @@ type work struct {
 func plan(root *os.Root, o options, tracked []string) (*work, error) {
 	w := &work{edits: map[string]*edit{}}
 	var removals []string
+	var paths []change
+	for _, file := range repositoryPaths {
+		paths = append(paths, change{path: file, detail: "removed (serves the repository of the template)"})
+	}
 	if !o.keepSamples {
-		for _, sample := range samplePaths() {
-			if _, err := root.Lstat(sample.path); errors.Is(err, fs.ErrNotExist) {
-				continue
-			} else if err != nil {
-				return nil, err
-			}
-			removals = append(removals, sample.path)
-			w.removed = append(w.removed, sample)
+		paths = append(paths, samplePaths()...)
+	}
+	for _, p := range paths {
+		if _, err := root.Lstat(p.path); errors.Is(err, fs.ErrNotExist) {
+			continue
+		} else if err != nil {
+			return nil, err
 		}
+		removals = append(removals, p.path)
+		w.removed = append(w.removed, p)
 	}
 	removed := func(file string) bool {
 		return slices.ContainsFunc(removals, func(dir string) bool { return under(file, dir) })
@@ -412,7 +456,7 @@ func plan(root *os.Root, o options, tracked []string) (*work, error) {
 
 	replacer := newReplacer(o.module, o.name, o.keepSamples)
 	for file, e := range texts {
-		if file == changelogPath || file == manifestPath {
+		if file == changelogPath || file == manifestPath || file == originPath {
 			continue
 		}
 		renamed := replacer.Replace(e.after)
@@ -439,6 +483,15 @@ func plan(root *os.Root, o options, tracked []string) (*work, error) {
 		}
 	}
 	if err := stampTranslations(root, texts); err != nil {
+		return nil, err
+	}
+	if _, err := root.Lstat(originPath); errors.Is(err, fs.ErrNotExist) {
+		texts[originPath] = &edit{
+			after:   origin(o.commit, o.tree),
+			mode:    0o644,
+			details: []string{"written: the version of the template"},
+		}
+	} else if err != nil {
 		return nil, err
 	}
 
