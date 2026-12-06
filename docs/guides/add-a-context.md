@@ -48,6 +48,7 @@ The models named here belong to the sample contexts of the template, Facility, R
    - A worker next to an API is a mode of the same command, as `relay` is for Reservation: pass `httpserver.Mode{Name: "<mode>", Run: ...}` to `httpserver.Main`. A context that publishes events has the relay as such a mode: start from `runRelay` in `cmd/reservation/main.go`, which also reads the bus (`EVENT_BUS_NAME`) and the region (`AWS_REGION`), and checks that the bus exists before it starts the relay.
 
    Check: `make check` fails when another package imports the package of `module.go` (`arch/module-import`).
+   From this step until step 6, it also fails on `lint-infra-live`: each directory in `backend/cmd/`, an empty one too, needs its name in `contexts` and its units, and `contexts` names only contexts that have a command. So commit the command together with the units of step 6.
 
 4. Give the context its schema and roles. Copy the block of Facility in `db/bootstrap.sql`, and replace `facility` with the name of the context: the roles `<context>_owner` and `<context>_runtime`, the schema that the owner role owns, the privileges of the runtime role on it, and the search path `<context>, extensions` of both roles. Add the passwords of the two roles to `db/local.sql`. Then write `schema.sql` as [Change a schema](change-a-schema.md) describes, with the `GRANT` to `<context>_runtime` on each table.
 
