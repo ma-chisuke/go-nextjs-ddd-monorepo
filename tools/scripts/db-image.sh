@@ -28,7 +28,9 @@
 #   the first run left,
 # - the runtime role of each context signs in with its password, reads every
 #   table of its own schema, and cannot read a table of another context,
-# - no output of the image holds the password of the master user, and
+# - no output of the image holds the password of the master user,
+# - a third run, with a change to apply to a table that another session
+#   holds, stops at the lock timeout instead of waiting for that session, and
 # - the image holds the pgschema that mise.toml pins.
 # One finding per line.
 set -euo pipefail
@@ -131,8 +133,10 @@ context_roles() {
 # Run the image once, as the ECS task does; its output goes to the file given.
 run_image() {
   local out="$1" context network
+  # Docker passes DB_LOCK_TIMEOUT only when it is set, as check_lock_timeout
+  # does; the other runs keep the default of db/prepare.sh.
   local environment=(-e PGHOST=postgres -e PGPORT=5432 -e "PGDATABASE=$name" -e PGSSLMODE=disable
-    -e "PGUSER=$name" -e PGPASSWORD -e PGCONNECT_TIMEOUT=10 -e DB_CONNECT_TRIES=3)
+    -e "PGUSER=$name" -e PGPASSWORD -e PGCONNECT_TIMEOUT=10 -e DB_CONNECT_TRIES=3 -e DB_LOCK_TIMEOUT)
   for context in $(contexts); do
     export "DB_OWNER_PASSWORD_$(upper "$context")=${context}_owner"
     export "DB_RUNTIME_PASSWORD_$(upper "$context")=${context}_runtime"
@@ -211,6 +215,47 @@ check_pgschema() {
   fi
 }
 
+# A third run, while another session reads a table of the first context in a
+# transaction that stays open, as a long query of a service would. The test
+# adds a column to that table first, so pgschema has to drop it, and needs a
+# lock that the open read blocks. The run must fail at the lock timeout, which
+# the test shortens to one second; without one, it would wait until the
+# session ends, and every later query on the table would wait behind it.
+check_lock_timeout() {
+  local context table holder tries=0 held status=0
+  context=$(contexts | sed -n 1p)
+  [ -n "$context" ] || return 0
+  table=$(psql_su --dbname "$name" --tuples-only --no-align --command \
+    "SELECT format('%I.%I', schemaname, tablename) FROM pg_tables WHERE schemaname = '$context' ORDER BY tablename LIMIT 1")
+  [ -n "$table" ] || return 0
+  psql_su --dbname "$name" --command "ALTER TABLE $table ADD COLUMN db_image_lock_probe integer" > /dev/null
+  psql_su --dbname "$name" --command "BEGIN; LOCK TABLE $table IN ACCESS SHARE MODE; SELECT pg_sleep(30); COMMIT" \
+    < /dev/null > /dev/null 2>&1 &
+  holder=$!
+  until held=$(psql_su --dbname "$name" --tuples-only --no-align --command \
+    "SELECT count(*) FROM pg_locks WHERE relation = '$table'::regclass AND granted AND pid <> pg_backend_pid()") \
+    && [ "$held" -gt 0 ]; do
+    tries=$((tries + 1))
+    if [ "$tries" -ge 50 ]; then
+      echo "db-image: no session took the lock on $table within 10 seconds" >&2
+      return 1
+    fi
+    sleep 0.2
+  done
+  if DB_LOCK_TIMEOUT=1s run_image "$tmp/run3.log"; then
+    echo "db/prepare.sh:1: [db-image/lock-timeout] run 3 of the image waited for a session that held $table, and applied its change only after the session ended. Fix: pass --lock-timeout to pgschema apply"
+    status=1
+  elif ! grep -q 'lock timeout' "$tmp/run3.log"; then
+    echo "db/prepare.sh:1: [db-image/lock-timeout] run 3 of the image failed, but not at the lock timeout on $table; it said:"
+    sed 's/^/    /' "$tmp/run3.log"
+    status=1
+  fi
+  psql_su --dbname postgres --command \
+    "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '$name' AND pid <> pg_backend_pid()" > /dev/null
+  wait "$holder" || true
+  return "$status"
+}
+
 test_image() {
   local status=0 run context
   if [ -z "$(docker compose ps --quiet postgres 2> /dev/null)" ]; then
@@ -248,6 +293,7 @@ test_image() {
   for context in $(contexts); do
     check_runtime "$context" || status=1
   done
+  check_lock_timeout || status=1
   if [ "$status" -eq 0 ]; then
     echo "db-image: the image prepared $(contexts | wc -l | tr -d ' ') contexts twice, as a master user that is not a superuser"
   fi

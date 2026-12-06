@@ -16,8 +16,11 @@ excluded_rules = [
   # step of its own.
   "ban-concurrent-index-creation-in-transaction",
   # A plan holds DDL only: pgschema writes no SET statement, and schema.sql
-  # cannot add one. The step that runs the plan sets the timeouts
-  # (`pgschema apply --lock-timeout`).
+  # cannot add one. The step that runs the plan sets the lock timeout
+  # (`pgschema apply --lock-timeout` in db/prepare.sh and tools/scripts/db.sh).
+  # It sets no statement timeout: the rules of this file refuse the statements
+  # that hold a lock for long, such as a rewrite of a table, and an index built
+  # CONCURRENTLY may take long without blocking writes.
   "require-lock-timeout",
   "require-statement-timeout",
   # pgschema computes the plan from the database right before it runs it, so

@@ -25,6 +25,9 @@
 #   DB_OWNER_PASSWORD_<CONTEXT>   password of <context>_owner (default: its name)
 #   PGSCHEMA_PLAN_USER/PASSWORD   a role that may create schemas in the database
 #                                 where pgschema validates the desired state
+#   DB_LOCK_TIMEOUT (3s)          how long a statement of `apply` waits for a
+#                                 lock; db/prepare.sh, which applies in AWS,
+#                                 has the same default and says why
 #
 # `up`, `init`, and `apply` take a lock on the database, so that two runs at
 # once, such as `make test-integration` and `make smoke` in `make check-all`,
@@ -135,7 +138,7 @@ psql_file() {
 apply() {
   local context
   for context in $(contexts); do
-    pgschema_for apply "$context" --auto-approve > /dev/null
+    pgschema_for apply "$context" --lock-timeout "${DB_LOCK_TIMEOUT:-3s}" --auto-approve > /dev/null
     echo "db: the schema $context is up to date"
   done
 }
