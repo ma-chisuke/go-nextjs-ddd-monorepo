@@ -80,6 +80,7 @@ make github-settings REPO=<owner>/<name>    # 今いるリポジトリ以外を�
 release-please は、`chore(main): release <version>` という題のリリース用プルリクエストを開いたままにする。
 このプルリクエストは `CHANGELOG.md` と、`.github/release-please-manifest.json` に書かれたバージョンを更新する。
 このプルリクエストをマージすると、リリースにタグ（`v0.1.0`）が付き、リリースノートが公開される。
+リリースに何が要るか、いつリリースするか、このプルリクエストを人がマージすることは、TPL-0028 が決めている。
 
 release-please は GitHub App のトークンで書き込む。理由は2つある。上の設定が GitHub Actions によるプルリクエストの作成を禁じていること、そして `GITHUB_TOKEN` で開いたプルリクエストでは CI が動かないことである。
 App ができるまで、リリースのワークフローは実行されない。App は次の手順で作る。
@@ -156,4 +157,4 @@ pnpm と uv は、リリースから3日たっていないバージョンを拒�
 そうした修正をすぐ取り込むには、そのパッケージを `pnpm-workspace.yaml`（`minimumReleaseAgeExclude`）か `pyproject.toml`（`exclude-newer-package`）で決まりから外す。
 リリースから3日たったら、その例外を消す。
 
-<!-- i18n-source: github-settings.md sha256:18dd6fc4463edd3dbfb946963aae485dae4f23febb5d6a58b083653a5c300041 -->
+<!-- i18n-source: github-settings.md sha256:01f2296577aca02ead2feb8f0a9992a48f394f82a4374da302a309e38f556c74 -->

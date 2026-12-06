@@ -25,7 +25,7 @@ When you are not sure, report. A report says what you saw, and the template chec
 
 | Part | Content |
 |---|---|
-| Version of the template | The lines `url`, `commit`, `tree`, and `date` of `.template-origin.toml` |
+| Version of the template | The lines of `.template-origin.toml`: `url`, `commit`, `tree`, and `date`, and `version` where the file has it |
 | The sample contexts | Whether `make init` removed them, kept them, or has not run |
 | Kind of finding | One of the four kinds above, or something else |
 | What you were doing | The guide, the skill, or the command that you followed, with its step |
@@ -40,6 +40,7 @@ One report holds one finding.
 
 `make init` writes `.template-origin.toml` at the root of the repository, once.
 The file names the repository of the template, the commit that `make init` ran on, the tree of that commit, and its day.
+Once the template has a release, the file also names the last one at that commit, as `version` (TPL-0028). The commit stays the exact version, because the template changes between releases.
 A repository that GitHub creates from a template starts with a commit of its own, which the template has never seen, and with the files of one commit of the template.
 The tree is the hash of those files, so the template finds its own commit by it.
 Where the files changed before `make init` ran, the tree matches no commit, and the template goes by the day.

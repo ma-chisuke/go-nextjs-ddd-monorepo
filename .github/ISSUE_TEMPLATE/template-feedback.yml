@@ -22,7 +22,7 @@ body:
     attributes:
       label: Version of the template
       description: |
-        The four lines `url`, `commit`, `tree`, and `date` of `.template-origin.toml` at the root of your repository, which `make init` wrote. Without that file, name the commit on which you ran `make init`, or `HEAD` if it has not run: `git show --no-patch --format='commit = "%H"%ntree = "%T"%ndate = "%cs"' <commit>` prints its three lines.
+        The lines of `.template-origin.toml` at the root of your repository, which `make init` wrote: `url`, `commit`, `tree`, and `date`, and `version` where the file has it. Without that file, name the commit on which you ran `make init`, or `HEAD` if it has not run: `git show --no-patch --format='commit = "%H"%ntree = "%T"%ndate = "%cs"' <commit>` prints its three lines.
       render: toml
     validations:
       required: true

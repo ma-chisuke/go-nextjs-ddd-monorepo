@@ -50,5 +50,7 @@ d133c018f59c9634a7c30b984d0983e7a03d99367f500af35940929fee9fd4cf  TPL-0023-one-t
 d0d5ddb8966ee038081c8463ac9a14387dedeaf9c6dedc436a59c190d7b23fea  TPL-0025-dependency-updates-with-renovate.md
 8c35ba02bbe43c9da100b073f1a03042e874868592d956c81732a727106b1d51  TPL-0026-init-removes-the-samples.ja.md
 14c4474c8805a21d4220aea185c7f3b49c792b7ab6f4f5632ff38ca8602f49cc  TPL-0026-init-removes-the-samples.md
-83468318fb52793a6b46edbdaa4d1053e538cb4733311dc9523374093e8c377b  TPL-0027-feedback-from-projects.ja.md
-5194ca2212268cca670240e70467ce7cab673391d7bd748f69fb61a7680377d0  TPL-0027-feedback-from-projects.md
+91826b9eee2253a5f03e3e4c81d39e75e32c47dfbb4605f0c1639ed4369a74f6  TPL-0027-feedback-from-projects.ja.md
+eeaa52a03a0770b947658899acefa73d9af380c45f56bdff172e06669a3c55e9  TPL-0027-feedback-from-projects.md
+267f4dca01c5c9532d7a3bbede8686e6821fc40f8aeddd9a8f279656ddd11236  TPL-0028-release-when-a-round-of-feedback-closes.ja.md
+33ec75b956bef98ce94be13e371c798f0c7516e4a54ac073fc1a783b59a36066  TPL-0028-release-when-a-round-of-feedback-closes.md
