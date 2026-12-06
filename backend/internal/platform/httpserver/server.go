@@ -48,6 +48,9 @@ func handleHealth(mux *http.ServeMux) {
 }
 
 // Server timeouts. A slow or stalled client must not hold a connection open.
+// shutdownTimeout is how long Run lets the requests in flight finish; keep it
+// below the time that ECS lets a task stop (stop_timeout in
+// infra/modules/context-service, 60 seconds).
 const (
 	readHeaderTimeout = 5 * time.Second
 	readTimeout       = 15 * time.Second

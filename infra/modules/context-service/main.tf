@@ -19,6 +19,18 @@ locals {
   # requests there, and every process its health check.
   port = 8080
 
+  # The seconds that ECS waits after SIGTERM before it kills a process. A
+  # process exits by itself once it has finished the work in hand
+  # (backend/internal/platform): the API lets the requests in flight finish
+  # for up to 20 seconds (shutdownTimeout of httpserver), the consumer of a
+  # queue finishes the event in hand within 25 (DefaultHandleTimeout of
+  # awsevents), and the relay of an outbox stops at once: the events of its
+  # open batch stay unmarked, and are published again. The default of ECS,
+  # 30, would leave 5 seconds to spare; 60 leaves room for a slow task, and
+  # costs nothing when the process exits sooner. Raise it when one of those
+  # timeouts grows past it; Fargate allows at most 120.
+  stop_timeout = 60
+
   # The processes, by the name of their ECS service. The API is the service
   # <name>; each worker is the service <name>-<key>.
   api = var.api == null ? {} : {
@@ -66,10 +78,11 @@ locals {
   containers = {
     for service, process in local.processes : service => {
       for key, value in {
-        name      = var.name
-        image     = var.image
-        essential = true
-        command   = process.command
+        name        = var.name
+        image       = var.image
+        essential   = true
+        command     = process.command
+        stopTimeout = local.stop_timeout
 
         # The API gives its port a name, by which Service Connect knows it. A
         # worker publishes no port: its health check stays inside the task.

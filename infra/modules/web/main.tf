@@ -275,6 +275,17 @@ resource "aws_ecs_task_definition" "this" {
       image     = var.image
       essential = true
 
+      # The seconds that ECS waits after SIGTERM before it kills the server.
+      # ECS sends SIGTERM only after the load balancer has drained the task
+      # (deregistration_delay), and the server of Next.js then finishes the
+      # requests still in flight before it exits, with no limit of its own;
+      # each call that such a request makes to an API gives up after 5
+      # seconds (frontend/src/lib/api/server/clients.ts). 60, as for the
+      # processes of the contexts, leaves room for a request that makes
+      # several calls in turn, and costs nothing when the server exits
+      # sooner. Fargate allows at most 120.
+      stopTimeout = 60
+
       readonlyRootFilesystem = true
       linuxParameters = {
         capabilities = {

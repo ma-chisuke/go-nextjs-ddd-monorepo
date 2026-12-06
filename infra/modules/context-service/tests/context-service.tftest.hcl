@@ -264,6 +264,20 @@ run "the_tasks_are_hardened" {
   }
 }
 
+# ECS kills a process stopTimeout seconds after SIGTERM. The API needs up to
+# 20 of them for the requests in flight, and the relay less.
+run "a_process_gets_time_to_stop" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      for definition in aws_ecs_task_definition.this :
+      jsondecode(definition.container_definitions)[0].stopTimeout == 60
+    ])
+    error_message = "ECS lets every process stop for 60 seconds before it kills it."
+  }
+}
+
 run "the_database_url_comes_from_the_secret" {
   command = plan
 
@@ -378,6 +392,11 @@ run "a_worker_alone_that_consumes" {
   assert {
     condition     = !contains(keys(jsondecode(aws_ecs_task_definition.this["notification-worker"].container_definitions)[0]), "command")
     error_message = "A worker with an empty command runs the image as it is."
+  }
+
+  assert {
+    condition     = jsondecode(aws_ecs_task_definition.this["notification-worker"].container_definitions)[0].stopTimeout == 60
+    error_message = "The consumer gets 60 seconds after SIGTERM to finish the event in hand, which takes up to 25."
   }
 
   assert {
