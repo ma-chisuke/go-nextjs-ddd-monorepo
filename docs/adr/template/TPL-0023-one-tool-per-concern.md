@@ -72,6 +72,7 @@ Inside `make`, each concern has one tool. Targets marked "check-all" run only in
 | Validity of Terraform code, and the tests of each module (`tests/*.tftest.hcl`), which plan against a mock of the AWS provider | `terraform validate` and `terraform test` | `validate-terraform` (check-all) |
 | The shape of the Terragrunt tree: the same units in every environment, a definition for each unit, the same keys in every `env.hcl`, and a unit for each context (TPL-0015) | `tools/scripts/infra.sh lint` | `lint-infra-live` |
 | Validity of every Terragrunt unit, with the outputs of the other units mocked | Terragrunt and `terraform validate` (`tools/scripts/infra.sh validate`) | `validate-live` (check-all) |
+| The script that turns a log of Terragrunt into findings: each line at its unit, and a failure of the network named as one | recorded logs fed to the script (`tools/tests/infra_findings_test.sh`) | `test-infra-findings` |
 | An environment applied to AWS Emulator in the order of a deployment, and the other environments planned against it (TPL-0017) | Terragrunt and AWS Emulator (`tools/scripts/infra.sh rehearse`) | `rehearse-infra` (check-all) |
 | The image that prepares the database, run against the local PostgreSQL as a master user that is not a superuser (TPL-0016) | Docker and psql (`tools/scripts/db-image.sh`) | `test-db-image` (check-all) |
 | SQL files | squawk | `lint-sql` |

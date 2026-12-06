@@ -613,6 +613,17 @@ EOF
   passes
 }
 
+case_test_infra_findings() {
+  # A script that passes the log on as it is must fail its tests.
+  put tools/scripts/infra-findings.sh << 'EOF'
+#!/usr/bin/env bash
+cat
+EOF
+  fails 'FAIL network'
+  run git checkout -q -- tools/scripts/infra-findings.sh
+  passes
+}
+
 case_lint_links() {
   put notes.md << 'EOF'
 # Notes
