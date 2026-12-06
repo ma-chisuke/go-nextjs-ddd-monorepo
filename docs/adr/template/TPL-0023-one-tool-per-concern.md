@@ -103,6 +103,7 @@ Inside `make`, each concern has one tool. Targets marked "check-all" run only in
 | The hooks for agents (TPL-0020) | sample events fed to each hook (`tools/tests/hooks_test.sh`) | `test-hooks` |
 | The graders of the evaluation of the harness, proven without an agent: each task fails on the repository as it is, and passes with its solution (TPL-0020) | `evals/run.sh verify` | `test-evals` (check-all) |
 | The script that checks commit messages | sample subjects, each tried in several locales (`tools/tests/commit_msg_test.sh`) | `test-commit-msg` |
+| The script that runs the checks and enforces the budget | runs that pass, fail, and pass over the budget, with a stand-in for make (`tools/tests/check_test.sh`) | `test-check` |
 | The checks themselves: each fails on a known-bad input and passes on a known-good one | `tools/selftest/selftest.sh` | `selftest` (check-all) |
 | Commit messages and pull request titles (Conventional Commits) | `tools/scripts/commit-msg.sh` | the `commit-msg` hook of lefthook, and `lint-pr-title` (CI) |
 
@@ -143,7 +144,7 @@ These overlaps were resolved as follows.
 
 The rules for running the tools are as follows.
 
-- `make check` has a budget of 60 seconds, which `tools/scripts/check.sh` enforces. CI allows 90 seconds (`CHECK_BUDGET` in `.github/workflows/ci.yml`): the 60 seconds are for the machine of a developer, where the hook before a push measures them.
+- `make check` has a budget of 60 seconds, which `tools/scripts/check.sh` enforces. CI allows 90 seconds (`CHECK_BUDGET` in `.github/workflows/ci.yml`): the 60 seconds are for the machine of a developer, where the hook before a push measures them. A run that is over the budget although every check passed says so, and names its three slowest checks and the load of the machine: on a busy machine the reader runs the command again, and moves a check to `make check-all` only when it is that slow on a quiet one.
 - After `make setup`, `make check` uses no network. `make setup` downloads the Go modules, fills the Go build cache, and installs the tflint plugin; lychee and zizmor run offline; pinact checks the pins without the GitHub API; check-jsonschema uses the schemas bundled with it; and Trivy uses the checks built into its binary.
 - `make check` runs the checks in parallel, prints one line per check, and prints the findings of failed checks only. `VERBOSE=1` prints the output of every check.
 - A check that is slow or needs the network goes to `make check-all`, which CI runs.

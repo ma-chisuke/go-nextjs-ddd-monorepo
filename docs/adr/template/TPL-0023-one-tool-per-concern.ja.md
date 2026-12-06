@@ -103,6 +103,7 @@ Go・TypeScript・Terraform・シェルスクリプト・YAML・2つの言語の
 | エージェントのフック（TPL-0020） | 各フックに見本のイベントを与えるテスト（`tools/tests/hooks_test.sh`） | `test-hooks` |
 | ハーネスの評価の採点を、エージェントなしで確かめること。どの作業も、いまのリポジトリでは不合格になり、その解答では合格する（TPL-0020） | `evals/run.sh verify` | `test-evals`（check-all） |
 | コミットメッセージを検査するスクリプト | 見本の件名を、いくつかのロケールで試すテスト（`tools/tests/commit_msg_test.sh`） | `test-commit-msg` |
+| チェックを動かし、時間の上限を守らせるスクリプト | 通る実行、失敗する実行、通るが上限を超える実行を、make の代役で試すテスト（`tools/tests/check_test.sh`） | `test-check` |
 | チェックそのもの（既知の悪い入力で失敗し、既知の良い入力で通るか） | `tools/selftest/selftest.sh` | `selftest`（check-all） |
 | コミットメッセージとプルリクエストの題（Conventional Commits） | `tools/scripts/commit-msg.sh` | lefthook の `commit-msg` フックと、`lint-pr-title`（CI） |
 
@@ -143,7 +144,7 @@ Go・TypeScript・Terraform・シェルスクリプト・YAML・2つの言語の
 
 道具の動かし方の決まりは次のとおりである。
 
-- `make check` の時間の上限は60秒であり、`tools/scripts/check.sh` がこれを守らせる。CI では90秒まで許す（`.github/workflows/ci.yml` の `CHECK_BUDGET`）。60秒は開発者のマシンのための値であり、そこでは push の前のフックが時間を測る。
+- `make check` の時間の上限は60秒であり、`tools/scripts/check.sh` がこれを守らせる。CI では90秒まで許す（`.github/workflows/ci.yml` の `CHECK_BUDGET`）。60秒は開発者のマシンのための値であり、そこでは push の前のフックが時間を測る。すべてのチェックが通ったのに上限を超えた実行は、そのことを伝え、最も遅い3つのチェックとマシンの負荷を示す。マシンが忙しいときは、同じコマンドをもう一度実行する。チェックを `make check-all` に移すのは、空いているマシンでも同じだけ遅いときに限る。
 - `make setup` のあとは、`make check` はネットワークを使わない。`make setup` が Go のモジュールをダウンロードして Go のビルドのキャッシュを満たし、tflint のプラグインを入れる。lychee と zizmor はオフラインで動き、pinact は GitHub の API を使わずに固定を検査し、check-jsonschema は同梱のスキーマを使い、Trivy はバイナリに組み込まれたチェックを使う。
 - `make check` はチェックを並列に動かし、チェックごとに1行を出し、指摘は失敗したチェックの分だけを出す。`VERBOSE=1` を付けると、すべてのチェックの出力が出る。
 - 遅いチェックや、ネットワークが要るチェックは `make check-all` に回す。`make check-all` は CI が実行する。
@@ -203,4 +204,4 @@ Go・TypeScript・Terraform・シェルスクリプト・YAML・2つの言語の
 - これらの道具の固定は TPL-0022 に、Trivy と GitHub の側のスキャナーを選んだ理由は TPL-0024 にある。
 - [ミューテーションテスト](../../guides/mutation-tests.ja.md)が、`test-mutation` と `test-mutation-frontend` の指摘の読み方を説明している。画面に出す言葉をテストがどう扱うかと、`equivalent-mutants.allow` の行がふさわしい場合も、同じガイドにある。
 
-<!-- i18n-source: TPL-0023-one-tool-per-concern.md sha256:d4175085f3ae3a9cc02323ba234943936b79c32ea913a36ef635cfaba161bfbf -->
+<!-- i18n-source: TPL-0023-one-tool-per-concern.md sha256:b76550fdfa4eb8e6ac1cd1c336b32f3b8be9e90043a5676b97d7ed7a80d4cdcc -->

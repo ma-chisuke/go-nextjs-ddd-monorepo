@@ -4,7 +4,7 @@
 FMT_TARGETS += fmt-prettier fmt-toml fmt-shell
 CHECK_TARGETS += fmt-check-prettier fmt-check-toml fmt-check-shell \
 	lint-yaml lint-toml lint-schema lint-shell lint-dockerfile \
-	lint-typos lint-editorconfig lint-secrets lint-ignore-comments
+	lint-typos lint-editorconfig lint-secrets lint-ignore-comments test-check
 CHECK_ALL_TARGETS += lint-schema-remote
 
 PRETTIER_GLOBS := "*.yaml" "*.yml" "*.json" "*.jsonc" "*.json5" "*.js" "*.jsx" "*.mjs" "*.cjs" "*.ts" "*.tsx" "*.css"
@@ -57,6 +57,11 @@ lint-schema-remote:
 
 lint-shell:
 	@$(TASK) $@ '$(FILES) $(SHELL_GLOBS) | xargs -r shellcheck --format=gcc --external-sources'
+
+# The script that runs the checks, tried on runs that pass, fail, and pass
+# over the time budget.
+test-check:
+	@$(TASK) $@ 'if [ -n "$$($(FILES) "tools/scripts/check.sh" "tools/scripts/task.sh" "tools/tests/check_test.sh")" ]; then tools/tests/check_test.sh; fi'
 
 # A comment that turns a check off for one place, such as `//nolint`: only
 # those that ignore-comments.allow names, each with its reason (TPL-0020). It

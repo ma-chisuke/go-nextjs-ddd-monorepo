@@ -40,6 +40,14 @@ if [ "$code" -ne 0 ]; then
   exit 1
 fi
 if [ "$budget" -gt 0 ] && [ "$elapsed" -gt "$budget" ]; then
-  echo "$label: over the time budget. Move the slow check to check-all (docs/adr/template/TPL-0023)." >&2
+  # Every check passed, and the run was slow. A busy machine is the usual
+  # cause, and then no check is to move: name the slowest checks and the load
+  # of the machine, so that the reader can tell the two cases apart.
+  slowest=$(for file in "$state_dir"/*.status; do
+    read -r _ seconds < "$file" && printf '%s %s\n' "$seconds" "$(basename "$file" .status)"
+  done | sort -k1,1nr -k2,2 | head -3 | awk '{ printf "%s%s %ss", separator, $2, $1; separator = ", " }')
+  load=$(uptime 2> /dev/null | sed -n 's/.*load averages\{0,1\}: *//p')
+  echo "$label: every check passed, but the run took ${elapsed}s, over the time budget of ${budget}s. The slowest: ${slowest:-unknown}." >&2
+  echo "$label: if the machine is busy (load average: ${load:-unknown}), run the same command again. If a check is this slow on a quiet machine, move it to check-all (docs/adr/template/TPL-0023)." >&2
   exit 1
 fi
