@@ -20,7 +20,7 @@ Go の API と Next.js の画面を1つのリポジトリに置く製品のた�
 
 ## 製品の形
 
-テンプレートから作る製品は、1つのリポジトリである。区切られた文脈は別々のプロセスであり、コードもデータも共有しない。文脈のあいだのコードは、契約から生成する。ほかの文脈の持つものが要る文脈は、相手の API を HTTP で呼ぶか、相手のイベントを読む。
+テンプレートから作る製品は、1つのリポジトリである。製品が動く基盤も、このリポジトリが持つ。`infra/` の Terraform が、データベース、イベントバス、キュー、各プロセスを動かすものを作る。文脈のテーブルのあるべき状態は、その文脈の `schema.sql` である。区切られた文脈は別々のプロセスであり、コードもデータも共有しない。文脈のあいだのコードは、契約から生成する。ほかの文脈の持つものが要る文脈は、相手の API を HTTP で呼ぶか、相手のイベントを読む。
 
 ```mermaid
 flowchart LR
@@ -30,9 +30,11 @@ flowchart LR
         web["frontend/<br/>Next.js。公開する唯一の入口"]
         api["backend/、API を持つ文脈<br/>ドメイン、ユースケース、アダプター"]
         worker["backend/、イベントを受け取る文脈<br/>ワーカー"]
+        subgraph infra["infra/、Terraform が作るもの"]
+            db[("PostgreSQL<br/>文脈ごとのスキーマ")]
+            events["EventBridge と SQS"]
+        end
     end
-    db[("PostgreSQL<br/>文脈ごとのスキーマ")]
-    events["EventBridge と SQS"]
     browser --> web
     web -- "HTTP" --> api
     api -- "自分のスキーマ" --> db
@@ -145,4 +147,4 @@ make check   # 速いチェック。数秒で終わる
 
 [MIT No Attribution](LICENSE)。表示を残さずに、テンプレートをコピーして自分のものにできる。
 
-<!-- i18n-source: README.md sha256:3bc44cccbdfab6484ac26145b31d4322a87d9f18cbacf53c9319eabe36cfab3d -->
+<!-- i18n-source: README.md sha256:08bf69a55d9bafbdb5aa82dc82ab56b51c94ca0c6b462b4f347ba458fb8d2748 -->
