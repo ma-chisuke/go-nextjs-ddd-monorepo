@@ -41,7 +41,8 @@ Facility のようにドメイン層のない補完の文脈では、手順3を�
 
 7. 新しい種類の業務エラーに problem を与える。`internal/adapter/http/problems.go` に、新しい slug・タイトル・ステータスを持つ `problem.Type` を足し、switch にその種類の case を足す。ステータスは、操作が API の文書で宣言しているものにする。ページ `docs/problems/<slug>.md` をほかのページと同じ形で書き、対訳 `docs/problems/<slug>.ja.md` も書いて、`make i18n-stamp` を実行する。
 
-   JSON Schema では書けない決まり（2つのプロパティにまたがる決まりなど）は、文書が許すリクエストの一部を拒む。その problem のステータスを、`tools/schemathesis/schemathesis.toml` にある操作の `positive_data_acceptance` に足し、決まりを理由として書き添える。足さなければ、`test-api-fuzz` がそうした拒否をそれぞれ指摘する（手順10）。
+   JSON Schema ではすべての決まりを書けないので、操作は、文書が許すリクエストの一部を拒む。拒むのは、2つのプロパティにまたがる決まりを破るリクエストや、`Idempotency-Key` が以前に別の本文とともに届いたリクエスト（422）である。`If-Match` がないリクエスト（428）と、`If-Match` が古いバージョンを挙げるリクエスト（412）も拒む。それぞれの problem のステータスを、`tools/schemathesis/schemathesis.toml` にある操作の `positive_data_acceptance` に足し、決まりを理由として書き添える。足さなければ、`test-api-fuzz` がそうした拒否をそれぞれ指摘する（手順10）。
+   操作は、その API の `[[project]]` ブロックの下に、`[[project.operations]]` ブロックとして置く。`[[project]]` ブロックの `title` は、API の文書の `info.title` とまったく同じにする。Schemathesis は、`title` の違う `[[project]]` ブロックを警告なしに無視し、指摘は残る。新しい API のブロックの形は、[文脈を足す](add-a-context.ja.md)の手順9にある。
 
    確認：switch にその種類がない間（`lint-go` のリンター exhaustive）と、ページがない間（`problems_test.go` のテスト）、`make check` は失敗する。
 
@@ -67,4 +68,4 @@ Facility のようにドメイン層のない補完の文脈では、手順3を�
 
     確認：`test-api-fuzz` は、Schemathesis が文書から生成したリクエストを、チェックアウトからビルドした API に送る。送るのは、文書の例、各制約を両側から試すリクエスト、生成したリクエスト、それらを続けて送る一連のリクエストである。指摘は、文書が許さない答えか 5xx である。指摘の読み方、そのリクエストの送り直し方、どちらの側を直すかの決め方は、[API を変更する](api-changes.ja.md#文書から生成したリクエストで-api-を確かめる)にある。
 
-<!-- i18n-source: add-an-endpoint.md sha256:a92a2774841d2e544a7199f3c84a9bcd888fd417a0016ebd09668f1a2900f221 -->
+<!-- i18n-source: add-an-endpoint.md sha256:f23c106ae776bccc5bdc5b2a5ed51e782dfb6234c51f799096114f18b84034fe -->

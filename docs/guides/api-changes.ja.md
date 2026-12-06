@@ -96,8 +96,8 @@ contracts/http/facility.openapi.yaml:82: [schemathesis/status_code_conformance] 
 - API が意図して返す答え（ステータスやヘッダー）を文書が挙げていなければ、文書が誤っている。その答えを文書に足す。その変更がクライアントとの互換性を壊すときは、[意図して互換性を壊す](#意図して互換性を壊す)に従う。
 - API がどうしても受け取れない値を文書が許すときも、文書が誤っている。PostgreSQL に保存するテキストの中の文字 U+0000 がその例で、500 で失敗する。スキーマを API が受け取る範囲に狭める。リクエストのスキーマを狭めると契約が壊れるので、[意図して互換性を壊す](#意図して互換性を壊す)に従う。
 - 文書が許すリクエストを API が拒むとき、文書にない答えを返すとき、500 で失敗するときは、コードが誤っている。コードを直し、そのリクエストを送る API のテスト（層4）を足して、`make check` でも捕まるようにする。
-- JSON Schema では書けない決まり（時間帯は始まりより後に終わる、など）は、文書の許すリクエストを、操作の宣言する 4xx で拒むことがある。このときはどちらの側も誤っていない。`tools/schemathesis/schemathesis.toml` で、その操作の `positive_data_acceptance` にそのステータスを足し、決まりを理由として書き添える。
+- JSON Schema では書けない決まりは、文書の許すリクエストを、操作の宣言する 4xx で拒むことがある。時間帯が始まりより前に終わるリクエストや、`Idempotency-Key` が以前に別の本文とともに届いたリクエスト（422）がその例である。`If-Match` がないリクエスト（428）と、`If-Match` が古いバージョンを挙げるリクエスト（412）も同じである。このときはどちらの側も誤っていない。`tools/schemathesis/schemathesis.toml` で、その操作の `positive_data_acceptance` にそのステータスを足し、決まりを理由として書き添える。操作は、その API の `[[project]]` ブロックの下に、`[[project.operations]]` ブロックとして置く。`[[project]]` ブロックの `title` は、API の文書の `info.title` とまったく同じにする。Schemathesis は、`title` の違う `[[project]]` ブロックを警告なしに無視し、指摘は残る。ブロックの形は、[文脈を足す](add-a-context.ja.md)の手順9にある。
 
 チェックをすべての操作について止めることはしない。道具が誤って出す指摘は、その操作についてだけ設定を変え、理由を隣に書く。
 
-<!-- i18n-source: api-changes.md sha256:beaa1e58d5ae6580f94091991bfd6d1784af50f80b0aa2ae66b574e163099b82 -->
+<!-- i18n-source: api-changes.md sha256:afc73d4c6a2cfa466192baf64c66367e8d0683a617c6be6d4770def879219c4c -->

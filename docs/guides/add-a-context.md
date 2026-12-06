@@ -18,7 +18,9 @@ The models named here belong to the sample contexts of the template, Facility, R
 
    For a context that consumes events, write `contracts/events/<context>.asyncapi.yaml` in the form of `notification.asyncapi.yaml`: a `receive` operation for each event that it consumes, which refers to the channel and the message in the document of the publisher. A worker has no API document. [Change an event](event-changes.md#subscribe-to-events) describes the rest of a subscription.
 
-   Check: `make check` runs `lint-contracts` on both kinds of document.
+   For a context that publishes events, write its AsyncAPI document in the form of `reservation.asyncapi.yaml`, and the JSON Schema of each event in `contracts/events/<context>/`, as [Add an event](event-changes.md#add-an-event) describes.
+
+   Check: `make check` runs `lint-contracts` on both kinds of document, and `lint-events` on the schemas of the events.
 
 2. Copy the code of the model context to `backend/internal/<context>/`, and rename what carries the old name:
 
@@ -26,7 +28,11 @@ The models named here belong to the sample contexts of the template, Facility, R
    - `internal/app/`: the use cases and the business errors, and the ports and the in-memory fakes in `app/apptest/`, in a core context and in a supporting context that has a port, such as the `Mailer` of Notification;
    - `internal/domain/`, in a core context only;
    - `internal/adapter/http/`, in a context with an API: `oapi-codegen.yaml` unchanged, `handler.go`, `problems.go`, and `problems_test.go`;
-   - `internal/adapter/postgres/`: `schema.sql`, `queries/`, and `sqlc.yaml`, whose settings `database`, `analyzer`, and `rules`, and the rule `no-unfiltered-write` at its end, stay as they are, because `lint-sqlc` relies on them.
+   - `internal/adapter/postgres/`: `schema.sql`, `queries/`, and `sqlc.yaml`, whose settings `database`, `analyzer`, and `rules`, and the rule `no-unfiltered-write` at its end, stay as they are, because `lint-sqlc` relies on them;
+   - in a context that publishes events, what Reservation has for them (TPL-0013):
+     - `RelayDeps` and `NewRelay` in `module.go`, which build the relay of `platform/outbox` over the outbox of the context;
+     - in `internal/adapter/postgres/`: `events.go`, which maps each domain event to its integration event, with its test `events_test.go`; `outbox.go` and `queries/outbox.sql`, from which the relay takes the events; the table `outbox` in `schema.sql`, with its indexes, its `GRANT`, and its comments; and the store, which writes the events of a change in the transaction of the change;
+     - the integration tests of the outbox, `outbox_integration_test.go`, and the tests in `store_integration_test.go` that look at the events of each change.
 
    Leave out the generated `*.gen.go` files, and run `make gen`. For a context with an API, `gen-backend.sh` finds its API document from the directory `adapter/http/` and the name of the context, and `gen-frontend.sh` writes the TypeScript types of the API for the frontend, `frontend/src/lib/api/<context>.gen.ts`. To give the context screens, follow [Add a screen](add-a-screen.md).
    To call the API of another context, add `internal/adapter/<other>/oapi-codegen.yaml` with `client: true` and `models: true`, as in Reservation's `adapter/facility/`. `make gen` reads `contracts/http/<other>.openapi.yaml` for it.
@@ -39,9 +45,10 @@ The models named here belong to the sample contexts of the template, Facility, R
 
    - For an API, start from `cmd/facility/main.go`. It reads `DATABASE_URL`, `HTTP_ADDR`, and `LOG_LEVEL`, imports `time/tzdata`, and serves `<context>.NewHandler` with `httpserver.Run`.
    - For a worker, start from `cmd/notification/main.go`. It also reads the queue (`EVENTS_QUEUE_URL`) and the region (`AWS_REGION`), loads the configuration of the AWS SDK with `awsconfig.Load`, and runs the consumer of `platform/awsevents` with the handler of the context inside `httpserver.RunWorker`, which serves the health check next to it.
-   - A worker next to an API is a mode of the same command, as `relay` is for Reservation: pass `httpserver.Mode{Name: "<mode>", Run: ...}` to `httpserver.Main`.
+   - A worker next to an API is a mode of the same command, as `relay` is for Reservation: pass `httpserver.Mode{Name: "<mode>", Run: ...}` to `httpserver.Main`. A context that publishes events has the relay as such a mode: start from `runRelay` in `cmd/reservation/main.go`, which also reads the bus (`EVENT_BUS_NAME`) and the region (`AWS_REGION`), and checks that the bus exists before it starts the relay.
 
    Check: `make check` fails when another package imports the package of `module.go` (`arch/module-import`).
+   From this step until step 6, it also fails on `lint-infra-live`: each directory in `backend/cmd/`, an empty one too, needs its name in `contexts` and its units, and `contexts` names only contexts that have a command. So commit the command together with the units of step 6.
 
 4. Give the context its schema and roles. Copy the block of Facility in `db/bootstrap.sql`, and replace `facility` with the name of the context: the roles `<context>_owner` and `<context>_runtime`, the schema that the owner role owns, the privileges of the runtime role on it, and the search path `<context>, extensions` of both roles. Add the passwords of the two roles to `db/local.sql`. Then write `schema.sql` as [Change a schema](change-a-schema.md) describes, with the `GRANT` to `<context>_runtime` on each table.
 
@@ -53,9 +60,13 @@ The models named here belong to the sample contexts of the template, Facility, R
    PostgreSQL runs the two files by itself only when it creates its data directory, so on a local database that exists already, `make db-up` runs them.
    In a Git worktree, `make db-up` recreates the container that another checkout started. Run `make db-server` instead, and give the work a database of its own: `PGDATABASE=<name> tools/scripts/db.sh init` creates that database, runs the two files, and applies every schema to it.
 
-5. Run a worker in the local system. In `compose.yaml`, add a service in the form of `notification`: the image built from `backend` with the build argument `CONTEXT`, the environment of `x-aws-emulator`, the volume `aws-emulator` for the CA, and the URL of its queue. In `infra/local/main.tf`, subscribe the context to the events that it consumes, as [Change an event](event-changes.md#subscribe-to-events) describes.
+5. Run the processes of the context in the local system: give each a service in `compose.yaml`, named as the section [Processes](../../ARCHITECTURE.md#processes) of `ARCHITECTURE.md` says. Every service of a context takes `<<: *context-service`, the image built from `backend` with the build argument `CONTEXT` set to the name of the context, the `DATABASE_URL` of its runtime role, `postgres://<context>_runtime:<context>_runtime@postgres:5432/app?sslmode=disable`, and a dependency on `postgres`.
 
-   Check: `make up` starts the worker and waits until it is healthy.
+   - The API, the service `<context>`, in the form of `reservation`, publishes its port on the loopback address: `127.0.0.1:${<CONTEXT>_PORT:-<port>}:8080`, whose variable carries the name of the context in upper case. Choose a port below 20000 that no other service publishes, as the samples did with 18081 and 18082: `make test-api-fuzz` starts APIs on ports from 20000 up, and the system hands out ports from 32768 up. For each API that it calls, the service gets its base URL, such as `FACILITY_API_URL: http://facility:8080`, and a dependency on its service. Add a row for the API to the table of ports in [Run the services locally](run-locally.md#start-the-system).
+   - The relay of a context that publishes events, the service `<context>-relay`, in the form of `reservation-relay`, runs the same image with `command: [relay]`. It takes the environment of `x-aws-emulator` (`<<: *aws-emulator`) and `EVENT_BUS_NAME: contexts` next to `DATABASE_URL`, mounts the volume `aws-emulator` at `/aws-emulator` for the CA, depends on `aws` too, and publishes no port.
+   - The worker of a context without an API, the service `<context>`, in the form of `notification`, takes the environment of `x-aws-emulator`, the volume `aws-emulator`, the URL of its queue in `EVENTS_QUEUE_URL`, and a dependency on `aws`. In `infra/local/main.tf`, subscribe the context to the events that it consumes, as [Change an event](event-changes.md#subscribe-to-events) describes.
+
+   Check: `make up` starts every service and waits until each is healthy, and `curl -i http://127.0.0.1:<port>/healthz` answers `204 No Content` for the API.
 
 6. Give the context its units in AWS (TPL-0014, TPL-0015). Every environment has the same units, so each change below is made once, for stg and prd together.
 
@@ -79,6 +90,20 @@ The models named here belong to the sample contexts of the template, Facility, R
 8. Write the README of the context, `docs/contexts/<context>/README.md` and its translation, in the form of those of Facility, Reservation, and Notification: what it is responsible for, its kind of subdomain and why, its API and problems or that it has none, its events, its rules, and what it needs from other contexts. Add the context to `ARCHITECTURE.md`, as its section on the bounded contexts says: a row in the table of the contexts, a place in the diagram of how they connect, and its processes in the section on the processes.
 
 9. For a context with an API, write a page in `docs/problems/` for each new slug of `problems.go`. Then run `make i18n-stamp`.
+
+   Give the API a block of its own in `tools/schemathesis/schemathesis.toml` when one of its operations refuses, with a status that it declares, a request that its document allows, because a JSON Schema cannot predict that answer: a request that breaks a rule across two properties, one whose `Idempotency-Key` an earlier request with another body used (422), or one whose `If-Match` is missing (428) or names an old version (412). Without the block, `make test-api-fuzz` reports each such refusal. The `title` of the block is exactly the `info.title` of the API document: Schemathesis ignores a block with another title without a warning. The blocks of Facility and Reservation in that file are the models, and [Add an endpoint](add-an-endpoint.md) step 7 says which statuses an operation adds. For an operation that takes an `Idempotency-Key`:
+
+   ```toml
+   [[project]]
+   title = "<Context> API"
+
+   # The Idempotency-Key came before with another body: <slug>, 422.
+   [[project.operations]]
+   include-operation-id = "<operationId>"
+   checks.positive_data_acceptance.expected-statuses = ["2xx", "3xx", "401", "403", "404", "409", "422", "429", "5xx"]
+   ```
+
+   The list holds the statuses that the check accepts by default, and the status of the rule.
 
 10. Finish:
 
@@ -105,7 +130,10 @@ The models named here belong to the sample contexts of the template, Facility, R
 | A `GRANT` to the runtime role | The integration tests of the context, which connect as that role (`test-integration`) |
 | A comment on a table or a column, or the schema documents | `lint-db-docs` |
 | The JSON Schema of an event that the context publishes, or its message in the AsyncAPI document | `lint-events` |
+| The mapping to integration events, the outbox, their tests, or the relay of a context that publishes events | No check yet; review (TPL-0013). `lint-events` reads the schemas and the AsyncAPI document, not the code |
 | The context in `contexts` of `infra/live/system.hcl`, the definition of its unit in `infra/live/_units/contexts/`, or its unit in an environment | `lint-infra-live` |
 | An output that a unit reads and another unit does not have, or an input that a module rejects | `validate-live`, `rehearse-infra` |
+| The block of an API in `tools/schemathesis/schemathesis.toml` | `test-api-fuzz`, which reports each refusal that the block would allow. A block whose `title` is not the `info.title` of the document is ignored, and no check notices it |
+| The service of a process of the context in `compose.yaml`, or the row of its port in `run-locally.md` | No check yet; review. `make up`, `make smoke`, and `make e2e` start only the services that `compose.yaml` lists |
 | The AsyncAPI document of a consumer, or its subscription in `infra/local/main.tf` or in its unit | No check yet; review (TPL-0013). `make smoke` notices a missing subscription only if it waits for what the worker does |
 | The README of the context | No check yet; review (TPL-0003) |
