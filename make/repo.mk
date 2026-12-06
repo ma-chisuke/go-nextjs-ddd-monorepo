@@ -4,7 +4,8 @@
 FMT_TARGETS += fmt-prettier fmt-toml fmt-shell
 CHECK_TARGETS += fmt-check-prettier fmt-check-toml fmt-check-shell \
 	lint-yaml lint-toml lint-schema lint-shell lint-dockerfile \
-	lint-typos lint-editorconfig lint-secrets lint-ignore-comments test-check
+	lint-typos lint-editorconfig lint-secrets lint-ignore-comments test-check \
+	test-schema-remote
 CHECK_ALL_TARGETS += lint-schema-remote
 
 PRETTIER_GLOBS := "*.yaml" "*.yml" "*.json" "*.jsonc" "*.json5" "*.js" "*.jsx" "*.mjs" "*.cjs" "*.ts" "*.tsx" "*.css"
@@ -47,13 +48,22 @@ lint-schema:
 		$(FILES) "compose.yaml" "compose.*.yaml" | xargs -r check-jsonschema --builtin-schema vendor.compose-spec; \
 		$(FILES) ".github/ISSUE_TEMPLATE/*.yml" | xargs -r check-jsonschema --builtin-schema vendor.github-issue-forms'
 
-# Configuration files whose schema is fetched from its publisher.
+# Configuration files whose schema is fetched from its publisher. The script
+# runs check-jsonschema again when a schema did not come, and names that
+# failure as one of the network.
+SCHEMA_REMOTE := tools/scripts/schema-remote.sh
 lint-schema-remote:
 	@$(TASK) $@ '\
-		$(FILES) "lefthook.yml" | xargs -r check-jsonschema --schemafile https://raw.githubusercontent.com/evilmartians/lefthook/v2.2.4/schema.json; \
-		$(FILES) "mise.toml" | xargs -r check-jsonschema --schemafile https://mise.jdx.dev/schema/mise.json; \
-		$(FILES) ".devcontainer/devcontainer.json" | xargs -r check-jsonschema --schemafile https://raw.githubusercontent.com/devcontainers/spec/c95ffeed1d059abfe9ffbe79762dc2fa4e7c2421/schemas/devContainer.schema.json; \
-		$(FILES) ".claude/settings.json" | xargs -r check-jsonschema --schemafile https://json.schemastore.org/claude-code-settings.json'
+		$(FILES) "lefthook.yml" | $(SCHEMA_REMOTE) https://raw.githubusercontent.com/evilmartians/lefthook/v2.2.4/schema.json; \
+		$(FILES) "mise.toml" | $(SCHEMA_REMOTE) https://mise.jdx.dev/schema/mise.json; \
+		$(FILES) ".devcontainer/devcontainer.json" | $(SCHEMA_REMOTE) https://raw.githubusercontent.com/devcontainers/spec/c95ffeed1d059abfe9ffbe79762dc2fa4e7c2421/schemas/devContainer.schema.json; \
+		$(FILES) ".claude/settings.json" | $(SCHEMA_REMOTE) https://json.schemastore.org/claude-code-settings.json'
+
+# The script of lint-schema-remote, tried with a stand-in for check-jsonschema
+# on a schema that comes late, one that never comes, and a file that breaks
+# its schema.
+test-schema-remote:
+	@$(TASK) $@ 'if [ -n "$$($(FILES) "tools/scripts/schema-remote.sh" "tools/tests/schema_remote_test.sh")" ]; then tools/tests/schema_remote_test.sh; fi'
 
 lint-shell:
 	@$(TASK) $@ '$(FILES) $(SHELL_GLOBS) | xargs -r shellcheck --format=gcc --external-sources'

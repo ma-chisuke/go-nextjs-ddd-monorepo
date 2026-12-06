@@ -631,6 +631,18 @@ EOF
   passes
 }
 
+case_test_schema_remote() {
+  # A script that runs check-jsonschema once, and says nothing of its own,
+  # must fail its tests.
+  put tools/scripts/schema-remote.sh << 'EOF'
+#!/usr/bin/env bash
+xargs check-jsonschema --schemafile "$1"
+EOF
+  fails 'FAIL retried'
+  run git checkout -q -- tools/scripts/schema-remote.sh
+  passes
+}
+
 case_lint_links() {
   put notes.md << 'EOF'
 # Notes
