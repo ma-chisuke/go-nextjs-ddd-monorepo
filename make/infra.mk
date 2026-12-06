@@ -65,14 +65,14 @@ validate-terraform:
 # The environments (infra/live/): the units that Terragrunt runs, one state
 # each, for stg and prd (TPL-0015). The steps are in tools/scripts/infra.sh.
 
-CHECK_TARGETS += lint-infra-live
+CHECK_TARGETS += lint-infra-live test-infra-findings
 CHECK_ALL_TARGETS += validate-live rehearse-infra
 
 INFRA := tools/scripts/infra.sh
 
 # What an environment is made of: a change to it starts the checks that run
 # every unit.
-LIVE_SOURCES := "infra/live/*" "infra/modules/*" "tools/scripts/infra.sh"
+LIVE_SOURCES := "infra/live/*" "infra/modules/*" "tools/scripts/infra.sh" "tools/scripts/infra-findings.sh"
 
 .PHONY: infra-lock infra-bootstrap infra-plan deploy
 
@@ -80,6 +80,11 @@ LIVE_SOURCES := "infra/live/*" "infra/modules/*" "tools/scripts/infra.sh"
 # a definition, and every bounded context has a unit.
 lint-infra-live:
 	@$(TASK) $@ 'if [ -n "$$($(FILES) "infra/live/*" "backend/cmd/*" "tools/scripts/infra.sh")" ]; then $(INFRA) lint; fi'
+
+# The script that turns a log of Terragrunt into findings, tried on recorded
+# logs: a unit that is wrong, and a registry that cannot be reached.
+test-infra-findings:
+	@$(TASK) $@ 'if [ -n "$$($(FILES) "tools/scripts/infra-findings.sh" "tools/tests/infra_findings_test.sh")" ]; then tools/tests/infra_findings_test.sh; fi'
 
 # `terraform validate` of every unit, as Terragrunt builds it, with the
 # outputs of the other units mocked. One environment stands for all, because

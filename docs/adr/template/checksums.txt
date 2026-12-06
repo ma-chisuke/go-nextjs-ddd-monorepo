@@ -42,8 +42,8 @@ bbd7155eee5f672da08a9fa2589f1ea2ae1cf4846a1da636e9917875db821bdb  TPL-0018-githu
 36c6d31c25f8ec46c7cb64a25f201678d68c65980386f28d08e37b833e651cfa  TPL-0021-english-source-japanese-translation.md
 d366946983cbfc41529a5632f0d349a6f61fe3d59c6986cc1bed13319c765fe5  TPL-0022-pin-tool-versions-with-mise.ja.md
 255feea9710b1c5f915166566bae2bf4e0f2e78ad0186b15db502a6e7e9dd244  TPL-0022-pin-tool-versions-with-mise.md
-51beecae390584f7e2afa94b2d2df877999f1f00a2308b192bc9ed81cf7ee810  TPL-0023-one-tool-per-concern.ja.md
-b76550fdfa4eb8e6ac1cd1c336b32f3b8be9e90043a5676b97d7ed7a80d4cdcc  TPL-0023-one-tool-per-concern.md
+f9d6b004a30bce530bb0fcacebfdc4f2ea2175760c3028bdd5410840adf63658  TPL-0023-one-tool-per-concern.ja.md
+5f4862a3025cfb9b0cdc8e9bb0d60033fb75bb17a908c9346de90bb112a16ca7  TPL-0023-one-tool-per-concern.md
 4a8d4887241db7bb0a615a9a6099f542b8af822a50ab95404d373bfbea7c38f0  TPL-0024-supply-chain-defenses.ja.md
 55bbf89752cd8e55e3bc3a28b138ff0735eca23b7e6659917cd242f06f032f2d  TPL-0024-supply-chain-defenses.md
 0fc2c47d293342aff58df8e71248e22e4a1a0efae529eb931ed8449e1c56ebd6  TPL-0025-dependency-updates-with-renovate.ja.md

@@ -72,6 +72,7 @@ Go・TypeScript・Terraform・シェルスクリプト・YAML・2つの言語の
 | Terraform のコードの妥当性と、各モジュールのテスト（`tests/*.tftest.hcl`。AWS provider のモックに対して plan する） | `terraform validate` と `terraform test` | `validate-terraform`（check-all） |
 | Terragrunt のツリーの形。どの環境も同じユニットを持ち、各ユニットに定義があり、どの `env.hcl` も同じキーを持ち、各文脈にユニットがあること（TPL-0015） | `tools/scripts/infra.sh lint` | `lint-infra-live` |
 | Terragrunt のすべてのユニットの妥当性。ほかのユニットの出力はモックにする | Terragrunt と `terraform validate`（`tools/scripts/infra.sh validate`） | `validate-live`（check-all） |
+| Terragrunt のログを指摘に変えるスクリプト。各行をそのユニットに付け、通信の失敗をそれと分かるように示す | 記録したログをスクリプトに与えるテスト（`tools/tests/infra_findings_test.sh`） | `test-infra-findings` |
 | 1つの環境をデプロイと同じ順序で AWS Emulator に適用し、ほかの環境をそれに対して plan すること（TPL-0017） | Terragrunt と AWS Emulator（`tools/scripts/infra.sh rehearse`） | `rehearse-infra`（check-all） |
 | データベースを準備するイメージ。スーパーユーザーではないマスターユーザーとして、手元の PostgreSQL に対して動かす（TPL-0016） | Docker と psql（`tools/scripts/db-image.sh`） | `test-db-image`（check-all） |
 | SQL のファイル | squawk | `lint-sql` |
@@ -204,4 +205,4 @@ Go・TypeScript・Terraform・シェルスクリプト・YAML・2つの言語の
 - これらの道具の固定は TPL-0022 に、Trivy と GitHub の側のスキャナーを選んだ理由は TPL-0024 にある。
 - [ミューテーションテスト](../../guides/mutation-tests.ja.md)が、`test-mutation` と `test-mutation-frontend` の指摘の読み方を説明している。画面に出す言葉をテストがどう扱うかと、`equivalent-mutants.allow` の行がふさわしい場合も、同じガイドにある。
 
-<!-- i18n-source: TPL-0023-one-tool-per-concern.md sha256:b76550fdfa4eb8e6ac1cd1c336b32f3b8be9e90043a5676b97d7ed7a80d4cdcc -->
+<!-- i18n-source: TPL-0023-one-tool-per-concern.md sha256:5f4862a3025cfb9b0cdc8e9bb0d60033fb75bb17a908c9346de90bb112a16ca7 -->
