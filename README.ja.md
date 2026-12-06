@@ -6,7 +6,7 @@ Go の API と Next.js の画面を1つのリポジトリに置く製品のた�
 
 ## 状態
 
-テンプレートには、まだリリースがない。インフラが AWS で動き、メンテナー以外のプロジェクトがフィードバックを送るまで、バージョンは 0.x である（[TPL-0028](docs/adr/template/TPL-0028-release-when-a-round-of-feedback-closes.ja.md)）。
+テンプレートのバージョンは、インフラが AWS で動き、メンテナー以外のプロジェクトがフィードバックを送るまで、0.x である（[TPL-0028](docs/adr/template/TPL-0028-release-when-a-round-of-feedback-closes.ja.md)）。リリースごとの変更は [CHANGELOG.md](CHANGELOG.md) にある。
 
 | 部分 | どこまで確かめてあるか |
 |---|---|
@@ -145,4 +145,4 @@ make check   # 速いチェック。数秒で終わる
 
 [MIT No Attribution](LICENSE)。表示を残さずに、テンプレートをコピーして自分のものにできる。
 
-<!-- i18n-source: README.md sha256:43ee5ba6c4310b4dbccead39a10e9902a894dd114fedb55ba1cd07ac6fc0808c -->
+<!-- i18n-source: README.md sha256:3bc44cccbdfab6484ac26145b31d4322a87d9f18cbacf53c9319eabe36cfab3d -->
