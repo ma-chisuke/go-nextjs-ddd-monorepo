@@ -44,7 +44,8 @@ lint-toml:
 lint-schema:
 	@$(TASK) $@ '\
 		$(FILES) "renovate.json" "renovate.json5" ".github/renovate.json" ".github/renovate.json5" | xargs -r check-jsonschema --builtin-schema vendor.renovate; \
-		$(FILES) "compose.yaml" "compose.*.yaml" | xargs -r check-jsonschema --builtin-schema vendor.compose-spec'
+		$(FILES) "compose.yaml" "compose.*.yaml" | xargs -r check-jsonschema --builtin-schema vendor.compose-spec; \
+		$(FILES) ".github/ISSUE_TEMPLATE/*.yml" | xargs -r check-jsonschema --builtin-schema vendor.github-issue-forms'
 
 # Configuration files whose schema is fetched from its publisher.
 lint-schema-remote:
