@@ -9,6 +9,12 @@ label="$1"
 budget="$2"
 shift 2
 
+# One finding for a path of CHECK_FILES that names nothing, and not one for
+# each target.
+if [ -n "${CHECK_FILES:-}" ] && ! "$(dirname "$0")/files.sh" --request >&2; then
+  exit 1
+fi
+
 state_dir=.cache/check
 export CHECK_STATE_DIR="$state_dir"
 mkdir -p "$state_dir"

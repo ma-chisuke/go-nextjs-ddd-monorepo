@@ -151,7 +151,7 @@ Go・TypeScript・Terraform・シェルスクリプト・YAML・2つの言語の
 - 遅いチェックや、ネットワークが要るチェックは `make check-all` に回す。`make check-all` は CI が実行する。
 - `make check` と `make check-all` のどのターゲットも `tools/scripts/task.sh` を通して動き、出力の形式がそろう。ファイルの一覧を受け取るチェックは、その一覧を `tools/scripts/files.sh` から得る。
 - 外から持ち込んだファイルと生成されたファイルを、ファイルの一覧を受け取るチェックから外す一覧は、`.lintignore` の1つだけである。`files.sh` がこの一覧を適用する。ツリーを自分でたどる gitleaks と Trivy は、依存とキャッシュのディレクトリを自分の設定で飛ばす（`.gitleaks.toml`・`make/security.mk`）。Go のモジュール全体を読む golangci-lint は、生成された Go のファイルを先頭の注記で見分けて飛ばす（`.golangci.yml`）。
-- `CHECK_SCOPE`（`staged` または `changed`）と `CHECK_FILES` は、`files.sh` からファイルを受け取るどのチェックも同じように絞り込む。ただし、変更が道具の固定やチェックの定義（`mise.toml`・ロックファイル・`Makefile`・`make/`・`tools/scripts/`・`tools/go.mod`・ルートの設定ファイル）に及ぶときは、すべてのファイルを範囲に入れる。そうした変更は、どのファイルの結果も変えうるからである。lefthook とエージェントのフックはこれらの変数を使い、CI はプルリクエストの遅いチェックにだけ使う（TPL-0018）。
+- `CHECK_SCOPE`（`staged` または `changed`）と `CHECK_FILES` は、`files.sh` からファイルを受け取るどのチェックも同じように絞り込む。`CHECK_FILES` のパスはファイルかディレクトリであり、リポジトリのルートからの相対でも、`./` 付きでも、絶対パスでもよい。何も指さないパスは実行を失敗させる（`check/no-file`）。ファイルを受け取らないチェックは通ってしまうからである。ただし、変更が道具の固定やチェックの定義（`mise.toml`・ロックファイル・`Makefile`・`make/`・`tools/scripts/`・`tools/go.mod`・ルートの設定ファイル）に及ぶときは、すべてのファイルを範囲に入れる。そうした変更は、どのファイルの結果も変えうるからである。lefthook とエージェントのフックはこれらの変数を使い、CI はプルリクエストの遅いチェックにだけ使う（TPL-0018）。
 
 ### 結果
 
@@ -205,4 +205,4 @@ Go・TypeScript・Terraform・シェルスクリプト・YAML・2つの言語の
 - これらの道具の固定は TPL-0022 に、Trivy と GitHub の側のスキャナーを選んだ理由は TPL-0024 にある。
 - [ミューテーションテスト](../../guides/mutation-tests.ja.md)が、`test-mutation` と `test-mutation-frontend` の指摘の読み方を説明している。画面に出す言葉をテストがどう扱うかと、`equivalent-mutants.allow` の行がふさわしい場合も、同じガイドにある。
 
-<!-- i18n-source: TPL-0023-one-tool-per-concern.md sha256:5f4862a3025cfb9b0cdc8e9bb0d60033fb75bb17a908c9346de90bb112a16ca7 -->
+<!-- i18n-source: TPL-0023-one-tool-per-concern.md sha256:486989db91d5014bde3a6cc6f9d52cf2bdb85b56c1ee22e26252a85db2c97d7d -->

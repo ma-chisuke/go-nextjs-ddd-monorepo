@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # Tests for tools/scripts/check.sh: what it prints and how it exits when the
 # checks pass, when one fails, and when all pass but the run is over the time
-# budget. A script stands in for make: it writes the status files that
+# budget, and when CHECK_FILES names nothing. A script stands in for make: it writes the status files that
 # tools/scripts/task.sh writes, and takes as long as the case says.
 #
 # Usage: tools/tests/check_test.sh   (`make test-check` runs it)
 set -uo pipefail
+
+# The scope of the run that started this test is not the scope of its cases.
+unset CHECK_FILES CHECK_SCOPE CHECK_BASE CHECK_STATE_DIR
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/check-test.XXXXXX")
@@ -69,7 +72,18 @@ expect over-budget 1 2 0 "$statuses" 1 \
 
 expect no-budget 0 2 0 "$statuses" 0 "check: 5 passed, 0 failed in " "!budget"
 
+# A path of CHECK_FILES that names nothing: one finding, and no target runs.
+mkdir -p "$tmp/no-file"
+git -C "$tmp/no-file" init --quiet
+output=$(cd "$tmp/no-file" && CHECK_FILES=missing.sh MAKE="$tmp/make" STATUSES="$statuses" SLEEP=0 CODE=0 \
+  "$root/tools/scripts/check.sh" check 60 target 2>&1)
+got=$?
+if [ "$got" != 1 ] || [[ $output != *"[check/no-file] CHECK_FILES names 'missing.sh'"* ]] || [[ $output == *passed* ]]; then
+  printf 'FAIL no-file: exit %s (want 1), one finding check/no-file, and no summary\n%s\n' "$got" "$output"
+  failures=$((failures + 1))
+fi
+
 if [ "$failures" -ne 0 ]; then
   exit 1
 fi
-echo "check_test: 4 cases passed"
+echo "check_test: 5 cases passed"

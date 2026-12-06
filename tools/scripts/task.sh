@@ -15,7 +15,11 @@ mkdir -p "$state_dir"
 log="$state_dir/$name.log"
 
 start=$(date +%s)
-if bash -euo pipefail -c "$command" > "$log" 2>&1; then
+if [ -n "${CHECK_FILES:-}" ] && ! "$(dirname "$0")/files.sh" --request > "$log" 2>&1; then
+  # A path that names nothing: the check would pass without a file to look at.
+  code=1
+  status=FAIL
+elif bash -euo pipefail -c "$command" > "$log" 2>&1; then
   status=ok
   code=0
 else

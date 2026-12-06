@@ -4,9 +4,12 @@
 # Usage: files.sh <git pathspec>...
 #   files.sh '*.sh'                 every shell script in scope
 #   files.sh '*.md' ':!*.ja.md'     English Markdown only
+#   files.sh --request              fail when a line of CHECK_FILES names nothing
 #
 # Scope comes from the environment, so every check narrows the same way:
-#   CHECK_FILES   newline-separated paths; only these are considered
+#   CHECK_FILES   newline-separated paths; only these are considered. A path is
+#                 a file or a directory, from the root of the repository, with
+#                 ./ in front, or absolute.
 #   CHECK_SCOPE   all (default) | staged | changed
 #                 staged:  files staged for the next commit
 #                 changed: files that differ from CHECK_BASE (default
@@ -22,6 +25,27 @@
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
+
+# The files that one line of CHECK_FILES names. Git reads the line as a path
+# and not as a pattern, so it finds a file by any way of writing its path, and
+# the files of a directory. A path outside the repository names nothing.
+named() {
+  git ls-files --cached --others --exclude-standard -- ":(literal)$1" 2> /dev/null || true
+}
+
+# A line of CHECK_FILES that names nothing would make every check pass without
+# looking at a file. task.sh and check.sh ask here before they run a check.
+if [ "${1:-}" = --request ]; then
+  status=0
+  while IFS= read -r path; do
+    [ -n "$path" ] || continue
+    if [ -z "$(named "$path")" ]; then
+      echo "check: [check/no-file] CHECK_FILES names '$path', which is no file and no directory that Git lists in this repository, so no check would look at anything. Fix: write the path as \`git status\` prints it."
+      status=1
+    fi
+  done <<< "${CHECK_FILES:-}"
+  exit "$status"
+fi
 
 # Pathspecs that include, and pathspecs that exclude: the ones that the caller
 # marks with ":(exclude)" or ":!", and every line of .lintignore.
@@ -114,7 +138,9 @@ list_scope() {
 
 if [ -n "${CHECK_FILES:-}" ]; then
   # Keep only the requested files that also match the pathspecs.
-  list_all | grep -Fx -f <(printf '%s\n' "$CHECK_FILES") || true
+  list_all | grep -Fx -f <(while IFS= read -r path; do
+    [ -z "$path" ] || named "$path"
+  done <<< "$CHECK_FILES") || true
 else
   list_scope
 fi | sort -u | { grep -vFx -f <(list_excluded) || [ "$?" -eq 1 ]; } | while IFS= read -r path; do
