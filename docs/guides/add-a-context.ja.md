@@ -18,7 +18,9 @@
 
    イベントを受け取る文脈では、`notification.asyncapi.yaml` の形で `contracts/events/<context>.asyncapi.yaml` を書く。受け取るイベントごとに `receive` の操作を置き、発行側の文書のチャネルとメッセージを参照する。ワーカーには API の文書がない。購読に要るほかのものは、[イベントを変更する](event-changes.ja.md#イベントを購読する)にある。
 
-   確認：`make check` が、どちらの文書にも `lint-contracts` を実行する。
+   イベントを発行する文脈では、`reservation.asyncapi.yaml` の形で AsyncAPI 文書を書き、各イベントの JSON Schema を `contracts/events/<context>/` に書く。書き方は[イベントを足す](event-changes.ja.md#イベントを足す)にある。
+
+   確認：`make check` が、どちらの文書にも `lint-contracts` を実行し、イベントのスキーマに `lint-events` を実行する。
 
 2. 手本の文脈のコードを `backend/internal/<context>/` にコピーし、古い名前を含むものの名前を変える。
 
@@ -27,6 +29,10 @@
    - `internal/domain/`。中核の文脈だけに置く。
    - `internal/adapter/http/`。API を持つ文脈だけに置く。変えずに使う `oapi-codegen.yaml` と、`handler.go`・`problems.go`・`problems_test.go` である。
    - `internal/adapter/postgres/`。`schema.sql`・`queries/`・`sqlc.yaml` である。`sqlc.yaml` の設定 `database`・`analyzer`・`rules` と、末尾のルール `no-unfiltered-write` は、`lint-sqlc` が頼るので変えない。
+   - イベントを発行する文脈では、Reservation がイベントのために持つ次のもの（TPL-0013）。
+     - `module.go` の `RelayDeps` と `NewRelay`。文脈の送信箱の上に `platform/outbox` の中継を組み立てる。
+     - `internal/adapter/postgres/` の次のもの。各ドメインイベントを統合イベントに詰め替える `events.go` と、そのテスト `events_test.go` である。次に、中継がイベントを取り出す `outbox.go` と `queries/outbox.sql`、インデックス・`GRANT`・コメントを含む `schema.sql` のテーブル `outbox` である。最後に、変更のイベントをその変更と同じトランザクションで書くストアである。
+     - 送信箱の結合テスト `outbox_integration_test.go` と、`store_integration_test.go` のうち各変更のイベントを確かめるテスト。
 
    生成された `*.gen.go` のファイルはコピーせず、`make gen` を実行する。API を持つ文脈では、`gen-backend.sh` が、ディレクトリ `adapter/http/` と文脈の名前から API の文書を見つける。`gen-frontend.sh` は、フロントエンドのための API の TypeScript の型 `frontend/src/lib/api/<context>.gen.ts` を書く。文脈に画面を持たせるには、[画面を足す](add-a-screen.ja.md)に従う。
    ほかの文脈の API を呼ぶには、`internal/adapter/<other>/oapi-codegen.yaml` を足す。中身は Reservation の `adapter/facility/` と同じく、`client: true` と `models: true` である。`make gen` は、そのために `contracts/http/<other>.openapi.yaml` を読む。
@@ -39,7 +45,7 @@
 
    - API なら、`cmd/facility/main.go` をもとにする。コマンドは `DATABASE_URL`・`HTTP_ADDR`・`LOG_LEVEL` を読み、`time/tzdata` を import し、`<context>.NewHandler` を `httpserver.Run` で動かす。
    - ワーカーなら、`cmd/notification/main.go` をもとにする。コマンドはさらにキュー（`EVENTS_QUEUE_URL`）とリージョン（`AWS_REGION`）を読み、`awsconfig.Load` で AWS SDK の設定を読み込む。そして、`platform/awsevents` の受け取る側を、文脈のハンドラーとともに `httpserver.RunWorker` の中で動かす。`httpserver.RunWorker` は、その隣でヘルスチェックに答える。
-   - API の隣のワーカーは、Reservation の `relay` のように、同じコマンドのモードにする。`httpserver.Main` に `httpserver.Mode{Name: "<mode>", Run: ...}` を渡す。
+   - API の隣のワーカーは、Reservation の `relay` のように、同じコマンドのモードにする。`httpserver.Main` に `httpserver.Mode{Name: "<mode>", Run: ...}` を渡す。イベントを発行する文脈は、中継をこのモードとして持つ。`cmd/reservation/main.go` の `runRelay` をもとにする。`runRelay` はさらにバス（`EVENT_BUS_NAME`）とリージョン（`AWS_REGION`）を読み、中継を動かす前にバスがあることを確かめる。
 
    確認：ほかのパッケージが `module.go` のパッケージを import すると、`make check` が失敗する（`arch/module-import`）。
 
@@ -105,9 +111,10 @@
 | 実行時のロールへの `GRANT` | そのロールで接続する、文脈の結合テスト（`test-integration`） |
 | テーブルや列のコメント、またはスキーマの文書 | `lint-db-docs` |
 | 文脈が発行するイベントの JSON Schema、または AsyncAPI 文書のそのメッセージ | `lint-events` |
+| イベントを発行する文脈の、統合イベントへの詰め替え、送信箱、それらのテスト、または中継 | まだチェックはなく、レビューで見つける（TPL-0013）。`lint-events` が読むのはスキーマと AsyncAPI 文書で、コードは読まない |
 | `infra/live/system.hcl` の `contexts` にある文脈の名前、`infra/live/_units/contexts/` にあるユニットの定義、またはある環境のそのユニット | `lint-infra-live` |
 | あるユニットが読むのにほかのユニットにない出力、またはモジュールが拒む入力 | `validate-live`、`rehearse-infra` |
 | 受け取る側の AsyncAPI 文書、または `infra/local/main.tf` かそのユニットの購読 | まだチェックはなく、レビューで見つける（TPL-0013）。購読がないことに `make smoke` が気づくのは、ワーカーの結果を待つときだけである |
 | 文脈の README | まだチェックはなく、レビューで見つける（TPL-0003） |
 
-<!-- i18n-source: add-a-context.md sha256:1cf26307c25f894b596c17cefe7fb416865d7e9f4540186c2af63d39234454a8 -->
+<!-- i18n-source: add-a-context.md sha256:3367aa68623157cf7fa097d61ecd55334befac8a8900644034715b685d0e45dd -->

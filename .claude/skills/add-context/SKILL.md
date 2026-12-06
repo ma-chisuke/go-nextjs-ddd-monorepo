@@ -14,6 +14,7 @@ The models named here belong to the sample contexts of the template, Facility, R
 2. Follow the guide step by step. Run `make gen` after the contracts and the code are in place; never copy or edit `*.gen.go`.
 3. Integrate with other contexts only through their HTTP APIs, with a generated client in `internal/adapter/<other>/`, or through events (TPL-0005). Never import their packages or read their schemas.
 4. For a worker, write its AsyncAPI document with a `receive` operation for each event, read the data of each event in its anticorruption layer, and make its handler idempotent: it records the id of each event under a unique constraint, in the transaction of its effect (TPL-0013). Subscribe it as `docs/guides/event-changes.md` describes, and add its service to `compose.yaml`.
+   For a context that publishes events, copy from Reservation everything that step 2 of the guide lists for a publisher: the mapping to integration events and its test, the outbox with its query and its table, their integration tests, and `NewRelay`; run the relay as the mode `relay` of the command. No check notices a part that is missing.
 5. Give the context its units in AWS, for every environment at once (TPL-0014, TPL-0015):
    - add its name to `contexts` in `infra/live/system.hcl`;
    - write `infra/live/_units/contexts/<context>.hcl` from the unit of the model context: change `name`, and keep only what the context runs and calls (`api`, `workers`, `publishes_events`, `subscription`, `iam_statements`). A subscription names the same events as `infra/local/main.tf`;
@@ -25,6 +26,7 @@ The models named here belong to the sample contexts of the template, Facility, R
    - `db/bootstrap.sql` and `db/local.sql` have the roles, the schema, and the passwords of the context, with the membership of the caller in the owner role that the block of Facility grants, and `make db-up` applies its schema;
    - the glossary, the README, and their translations exist, and `ARCHITECTURE.md` and its translation name the context and its processes, with the ECS service of each process;
    - the integration tests of the context connect as its runtime role;
+   - for a publisher, `events_test.go` passes each integration event through `eventtest.AssertMatchesContract`, and `make test-integration` runs the integration tests of its outbox and its store;
    - for a worker, its AsyncAPI document exists, its tests turn every example of the schemas that it reads into what it does, and both `infra/local/main.tf` and its unit subscribe it. No check reports a missing subscription;
    - `make check` passes `lint-infra-live`, which fails until the context is in `contexts` and has a unit in every environment.
 7. Run `make fmt`, then the slow checks in parts, because `make check-all` takes ten minutes or more and one command has a limit of time: `make lint-sqlc lint-db-docs test-integration test-api-fuzz`, then `make validate-live rehearse-infra test-db-image`, which cover the units and the database, then `make smoke`. They need Docker. Finish with `make check`.
