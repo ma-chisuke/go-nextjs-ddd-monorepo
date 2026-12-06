@@ -602,6 +602,17 @@ EOF
   passes
 }
 
+case_test_check() {
+  # A script that reports nothing and never fails must fail its tests.
+  put tools/scripts/check.sh << 'EOF'
+#!/usr/bin/env bash
+exit 0
+EOF
+  fails 'FAIL over-budget'
+  run git checkout -q -- tools/scripts/check.sh
+  passes
+}
+
 case_lint_links() {
   put notes.md << 'EOF'
 # Notes
