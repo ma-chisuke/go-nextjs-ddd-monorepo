@@ -200,13 +200,19 @@ func TestBookRoomThatIsBooked(t *testing.T) {
 
 // racingStore stands for a store in which another request stores its
 // reservation between the checks of the use case and its own write: the
-// checks see nothing, and the write is refused.
+// checks see nothing, and the write is refused. With checked, the other
+// request is stored earlier, between the look for the key and the check of
+// overlaps, which sees it.
 type racingStore struct {
 	*apptest.Store
 	findKeyCalls int
+	checked      bool
 }
 
-func (s *racingStore) Overlaps(context.Context, domain.RoomID, domain.Period, domain.ReservationID) (bool, error) {
+func (s *racingStore) Overlaps(ctx context.Context, room domain.RoomID, period domain.Period, except domain.ReservationID) (bool, error) {
+	if s.checked {
+		return s.Store.Overlaps(ctx, room, period, except)
+	}
 	return false, nil
 }
 
@@ -250,6 +256,41 @@ func TestBookRoomInARace(t *testing.T) {
 	_, err = racing.BookRoom(t.Context(), booking("k1", on(12, 13)))
 	wantAppKind(t, err, app.KindIdempotencyKeyReused)
 	wantEvents(t, store, confirmedEvent(winner.Reservation.ID(), on(10, 11), 4))
+}
+
+// A client gives up on a booking and sends it again with the same key. The
+// first try is stored after the second looked for the key, and before it
+// checked for overlaps: the reservation in the way is the client's own, and
+// the second try gets it, as any repeat does, instead of a refusal.
+func TestBookRoomRepeatedWhileTheFirstTryIsStored(t *testing.T) {
+	t.Parallel()
+	store := &apptest.Store{}
+	ids := &apptest.IDs{}
+	first, err := app.New(store, apptest.NewRooms(roomA), apptest.NewClock(now), ids).BookRoom(t.Context(), booking("k1", on(10, 11)))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	again, err := app.New(&racingStore{Store: store, checked: true}, apptest.NewRooms(roomA), apptest.NewClock(now), ids).
+		BookRoom(t.Context(), booking("k1", on(10, 11)))
+	if err != nil {
+		t.Fatalf("got %v, want the reservation of the first try", err)
+	}
+	if again != first {
+		t.Errorf("got %+v, want the reservation of the first try, %+v", again, first)
+	}
+
+	// Another request with that key is refused as a reuse of the key, as it
+	// would be without the race.
+	_, err = app.New(&racingStore{Store: store, checked: true}, apptest.NewRooms(roomA), apptest.NewClock(now), ids).
+		BookRoom(t.Context(), booking("k1", on(10, 12)))
+	wantAppKind(t, err, app.KindIdempotencyKeyReused)
+
+	// A request with another key finds the room booked.
+	_, err = app.New(&racingStore{Store: store, checked: true}, apptest.NewRooms(roomA), apptest.NewClock(now), ids).
+		BookRoom(t.Context(), booking("k2", on(10, 11)))
+	wantAppKind(t, err, app.KindRoomAlreadyBooked)
+	wantEvents(t, store, confirmedEvent(first.Reservation.ID(), on(10, 11), 4))
 }
 
 func TestBookRoomWhenFacilitySaysNo(t *testing.T) {

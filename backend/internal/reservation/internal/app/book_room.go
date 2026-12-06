@@ -57,6 +57,13 @@ func (s *Reservations) BookRoom(ctx context.Context, in BookRoomInput) (Versione
 		return Versioned{}, err
 	}
 	if err := s.checkFree(ctx, r); err != nil {
+		// The reservation in the way may be the first try of this request,
+		// stored after the look above: a client that gave up on it sent it
+		// again with the same key. Then this request repeats it, as it does
+		// when the store refuses the write below.
+		if v, answered, repeatErr := s.repeated(ctx, in.IdempotencyKey, fingerprint); answered {
+			return v, repeatErr
+		}
 		return Versioned{}, err
 	}
 	key := IdempotencyKey{Key: in.IdempotencyKey, Fingerprint: fingerprint, Reservation: id}
