@@ -19,7 +19,7 @@ python = "3.15.2"
 
 # Package managers
 pnpm = "12.26.0"
-uv = "0.13.12"
+uv = "0.13.13"
 
 # Go
 golangci-lint = "2.15.0"
