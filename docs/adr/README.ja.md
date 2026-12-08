@@ -40,5 +40,6 @@
 | [TPL-0026](template/TPL-0026-init-removes-the-samples.ja.md) | `make init` で見本の文脈を取り除き、残ったものをテストする | accepted | 2026-11-30 |
 | [TPL-0027](template/TPL-0027-feedback-from-projects.ja.md) | プロジェクトからのフィードバックを issue で受け取り、テンプレート自身が1件ずつ確かめる | accepted | 2026-12-06 |
 | [TPL-0028](template/TPL-0028-release-when-a-round-of-feedback-closes.ja.md) | テンプレートは Conventional Commits からリリースを作り、フィードバックの一巡が閉じたときにリリースする | accepted | 2026-12-06 |
+| [TPL-0029](template/TPL-0029-take-a-later-version-as-a-diff.ja.md) | プロジェクトは、テンプレートの後のバージョンを、初期化した2つのコピーの差分として取り込む | accepted | 2026-12-09 |
 
-<!-- i18n-source: README.md sha256:affca684ba29c53ec4cfc974a0d437613cd21371832e62f12087d1118b897b74 -->
+<!-- i18n-source: README.md sha256:6af68738d75ea61451268a5bf91c4545341ef84fd5f70a73cb4c4cf6c6077a20 -->
