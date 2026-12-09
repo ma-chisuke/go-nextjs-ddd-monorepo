@@ -40,3 +40,4 @@ None yet.
 | [TPL-0026](template/TPL-0026-init-removes-the-samples.md) | Let `make init` remove the sample contexts, and test what it leaves | accepted | 2026-11-30 |
 | [TPL-0027](template/TPL-0027-feedback-from-projects.md) | Take feedback from projects as issues, and let the template check each one itself | accepted | 2026-12-06 |
 | [TPL-0028](template/TPL-0028-release-when-a-round-of-feedback-closes.md) | Release the template from Conventional Commits, when a round of feedback closes | accepted | 2026-12-06 |
+| [TPL-0029](template/TPL-0029-take-a-later-version-as-a-diff.md) | A project takes a later version of the template as a diff between two initialized copies | accepted | 2026-12-09 |
