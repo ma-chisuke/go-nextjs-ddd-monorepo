@@ -847,6 +847,35 @@ case_scan_config__backend() {
   passes
 }
 
+# An exception of a scanner whose last day has passed fails; one whose last
+# day is to come passes, and so does one without a last day.
+case_lint_scanner_exceptions() {
+  put .trivyignore.yaml << 'EOF'
+vulnerabilities:
+  - id: CVE-2000-0001
+    expired_at: 2000-01-01
+    statement: A fix is on its way.
+EOF
+  fails '.trivyignore.yaml:3: [scanner-exceptions/expired] this exception ended on 2000-01-01'
+  put .trivyignore.yaml << 'EOF'
+vulnerabilities:
+  - id: CVE-2000-0001
+    expired_at: next week
+    statement: A fix is on its way.
+EOF
+  fails '.trivyignore.yaml:3: [scanner-exceptions/date]'
+  put .trivyignore.yaml << 'EOF'
+vulnerabilities:
+  - id: CVE-2000-0001
+    expired_at: 2999-01-01
+    statement: A fix is on its way.
+misconfigurations:
+  - id: AWS-0053
+    statement: The one public entry.
+EOF
+  passes
+}
+
 # Base images pinned by digest. The Dockerfile of the backend, with the
 # digests taken out, fails.
 case_lint_image_pins() {
