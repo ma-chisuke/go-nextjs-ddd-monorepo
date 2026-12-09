@@ -19,7 +19,7 @@ python = "3.15.2"
 
 # Package managers
 pnpm = "12.26.0"
-uv = "0.13.10"
+uv = "0.13.13"
 
 # Go
 golangci-lint = "2.15.0"
@@ -36,14 +36,14 @@ ghalint = "1.6.0"
 pinact = "5.0.2"
 
 # Terraform and Terragrunt
-terraform = "1.17.2"
-terragrunt = "1.2.3"
+terraform = "1.17.3"
+terragrunt = "1.2.4"
 tflint = "0.66.0"
 terraform-docs = "0.25.1"
 
 # AWS: the deployment pushes images to Amazon ECR and runs the task that
 # prepares the database (tools/scripts/infra.sh)
-aws-cli = "2.42.5"
+aws-cli = "2.43.2"
 
 # SQL: lint, typed queries, declarative schema, and schema documents
 "github:sbdchd/squawk" = "v2.74.0"
@@ -55,13 +55,13 @@ aws-cli = "2.42.5"
 "github:oasdiff/oasdiff" = "v1.41.0"
 
 # Security
-trivy = "0.76.2"
+trivy = "0.77.0"
 gitleaks = "8.30.1"
 
 # Prose, spelling, and repository hygiene
 vale = "3.29.0"
 lychee = "0.24.2"
-typos = "1.52.2"
+typos = "1.53.0"
 taplo = "0.10.0"
 editorconfig-checker = "4.0.2"
 
@@ -69,4 +69,4 @@ editorconfig-checker = "4.0.2"
 lefthook = "2.2.4"
 "aqua:k1LoW/octocov" = "0.83.5"
 jq = "1.8.2"
-gh = "2.106.0"
+gh = "2.106.1"

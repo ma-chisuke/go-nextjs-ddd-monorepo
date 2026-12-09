@@ -38,7 +38,7 @@ concurrency:
 
 env:
   # renovate: datasource=github-releases depName=jdx/mise extractVersion=^v(?<version>.+)$
-  MISE_VERSION: 2026.11.14
+  MISE_VERSION: 2026.12.3
 
 jobs:
   stg:
@@ -55,12 +55,12 @@ jobs:
         with:
           persist-credentials: false
       - name: Install Terraform, Terragrunt, and the AWS CLI
-        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           version: ${{ env.MISE_VERSION }}
           install_args: terraform terragrunt aws-cli jq
       - name: Sign in to the account of stg as the read-only role
-        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN_STG }}
           aws-region: ${{ vars.AWS_REGION }}
@@ -81,12 +81,12 @@ jobs:
         with:
           persist-credentials: false
       - name: Install Terraform, Terragrunt, and the AWS CLI
-        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           version: ${{ env.MISE_VERSION }}
           install_args: terraform terragrunt aws-cli jq
       - name: Sign in to the account of prd as the read-only role
-        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN_PRD }}
           aws-region: ${{ vars.AWS_REGION }}
