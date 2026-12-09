@@ -3,7 +3,7 @@
 # mise installs Trivy itself with a pinned version and checksum; see
 # docs/adr/template/TPL-0024. Also the pins of base images to digests.
 
-CHECK_TARGETS += scan-config lint-image-pins
+CHECK_TARGETS += scan-config lint-image-pins lint-scanner-exceptions
 CHECK_ALL_TARGETS += scan-deps scan-images
 
 export TRIVY_DISABLE_TELEMETRY := true
@@ -23,6 +23,12 @@ TRIVY_SKIP := --skip-dirs .venv --skip-dirs .cache --skip-dirs .claude/worktrees
 # files that it names.
 scan-config:
 	@$(TASK) $@ 'trivy config $(TRIVY_REPORT) --cache-dir $(CURDIR)/.cache/trivy-config --skip-check-update --misconfig-scanners dockerfile,terraform --ignorefile .trivyignore.yaml $(TRIVY_SKIP) --skip-dirs node_modules --skip-dirs "**/node_modules" .'
+
+# An exception with a last day (`expired_at`) accepts nothing after that day:
+# Trivy reports the finding again. The entry must then leave the file, so
+# that the file lists what is accepted and nothing else.
+lint-scanner-exceptions:
+	@$(TASK) $@ '$(FILES) ".trivyignore.yaml" | xargs -r tools/scripts/scanner-exceptions.sh'
 
 # Dependencies in every lockfile. Downloads the vulnerability database, so it
 # runs in check-all.
@@ -57,11 +63,12 @@ TRIVY_IMAGE := $(TRIVY_ENV) $(TRIVY_DOCKER) trivy image --image-src docker --cac
 # of the binary, with the severities of trivy.yaml. It builds the images and
 # downloads the vulnerability database, so it runs in check-all, when the
 # sources of the images are in scope (STACK_SOURCES in make/stack.mk).
+# .trivyignore.yaml lists the vulnerabilities that review accepted for a time.
 scan-images:
 	@$(TASK) $@ 'if [ -n "$$($(FILES) $(STACK_SOURCES))" ]; then \
 		mkdir -p .cache/trivy-docker-config && $(STACK) build && code=0 && \
 		while read -r service image; do \
-			$(TRIVY_IMAGE) $(TRIVY_REPORT) --scanners vuln "$$image" < /dev/null || code=1; \
+			$(TRIVY_IMAGE) $(TRIVY_REPORT) --scanners vuln --ignorefile .trivyignore.yaml "$$image" < /dev/null || code=1; \
 		done < <($(STACK) images) && exit $$code; fi'
 
 # One CycloneDX SBOM per image, dist/sbom/<service>.cdx.json (TPL-0024): the
