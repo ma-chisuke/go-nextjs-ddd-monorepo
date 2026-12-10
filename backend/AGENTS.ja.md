@@ -47,8 +47,8 @@
 - `gen-check-api`・`gen-check-sqlc`：生成コードは `make gen` が書く内容と同じである。（TPL-0007）
 - exhaustive と `problems_test.go`：業務エラーの種類にはそれぞれ problem があり、problem にはそれぞれ `docs/problems/` のページがある。（TPL-0008）
 - `platform/apitest`：API のテストはこのクライアントを通す。クライアントは、すべての応答を API の文書に照らして検証する。（TPL-0007）
-- `lint-events`・`lint-events-breaking`：各イベントの JSON Schema は正しい形をしており、その文脈の AsyncAPI 文書にメッセージがあり、そのバージョンを受け取る側が読める形でしか変わらない。それ以外の変更は新しいバージョンにする。（TPL-0013）
+- `lint-events`・`lint-events-breaking`：各イベントの JSON Schema は正しい形をしており、その文脈の AsyncAPI 文書にメッセージがあり、そのバージョンを受け取る側が読める形でしか変わらない。それ以外の変更は新しいバージョンにする。発行側の AsyncAPI 文書の封筒は、`sequence` と `factid` を必須とする。（TPL-0013、TPL-0031）
 - `eventtest.AssertMatchesContract`：発行側のテストは、各統合イベントをこれに通す。統合イベントのないドメインイベントがあると、その変更は失敗し、詰め替えのテストも失敗する。（TPL-0013）
 - `make check-all` の `lint-sql-plan`・`lint-sqlc`・`lint-db-docs`：スキーマの変更ごとの安全な DDL、prepare できるクエリ、すべてのテーブルと列のコメント。（TPL-0010、TPL-0011、TPL-0023）
 
-<!-- i18n-source: AGENTS.md sha256:244c44c61999f853da72acfc9b46513f39c3e49e0c199c579d3f1a4600294601 -->
+<!-- i18n-source: AGENTS.md sha256:554a255ffec74386a5f82c5fd6d0069eae92476b0251899d59f8d099e18fed32 -->

@@ -53,7 +53,7 @@ func TestSequencesCompareAsTheirVersions(t *testing.T) {
 }
 
 func TestParseReturnsWhatNewMade(t *testing.T) {
-	made, err := event.New(id, factID, "/contexts/reservation", "reservation.ReservationCancelled.v1", "", event.Sequence(1), at, struct{}{})
+	made, err := event.New(id, factID, "/contexts/reservation", "reservation.ReservationCancelled.v1", "reservation-1", event.Sequence(1), at, struct{}{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func TestParseReturnsWhatNewMade(t *testing.T) {
 }
 
 func TestNewRefusesDataThatIsNotJSON(t *testing.T) {
-	if _, err := event.New(id, factID, "/contexts/reservation", "reservation.X.v1", "", event.Sequence(1), at, func() {}); err == nil {
+	if _, err := event.New(id, factID, "/contexts/reservation", "reservation.X.v1", "reservation-1", event.Sequence(1), at, func() {}); err == nil {
 		t.Error("New took data that cannot be marshaled")
 	}
 }
@@ -93,7 +93,7 @@ func TestNewRefusesAnEnvelopeWithoutItsFactOrItsSequence(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := event.New(id, tt.factID, "/contexts/reservation", "reservation.X.v1", "", tt.sequence, at, struct{}{})
+			_, err := event.New(id, tt.factID, "/contexts/reservation", "reservation.X.v1", "reservation-1", tt.sequence, at, struct{}{})
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Errorf("New = %v, want an error that contains %q", err, tt.want)
 			}
@@ -103,8 +103,8 @@ func TestNewRefusesAnEnvelopeWithoutItsFactOrItsSequence(t *testing.T) {
 
 func TestParseRefusesWhatIsNotAnEnvelope(t *testing.T) {
 	const valid = `{"specversion":"1.0","id":"0193a6f0-7b5c-7e2a-9c3d-1f2e3d4c5b6a","source":"/contexts/reservation",` +
-		`"type":"reservation.ReservationConfirmed.v1","time":"2026-11-20T01:00:00Z","datacontenttype":"application/json",` +
-		`"sequence":"0000000000000000001","factid":"0193a6f0-7b5c-7e2a-9c3d-1f2e3d4c5b6c","data":{}}`
+		`"type":"reservation.ReservationConfirmed.v1","time":"2026-11-20T01:00:00Z","subject":"0193a6f0-7b5c-7e2a-9c3d-1f2e3d4c5b6b",` +
+		`"datacontenttype":"application/json","sequence":"0000000000000000001","factid":"0193a6f0-7b5c-7e2a-9c3d-1f2e3d4c5b6c","data":{}}`
 	if _, err := event.Parse([]byte(valid)); err != nil {
 		t.Fatalf("the valid envelope was refused: %v", err)
 	}
@@ -130,6 +130,7 @@ func TestParseRefusesWhatIsNotAnEnvelope(t *testing.T) {
 		{"no source", strings.Replace(valid, `"source":"/contexts/reservation",`, "", 1), "source is missing"},
 		{"no type", strings.Replace(valid, `"type":"reservation.ReservationConfirmed.v1",`, "", 1), "type is missing"},
 		{"no time", strings.Replace(valid, `"time":"2026-11-20T01:00:00Z",`, "", 1), "time is missing"},
+		{"no subject", strings.Replace(valid, `"subject":"0193a6f0-7b5c-7e2a-9c3d-1f2e3d4c5b6b",`, "", 1), "subject is missing"},
 		{"another content type", strings.Replace(valid, "application/json", "text/plain", 1), "datacontenttype"},
 		{"no sequence", strings.Replace(valid, `"sequence":"0000000000000000001",`, "", 1), "sequence is missing"},
 		{"a sequence without its zeros", strings.Replace(valid, `"0000000000000000001"`, `"1"`, 1), "sequence is \"1\""},

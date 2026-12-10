@@ -47,6 +47,6 @@ Code that every context uses and no context owns goes in `internal/platform/`, s
 - `gen-check-api`, `gen-check-sqlc`: generated code is what `make gen` writes. (TPL-0007)
 - exhaustive and `problems_test.go`: each kind of business error has a problem, and each problem a page in `docs/problems/`. (TPL-0008)
 - `platform/apitest`: API tests go through its client, which validates every response against the API document. (TPL-0007)
-- `lint-events`, `lint-events-breaking`: the JSON Schema of each event is well formed, has its message in the AsyncAPI document of its context, and changes only in ways that the consumers of its version can read; any other change is a new version. (TPL-0013)
+- `lint-events`, `lint-events-breaking`: the JSON Schema of each event is well formed, has its message in the AsyncAPI document of its context, and changes only in ways that the consumers of its version can read; any other change is a new version. The envelope of a publisher's AsyncAPI document requires `sequence` and `factid`. (TPL-0013, TPL-0031)
 - `eventtest.AssertMatchesContract`: the tests of a publisher pass each integration event through it. A domain event without an integration event fails the change, and the test of the mapping. (TPL-0013)
 - `lint-sql-plan`, `lint-sqlc`, `lint-db-docs`, in `make check-all`: safe DDL for each schema change, queries that prepare, and comments on every table and column. (TPL-0010, TPL-0011, TPL-0023)

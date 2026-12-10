@@ -57,8 +57,8 @@ type Envelope struct {
 	// who reads it. No rule compares two of them: Sequence gives the order.
 	Time time.Time `json:"time"`
 	// Subject is the id of the thing that the event is about, such as the
-	// reservation.
-	Subject string `json:"subject,omitempty"`
+	// reservation. Sequence counts the changes of it.
+	Subject string `json:"subject"`
 	// DataContentType is always DataContentType.
 	DataContentType string `json:"datacontenttype"`
 	// Sequence is the version of the aggregate that Subject names, after the
@@ -164,6 +164,9 @@ func (e Envelope) Validate() error {
 	}
 	if e.Type == "" {
 		problems = append(problems, errors.New("type is missing"))
+	}
+	if e.Subject == "" {
+		problems = append(problems, errors.New("subject is missing"))
 	}
 	if e.Time.IsZero() {
 		problems = append(problems, errors.New("time is missing"))
