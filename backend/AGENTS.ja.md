@@ -27,7 +27,8 @@
 | 1ファイルに1つのユースケース、ポート、ユースケースのエラー | `internal/app/` |
 | strict server の操作と、エラーから problem への対応表 | `internal/adapter/http/` |
 | `schema.sql`、`queries/`、生成したクエリ、ストアと、それをユースケースの関数に渡すトランザクション（TPL-0032） | `internal/adapter/postgres/` |
-| ドメインイベントから統合イベントへの詰め替えと、送信箱 | `internal/adapter/postgres/` の `events.go` と `outbox.go` |
+| 変更の封筒を送信箱に書くストアと、送信箱 | `internal/adapter/postgres/` の `events.go` と `outbox.go` |
+| ドメインイベントから統合イベントへの詰め替え。`app` のポートの裏に置き、ドメインイベントごとに case を持つ。何も発行しない case もある。発行側でイベントのデータを知る唯一のコードである（TPL-0031） | `internal/adapter/event/`。`module.go` がユースケースに渡す |
 | ワーカーが受け取るイベントのハンドラー。データを読み、文脈の言葉でユースケースを呼ぶ（TPL-0031） | `internal/adapter/event/`。`NewHandler` がハンドラーを `event.Handler` として返す |
 | ほかの文脈の生成したクライアントと、この文脈の言葉への変換 | `internal/adapter/<other>/` |
 | 外のサービス（メールサーバーなど）へのポートのアダプター | `internal/adapter/<name>/`。たとえば `adapter/smtp/` |
@@ -48,7 +49,7 @@
 - exhaustive と `problems_test.go`：業務エラーの種類にはそれぞれ problem があり、problem にはそれぞれ `docs/problems/` のページがある。（TPL-0008）
 - `platform/apitest`：API のテストはこのクライアントを通す。クライアントは、すべての応答を API の文書に照らして検証する。（TPL-0007）
 - `lint-events`・`lint-events-breaking`：各イベントの JSON Schema は正しい形をしており、その文脈の AsyncAPI 文書にメッセージがあり、そのバージョンを受け取る側が読める形でしか変わらない。それ以外の変更は新しいバージョンにする。発行側の AsyncAPI 文書の封筒は、`sequence` と `factid` を必須とする。（TPL-0013、TPL-0031）
-- `eventtest.AssertMatchesContract`：発行側のテストは、各統合イベントをこれに通す。統合イベントのないドメインイベントがあると、その変更は失敗し、詰め替えのテストも失敗する。（TPL-0013）
+- `eventtest.AssertMatchesContract`：発行側の詰め替えのテストは、各統合イベントをこれに通す。詰め替えに case のないドメインイベントがあると、その変更は失敗し、詰め替えのテストも失敗する。（TPL-0013、TPL-0031）
 - `make check-all` の `lint-sql-plan`・`lint-sqlc`・`lint-db-docs`：スキーマの変更ごとの安全な DDL、prepare できるクエリ、すべてのテーブルと列のコメント。（TPL-0010、TPL-0011、TPL-0023）
 
-<!-- i18n-source: AGENTS.md sha256:7eafa84f3a5eea214e8f31cee95bdd8b9b1edf54e4054e00ef26c61e70df54b7 -->
+<!-- i18n-source: AGENTS.md sha256:d8b16ef12d4c6be078587204f2adfe011e2afd9bf7a916b5a79ae0f30e029252 -->

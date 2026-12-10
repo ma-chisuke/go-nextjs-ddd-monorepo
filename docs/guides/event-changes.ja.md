@@ -10,7 +10,7 @@
 イベントは、CloudEvents 1.0 の封筒に入って運ばれる。封筒は `backend/internal/platform/event` の `event.Envelope` であり、その `data` はイベントの JSON Schema が定めるものである。
 封筒は、CloudEvents の属性のほかに、3つの拡張属性を持つ（TPL-0031）。
 
-- `sequence`：`subject` が指す集約の、イベントが伝える変更のあとのバージョン。`event.Sequence` は、これを19桁で書き、足りない桁は先頭に 0 を置く。そのため、2つの `sequence` を文字列として比べた順は、変更の順と一致する。ストアは、変更の SQL 文が返すバージョンを、変更と同じトランザクションの中で封筒に書く。
+- `sequence`：`subject` が指す集約の、イベントが伝える変更のあとのバージョン。`event.Sequence` は、これを19桁で書き、足りない桁は先頭に 0 を置く。そのため、2つの `sequence` を文字列として比べた順は、変更の順と一致する。変更と同じトランザクションの中で、ユースケースは、変更の SQL 文が返したバージョンを詰め替えに渡す。詰め替えは、それを封筒に書く。
 - `factid`：イベントが伝える事実の ID。同じ事実を伝える封筒は、どれも同じ値を持つ。一方、`id` は1つの封筒を識別する。受け取る側は、受信箱で `factid` によって重複を除く。
 - `traceparent`：変更を引き起こしたリクエストの、W3C のトレースコンテキスト。省略でき、今はどのサービスも入れていない。
 
@@ -98,9 +98,9 @@
 
    確認：`lint-contracts` が文書を lint する。`lint-events` は、メッセージがそのような封筒の中でスキーマを参照するまで失敗する。
 
-3. 発行側で、ドメインイベントを統合イベントに詰め替える。`adapter/postgres/events.go` の `integrationEvent` に case を足し、そのデータの構造体と型 `event.Type("<context>", "<Name>", 1)` を書く。ドメインイベントごとに、新しい事実の ID を割り当てる。ストアは、変更の SQL 文が新しいバージョンを返してから、`event.New` で封筒を作る。そのバージョンが `sequence` になる。発行側のテストでは、発行側が作る各イベントを `eventtest.AssertMatchesContract`（`backend/internal/platform/event/eventtest`）に通す。データがその型のスキーマに形式まで含めて合わなければ、テストは失敗する。
+3. 発行側で、ドメインイベントを統合イベントに詰め替える。詰め替えは `internal/adapter/event/events.go` にあり、`app` のポート `EventMapping` を実装する（TPL-0031）。詰め替えの型 switch にそのドメインイベントの case を足し、各統合イベントのデータの構造体と型 `event.Type("<context>", "<Name>", 1)` を書く。case は、そのドメインイベントが持つだけの統合イベントを返す。文脈の中にとどまるドメインイベントなら、`return nil, nil` で何も返さないことを示す。1つを返すことも、複数を返すこともある。複数の例は、受け取る側が古いバージョンから新しいバージョンへ移る間の、1つのイベントの2つのバージョンである。詰め替えは、1つのドメインイベントの封筒すべてに、同じ新しい事実の ID と同じ `sequence` を与える。`sequence` は、ユースケースが渡すバージョンである。封筒は、どれも `event.New` で作る。詰め替えのテストでは、各封筒を `eventtest.AssertMatchesContract`（`backend/internal/platform/event/eventtest`）に通す。データがその型のスキーマに形式まで含めて合わなければ、テストは失敗する。
 
-   手本は `backend/internal/reservation/internal/adapter/postgres/events_test.go` である。このテストは、ドメインイベントの種類ごとに見本を持ち、それぞれを詰め替えと `AssertMatchesContract` に通す。見本のない種類のイベントがドメインに加わると、このテストは失敗する。詰め替えのないドメインイベントを含む変更は、ストアが拒む。
+   手本は `backend/internal/reservation/internal/adapter/event/events_test.go` である。このテストは、ドメインイベントの種類ごとに、見本と期待する統合イベントを持つ。それぞれを詰め替えと `AssertMatchesContract` に通す。見本のない種類のイベントがドメインに加わると、このテストは失敗する。実行時には、case のないドメインイベントが変更を失敗させる。ユースケースは、封筒をイベントのストアに渡し、ストアがそれを送信箱に書く。`app` も `adapter/postgres` も、イベントのデータを読まない。
 
    確認：`test-go` と `make test-integration`。後者は Docker が必要で、1分ほどかかる。ストアのテストは、各イベントが自分の変更のバージョンを `sequence` に持つことを確かめる。リレーのテストの1つが、発行したイベントのデータ全体を、期待する値と比べる。
 
@@ -113,11 +113,11 @@
 新しい受け取る側は、発行側を変えずに購読できる（TPL-0013）。Notification と同じ形で、次のものを用意する。
 
 1. 受け取る側の AsyncAPI 文書 `contracts/events/<context>.asyncapi.yaml`。受け取るイベントごとに、`receive` の操作を書く。チャネルは発行側のチャネルを参照し（たとえば `$ref: ./reservation.asyncapi.yaml#/channels/reservationEvents`）、各操作はそのチャネルのメッセージを参照する。形は `contracts/events/notification.asyncapi.yaml` にならう。`lint-contracts` がこれを lint する。この文書のない受け取る側を報告するチェックはない。
-2. `infra/local/main.tf` の購読。モジュール `infra/modules/event-subscription` を呼ぶ。渡すのは、文脈の名前、バス `module.event_bus.name`、各発行側の `source`（`/contexts/<publisher>`）、各イベントの `type` である。モジュールが作るのは、キュー `<context>-events` とそのデッドレターキュー `<context>-events-dlq`、そしてルールである。ルールは、選んだイベントの封筒をキューへ送る。`make aws-apply` が、これを AWS Emulator に適用する。AWS では、購読は受け取る側のユニットが持つ予定である。
+2. `infra/local/main.tf` の購読。モジュール `infra/modules/event-subscription` を呼ぶ。渡すのは、文脈の名前、バス `module.event_bus.name`、各発行側の `source`（`/contexts/<publisher>`）、各イベントの `type` である。モジュールが作るのは、キュー `<context>-events` とそのデッドレターキュー `<context>-events-dlq`、そしてルールである。ルールは、選んだイベントの封筒をキューへ送る。`make aws-apply` が、これを AWS Emulator に適用する。AWS では、受け取る側のユニット `infra/live/_units/contexts/<context>.hcl` が、その `subscription` に同じ発行元と型を並べる。`make validate-live` がこれを組み立てる。この2つの一覧を、AsyncAPI 文書やハンドラーが読む型と比べるチェックはない。そのため、新しいイベントは4か所すべてに手で足す。
 3. ハンドラーとコマンド。`module.go` の `NewHandler` は `event.Handler` を返し、`cmd/<context>` はそれを使って `platform/awsevents` の受け取る側を動かす（[文脈を足す](add-a-context.ja.md)の手順3）。ハンドラーは `internal/adapter/event/` に置く。ハンドラーは各イベントのデータを読み、文脈の言葉に詰め替えて、ユースケースを呼ぶ（TPL-0031）。読まない型のイベントにはエラーを返す。そのイベントは受け取る側のデッドレターキューに行き着き、人がそこで見つける。
    ユースケースは、`platform/postgres` の受信箱によって冪等にする。文脈の `schema.sql` のテーブルが、処理した各イベントの `factid` を一意に持つ。クエリは事実を記録し、それが新しいかどうかを返す。たとえば、`:execrows` の `INSERT ... ON CONFLICT DO NOTHING` である。データベースの中の効果には `postgres.HandleFact` を使う。これは、事実の記録と仕事を `Run` の1つの関数で実行し、すでにある事実を飛ばす。Notification のメールのようなデータベースの外の効果には `postgres.ActOnFact` を使う。これは、事実を記録し、効果を起こし、コミットするまでを1回だけ実行する。やり直さないので、エラーはハンドラーに戻り、イベントはもう一度届く。記録をコミットした事実は、2回目には何も起こさない。同じ封筒で届いても、イベントの別のバージョンで届いても変わらない。
 4. `compose.yaml` のサービス。形は `notification` にならい、`EVENTS_QUEUE_URL` を `https://sqs.us-east-1.amazonaws.com/000000000000/<context>-events` にする。エミュレーターはキューに AWS と同じ形の名前を付け、その URL に自分のエンドポイントで答える。
 
 確認：`make up` がワーカーを起動し、`make test-integration` がその結合テストを実行する。`make smoke` が購読まで確かめるのは、そのシナリオがワーカーの結果を待つときだけである。見本のスモークテストは、Notification のメールを待つ。
 
-<!-- i18n-source: event-changes.md sha256:c6aca4918a0ab43cead2ffd5c7808dff9390bef886b6d1f24ab2c2d8061c56bb -->
+<!-- i18n-source: event-changes.md sha256:b94dfbd298ac1e9f7508a9306b2b8948fc38b11f2426ca7d662da21836fc8089 -->

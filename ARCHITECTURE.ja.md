@@ -44,10 +44,10 @@ flowchart LR
 |---|---|---|---|
 | [Facility](docs/contexts/facility/README.ja.md) | 補完 | 会議室。その名前・定員・利用時間・タイムゾーン | API：`contracts/http/facility.openapi.yaml` |
 | [Reservation](docs/contexts/reservation/README.ja.md) | 中核 | 会議室の予約・変更・取り消し。予約が重ならないようにする | API：`contracts/http/reservation.openapi.yaml`。発行するイベント：`contracts/events/reservation.asyncapi.yaml` |
-| [Notification](docs/contexts/notification/README.ja.md) | 補完 | 予約が確定したときと取り消されたときの、主催者へのメール | API はない。受け取るイベント：`contracts/events/notification.asyncapi.yaml` |
+| [Notification](docs/contexts/notification/README.ja.md) | 補完 | 予約が確定したとき、変更されたとき、取り消されたときの、主催者へのメール | API はない。受け取るイベント：`contracts/events/notification.asyncapi.yaml` |
 
 - Reservation は、予約のたびに会議室の定員・利用時間・タイムゾーンを必要とする。そこで、Facility の API の文書から oapi-codegen が生成したクライアントを使い、HTTP で Facility に問い合わせる。答えはアダプター `adapter/facility` が Reservation 自身の `domain.Room` に変換する。Facility が失敗したとき、または3秒以内に答えないとき、予約はステータス 503 と `Retry-After` ヘッダーで失敗する。
-- Reservation は、統合イベントで Notification に予約のことを知らせる。Reservation は、Notification があることを知らない。予約からメールまでのイベントの道のりは、イベントの流れで追う。
+- Reservation は、統合イベントで Notification に予約・変更・取り消しを知らせる。Reservation は、Notification があることを知らない。予約からメールまでのイベントの道のりは、イベントの流れで追う。
 - Notification には API がない。自分のキューから自分宛てのイベントを読んでメールを送る、ワーカーである。
 - フロントエンドは、Facility と Reservation を、それぞれに1つの機能を割り当てて見せる。
 
@@ -94,10 +94,11 @@ backend/internal/<context>/
     └── adapter/
         ├── http/      API を持つ文脈だけに置く。生成された strict server の操作の実装と、エラーから problem への対応表
         ├── postgres/  schema.sql、queries/、sqlc の生成コード。中核の文脈では、その上のストアも置く。ユースケースは
-        │              それをトランザクションの中で受け取る（store.go）。イベントを発行する文脈では、統合イベントへの
-        │              詰め替え（events.go）と送信箱（outbox.go）も置く
-        ├── event/     イベントを受け取る文脈だけに置く。ハンドラーは各イベントのデータを読み、文脈の言葉で
-        │              ユースケースを呼ぶ（TPL-0031）
+        │              それをトランザクションの中で受け取る（store.go）。イベントを発行する文脈では、イベントを
+        │              送信箱に書くストア（events.go）と送信箱（outbox.go）も置く
+        ├── event/     イベントのコード（TPL-0031）。発行する文脈では、ドメインイベントから統合イベントへの詰め替えを
+        │              app のポートの裏に置く。受け取る文脈では、ハンドラーを置く。ハンドラーは各イベントのデータを
+        │              読み、文脈の言葉でユースケースを呼ぶ
         └── <other>/   ほかの文脈の API の文書から生成したクライアントと、その上のアダプター
 ```
 
@@ -106,6 +107,7 @@ backend/internal/<context>/
 `app` のユースケースは、ドメインが必要とするものをポートを通して読み込む。`module.go` が、そのポートにアダプターをつなぐ。
 ユースケースは、データベースの処理を1つのトランザクションの関数として、2つの入口を持つポートを通して実行する（TPL-0032）。`Run` はライターで実行し、別のトランザクションとの競合のあとは関数をやり直す。`ReadStale` は、直前の変更が欠けていてもよい読み取りに使う。
 関数は、そのトランザクションのストアを受け取る。トランザクションの開始と終了、やり直しは、`platform/postgres` が受け持つ。
+イベントを発行する文脈では、ユースケースが変更の関数の中で、その変更のドメインイベントを詰め替えに渡す。詰め替えは `app` のポートの裏にあり、`adapter/event/` が実装する。ユースケースは、詰め替えが返す封筒を変更と一緒に保存する。`app` は封筒を受け渡すだけで、そのデータを読むことも作ることもない（TPL-0031）。
 
 補完の文脈は、トランザクションスクリプトで書く（TPL-0003）。
 補完の文脈は固有の決まりが少なく、ドメイン層と、ドメイン層と行の間の詰め替えは、その決まりより高くつく。そこでユースケースは sqlc が生成した `Querier` を呼び、行を `app` の型へ直接詰め替える。
@@ -126,8 +128,10 @@ backend/internal/reservation/    中核：ポートとアダプターを備え�
     └── adapter/
         ├── http/                生成された strict server の操作の実装と、エラーから problem への対応表
         ├── postgres/            schema.sql、queries/、sqlc の生成コード、その上のストアと、それをユースケースの関数に
-        │                        渡す Transactions（store.go）、ドメインイベントから統合イベントへの詰め替え
-        │                        （events.go）、送信箱（outbox.go）
+        │                        渡す Transactions（store.go）、変更の封筒を送信箱に書くストア（events.go）、
+        │                        送信箱（outbox.go）
+        ├── event/               ドメインイベントから統合イベントへの詰め替え。ポート EventMapping の裏にあり、
+        │                        Reservation の公開された契約を知る唯一のコードである
         └── facility/            Facility の API の文書から生成したクライアントと、その上の RoomDirectory
 
 backend/internal/facility/       補完：トランザクションスクリプト
@@ -144,7 +148,7 @@ backend/internal/notification/   補完、ワーカー：トランザクショ�
     ├── app/                     Notifier のユースケース、メールの文面、ポート Mailer
     └── adapter/
         ├── event/               Reservation のイベントのハンドラー。モデル変換装置であり、データを読んで、
-        │                        Confirmation か Cancellation を渡してユースケースを呼ぶ
+        │                        Confirmation、Rescheduling、Cancellation のどれかを渡してユースケースを呼ぶ
         ├── postgres/            schema.sql、queries/、sqlc の生成コード。テーブル notifications は文脈の
         │                        受信箱である
         ├── smtp/                SMTP で送る Mailer。手元の環境で Mailpit に送る
@@ -153,7 +157,7 @@ backend/internal/notification/   補完、ワーカー：トランザクショ�
 
 Reservation は、この製品が存在する理由である決まりを持ち、それらの決まりは互いに依存する。
 会議室のタイムゾーンによって時間帯がどの日に属するかが決まり、その日によって利用時間が決まる。重なりは、同時に届いた2つのリクエストの間でも起こりうる。
-そのユースケースは、ドメインが必要とするものをポート `RoomDirectory`・`Clock`・`IDGenerator` を通して読み込む。データベースの処理は、ポート `Transactions` を通して実行する。その関数は、予約・冪等キー・イベントのストアを受け取る。
+そのユースケースは、ドメインが必要とするものをポート `RoomDirectory`・`Clock`・`IDGenerator` を通して読み込む。データベースの処理は、ポート `Transactions` を通して実行する。その関数は、予約・冪等キー・イベントのストアを受け取る。変更のドメインイベントは、ポート `EventMapping` を通して統合イベントに詰め替える。
 
 Facility が確かめる決まりは、会議室が閉まるより前に開くことと、そのタイムゾーンが存在することの2つだけで、あとは行を保存する。
 
@@ -262,6 +266,7 @@ sequenceDiagram
     participant facility as adapter/facility
     participant domain as domain
     participant store as adapter/postgres
+    participant mapping as adapter/event
     participant db as PostgreSQL
     client->>server: POST /reservations
     server->>server: API の文書に照らしてリクエストを検証する
@@ -271,20 +276,22 @@ sequenceDiagram
     app->>facility: Room(roomId)
     facility->>facility: Facility の GET /rooms/{roomId}、そして変換
     app->>domain: Book(id, room, period, attendees, organizer, now)
-    app->>store: Run: Overlaps、次に予約・冪等キー・イベントを Add
+    app->>store: Run: Overlaps、次に予約と冪等キーを Add
+    app->>mapping: Envelopes(ドメインイベント, Add が返したバージョン)
+    app->>store: 同じ関数の中で封筒を Add
     store->>db: reservation_runtime として1つのトランザクション。競合のあとはやり直す
     app-->>http: 予約とそのバージョン
     http-->>client: 201 と Location と ETag
 ```
 
 ユースケース `BookRoom` は、まず冪等キーを調べる。次に、ポート `RoomDirectory` から会議室を、`IDGenerator` から新しい ID を、`Clock` から時刻を得る。最後に `domain.Book` を呼ぶ。`domain.Book` は、予約とそのドメインイベント `ReservationConfirmed` を返す。
-続いて、`Run` が1つのトランザクションで関数を実行する。関数は期間が空いていることを確かめ、トランザクションのストアを通して予約・冪等キー・イベントを加える。その間にほかのリクエストが重なる予約を保存していれば、`schema.sql` の排他制約がこれを拒む。そのとき、トランザクションは何も保存しない。
+続いて、`Run` が1つのトランザクションで関数を実行する。関数は期間が空いていることを確かめ、トランザクションのストアを通して予約と冪等キーを加える。関数はさらに、予約の挿入が返したバージョンを添えて、ドメインイベントをポート `EventMapping` で統合イベントに詰め替える。最後に、イベントのストアを通してその封筒を送信箱に加える。その間にほかのリクエストが重なる予約を保存していれば、`schema.sql` の排他制約がこれを拒む。そのとき、トランザクションは何も保存しない。
 
 <!-- init:remove:end -->
 1. `cmd/<context>` は、設定を環境変数から読み（`platform/config`）、接続プールを開く（`platform/postgres`）。そして、`module.go` が組み立てたハンドラーを動かす（`platform/httpserver.Run`）。
 2. `platform/httpserver.NewHandler` は、すべてのリクエストをアクセスログと panic からの回復で包み、ヘルスチェック `GET /healthz` には自分で答える。ほかのリクエストはすべて kin-openapi で API の文書に照らして検証する。文書が許さないリクエストには、文脈のコードが動く前に problem で答える。
 3. `adapter/http/api.gen.go` の生成コードは、`http.ServeMux` の上でリクエストを振り分け、パラメーターと本文をデコードして生成された型に入れ、`adapter/http/handler.go` の操作を呼ぶ。操作はそれらの型をユースケースの入力に詰め替えるだけで、ほかのことはしない。
-4. 中核の文脈では、`app` のユースケースが、ドメインが必要とするものをポートを通して得る。新しい ID、時刻、ほかの文脈の答えもここに含む。次に、ポート `Transactions` を通して、1つのトランザクションで関数を実行する（TPL-0032）。関数は、トランザクションのストアを通して読み、ドメインを呼ぶ。ドメインは決まりを適用し、結果とそのドメインイベントを返す。関数は、その両方を保存する。
+4. 中核の文脈では、`app` のユースケースが、ドメインが必要とするものをポートを通して得る。新しい ID、時刻、ほかの文脈の答えもここに含む。次に、ポート `Transactions` を通して、1つのトランザクションで関数を実行する（TPL-0032）。関数は、トランザクションのストアを通して読み、ドメインを呼ぶ。ドメインは決まりを適用し、結果とそのドメインイベントを返す。関数は結果を保存し、詰め替えがドメインイベントから作った統合イベントも一緒に保存する。
 5. `adapter/postgres` のストアは、sqlc が `queries/*.sql` から生成したクエリで読み書きする。関数が nil を返せば、`platform/postgres` がトランザクションをコミットする。関数が読んだあとで行が変わっていた書き込み、直列化の失敗、デッドロックのあとは、関数を読み取りからやり直す。実行は3回までであり、使い切ると API は 409 と [too-many-conflicts](docs/problems/too-many-conflicts.ja.md) で応答する。クライアントが読んだバージョンは、もう最新でなければ業務エラーになる。やり直しても、それは変わらない。その間にほかのリクエストが保存した変更とぶつかる変更は、`schema.sql` の制約が拒み、イベントも保存されない。
 6. 戻りでは、`adapter/http/problems.go` が `domain` や `app` の業務エラーを対応する problem に変える。それを `platform/httpserver.ResponseError` が `application/problem+json` として書く。そのほかのエラーはログに書かれ、原因を何も明かさない 500 になる。
 
@@ -322,12 +329,18 @@ sequenceDiagram
     worker->>queue: DeleteMessage
 ```
 
-Reservation が発行する型は `reservation.ReservationConfirmed.v1` と `reservation.ReservationCancelled.v1` である。その `source` は `/contexts/reservation` であり、中継はコマンド `reservation relay` である。
-Notification のルールは2つの型をキュー `notification-events` に送り、そのデッドレターキューは `notification-events-dlq` である。ワーカーはコマンド `notification` である。
+Reservation は、`source` を `/contexts/reservation` として、次の3つの型を発行する。
+
+- `reservation.ReservationConfirmed.v1`
+- `reservation.ReservationRescheduled.v1`
+- `reservation.ReservationCancelled.v1`
+
+Reservation の中継はコマンド `reservation relay` である。
+Notification のルールは3つの型をキュー `notification-events` に送り、そのデッドレターキューは `notification-events-dlq` である。ワーカーはコマンド `notification` である。
 そのハンドラーは `adapter/event/` にあり、各イベントのデータを読んで `Notifier` のユースケースを呼ぶ。ユースケースは、イベントの事実の ID を Notification の受信箱 `notifications` に記録し、`Mailer` でメールを送る。`notifications` の一意インデックスは2つ目の記録を拒む。
 
 <!-- init:remove:end -->
-1. 発行側のイベントのストアは、各ドメインイベントを統合イベントに詰め替える（`adapter/postgres/events.go`）。統合イベントは CloudEvents 1.0 の封筒（`platform/event`）である。その `type` は `<context>.<Name>.v<N>`、`source` は `/contexts/<context>` である。`data` は、`contracts/events/<context>/` にあるその型の JSON Schema に合う。封筒は、変更のあとの集約のバージョンを `sequence` として持ち、伝える事実の ID を `factid` として持つ（TPL-0031）。ユースケースは、変更の関数の中で、その変更のイベントをこのストアに渡す。そのため、ストアは変更のトランザクションの中で封筒をテーブル `outbox` に書く。封筒の `subject` と `sequence` は、それぞれ専用の列にも書く。統合イベントを持たないドメインイベントがあれば、変更は失敗する。
+1. 発行側のユースケースは、変更の関数の中で、その変更のドメインイベントを詰め替えに渡す。詰め替えは `app` のポートの裏にあり、`adapter/event/` が実装する（TPL-0031）。詰め替えは、各ドメインイベントの統合イベントを返す。文脈の中にとどまるドメインイベントには、それを示す case があり、統合イベントを返さない。1つのイベントの2つのバージョンのように、複数を返すこともある。統合イベントは CloudEvents 1.0 の封筒（`platform/event`）である。その `type` は `<context>.<Name>.v<N>`、`source` は `/contexts/<context>` である。`data` は、`contracts/events/<context>/` にあるその型の JSON Schema に合う。封筒は、変更の SQL 文が返した、変更のあとの集約のバージョンを `sequence` として持つ。伝える事実の ID は `factid` として持つ。1つのドメインイベントの封筒は、どれも同じ `sequence` と `factid` を持つ。ユースケースは封筒をイベントのストア（`adapter/postgres/events.go`）に渡す。ストアは、変更のトランザクションの中で封筒をテーブル `outbox` に書く。各封筒の `subject` と `sequence` は、それぞれ専用の列にも書く。詰め替えに case のないドメインイベントがあれば、変更は失敗する。
 2. 中継は、発行側のコマンドのモード `<context> relay` である。中継は、文脈の送信箱（`adapter/postgres.Outbox`）の上で `platform/outbox.Relay` を動かす。これを組み立てるのは `module.go` の `NewRelay` である。中継は1秒ごとに、待っているイベントを id の順に最大20件、`FOR UPDATE SKIP LOCKED` で取る。そのため、複数の中継を同時に動かせる。ただし、同じ `subject` のより前のイベントが待っているあいだは、そのイベントを取らない。より前のイベントとは、`sequence` がより低いイベントである。そのため、1つの集約のイベントは順に出ていく。ほかの subject のイベントは止まらずに進む（TPL-0031）。中継は各イベントを発行側に渡し、発行できたものに同じトランザクションの中で印を付ける。1回分のイベントを発行できたあいだは、続けて次の分を取る。ブローカーが拒んだイベントは送信箱に残り、同じ subject のあとのイベントを止め、次に見たときにもう一度試される。発行済みのイベントは、7日後に消す。
 3. `platform/awsevents.Publisher` は、`PutEvents` で各イベントをバス `contexts` に載せる。エントリーの `source` と `detail-type` は封筒の `source` と `type` であり、`detail` は封筒である。中継が動き始める前に、`Publisher.Ready` がバスのあることを確かめる。
 4. 受け取る各文脈のルールは、`infra/modules/event-subscription` が作る。このルールは受け取る型を `source` と `detail-type` で選び、`detail` だけを受け取る側のキュー `<context>-events` に送る。`detail` は封筒である。
@@ -489,8 +502,8 @@ flowchart LR
 | API の文書は、バージョンでそう示さない限り、クライアントとの互換性を壊さない（TPL-0007 の層6） | oasdiff（`lint-contracts-breaking`） | `make check` |
 | 各イベントの JSON Schema は正しい形をしており、閉じておらず、スキーマに合う例を持ち、その文脈の AsyncAPI 文書のメッセージから参照される（TPL-0013） | `lint-events`。AsyncAPI 文書には Redocly CLI（`lint-contracts`） | `make check` |
 | イベントの JSON Schema の変更は、そのバージョンを受け取る側を壊さず、スキーマのファイルも削除されない（TPL-0013） | `lint-events-breaking` | `make check` |
-| 発行側が作る各統合イベントは、その型の JSON Schema に合う（TPL-0013） | 発行側のテスト（`adapter/postgres/events_test.go`）の `eventtest.AssertMatchesContract` | `make check` |
-| ドメインイベントにはどれも統合イベントがあり、黙って捨てられるものはない（TPL-0013） | 発行側のテスト。ドメインに加わった種類のイベントに見本がなければ失敗し、見本があっても詰め替えと契約がなければ失敗する。実行時には、ストアが変更を拒む | `make check`・実行時 |
+| 発行側が作る各統合イベントは、その型の JSON Schema に合う（TPL-0013） | 発行側の詰め替えのテスト（`adapter/event/events_test.go`）の `eventtest.AssertMatchesContract` | `make check` |
+| ドメインイベントにはどれも詰め替えの case がある。case はそれを発行するか、文脈の中にとどめる。黙って捨てられるものはない（TPL-0013、TPL-0031） | 詰め替えのテスト。ドメインに加わった種類のイベントに見本がなければ失敗し、見本があっても case と契約がなければ失敗する。実行時には、詰め替えが変更を失敗させる | `make check`・実行時 |
 | 受け取る側は、受け取るイベントのすべての例を読める（TPL-0013） | JSON Schema のすべての例をハンドラーに渡す、受け取る側のハンドラーのテスト（`internal/adapter/event/events_test.go`） | `make check` |
 | 受け取る側は、読まない型のイベントにエラーを返す。そのイベントはデッドレターキューに行き着く（TPL-0031） | 受け取る側のハンドラーのテスト | `make check` |
 | イベントは、その変更がコミットされたときに限り保存される（TPL-0013） | 変更のトランザクションの中で送信箱に書くこと。発行側のストアの結合テスト | `make check-all` |
@@ -526,8 +539,8 @@ flowchart LR
 | ハーネスの評価の各作業は、いまのリポジトリでは不合格になり、その解答では `make check` を含むすべての基準に合格する（TPL-0020） | エージェントなしで動かす採点（`test-evals`） | `make check-all` |
 
 <!-- init:remove:begin -->
-見本では、イベントの決まりが名指す発行側のテストとストアは Reservation のものであり、受け取る側は Notification である。Notification は、受信箱の一意インデックス `notifications_fact_id_key` のもとで、各事実のメールを1回だけ送る。
-`make smoke` は予約のメールを Mailpit で待つ。`make e2e` のシナリオでは、人が会議室を登録して予約し、それを変更して取り消し、メールを受け取る。
+見本では、イベントの決まりが名指す発行側の詰め替え・ストア・テストは Reservation のものであり、受け取る側は Notification である。Notification は、受信箱の一意インデックス `notifications_fact_id_key` のもとで、各事実のメールを1回だけ送る。
+`make smoke` は予約を作って変更し、取り消す。そして、変更ごとに1通ずつ、3通の異なるメールを Mailpit で待つ。`make e2e` のシナリオでは、人が会議室を登録して予約し、それを変更して取り消し、同じ3通のメールを受け取る。
 見本だけの決まりが1つある。
 
 | 決まり | 守らせるもの | 失敗する場面 |
@@ -547,4 +560,4 @@ flowchart LR
 - `.trivyignore.yaml` の項目を人が承認していること（TPL-0024）
 - `equivalent-mutants.allow` の行が示す証明を、人が認めていること（TPL-0023）
 
-<!-- i18n-source: ARCHITECTURE.md sha256:2bdf51f95afe837ecbb14ca97028ac8a07620668a0d96188b0015773d3ac0c25 -->
+<!-- i18n-source: ARCHITECTURE.md sha256:7aa24f37c057b0e103d925178827118916c7cb75fdc50a219c36ffc36e4d2e5e -->

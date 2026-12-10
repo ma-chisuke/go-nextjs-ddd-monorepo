@@ -44,10 +44,10 @@ flowchart LR
 |---|---|---|---|
 | [Facility](docs/contexts/facility/README.md) | Supporting | Meeting rooms: their names, capacities, opening hours, and time zones | API: `contracts/http/facility.openapi.yaml` |
 | [Reservation](docs/contexts/reservation/README.md) | Core | Booking, rescheduling, and cancelling a room, without overlaps | API: `contracts/http/reservation.openapi.yaml`; the events that it publishes: `contracts/events/reservation.asyncapi.yaml` |
-| [Notification](docs/contexts/notification/README.md) | Supporting | Mail to the organizer when a reservation is confirmed or cancelled | No API; the events that it consumes: `contracts/events/notification.asyncapi.yaml` |
+| [Notification](docs/contexts/notification/README.md) | Supporting | Mail to the organizer when a reservation is confirmed, rescheduled, or cancelled | No API; the events that it consumes: `contracts/events/notification.asyncapi.yaml` |
 
 - Reservation needs the capacity, the opening hours, and the time zone of a room for each booking. It asks Facility over HTTP, through a client that oapi-codegen generates from Facility's API document. Its adapter `adapter/facility` translates the answer into Reservation's own `domain.Room`. When Facility fails, or does not answer within 3 seconds, the booking fails with status 503 and a `Retry-After` header.
-- Reservation tells Notification about bookings through integration events, and does not know that Notification exists. The path of an event follows one from the booking to the mail.
+- Reservation tells Notification about bookings, reschedules, and cancellations through integration events, and does not know that Notification exists. The path of an event follows one from the booking to the mail.
 - Notification has no API. It is a worker that reads the events for it from its own queue, and sends mail.
 - The frontend shows Facility and Reservation, with one feature for each.
 
@@ -96,9 +96,10 @@ backend/internal/<context>/
         │              error to problem
         ├── postgres/  schema.sql, queries/, and the code that sqlc generates; in a core context also the stores
         │              over it, which a use case receives in a transaction (store.go); in a context that publishes
-        │              events also the mapping to integration events (events.go) and the outbox (outbox.go)
-        ├── event/     in a context that consumes events: the handler, which reads the data of each event and
-        │              calls a use case in the words of the context (TPL-0031)
+        │              events also the store that writes them to the outbox (events.go) and the outbox (outbox.go)
+        ├── event/     the code of events (TPL-0031): in a context that publishes, the mapping from domain events
+        │              to integration events, behind a port of app; in a context that consumes, the handler, which
+        │              reads the data of each event and calls a use case in the words of the context
         └── <other>/   the client generated from the API document of another context, and the adapter over it
 ```
 
@@ -107,6 +108,7 @@ The rules live in `domain`, which takes the current time and new ids as argument
 The use cases in `app` load what the domain needs through ports, and `module.go` plugs the adapters into them.
 A use case runs its work on the database as a function in one transaction, through a port with two entries: `Run` on the writer, which runs the function again after a conflict with another transaction, and `ReadStale` for a read that may lack the changes of the last moments (TPL-0032).
 The function receives the stores of that transaction, and `platform/postgres` opens, ends, and runs it again.
+A context that publishes events hands the domain events of a change, in the function of the change, to the mapping behind a port of `app`, which `adapter/event/` implements, and stores the envelopes that it returns with the change. `app` passes the envelopes on, and never reads or builds their data (TPL-0031).
 
 A supporting context is a set of transaction scripts (TPL-0003).
 It has few rules of its own, and a domain layer, with the mapping between it and the rows, would cost more than they do, so the use cases call the `Querier` that sqlc generates and map rows to the types of `app` directly.
@@ -127,8 +129,10 @@ backend/internal/reservation/    core: a domain model with ports and adapters
     └── adapter/
         ├── http/                the operations of the generated strict server, and the table from error to problem
         ├── postgres/            schema.sql, queries/, the code that sqlc generates, the stores over it and Transactions,
-        │                        which hands them to a function of a use case (store.go), the mapping from domain events
-        │                        to integration events (events.go), and the outbox (outbox.go)
+        │                        which hands them to a function of a use case (store.go), the store that writes the
+        │                        envelopes of a change to the outbox (events.go), and the outbox (outbox.go)
+        ├── event/               the mapping from domain events to integration events, behind the port EventMapping:
+        │                        the only code that knows the published contract of Reservation
         └── facility/            the client generated from Facility's API document, and RoomDirectory over it
 
 backend/internal/facility/       supporting: transaction scripts
@@ -145,7 +149,7 @@ backend/internal/notification/   supporting, a worker: a transaction script
     ├── app/                     the use cases of Notifier, the texts of the mails, and the port Mailer
     └── adapter/
         ├── event/               the handler of the events of Reservation, the anticorruption layer: it reads their data,
-        │                        and calls the use cases with a Confirmation or a Cancellation
+        │                        and calls the use cases with a Confirmation, a Rescheduling, or a Cancellation
         ├── postgres/            schema.sql, queries/, and the code that sqlc generates; the table notifications is the
         │                        inbox of the context
         ├── smtp/                the Mailer over SMTP, to Mailpit in the local environment
@@ -153,7 +157,7 @@ backend/internal/notification/   supporting, a worker: a transaction script
 ```
 
 Reservation holds the rules that the product exists for, and they depend on each other: the time zone of a room decides on which day a period falls, that day decides the opening hours, and an overlap can arise between two requests that arrive at the same moment.
-Its use cases load what the domain needs through the ports `RoomDirectory`, `Clock`, and `IDGenerator`, and run their work on the database through the port `Transactions`, whose functions receive the stores of reservations, idempotency keys, and events.
+Its use cases load what the domain needs through the ports `RoomDirectory`, `Clock`, and `IDGenerator`, and run their work on the database through the port `Transactions`, whose functions receive the stores of reservations, idempotency keys, and events. They turn the domain events of a change into integration events through the port `EventMapping`.
 
 Facility checks two rules, that a room opens before it closes and that its time zone exists, and stores rows.
 
@@ -262,6 +266,7 @@ sequenceDiagram
     participant facility as adapter/facility
     participant domain as domain
     participant store as adapter/postgres
+    participant mapping as adapter/event
     participant db as PostgreSQL
     client->>server: POST /reservations
     server->>server: validate the request against the API document
@@ -271,20 +276,22 @@ sequenceDiagram
     app->>facility: Room(roomId)
     facility->>facility: GET /rooms/{roomId} of Facility, then translate
     app->>domain: Book(id, room, period, attendees, organizer, now)
-    app->>store: Run: Overlaps, then Add the reservation, its key, and its events
+    app->>store: Run: Overlaps, then Add the reservation and its key
+    app->>mapping: Envelopes(the domain events, the version that Add returned)
+    app->>store: Add the envelopes, in the same function
     store->>db: one transaction as reservation_runtime, run again after a conflict
     app-->>http: the reservation and its version
     http-->>client: 201 with Location and ETag
 ```
 
 The use case `BookRoom` looks up the idempotency key, gets the room through the port `RoomDirectory`, a new id from `IDGenerator`, and the time from `Clock`, and calls `domain.Book`, which returns the reservation and its domain event `ReservationConfirmed`.
-Then a function that `Run` runs in one transaction checks that the period is free, and adds the reservation, its idempotency key, and its events through the stores of the transaction. The exclusion constraint of `schema.sql` refuses an overlap that another request stored in the meantime, and the transaction then stores nothing.
+Then a function that `Run` runs in one transaction checks that the period is free, and adds the reservation and its idempotency key through the stores of the transaction. It turns the domain event into its integration event through the port `EventMapping`, with the version that the insert of the reservation returned, and adds the envelope to the outbox through the store of events. The exclusion constraint of `schema.sql` refuses an overlap that another request stored in the meantime, and the transaction then stores nothing.
 
 <!-- init:remove:end -->
 1. `cmd/<context>` reads its configuration from the environment (`platform/config`), opens a connection pool (`platform/postgres`), and serves the handler that `module.go` wires (`platform/httpserver.Run`).
 2. `platform/httpserver.NewHandler` puts the access log and the recovery from panics around every request, and answers the health check `GET /healthz` itself. It validates every other request against the API document with kin-openapi, and answers a request that the document does not allow with a problem before any code of the context runs.
 3. The generated code in `adapter/http/api.gen.go` routes the request on `http.ServeMux`, decodes its parameters and body into generated types, and calls the operation in `adapter/http/handler.go`. The operation maps those types to the input of the use case, and does nothing else.
-4. In a core context, the use case in `app` gets what the domain needs through the ports, new ids, the time, and the answers of other contexts included. Then it runs a function in one transaction through the port `Transactions` (TPL-0032). The function reads through the stores of the transaction, calls the domain, which applies the rules and returns the result and its domain events, and stores both.
+4. In a core context, the use case in `app` gets what the domain needs through the ports, new ids, the time, and the answers of other contexts included. Then it runs a function in one transaction through the port `Transactions` (TPL-0032). The function reads through the stores of the transaction, calls the domain, which applies the rules and returns the result and its domain events, and stores the result together with the integration events that the mapping makes of the domain events.
 5. The stores in `adapter/postgres` read and write with the queries that sqlc generated from `queries/*.sql`, and `platform/postgres` commits the transaction when the function returns nil. A write that finds its row changed since the function read it, a failure of serialization, or a deadlock makes the function run again from its read, up to three runs; after them, the API answers 409 with [too-many-conflicts](docs/problems/too-many-conflicts.md). A version that the client read and that is no longer current is a business error, which no run changes. A constraint of `schema.sql` refuses a change that conflicts with one that another request stored in the meantime, and then no event is stored either.
 6. On the way back, `adapter/http/problems.go` turns a business error of `domain` or `app` into its problem, and `platform/httpserver.ResponseError` writes it as `application/problem+json`. Any other error goes to the log and becomes a 500 that says nothing about its cause.
 
@@ -322,12 +329,12 @@ sequenceDiagram
     worker->>queue: DeleteMessage
 ```
 
-Reservation publishes the types `reservation.ReservationConfirmed.v1` and `reservation.ReservationCancelled.v1`, with the `source` `/contexts/reservation`, and its relay is the command `reservation relay`.
-The rule of Notification selects the two types into the queue `notification-events`, whose dead-letter queue is `notification-events-dlq`, and the worker is the command `notification`.
+Reservation publishes the types `reservation.ReservationConfirmed.v1`, `reservation.ReservationRescheduled.v1`, and `reservation.ReservationCancelled.v1`, with the `source` `/contexts/reservation`, and its relay is the command `reservation relay`.
+The rule of Notification selects the three types into the queue `notification-events`, whose dead-letter queue is `notification-events-dlq`, and the worker is the command `notification`.
 Its handler, in `adapter/event/`, reads the data of each event and calls a use case of `Notifier`. The use case records the fact id of the event in `notifications`, the inbox of Notification, whose unique index refuses a second record, and sends the mail through the `Mailer`.
 
 <!-- init:remove:end -->
-1. The store of events of the publisher turns each domain event into an integration event (`adapter/postgres/events.go`): a CloudEvents 1.0 envelope (`platform/event`) whose `type` is `<context>.<Name>.v<N>`, whose `source` is `/contexts/<context>`, and whose `data` matches the JSON Schema of the type in `contracts/events/<context>/`. The envelope carries the version of the aggregate after the change as its `sequence`, and the id of the fact that it reports as its `factid` (TPL-0031). The use case hands it the events of a change in the function of the change, so the store writes the envelope to the table `outbox` in the transaction of the change, with its `subject` and its `sequence` in columns of their own. A domain event without an integration event fails the change.
+1. In the function of a change, the use case of the publisher hands the domain events of the change to the mapping, through a port of `app` that `adapter/event/` implements (TPL-0031). The mapping returns the integration events of each domain event: none for a domain event that stays inside the context, which has a case that says so, one, or several, such as two versions of one event. Each is a CloudEvents 1.0 envelope (`platform/event`) whose `type` is `<context>.<Name>.v<N>`, whose `source` is `/contexts/<context>`, and whose `data` matches the JSON Schema of the type in `contracts/events/<context>/`. The envelope carries the version of the aggregate after the change, which the statement of the change returned, as its `sequence`, and the id of the fact that it reports as its `factid`; the envelopes of one domain event share both. The use case hands the envelopes to the store of events (`adapter/postgres/events.go`), which writes them to the table `outbox` in the transaction of the change, with the `subject` and the `sequence` of each in columns of their own. A domain event for which the mapping has no case fails the change.
 2. The relay is a mode of the command of the publisher, `<context> relay`. It runs `platform/outbox.Relay` over the outbox of the context (`adapter/postgres.Outbox`), which `NewRelay` in `module.go` builds. Once a second, it takes up to 20 waiting events in the order of their ids with `FOR UPDATE SKIP LOCKED`, so that several relays can run at once. It leaves out an event while an earlier event of the same `subject` waits, one with a lower `sequence`: the events of one aggregate leave in their order, and the events of other subjects go on (TPL-0031). It hands each event to the publisher, marks the published ones in the same transaction, and takes the next batch while a batch publishes events. An event that the broker refuses stays in the outbox, holds up the later events of its subject, and comes again with the next look. Published events are deleted after seven days.
 3. `platform/awsevents.Publisher` puts each event on the bus `contexts` with `PutEvents`, as an entry whose `source` and `detail-type` are the `source` and the `type` of the envelope, and whose `detail` is the envelope. Before the relay starts, `Publisher.Ready` checks that the bus exists.
 4. The rule of each consuming context, which `infra/modules/event-subscription` creates, selects the types that it consumes by `source` and `detail-type`, and sends the `detail` alone, the envelope, to the queue `<context>-events` of the consumer.
@@ -489,8 +496,8 @@ Each rule below holds because a check fails when a change breaks it.
 | An API document breaks no client unless its version says so (TPL-0007, layer 6) | oasdiff (`lint-contracts-breaking`) | `make check` |
 | The JSON Schema of each event is well formed, stays open, has examples that match it, and a message of the AsyncAPI document of its context refers to it (TPL-0013) | `lint-events`; Redocly CLI on the AsyncAPI documents (`lint-contracts`) | `make check` |
 | A change to the JSON Schema of an event breaks no consumer of its version, and no schema file is deleted (TPL-0013) | `lint-events-breaking` | `make check` |
-| Each integration event that a publisher makes matches the JSON Schema of its type (TPL-0013) | `eventtest.AssertMatchesContract` in the tests of the publisher (`adapter/postgres/events_test.go`) | `make check` |
-| Each domain event has an integration event; none is dropped (TPL-0013) | A test of the publisher that fails when the domain gains a type of event without a sample, and then without a mapping and a contract; the store refuses the change at run time | `make check`, run time |
+| Each integration event that a publisher makes matches the JSON Schema of its type (TPL-0013) | `eventtest.AssertMatchesContract` in the tests of the mapping of the publisher (`adapter/event/events_test.go`) | `make check` |
+| Each domain event has a case in the mapping, which publishes it or keeps it inside the context; none is dropped (TPL-0013, TPL-0031) | A test of the mapping that fails when the domain gains a type of event without a sample, and then without a case and a contract; at run time, the mapping fails the change | `make check`, run time |
 | A consumer reads every example of the events that it consumes (TPL-0013) | The tests of the handler of the consumer, which hand it every example of the JSON Schemas (`internal/adapter/event/events_test.go`) | `make check` |
 | A consumer answers an event of a type that it does not read with an error, so that the event ends in its dead-letter queue (TPL-0031) | The tests of the handler of the consumer | `make check` |
 | An event is stored if and only if its change commits (TPL-0013) | The outbox is written in the transaction of the change; the integration tests of the stores of the publisher | `make check-all` |
@@ -526,8 +533,8 @@ Each rule below holds because a check fails when a change breaks it.
 | Each task of the evaluation of the harness fails on the repository as it is, and passes every criterion with its solution, `make check` included (TPL-0020) | The graders, run without an agent (`test-evals`) | `make check-all` |
 
 <!-- init:remove:begin -->
-In the samples, Reservation is the publisher whose tests and store the rules of the events name, and Notification the consumer: it sends the mail of each fact once, under the unique index `notifications_fact_id_key` of its inbox.
-`make smoke` waits for the mails of a booking in Mailpit, and the scenarios of `make e2e` have a person register a room, book it, reschedule, and cancel, and get the mails.
+In the samples, Reservation is the publisher whose mapping, store, and tests the rules of the events name, and Notification the consumer: it sends the mail of each fact once, under the unique index `notifications_fact_id_key` of its inbox.
+`make smoke` books, reschedules, and cancels a reservation, and waits in Mailpit for three different mails, one for each change; the scenarios of `make e2e` have a person register a room, book it, reschedule, and cancel, and get the same three mails.
 One rule belongs to the samples alone:
 
 | Rule | What enforces it | Fails in |
