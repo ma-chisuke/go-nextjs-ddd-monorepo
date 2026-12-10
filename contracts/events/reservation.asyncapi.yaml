@@ -15,9 +15,13 @@ info:
 
     Reservation writes an event to its outbox in the transaction that changes
     the reservation, and a relay publishes it afterwards. So an event arrives
-    at least once, and events of one reservation can arrive out of order: a
-    consumer records the `id` of each event that it handled, and looks at
-    `time` when the order matters.
+    at least once, and events of one reservation can arrive out of order. An
+    envelope that arrives twice keeps its `id`, and every envelope of one
+    fact carries the same `factid`: a consumer that acts once on a fact
+    records the `factid`. The `sequence` gives the order of the events of
+    one reservation: a consumer that keeps state compares it, and drops an
+    event whose `sequence` is lower than the one that it holds. The `time` is
+    for a person who reads the event, and no rule compares two of them.
   license:
     name: MIT No Attribution
     url: https://spdx.org/licenses/MIT-0.html
@@ -87,7 +91,8 @@ components:
     cloudEvent:
       type: object
       description: The CloudEvents 1.0 envelope of every event of Reservation.
-      required: [specversion, id, source, type, time, subject, datacontenttype, data]
+      required:
+        [specversion, id, source, type, time, subject, datacontenttype, sequence, factid, data]
       properties:
         specversion:
           type: string
@@ -96,7 +101,7 @@ components:
         id:
           type: string
           format: uuid
-          description: The id of the event, a UUID version 7. An event that is delivered twice keeps its id.
+          description: The id of this envelope, a UUID version 7. An envelope that is delivered twice keeps its id.
         source:
           type: string
           format: uri-reference
@@ -108,7 +113,7 @@ components:
         time:
           type: string
           format: date-time
-          description: When the change that the event reports happened.
+          description: When the change that the event reports happened, for a person who reads it. No rule compares two of them; `sequence` gives the order.
         subject:
           type: string
           format: uuid
@@ -117,6 +122,29 @@ components:
           type: string
           description: The media type of `data`.
           const: application/json
+        sequence:
+          type: string
+          pattern: ^[0-9]{19}$
+          description: >-
+            The version of the reservation after the change that the event
+            reports, from 1, in 19 digits with leading zeros, such as
+            `0000000000000000002`: the sequence extension of CloudEvents. Two
+            sequences of one reservation compare as strings in the order of
+            their changes; the sequences of two reservations do not compare.
+        factid:
+          type: string
+          format: uuid
+          description: >-
+            The id of the fact that the event reports, a UUID version 7. Every
+            envelope that reports the same fact carries it: an envelope that is
+            delivered twice, and the envelopes of the versions of one event.
+        traceparent:
+          type: string
+          pattern: ^[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}(-.*)?$
+          description: >-
+            The W3C trace context of the request that caused the change: the
+            distributed tracing extension of CloudEvents. Optional; Reservation
+            does not fill it yet.
         data:
           type: object
           description: What happened, in the shape that the JSON Schema of the event defines.

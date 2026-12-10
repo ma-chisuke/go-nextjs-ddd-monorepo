@@ -1541,7 +1541,7 @@ case_lint_events__asyncapi() {
   # A message whose payload refers to another schema.
   run sed -i.orig -e 's|: ./reservation/ReservationCancelled.v1.json|: ./reservation/ReservationConfirmed.v1.json|' \
     contracts/events/reservation.asyncapi.yaml
-  fails 'contracts/events/reservation.asyncapi.yaml:73: [events/asyncapi] the message reservation.ReservationCancelled.v1 does not refer'
+  fails 'contracts/events/reservation.asyncapi.yaml:77: [events/asyncapi] the message reservation.ReservationCancelled.v1 does not refer'
   run git checkout -- contracts/events/reservation.asyncapi.yaml
   drop contracts/events/reservation.asyncapi.yaml.orig
   passes
