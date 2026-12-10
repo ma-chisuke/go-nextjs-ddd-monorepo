@@ -45,3 +45,4 @@ None yet.
 | [TPL-0031](template/TPL-0031-events-carry-a-sequence-and-a-fact-id.md) | An event carries the sequence of its aggregate and the id of its fact, and a consumer declares what it reads in one place | accepted | 2026-12-10 |
 | [TPL-0032](template/TPL-0032-a-use-case-runs-a-function-in-one-transaction.md) | A use case runs its database work as a function in one transaction, which runs again after a conflict, and names the reads that may be stale | accepted | 2026-12-10 |
 | [TPL-0033](template/TPL-0033-an-api-names-its-callers.md) | An API names its callers, a caller names the operations that it uses, and a synchronous call goes one step deep | accepted | 2026-12-10 |
+| [TPL-0034](template/TPL-0034-stg-stops-its-tasks-outside-working-hours.md) | stg stops its tasks outside its working hours, so that its database can pause | accepted | 2026-12-10 |

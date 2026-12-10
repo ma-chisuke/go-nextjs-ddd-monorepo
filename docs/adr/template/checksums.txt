@@ -64,3 +64,5 @@ c196bc4a0e507411a553c8a52165b2e546846d7e41ed7bdf9b03cf0ddf42efef  TPL-0032-a-use
 fdb7fc09662290fa7373417ad580d65bdaaf905257bb0727de78cd28ff851b77  TPL-0032-a-use-case-runs-a-function-in-one-transaction.md
 212b360504beaf11e8b424d080f4fc5d5ab0869f2d53f41a1c4fed599e76083a  TPL-0033-an-api-names-its-callers.ja.md
 43aae36133a0b5abfddbf16171767864c94152e0f55e41bdeb7406122521f2e1  TPL-0033-an-api-names-its-callers.md
+edfa2d8c01942bce0878ac99aaa04340d2bc16b457574aee6d1c1c9ced00ef32  TPL-0034-stg-stops-its-tasks-outside-working-hours.ja.md
+9c2ca690e9b8db94428553898b329e836fe5bee6a58398e3e20e4cf67c84c591  TPL-0034-stg-stops-its-tasks-outside-working-hours.md
