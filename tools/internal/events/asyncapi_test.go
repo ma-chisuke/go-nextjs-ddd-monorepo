@@ -24,15 +24,85 @@ func TestLoadAsyncAPIFindsMessagesAndTheirFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The payloads of the fixture have no envelope.
+	both := []string{"sequence", "factid"}
 	want := []message{
-		{name: "facility.RoomOpened.v1", line: 6, refs: []string{"contracts/events/facility/RoomOpened.v1.json"}},
-		{name: "facility.RoomCleaned.v1", line: 14, refs: []string{"contracts/events/facility/RoomCleaned.v1.json"}},
-		{name: "facility.RoomLooped.v1", line: 18, refs: []string{"contracts/events/facility/RoomLooped.v1.json"}},
-		{name: "facility.RoomEscaped.v1", line: 22, refs: []string{"contracts/events/facility/RoomEscaped.v1.json"}},
-		{name: "facility.RoomRemote.v1", line: 26},
+		{name: "facility.RoomOpened.v1", line: 6, refs: []string{"contracts/events/facility/RoomOpened.v1.json"}, lacks: both},
+		{name: "facility.RoomCleaned.v1", line: 14, refs: []string{"contracts/events/facility/RoomCleaned.v1.json"}, lacks: both},
+		{name: "facility.RoomLooped.v1", line: 18, refs: []string{"contracts/events/facility/RoomLooped.v1.json"}, lacks: both},
+		{name: "facility.RoomEscaped.v1", line: 22, refs: []string{"contracts/events/facility/RoomEscaped.v1.json"}, lacks: both},
+		{name: "facility.RoomRemote.v1", line: 26, lacks: both},
 	}
 	if !reflect.DeepEqual(doc.messages, want) {
 		t.Errorf("messages = %+v\nwant %+v", doc.messages, want)
+	}
+}
+
+func TestEnvelopeLacks(t *testing.T) {
+	// The documents are YAML in the flow style, each with the payload under
+	// the key payload. both defines and requires the two attributes.
+	const both = `required: [sequence, factid], properties: {sequence: {type: string}, factid: {type: string}}`
+	tests := []struct {
+		name     string
+		document string
+		want     []string
+	}{
+		{
+			name:     "an envelope that defines and requires both",
+			document: `{payload: {` + both + `}}`,
+		},
+		{
+			name: "both through allOf and references inside the document",
+			document: `{payload: {allOf: [{$ref: "#/schemas/envelope"}, {properties: {data: {type: object}}}]}, ` +
+				`schemas: {envelope: {allOf: [{$ref: "#/schemas/ordered"}, {required: [factid], properties: {factid: {type: string}}}]}, ` +
+				`ordered: {required: [sequence], properties: {sequence: {type: string}}}}}`,
+		},
+		{
+			name:     "both through an alias",
+			document: `{envelope: &envelope {` + both + `}, payload: {allOf: [*envelope]}}`,
+		},
+		{
+			name:     "an attribute that is defined and not required",
+			document: `{payload: {required: [factid], properties: {sequence: {type: string}, factid: {type: string}}}}`,
+			want:     []string{"sequence"},
+		},
+		{
+			name:     "an attribute that is required and not defined",
+			document: `{payload: {required: [sequence, factid], properties: {sequence: {type: string}}}}`,
+			want:     []string{"factid"},
+		},
+		{
+			name:     "attributes of the data do not count",
+			document: `{payload: {properties: {data: {` + both + `}}}}`,
+			want:     []string{"sequence", "factid"},
+		},
+		{
+			name:     "attributes of one alternative do not count",
+			document: `{payload: {anyOf: [{` + both + `}]}}`,
+			want:     []string{"sequence", "factid"},
+		},
+		{
+			name: "a cycle of references, and a reference that names nothing",
+			document: `{payload: {$ref: "#/schemas/loop"}, schemas: {loop: {allOf: [{$ref: "#/schemas/loop"}, ` +
+				`{$ref: "#/schemas/missing"}, {required: [sequence], properties: {sequence: {}}}]}}}`,
+			want: []string{"factid"},
+		},
+		{
+			name:     "a payload that is not a mapping",
+			document: `{payload: [sequence, factid]}`,
+			want:     []string{"sequence", "factid"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			top, err := parseYAML([]byte(tt.document))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := envelopeLacks(member(top, "payload"), top); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("envelopeLacks() = %q, want %q", got, tt.want)
+			}
+		})
 	}
 }
 

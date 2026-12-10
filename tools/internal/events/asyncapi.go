@@ -32,7 +32,15 @@ type message struct {
 	// refs holds the files that the payload refers to, directly or through a
 	// reference inside the document, as paths from the root of the repository.
 	refs []string
+	// lacks holds the attributes of envelopeAttributes that the payload does
+	// not both define and require (envelopeLacks).
+	lacks []string
 }
+
+// envelopeAttributes are the extension attributes of CloudEvents that the
+// envelope of every event of a publisher defines and requires (TPL-0031).
+// The third one, traceparent, is optional until the services fill it.
+var envelopeAttributes = []string{"sequence", "factid"}
 
 // errorLine finds the line in an error of the YAML parser.
 var errorLine = regexp.MustCompile(`line (\d+)`)
@@ -63,7 +71,7 @@ func loadAsyncAPI(fsys fs.FS, p string) (*asyncAPI, error) {
 		if n.Kind != yaml.MappingNode || name == nil || name.Kind != yaml.ScalarNode || payload == nil {
 			return
 		}
-		m := message{name: name.Value, line: n.Line}
+		m := message{name: name.Value, line: n.Line, lacks: envelopeLacks(payload, top)}
 		visitNodes(payload, map[*yaml.Node]bool{}, func(n *yaml.Node) {
 			ref := member(n, "$ref")
 			if ref == nil || ref.Kind != yaml.ScalarNode {
@@ -76,6 +84,51 @@ func loadAsyncAPI(fsys fs.FS, p string) (*asyncAPI, error) {
 		doc.messages = append(doc.messages, m)
 	}, nil)
 	return doc, nil
+}
+
+// envelopeLacks returns the attributes of envelopeAttributes that a payload
+// does not both define in properties and name in required. It reads the
+// payload as an envelope: the schema itself, the schemas of its allOf, and
+// the schemas that these refer to inside the document, at any depth. It does
+// not look into a property, so an attribute of the data does not count.
+func envelopeLacks(payload, document *yaml.Node) []string {
+	defined, required, seen := map[string]bool{}, map[string]bool{}, map[*yaml.Node]bool{}
+	var visit func(n *yaml.Node)
+	visit = func(n *yaml.Node) {
+		for n != nil && n.Kind == yaml.AliasNode {
+			n = n.Alias
+		}
+		if n == nil || n.Kind != yaml.MappingNode || seen[n] {
+			return
+		}
+		seen[n] = true
+		if properties := member(n, "properties"); properties != nil && properties.Kind == yaml.MappingNode {
+			for i := 0; i < len(properties.Content); i += 2 {
+				defined[properties.Content[i].Value] = true
+			}
+		}
+		if names := member(n, "required"); names != nil && names.Kind == yaml.SequenceNode {
+			for _, name := range names.Content {
+				required[name.Value] = true
+			}
+		}
+		if ref := member(n, "$ref"); ref != nil && strings.HasPrefix(ref.Value, "#") {
+			visit(lookup(document, ref.Value[1:]))
+		}
+		if all := member(n, "allOf"); all != nil && all.Kind == yaml.SequenceNode {
+			for _, schema := range all.Content {
+				visit(schema)
+			}
+		}
+	}
+	visit(payload)
+	var lacks []string
+	for _, attribute := range envelopeAttributes {
+		if !defined[attribute] || !required[attribute] {
+			lacks = append(lacks, attribute)
+		}
+	}
+	return lacks
 }
 
 // parseYAML parses a YAML document and returns its top node.
