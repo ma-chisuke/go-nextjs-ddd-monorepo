@@ -44,5 +44,6 @@
 | [TPL-0030](template/TPL-0030-who-acts-reaches-an-api-as-a-signed-token.ja.md) | Next.js は OpenID Connect でサインインし、誰の操作かを自分の署名したトークンで各 API に伝える | accepted | 2026-12-10 |
 | [TPL-0031](template/TPL-0031-events-carry-a-sequence-and-a-fact-id.ja.md) | イベントは集約の連番と事実の ID を持ち、受け取る側は読むものを1か所で宣言する | accepted | 2026-12-10 |
 | [TPL-0032](template/TPL-0032-a-use-case-runs-a-function-in-one-transaction.ja.md) | ユースケースは、データベースの処理を1つのトランザクションの関数として実行し、競合のあとはやり直し、古くてもよい読み取りを明示する | accepted | 2026-12-10 |
+| [TPL-0033](template/TPL-0033-an-api-names-its-callers.ja.md) | API は呼び出し元を名指し、呼び出し元は使う操作を名指し、同期の呼び出しは1段までとする | accepted | 2026-12-10 |
 
-<!-- i18n-source: README.md sha256:ba5b7c30bd15e9a9bf9e40fdd4a7b163fd03f1cbe2306218b028044df9046842 -->
+<!-- i18n-source: README.md sha256:69be12cc560a55cb3037ae41b81aae71b3514681bfe6b60ded5585ad5c472f2e -->
