@@ -43,5 +43,6 @@
 | [TPL-0029](template/TPL-0029-take-a-later-version-as-a-diff.ja.md) | プロジェクトは、テンプレートの後のバージョンを、初期化した2つのコピーの差分として取り込む | accepted | 2026-12-09 |
 | [TPL-0030](template/TPL-0030-who-acts-reaches-an-api-as-a-signed-token.ja.md) | Next.js は OpenID Connect でサインインし、誰の操作かを自分の署名したトークンで各 API に伝える | accepted | 2026-12-10 |
 | [TPL-0031](template/TPL-0031-events-carry-a-sequence-and-a-fact-id.ja.md) | イベントは集約の連番と事実の ID を持ち、受け取る側は読むものを1か所で宣言する | accepted | 2026-12-10 |
+| [TPL-0032](template/TPL-0032-a-use-case-runs-a-function-in-one-transaction.ja.md) | ユースケースは、データベースの処理を1つのトランザクションの関数として実行し、競合のあとはやり直し、古くてもよい読み取りを明示する | accepted | 2026-12-10 |
 
-<!-- i18n-source: README.md sha256:b71ed729739596d8c24766369618453a222e55bc08930557f9d431ae1c8e4570 -->
+<!-- i18n-source: README.md sha256:ba5b7c30bd15e9a9bf9e40fdd4a7b163fd03f1cbe2306218b028044df9046842 -->

@@ -60,3 +60,5 @@ da25268c398bc3df20d6331a675e63dcf101da20572ac7ef66cc088902e7690e  TPL-0029-take-
 c4847f9ef2e1f3309fa9cff85a8fa42ab1c7a0bbb22f5123781d8ea337a0dbea  TPL-0030-who-acts-reaches-an-api-as-a-signed-token.md
 250b9997e5d1e1c23575ef38532d2de02fdaef142b2f31afb291ff31964a106c  TPL-0031-events-carry-a-sequence-and-a-fact-id.ja.md
 da1c6d6753202acff348ca8a2af0a68f4af600fce88f975ddc222a4dee9bf02a  TPL-0031-events-carry-a-sequence-and-a-fact-id.md
+c196bc4a0e507411a553c8a52165b2e546846d7e41ed7bdf9b03cf0ddf42efef  TPL-0032-a-use-case-runs-a-function-in-one-transaction.ja.md
+fdb7fc09662290fa7373417ad580d65bdaaf905257bb0727de78cd28ff851b77  TPL-0032-a-use-case-runs-a-function-in-one-transaction.md
