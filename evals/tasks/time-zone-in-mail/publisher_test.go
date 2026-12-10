@@ -8,7 +8,8 @@ package postgres_test
 // a database of its own. It books and reschedules through the API of
 // Reservation, which asks a stand-in of the Facility API for the room, and
 // reads the events that the relay would publish from the outbox: what
-// Reservation publishes, whatever the code in between looks like. Its names
+// Reservation publishes, whatever the code in between looks like. It wires
+// the use cases as module.go does, with the mapping of adapter/event. Its names
 // start with eval, so that it meets nothing of the tests next to it.
 
 import (
@@ -31,6 +32,7 @@ import (
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/event/eventtest"
 	platformpostgres "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/postgres"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/postgres/postgrestest"
+	eventadapter "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/adapter/event"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/adapter/facility"
 	reservationhttp "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/adapter/http"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/adapter/postgres"
@@ -58,7 +60,7 @@ func evalFacility(t *testing.T, roomID uuid.UUID) string {
 	return server.URL
 }
 
-func TestEvalConfirmedEventsNameTheTimeZone(t *testing.T) {
+func TestEvalEventsNameTheTimeZone(t *testing.T) {
 	pool := postgrestest.Open(t, "reservation")
 	tokyo, err := time.LoadLocation("Asia/Tokyo")
 	if err != nil {
@@ -76,7 +78,7 @@ func TestEvalConfirmedEventsNameTheTimeZone(t *testing.T) {
 	// It is 09:00 in Tokyo on 3 June 2030; the reservation is for the day
 	// after.
 	now := time.Date(2030, time.June, 3, 9, 0, 0, 0, tokyo)
-	reservations := app.New(postgres.NewTransactions(platformpostgres.NewDB(pool)), rooms, apptest.NewClock(now), ids)
+	reservations := app.New(postgres.NewTransactions(platformpostgres.NewDB(pool)), eventadapter.NewMapping(), rooms, apptest.NewClock(now), ids)
 	handler, err := reservationhttp.NewHandler(reservations, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
@@ -136,9 +138,12 @@ func TestEvalConfirmedEventsNameTheTimeZone(t *testing.T) {
 	if len(published) != 2 {
 		t.Fatalf("the booking and the rescheduling published %d events, want 2", len(published))
 	}
+	// The booking publishes ReservationConfirmed, and the rescheduling
+	// ReservationRescheduled, in this order.
+	wantTypes := []string{"reservation.ReservationConfirmed.v1", "reservation.ReservationRescheduled.v1"}
 	for i, e := range published {
-		if e.Type != "reservation.ReservationConfirmed.v1" {
-			t.Errorf("event %d: got the type %s, want reservation.ReservationConfirmed.v1", i, e.Type)
+		if e.Type != wantTypes[i] {
+			t.Errorf("event %d: got the type %s, want %s", i, e.Type, wantTypes[i])
 			continue
 		}
 		eventtest.AssertMatchesContract(t, e)
