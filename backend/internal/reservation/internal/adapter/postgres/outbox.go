@@ -37,14 +37,21 @@ func NewOutbox(pool *pgxpool.Pool, now func() time.Time, logger *slog.Logger) *O
 // Drain implements outbox.Source. It locks up to limit events that wait, the
 // oldest first, with FOR UPDATE SKIP LOCKED: the events that another relay
 // holds are left out, and another relay leaves out these, so no event goes
-// to two relays at once. It calls publish for each one, then marks the events
-// for which publish returned nil, and commits. When Drain returns an error,
-// the transaction rolled back and no event is marked.
+// to two relays at once. It leaves out an event while an earlier event of its
+// subject waits, which keeps the order of the events of one reservation
+// (TPL-0031): the columns subject and sequence of the rows say which is
+// earlier, and the query decides it from the rows that are committed, so an
+// event that another relay holds now is an earlier event that waits. It calls
+// publish for each event, then marks the events for which publish returned
+// nil, and commits. When Drain returns an error, the transaction rolled back
+// and no event is marked.
 //
-// A row that does not hold a valid envelope under its own id is a bug of the
-// code that wrote it. Drain does not hand it to publish: it logs the error,
-// leaves the row in the outbox like an event that publish refused, and goes
-// on with the other events, so that one bad row does not hold up the rest.
+// A row that does not hold a valid envelope under its own id, subject, and
+// sequence is a bug of the code that wrote it. Drain does not hand it to
+// publish: it logs the error, and leaves the row in the outbox like an event
+// that publish refused. Such a row holds up the later events of the subject
+// in its column, as a refused event does, and no other event: the events of
+// the other reservations go on.
 func (o *Outbox) Drain(ctx context.Context, limit int, publish func(context.Context, event.Envelope) error) (int, error) {
 	if limit <= 0 {
 		return 0, nil
@@ -91,14 +98,21 @@ func (o *Outbox) Drain(ctx context.Context, limit int, publish func(context.Cont
 	return len(published), nil
 }
 
-// envelopeOf returns the envelope that a row of the outbox holds.
+// envelopeOf returns the envelope that a row of the outbox holds. The
+// columns of the row that order it agree with the envelope, or are null, as
+// in a row of before they existed.
 func envelopeOf(row LockUnpublishedEventsRow) (event.Envelope, error) {
 	e, err := event.Parse(row.Payload)
 	if err != nil {
 		return event.Envelope{}, err
 	}
-	if e.ID != row.ID {
+	switch {
+	case e.ID != row.ID:
 		return event.Envelope{}, fmt.Errorf("the row %s holds the event %s", row.ID, e.ID)
+	case row.Subject != nil && *row.Subject != e.Subject:
+		return event.Envelope{}, fmt.Errorf("the row %s has the subject %q, and its event %q", row.ID, *row.Subject, e.Subject)
+	case row.Sequence != nil && event.Sequence(*row.Sequence) != e.Sequence:
+		return event.Envelope{}, fmt.Errorf("the row %s has the sequence %d, and its event %q", row.ID, *row.Sequence, e.Sequence)
 	}
 	return e, nil
 }

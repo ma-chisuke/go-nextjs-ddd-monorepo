@@ -17,18 +17,35 @@ import (
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/outbox/outboxtest"
 )
 
+// events returns n events, each about a subject of its own.
 func events(t *testing.T, n int) []event.Envelope {
 	t.Helper()
 	made := make([]event.Envelope, n)
 	for i := range made {
-		e, err := event.New(uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7()), event.Source("reservation"),
-			event.Type("reservation", "ReservationConfirmed", 1), "reservation-1", event.Sequence(1), time.Now(), map[string]int{"n": i})
-		if err != nil {
-			t.Fatal(err)
-		}
-		made[i] = e
+		made[i] = newEvent(t, uuid.NewString(), 1)
 	}
 	return made
+}
+
+// history returns an event about the subject for each version, in the order
+// of the versions given.
+func history(t *testing.T, subject string, versions ...int64) []event.Envelope {
+	t.Helper()
+	made := make([]event.Envelope, len(versions))
+	for i, v := range versions {
+		made[i] = newEvent(t, subject, v)
+	}
+	return made
+}
+
+func newEvent(t *testing.T, subject string, version int64) event.Envelope {
+	t.Helper()
+	e, err := event.New(uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7()), event.Source("reservation"),
+		event.Type("reservation", "ReservationConfirmed", 1), subject, event.Sequence(version), time.Now(), map[string]int64{"version": version})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return e
 }
 
 func ids(events []event.Envelope) []uuid.UUID {
@@ -105,6 +122,62 @@ func TestFlushStopsWhenABatchIsFullOfRefusedEvents(t *testing.T) {
 	}
 	if len(source.Pending()) != 4 {
 		t.Errorf("pending = %d, want 4", len(source.Pending()))
+	}
+}
+
+// An event that the broker refuses holds up the later events of its subject,
+// and no other event. Once the broker takes it, one Flush publishes the
+// events of the subject in their order, one batch after another.
+func TestFlushKeepsTheOrderOfASubject(t *testing.T) {
+	source, publisher := &outboxtest.Source{}, &outboxtest.Publisher{}
+	a := history(t, "reservation-a", 1, 2, 3)
+	b := history(t, "reservation-b", 1)
+	source.Add(a[0], b[0], a[1], a[2])
+	publisher.Refuse = func(e event.Envelope) bool { return e.ID == a[0].ID }
+	var log bytes.Buffer
+	r := relay(source, publisher, &log, time.Now, outbox.Config{})
+
+	n, err := r.Flush(t.Context())
+	if n != 1 || !errors.Is(err, outboxtest.ErrRefused) {
+		t.Fatalf("Flush = %d, %v, want 1 and the error of the broker", n, err)
+	}
+	if got := ids(publisher.Published()); !slices.Equal(got, ids(b)) {
+		t.Errorf("published %v, want the event of the other subject %v alone", got, ids(b))
+	}
+	if pending := source.Pending(); !slices.Equal(pending, ids(a)) {
+		t.Errorf("pending = %v, want the three events of the refused subject %v", pending, ids(a))
+	}
+	for _, later := range a[1:] {
+		if strings.Contains(log.String(), later.ID.String()) {
+			t.Errorf("the relay tried the event %s while an earlier event of its subject waited:\n%s", later.ID, log.String())
+		}
+	}
+
+	publisher.Refuse = nil
+	if n, err := r.Flush(t.Context()); err != nil || n != 3 {
+		t.Fatalf("the next Flush = %d, %v, want 3, nil", n, err)
+	}
+	want := append(ids(b), ids(a)...)
+	if got := ids(publisher.Published()); !slices.Equal(got, want) {
+		t.Errorf("published %v, want %v", got, want)
+	}
+}
+
+// The sequence orders the events of a subject, not the order in which they
+// were stored: the ids of two tasks whose clocks differ may say the opposite.
+// Events with the same sequence, such as two events of one change, keep the
+// order in which they were stored.
+func TestFlushPublishesASubjectInTheOrderOfItsSequence(t *testing.T) {
+	source, publisher := &outboxtest.Source{}, &outboxtest.Publisher{}
+	stored := history(t, "reservation-a", 3, 2, 1, 2)
+	source.Add(stored...)
+	var log bytes.Buffer
+	if n, err := relay(source, publisher, &log, time.Now, outbox.Config{}).Flush(t.Context()); err != nil || n != 4 {
+		t.Fatalf("Flush = %d, %v, want 4, nil", n, err)
+	}
+	want := ids([]event.Envelope{stored[2], stored[1], stored[3], stored[0]})
+	if got := ids(publisher.Published()); !slices.Equal(got, want) {
+		t.Errorf("published %v, want %v", got, want)
 	}
 }
 

@@ -5,7 +5,10 @@
 // its state, so an event is stored if and only if the change commits. The
 // Relay then reads the outbox and hands each event to a Publisher. When the
 // relay stops between the publishing and the mark, the event is published
-// again: delivery is at least once, and consumers are idempotent.
+// again: delivery is at least once, and consumers are idempotent. The relay
+// publishes no event while an earlier event of its subject waits, so the
+// events of one aggregate leave in the order of their sequence (TPL-0031);
+// the bus may still deliver them in another order.
 //
 // The package knows neither the table nor the broker. The context implements
 // Source over its own table, and an adapter of the platform implements
@@ -30,6 +33,15 @@ type Source interface {
 	// returned an error stays in the outbox and comes again with a later
 	// call. All of it is one transaction: when Drain returns an error, no
 	// event is marked.
+	//
+	// Drain keeps the order of the events of one subject (TPL-0031): it
+	// leaves out an event while an earlier event of the same Subject waits in
+	// the outbox, one with a lower Sequence, or with the same Sequence and
+	// stored before it. An earlier event waits when publish refused it, when
+	// its row cannot be read, or when another relay holds it now, so one call
+	// takes at most one event of a subject, and the next one comes with a
+	// later call once the earlier one is published. Events of other subjects
+	// go on. The order of the events of different subjects is not kept.
 	Drain(ctx context.Context, limit int, publish func(context.Context, event.Envelope) error) (int, error)
 	// Prune deletes the events that were published before the instant, and
 	// returns their number.
@@ -126,9 +138,12 @@ func (r *Relay) Run(ctx context.Context) error {
 }
 
 // Flush publishes the events that wait in the outbox now, batch after batch,
-// and returns how many it published. It stops at the first batch that leaves
-// an event behind, and returns the errors of that batch; those events come
-// again with the next call.
+// and returns how many it published. A batch takes one event of a subject at
+// most (Source), so Flush goes on while a batch publishes events, and stops
+// at a batch that publishes none. It also stops at the first batch in which
+// the broker refused an event, and returns the errors of that batch; those
+// events, and the later events of their subjects, come again with the next
+// call.
 func (r *Relay) Flush(ctx context.Context) (int, error) {
 	total := 0
 	for {
@@ -153,7 +168,7 @@ func (r *Relay) Flush(ctx context.Context) (int, error) {
 		if len(failures) > 0 {
 			return total, errors.Join(failures...)
 		}
-		if published < r.config.Batch {
+		if published == 0 {
 			return total, nil
 		}
 	}

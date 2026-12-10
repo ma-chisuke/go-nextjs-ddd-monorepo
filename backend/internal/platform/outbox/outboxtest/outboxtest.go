@@ -15,7 +15,9 @@ import (
 )
 
 // Source is an outbox in memory. It keeps the contract of outbox.Source,
-// except that it has no second relay to leave events to.
+// the order of the events of a subject included, except that it has no
+// second relay to leave events to. The order in which Add stored the events
+// stands for the order of their ids.
 type Source struct {
 	mu     sync.Mutex
 	events []stored
@@ -74,15 +76,20 @@ func (s *Source) Drain(ctx context.Context, limit int, publish func(context.Cont
 	if s.Now != nil {
 		now = s.Now
 	}
-	taken, published := 0, 0
+	// The events that wait, and that no earlier event of their subject holds
+	// up, are chosen before any is published, as the query of an outbox in a
+	// database chooses them from the rows that are committed.
+	var taken []int
 	for i := range s.events {
-		if taken == limit {
+		if len(taken) == limit {
 			break
 		}
-		if !s.events[i].publishedAt.IsZero() {
-			continue
+		if s.waits(i) && !s.heldUp(i) {
+			taken = append(taken, i)
 		}
-		taken++
+	}
+	published := 0
+	for _, i := range taken {
 		if err := publish(ctx, s.events[i].event); err != nil {
 			continue
 		}
@@ -90,6 +97,28 @@ func (s *Source) Drain(ctx context.Context, limit int, publish func(context.Cont
 		published++
 	}
 	return published, nil
+}
+
+// waits reports whether the event at i is not published.
+func (s *Source) waits(i int) bool {
+	return s.events[i].publishedAt.IsZero()
+}
+
+// heldUp reports whether an earlier event of the subject of the event at i
+// waits: one with a lower sequence, or with the same sequence and stored
+// before it. A sequence has a fixed number of digits, so the order of two
+// sequences as strings is the order of their versions.
+func (s *Source) heldUp(i int) bool {
+	e := s.events[i].event
+	for j, other := range s.events {
+		if j == i || !s.waits(j) || other.event.Subject != e.Subject {
+			continue
+		}
+		if other.event.Sequence < e.Sequence || (other.event.Sequence == e.Sequence && j < i) {
+			return true
+		}
+	}
+	return false
 }
 
 // Prune implements outbox.Source.

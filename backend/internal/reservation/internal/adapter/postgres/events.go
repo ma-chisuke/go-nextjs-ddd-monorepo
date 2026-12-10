@@ -132,7 +132,9 @@ func pendingEvents(events []domain.Event) ([]pendingEvent, error) {
 // insertEvents writes the events into the outbox, in the transaction of q,
 // with version, the version of the reservation that the change stored in
 // that transaction: the statement of the change returned it, so the sequence
-// of each event is the version that the row holds.
+// of each event is the version that the row holds. The row repeats the
+// subject and the sequence of the envelope in columns of their own, by which
+// the relay keeps the order of the events of one reservation (TPL-0031).
 func insertEvents(ctx context.Context, q *Queries, events []pendingEvent, version int32, at time.Time) error {
 	for _, p := range events {
 		envelope, err := p.envelope(version)
@@ -143,7 +145,14 @@ func insertEvents(ctx context.Context, q *Queries, events []pendingEvent, versio
 		if err != nil {
 			return fmt.Errorf("store reservation: event %s: %w", envelope.Type, err)
 		}
-		row := InsertOutboxEventParams{ID: envelope.ID, EventType: envelope.Type, Payload: payload, CreatedAt: at}
+		row := InsertOutboxEventParams{
+			ID:        envelope.ID,
+			EventType: envelope.Type,
+			Subject:   envelope.Subject,
+			Sequence:  int64(version),
+			Payload:   payload,
+			CreatedAt: at,
+		}
 		if err := q.InsertOutboxEvent(ctx, row); err != nil {
 			return err
 		}

@@ -44,18 +44,26 @@ CREATE TABLE idempotency_keys (
 
 -- The integration events of Reservation, written in the transaction of the
 -- change that they report. The relay publishes them, and then marks them
--- (TPL-0013).
+-- (TPL-0013). It publishes the events of one subject in the order of their
+-- sequence (TPL-0031). subject and sequence are nullable because they came
+-- after the table: a column that is NOT NULL without a default cannot be
+-- added to a table that holds rows (TPL-0010). The code writes both.
 CREATE TABLE outbox (
     id uuid DEFAULT uuidv7() NOT NULL,
     event_type text NOT NULL,
     payload jsonb NOT NULL,
     created_at timestamptz NOT NULL,
     published_at timestamptz,
+    subject text,
+    sequence bigint,
     CONSTRAINT outbox_pkey PRIMARY KEY (id)
 );
 
 -- The relay takes the events that wait, in the order of their id.
 CREATE INDEX outbox_unpublished_id_idx ON outbox (id) WHERE (published_at IS NULL);
+
+-- The relay looks for an earlier event of the same subject that waits.
+CREATE INDEX outbox_unpublished_subject_idx ON outbox (subject, sequence, id) WHERE (published_at IS NULL);
 
 -- The relay deletes the events that were published long ago.
 CREATE INDEX outbox_published_at_idx ON outbox (published_at) WHERE (published_at IS NOT NULL);
@@ -85,8 +93,10 @@ COMMENT ON COLUMN idempotency_keys.fingerprint IS 'The SHA-256 of the content of
 COMMENT ON COLUMN idempotency_keys.created_at IS 'When the key was stored.';
 
 COMMENT ON TABLE outbox IS 'The integration events of Reservation, stored with the change that they report, until the relay has published them and some time after (TPL-0013).';
-COMMENT ON COLUMN outbox.id IS 'The id of the event, a UUID version 7, as in its envelope. The relay publishes the events in the order of their id.';
+COMMENT ON COLUMN outbox.id IS 'The id of the event, a UUID version 7, as in its envelope. The relay takes the events that wait in the order of their id, and those of one subject in the order of their sequence.';
 COMMENT ON COLUMN outbox.event_type IS 'The CloudEvents type of the event, such as reservation.ReservationConfirmed.v1, for people who read the table.';
 COMMENT ON COLUMN outbox.payload IS 'The whole CloudEvents envelope of the event, as the relay publishes it.';
 COMMENT ON COLUMN outbox.created_at IS 'When the change that the event reports was stored.';
 COMMENT ON COLUMN outbox.published_at IS 'When the relay published the event. Null while the event waits.';
+COMMENT ON COLUMN outbox.subject IS 'The subject of the envelope: the id of the reservation that the event is about. The relay publishes no event while an earlier event of its subject waits (TPL-0031). Null only for an event written before the column existed, which waits for no other event and holds up none.';
+COMMENT ON COLUMN outbox.sequence IS 'The sequence of the envelope, as a number: the version of the reservation after the change. It orders the events of one subject, and the id orders those with the same sequence.';

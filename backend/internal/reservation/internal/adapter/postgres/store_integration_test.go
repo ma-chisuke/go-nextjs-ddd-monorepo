@@ -167,10 +167,10 @@ type storedEvent struct {
 
 // storedEvents returns the events about the reservation that the outbox
 // holds, the oldest first. Each one is a valid envelope that matches its
-// contract, under the id and the type of its row.
+// contract, under the id, the type, the subject, and the sequence of its row.
 func storedEvents(t *testing.T, pool *pgxpool.Pool, id domain.ReservationID) []storedEvent {
 	t.Helper()
-	rows, err := pool.Query(t.Context(), `SELECT id, event_type, payload, created_at, published_at IS NOT NULL
+	rows, err := pool.Query(t.Context(), `SELECT id, event_type, subject, sequence, payload, created_at, published_at IS NOT NULL
 		FROM outbox WHERE payload ->> 'subject' = $1 ORDER BY id`, id.String())
 	if err != nil {
 		t.Fatal(err)
@@ -181,10 +181,12 @@ func storedEvents(t *testing.T, pool *pgxpool.Pool, id domain.ReservationID) []s
 		var (
 			rowID     uuid.UUID
 			eventType string
+			subject   *string
+			sequence  *int64
 			payload   []byte
 			stored    storedEvent
 		)
-		if err := rows.Scan(&rowID, &eventType, &payload, &stored.createdAt, &stored.published); err != nil {
+		if err := rows.Scan(&rowID, &eventType, &subject, &sequence, &payload, &stored.createdAt, &stored.published); err != nil {
 			t.Fatal(err)
 		}
 		if stored.Envelope, err = event.Parse(payload); err != nil {
@@ -194,12 +196,25 @@ func storedEvents(t *testing.T, pool *pgxpool.Pool, id domain.ReservationID) []s
 		if stored.ID != rowID || stored.Type != eventType {
 			t.Errorf("the row %s of type %s holds the event %s of type %s", rowID, eventType, stored.ID, stored.Type)
 		}
+		// The relay orders the events of a reservation by these columns.
+		if subject == nil || *subject != stored.Subject || sequence == nil || event.Sequence(*sequence) != stored.Sequence {
+			t.Errorf("the row %s has the subject %v and the sequence %v, want %q and %q, those of its event",
+				rowID, deref(subject), deref(sequence), stored.Subject, stored.Sequence)
+		}
 		events = append(events, stored)
 	}
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
 	return events
+}
+
+// deref returns what p points to, or nil.
+func deref[T any](p *T) any {
+	if p == nil {
+		return nil
+	}
+	return *p
 }
 
 // wantEventTypes fails the test unless the outbox holds events of these

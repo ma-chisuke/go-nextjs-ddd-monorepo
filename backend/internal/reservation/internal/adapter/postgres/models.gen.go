@@ -24,7 +24,7 @@ type IdempotencyKey struct {
 
 // The integration events of Reservation, stored with the change that they report, until the relay has published them and some time after (TPL-0013).
 type OutboxRow struct {
-	// The id of the event, a UUID version 7, as in its envelope. The relay publishes the events in the order of their id.
+	// The id of the event, a UUID version 7, as in its envelope. The relay takes the events that wait in the order of their id, and those of one subject in the order of their sequence.
 	ID uuid.UUID
 	// The CloudEvents type of the event, such as reservation.ReservationConfirmed.v1, for people who read the table.
 	EventType string
@@ -34,6 +34,10 @@ type OutboxRow struct {
 	CreatedAt time.Time
 	// When the relay published the event. Null while the event waits.
 	PublishedAt *time.Time
+	// The subject of the envelope: the id of the reservation that the event is about. The relay publishes no event while an earlier event of its subject waits (TPL-0031). Null only for an event written before the column existed, which waits for no other event and holds up none.
+	Subject *string
+	// The sequence of the envelope, as a number: the version of the reservation after the change. It orders the events of one subject, and the id orders those with the same sequence.
+	Sequence *int64
 }
 
 // Reservations of meeting rooms, confirmed and cancelled.
