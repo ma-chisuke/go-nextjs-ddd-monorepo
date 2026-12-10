@@ -94,15 +94,17 @@ backend/internal/<context>/
     └── adapter/
         ├── http/      in a context with an API: the operations of the generated strict server, and the table from
         │              error to problem
-        ├── postgres/  schema.sql, queries/, and the code that sqlc generates; in a core context also the store over
-        │              it; in a context that publishes events also the mapping to integration events (events.go)
-        │              and the outbox (outbox.go)
+        ├── postgres/  schema.sql, queries/, and the code that sqlc generates; in a core context also the stores
+        │              over it, which a use case receives in a transaction (store.go); in a context that publishes
+        │              events also the mapping to integration events (events.go) and the outbox (outbox.go)
         └── <other>/   the client generated from the API document of another context, and the adapter over it
 ```
 
 A core context holds the rules that the product exists for, in a domain model with ports and adapters.
 The rules live in `domain`, which takes the current time and new ids as arguments, so a test of a rule is a plain function call.
 The use cases in `app` load what the domain needs through ports, and `module.go` plugs the adapters into them.
+A use case runs its work on the database as a function in one transaction, through a port with two entries: `Run` on the writer, which runs the function again after a conflict with another transaction, and `ReadStale` for a read that may lack the changes of the last moments (TPL-0032).
+The function receives the stores of that transaction, and `platform/postgres` opens, ends, and runs it again.
 
 A supporting context is a set of transaction scripts (TPL-0003).
 It has few rules of its own, and a domain layer, with the mapping between it and the rows, would cost more than they do, so the use cases call the `Querier` that sqlc generates and map rows to the types of `app` directly.
@@ -122,8 +124,9 @@ backend/internal/reservation/    core: a domain model with ports and adapters
     ├── app/                     one file per use case, the ports, and the errors of the use cases
     └── adapter/
         ├── http/                the operations of the generated strict server, and the table from error to problem
-        ├── postgres/            schema.sql, queries/, the code that sqlc generates, Store over it, the mapping from
-        │                        domain events to integration events (events.go), and the outbox (outbox.go)
+        ├── postgres/            schema.sql, queries/, the code that sqlc generates, the stores over it and Transactions,
+        │                        which hands them to a function of a use case (store.go), the mapping from domain events
+        │                        to integration events (events.go), and the outbox (outbox.go)
         └── facility/            the client generated from Facility's API document, and RoomDirectory over it
 
 backend/internal/facility/       supporting: transaction scripts
@@ -145,7 +148,7 @@ backend/internal/notification/   supporting, a worker: a transaction script
 ```
 
 Reservation holds the rules that the product exists for, and they depend on each other: the time zone of a room decides on which day a period falls, that day decides the opening hours, and an overlap can arise between two requests that arrive at the same moment.
-Its use cases load what the domain needs through the ports `Store`, `RoomDirectory`, `Clock`, and `IDGenerator`.
+Its use cases load what the domain needs through the ports `RoomDirectory`, `Clock`, and `IDGenerator`, and run their work on the database through the port `Transactions`, whose functions receive the stores of reservations, idempotency keys, and events.
 
 Facility checks two rules, that a room opens before it closes and that its time zone exists, and stores rows.
 
@@ -259,25 +262,25 @@ sequenceDiagram
     server->>server: validate the request against the API document
     server->>http: generated route and strict handler
     http->>app: BookRoom(BookRoomInput)
-    app->>store: FindKey(Idempotency-Key)
+    app->>store: Run: Find(Idempotency-Key)
     app->>facility: Room(roomId)
     facility->>facility: GET /rooms/{roomId} of Facility, then translate
     app->>domain: Book(id, room, period, attendees, organizer, now)
-    app->>store: Overlaps, then Add with the domain events
-    store->>db: INSERT the reservation, its key, and its events in one transaction, as reservation_runtime
+    app->>store: Run: Overlaps, then Add the reservation, its key, and its events
+    store->>db: one transaction as reservation_runtime, run again after a conflict
     app-->>http: the reservation and its version
     http-->>client: 201 with Location and ETag
 ```
 
 The use case `BookRoom` looks up the idempotency key, gets the room through the port `RoomDirectory`, a new id from `IDGenerator`, and the time from `Clock`, and calls `domain.Book`, which returns the reservation and its domain event `ReservationConfirmed`.
-`Store` stores the reservation, its idempotency key, and its events in one transaction, and the exclusion constraint of `schema.sql` refuses an overlap that another request stored in the meantime.
+Then a function that `Run` runs in one transaction checks that the period is free, and adds the reservation, its idempotency key, and its events through the stores of the transaction. The exclusion constraint of `schema.sql` refuses an overlap that another request stored in the meantime, and the transaction then stores nothing.
 
 <!-- init:remove:end -->
 1. `cmd/<context>` reads its configuration from the environment (`platform/config`), opens a connection pool (`platform/postgres`), and serves the handler that `module.go` wires (`platform/httpserver.Run`).
 2. `platform/httpserver.NewHandler` puts the access log and the recovery from panics around every request, and answers the health check `GET /healthz` itself. It validates every other request against the API document with kin-openapi, and answers a request that the document does not allow with a problem before any code of the context runs.
 3. The generated code in `adapter/http/api.gen.go` routes the request on `http.ServeMux`, decodes its parameters and body into generated types, and calls the operation in `adapter/http/handler.go`. The operation maps those types to the input of the use case, and does nothing else.
-4. In a core context, the use case in `app` gets what the domain needs through the ports, new ids and the time included, and calls the domain, which applies the rules and returns the result and its domain events.
-5. The store in `adapter/postgres` stores the result and its events in one transaction, with the queries that sqlc generated from `queries/*.sql`. A constraint of `schema.sql` refuses a change that conflicts with one that another request stored in the meantime, and then no event is stored either.
+4. In a core context, the use case in `app` gets what the domain needs through the ports, new ids, the time, and the answers of other contexts included. Then it runs a function in one transaction through the port `Transactions` (TPL-0032). The function reads through the stores of the transaction, calls the domain, which applies the rules and returns the result and its domain events, and stores both.
+5. The stores in `adapter/postgres` read and write with the queries that sqlc generated from `queries/*.sql`, and `platform/postgres` commits the transaction when the function returns nil. A write that finds its row changed since the function read it, a failure of serialization, or a deadlock makes the function run again from its read, up to three runs; after them, the API answers 409 with [too-many-conflicts](docs/problems/too-many-conflicts.md). A version that the client read and that is no longer current is a business error, which no run changes. A constraint of `schema.sql` refuses a change that conflicts with one that another request stored in the meantime, and then no event is stored either.
 6. On the way back, `adapter/http/problems.go` turns a business error of `domain` or `app` into its problem, and `platform/httpserver.ResponseError` writes it as `application/problem+json`. Any other error goes to the log and becomes a 500 that says nothing about its cause.
 
 A request to a supporting context takes the same path, with steps 4 and 5 in one: the use case calls the generated queries itself.
@@ -317,7 +320,7 @@ The rule of Notification selects the two types into the queue `notification-even
 Its handler, `Notifier.HandleEvent`, records the id of each event in `notifications`, whose unique constraint refuses a second record, and sends the mail through the `Mailer`.
 
 <!-- init:remove:end -->
-1. The store of the publisher turns each domain event into an integration event (`adapter/postgres/events.go`): a CloudEvents 1.0 envelope (`platform/event`) whose `type` is `<context>.<Name>.v<N>`, whose `source` is `/contexts/<context>`, and whose `data` matches the JSON Schema of the type in `contracts/events/<context>/`. The envelope carries the version of the aggregate after the change as its `sequence`, and the id of the fact that it reports as its `factid` (TPL-0031). It writes the envelope to the table `outbox` in the transaction of the change. A domain event without an integration event fails the change.
+1. The store of events of the publisher turns each domain event into an integration event (`adapter/postgres/events.go`): a CloudEvents 1.0 envelope (`platform/event`) whose `type` is `<context>.<Name>.v<N>`, whose `source` is `/contexts/<context>`, and whose `data` matches the JSON Schema of the type in `contracts/events/<context>/`. The envelope carries the version of the aggregate after the change as its `sequence`, and the id of the fact that it reports as its `factid` (TPL-0031). The use case hands it the events of a change in the function of the change, so the store writes the envelope to the table `outbox` in the transaction of the change. A domain event without an integration event fails the change.
 2. The relay is a mode of the command of the publisher, `<context> relay`. It runs `platform/outbox.Relay` over the outbox of the context (`adapter/postgres.Outbox`), which `NewRelay` in `module.go` builds. Once a second, it takes up to 20 waiting events in the order of their ids with `FOR UPDATE SKIP LOCKED`, so that several relays can run at once. It hands each event to the publisher and marks the published ones in the same transaction. An event that the broker refuses stays in the outbox and comes again with the next look. Published events are deleted after seven days.
 3. `platform/awsevents.Publisher` puts each event on the bus `contexts` with `PutEvents`, as an entry whose `source` and `detail-type` are the `source` and the `type` of the envelope, and whose `detail` is the envelope. Before the relay starts, `Publisher.Ready` checks that the bus exists.
 4. The rule of each consuming context, which `infra/modules/event-subscription` creates, selects the types that it consumes by `source` and `detail-type`, and sends the `detail` alone, the envelope, to the queue `<context>-events` of the consumer.
@@ -482,7 +485,8 @@ Each rule below holds because a check fails when a change breaks it.
 | Each integration event that a publisher makes matches the JSON Schema of its type (TPL-0013) | `eventtest.AssertMatchesContract` in the tests of the publisher (`adapter/postgres/events_test.go`) | `make check` |
 | Each domain event has an integration event; none is dropped (TPL-0013) | A test of the publisher that fails when the domain gains a type of event without a sample, and then without a mapping and a contract; the store refuses the change at run time | `make check`, run time |
 | A consumer reads every example of the events that it consumes (TPL-0013) | The tests of the consumer, which turn every example of the JSON Schemas into what it does (`internal/app/events_test.go`) | `make check` |
-| An event is stored if and only if its change commits (TPL-0013) | The outbox is written in the transaction of the change; the integration tests of the store of the publisher | `make check-all` |
+| An event is stored if and only if its change commits (TPL-0013) | The outbox is written in the transaction of the change; the integration tests of the stores of the publisher | `make check-all` |
+| A use case runs its work on the database in one transaction, runs it again after a conflict, and never runs again a change whose client read an old version (TPL-0032) | `platform/postgres.Run`, with its unit tests and its integration tests that provoke each conflict; the tests of the use cases over the fakes of `app/apptest`; the integration tests of the stores, where two changes meet | `make check`, `make check-all` |
 | Two relays never publish the same event at once (TPL-0013) | `FOR UPDATE SKIP LOCKED` in the query of the outbox; the integration tests of the outbox, with overlapping drains | `make check-all` |
 | A consumer handles each event once, however often it is delivered (TPL-0013) | A unique constraint on the ids of the events that it handled; the integration tests of the consumer, with a repeated and a concurrent delivery | Run time, `make check-all` |
 | A message is deleted from the queue only after its handler took it, and one that keeps failing moves to the dead-letter queue (TPL-0013) | `platform/awsevents.Consumer`; its integration tests against AWS Emulator | `make check-all` |

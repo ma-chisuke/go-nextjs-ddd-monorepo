@@ -8,7 +8,7 @@ The words below are those of the [glossary](glossary.md).
 
 Core. The booking rules are what sets the product apart, and they depend on each other: the time zone of a room decides on which day a period falls, that day decides the opening hours, and an overlap can arise between two requests that arrive at the same moment.
 So Reservation has a domain model with ports and adapters (TPL-0003, TPL-0004).
-The aggregate `Reservation` in `internal/domain/` applies the rules without I/O, and takes the current time and new ids as arguments. The use cases in `internal/app/` load what it needs through ports, and store the result.
+The aggregate `Reservation` in `internal/domain/` applies the rules without I/O, and takes the current time and new ids as arguments. The use cases in `internal/app/` load what it needs through ports. Each reads, decides, and stores inside a function that runs in one transaction, again after a conflict with another transaction (TPL-0032).
 
 ## Public API
 
@@ -24,6 +24,7 @@ The aggregate `Reservation` in `internal/domain/` applies the rules without I/O,
 
 The rules of a booking on the period answer with [period-out-of-order](../../problems/period-out-of-order.md), [period-misaligned](../../problems/period-misaligned.md), [period-too-long](../../problems/period-too-long.md), or [period-in-past](../../problems/period-in-past.md). Those on the attendees and the room answer with [no-attendees](../../problems/no-attendees.md), [over-capacity](../../problems/over-capacity.md), or [outside-opening-hours](../../problems/outside-opening-hours.md).
 Every operation can also answer with the problems that every API shares: [malformed-request](../../problems/malformed-request.md), [validation-error](../../problems/validation-error.md), [unsupported-media-type](../../problems/unsupported-media-type.md), [not-found](../../problems/not-found.md), [method-not-allowed](../../problems/method-not-allowed.md), and [internal-error](../../problems/internal-error.md).
+An operation that changes a reservation can answer with the shared problem [too-many-conflicts](../../problems/too-many-conflicts.md), when other changes of the same data came in between on each of its three tries.
 The API has no authentication of its own, because only the private network reaches it (TPL-0014).
 
 ## Events
@@ -35,13 +36,13 @@ Reservation publishes two integration events. [`contracts/events/reservation.asy
 | `reservation.ReservationConfirmed.v1` | When a room is booked, and again each time the reservation is rescheduled, with the new period and attendees |
 | `reservation.ReservationCancelled.v1` | When a reservation is cancelled |
 
-- Each change of the domain returns its domain event, `ReservationConfirmed` or `ReservationCancelled`. The store turns it into the integration event, a CloudEvents envelope whose `subject` is the id of the reservation, and writes it to the table `outbox` in the transaction of the change (TPL-0013). The `sequence` of the envelope is the version of the reservation after the change, which the statement of the change returns, and its `factid` is a new id of the fact (TPL-0031). So an event is stored if and only if its change commits. A refused change stores no event, and neither does a booking that comes again with its idempotency key.
+- Each change of the domain returns its domain event, `ReservationConfirmed` or `ReservationCancelled`. The use case hands it to the store of events in the function of the change. The store turns it into the integration event, a CloudEvents envelope whose `subject` is the id of the reservation, and writes it to the table `outbox` in the transaction of the change (TPL-0013). The `sequence` of the envelope is the version of the reservation after the change, which the statement of the change returns, and its `factid` is a new id of the fact (TPL-0031). So an event is stored if and only if its change commits. A refused change stores no event, and neither does a booking that comes again with its idempotency key.
 - The relay of the platform (`internal/platform/outbox`) reads the outbox in the order of the event ids, which is close to the order of the changes, hands each event to the broker, and then marks it as published. `NewRelay` in `module.go` builds it for a broker. Several relays can run at once, and each event goes to the one that takes it first.
 - The relay runs as a process of its own, `reservation relay`: the command of Reservation with the argument `relay`, from the image of the API (TPL-0014). It publishes to the EventBridge bus that `EVENT_BUS_NAME` names, through `platform/awsevents`, and refuses to start when that bus does not exist.
 - Delivery is at least once. When a relay stops after it handed an event to the broker and before it marked the event, the event is published again, with the same `id`. Events of one reservation can also arrive out of order. A consumer records the `id` of each event that it handled, or the `factid`, which every envelope of one fact carries. When the order matters, it compares the `sequence` of the events of a reservation. The `time` is for a person who reads the event.
 - The relay deletes a published event from the outbox after a retention period, seven days by default.
 - No event is dropped silently. A domain event that has no integration event fails the change. An event of the outbox that cannot be read stays there and is logged as an error, and the relay goes on with the other events.
-- The tests check every integration event that the store makes against the JSON Schema of its type.
+- The tests check every integration event that the store of events makes against the JSON Schema of its type.
 
 Reservation subscribes to no event.
 
@@ -55,6 +56,7 @@ Reservation subscribes to no event.
 - A rescheduled reservation follows the same rules as a new one. A cancelled reservation is neither rescheduled nor cancelled again.
 - A reservation can be cancelled until 30 minutes before it starts. Once it is cancelled, its room is free for its period.
 - Each change names the version of the reservation that it read, and fails when the reservation changed since (optimistic locking).
+- Inside the use case, a write that finds the reservation changed since the use case read it runs the use case again from its read, up to three runs. The version that the client read is compared on each run, so a change that the client made on an old version is refused, never run again.
 - A booking that comes again with the same idempotency key and the same content books nothing new and gets the first reservation; with other content, it fails.
 
 The numbers are constants of the domain: `PeriodStep`, `LongestPeriod`, and `CancellationNotice` in `internal/domain/period.go`.

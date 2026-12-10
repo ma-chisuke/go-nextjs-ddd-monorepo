@@ -26,12 +26,20 @@ The models named here belong to the sample contexts of the template, Facility, R
    Check: `make check` fails when the domain imports a package outside its allow-list (`arch/domain-purity`) or reads the clock (`arch/domain-clock`).
 
 4. Write the use case in `internal/app/`.
-   In a core context, it is a method of the type that holds the use cases, as `Reservations` does in Reservation, in a file of its own: it loads what the domain needs through the ports of `ports.go`, calls the domain, and stores the result with the domain events that the domain returned, which the store writes to the outbox in the same transaction. A new type of domain event needs an integration event and its contract first: follow [Change an event](event-changes.md#add-an-event). A new need from outside becomes a method of a port, which an adapter implements.
+   In a core context, it is a method of the type that holds the use cases, as `Reservations` does in Reservation, in a file of its own. It first asks the ports that do not reach the database, such as the directory of rooms, the clock, and the generator of ids. Then it runs its database work as a function in one transaction, through `Run` of the port `Transactions` in `ports.go` (TPL-0032). The function receives the stores of that transaction: it reads what the domain needs, calls the domain, and stores the result, and then the domain events that the domain returned, through the store of events. A new type of domain event needs an integration event and its contract first: follow [Change an event](event-changes.md#add-an-event). A new need from outside becomes a method of a port, which an adapter implements.
+
+   - `Run` runs the function again from its start after a conflict with another transaction, three times at most. So the function touches the stores alone, never another port, and returns its result instead of setting anything outside itself; `inTransaction` in `app.go` hands the result of the last run back. When the runs are used up, the use case answers with the business error `KindTooManyConflicts`, which the API answers with [too-many-conflicts](../problems/too-many-conflicts.md).
+   - A version that the client read is compared inside the function, and a different one is the business error of a stale version, which no new run changes.
+   - A use case that needs another context asks it before the function, and reads again inside the function what its decision rests on.
+   - The level is read committed: the version of a row and the constraints of the schema hold the rules. A decision that rests on rows that the function reads and does not write, and that no constraint holds, needs the level serializable or a lock of those rows. `platform/postgres` offers `Serializable()`; give `Run` of the port an option that the adapter passes on.
+   - A read whose answer may lack the changes of the last moments can go through `ReadStale`, whose function receives stores that only read. A read that shows a person what they have just done stays in `Run`.
+
+   Test the use case in `internal/app/` with the fakes of `internal/app/apptest/`. Their `Run` runs the function on a copy that it keeps only when the function returns nil, and `Meanwhile` lets another transaction commit while a function runs, so that a test shows the second run.
    In a supporting context, it is a method that checks its input and calls the generated queries.
    An error of the use case that is not a rule of the domain is an `*app.Error` of a new `app.Kind`, which you add to `app.Kinds()`.
 
 5. If no query reads or writes what the use case needs, add one to `internal/adapter/postgres/queries/<table>.sql` under a line `-- name: <Name> :one` (or `:many`, or `:exec`), and run `make gen` again.
-   In a core context, implement the new method of the port in `adapter/postgres/store.go`, which maps rows to domain values.
+   In a core context, implement the new method of the store in `adapter/postgres/store.go`, which maps rows to domain values over the queries of one transaction. A write that finds the row changed since the function read it, such as an `UPDATE` whose `WHERE` names the version that the function read and that changes no row, returns `ErrConflict` of `platform/postgres`, so that the function runs again.
    Add the method to the in-memory fakes that implement the same interface: `internal/app/apptest/` in Reservation, `internal/adapter/postgres/postgrestest/` in Facility.
    If a table must change, follow [Change a schema](change-a-schema.md) first.
 

@@ -26,13 +26,13 @@ Instructions for coding agents in `backend/`, in addition to the root [AGENTS.md
 | Rules, events, and business errors of a core context | `internal/domain/` |
 | One use case per file, the ports, and the errors of the use cases | `internal/app/` |
 | The operations of the strict server, and the table from error to problem | `internal/adapter/http/` |
-| `schema.sql`, `queries/`, the generated queries, and the store | `internal/adapter/postgres/` |
+| `schema.sql`, `queries/`, the generated queries, and the stores with the transactions that hand them to a function of a use case (TPL-0032) | `internal/adapter/postgres/` |
 | The mapping from domain events to integration events, and the outbox | `internal/adapter/postgres/`: `events.go`, `outbox.go` |
 | The handler of the events that a worker consumes, and the reading of their data | `internal/app/`, with `events.go`; `NewHandler` returns it as an `event.Handler` |
 | The generated client of another context, and the translation into this context's words | `internal/adapter/<other>/` |
 | The adapter of a port to a service outside, such as a mail server | `internal/adapter/<name>/`, such as `adapter/smtp/` |
 
-Code that every context uses and no context owns goes in `internal/platform/`, such as the envelope of events (`event`), the relay (`outbox`), and the adapters for AWS (`awsconfig`, `awsevents`).
+Code that every context uses and no context owns goes in `internal/platform/`, such as the connection pools and the transactions that run a function again after a conflict (`postgres`), the envelope of events (`event`), the relay (`outbox`), and the adapters for AWS (`awsconfig`, `awsevents`).
 
 ## Rules that the checks enforce
 
