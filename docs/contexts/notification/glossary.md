@@ -6,8 +6,13 @@ Notification has no domain layer (TPL-0003), so the identifiers belong to its `a
 
 | Identifier | Term | Meaning |
 |---|---|---|
-| `Notifier` | notifier | The use case of Notification. It turns each event of Reservation that it handles into one mail to the organizer, however often the event is delivered. |
-| `Notifier.HandleEvent` | handle an event | Send the mail that an event asks for, unless the mail of that event was sent before, and record it. An event of a type that Notification does not handle is ignored. |
+| `Notifier` | notifier | The use cases of Notification. They turn each fact about a reservation that Notification learns from Reservation into one mail to the organizer, however often and in whichever version the event of the fact is delivered. |
+| `Notifier.NotifyConfirmation` | notify of a confirmation | Send the organizer the mail that the reservation is confirmed, and record it in the inbox, unless the mail of that fact was sent before. |
+| `Notifier.NotifyCancellation` | notify of a cancellation | Send the organizer the mail that the reservation is cancelled, and record it in the inbox, unless the mail of that fact was sent before. |
+| `Booking` | booking | What Notification knows of a reservation: its id, the id of its room, its period, and its organizer, as the events of Reservation tell them. |
+| `Booking.Organizer` | organizer | The email address of the person who organizes the meeting, to whom the mail goes. |
+| `Confirmation` | confirmation | A reservation holds its room for its period, with this many attendees. Reservation confirms a reservation when a room is booked, and again when the reservation is rescheduled. |
+| `Cancellation` | cancellation | A reservation is cancelled, and its room is free for its period. |
 | `Message` | mail | A message in plain text to one person. |
 | `Message.To` | recipient | The email address that a mail goes to: the organizer of the reservation. |
 | `Message.Subject` | subject | The one line that names what a mail is about, such as the confirmation of a reservation and when it starts. |

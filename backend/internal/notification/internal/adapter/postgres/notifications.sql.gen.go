@@ -12,16 +12,17 @@ import (
 	"github.com/google/uuid"
 )
 
-const insertNotification = `-- name: InsertNotification :execrows
-INSERT INTO notifications (event_id, event_type, recipient_email, subject, sent_at)
+const recordNotification = `-- name: RecordNotification :execrows
+INSERT INTO notifications (fact_id, event_id, event_type, recipient_email, subject, sent_at)
 VALUES (
-    $1, $2, $3,
-    $4, $5
+    $1::uuid, $2, $3,
+    $4, $5, $6
 )
-ON CONFLICT (event_id) DO NOTHING
+ON CONFLICT DO NOTHING
 `
 
-type InsertNotificationParams struct {
+type RecordNotificationParams struct {
+	FactID         uuid.UUID
 	EventID        uuid.UUID
 	EventType      string
 	RecipientEmail string
@@ -29,12 +30,15 @@ type InsertNotificationParams struct {
 	SentAt         time.Time
 }
 
-// Record the mail of an event, unless a mail of the event is recorded
-// already: then no row is inserted. When another transaction has inserted
-// the event and not ended yet, this waits for it, and inserts only if that
-// transaction rolls back.
-func (q *Queries) InsertNotification(ctx context.Context, arg InsertNotificationParams) (int64, error) {
-	result, err := q.db.Exec(ctx, insertNotification,
+// Record the mail of a fact in the inbox of Notification (TPL-0031), unless
+// the mail of the fact is recorded already: then no row is inserted. When
+// another transaction has recorded the fact and not ended yet, this waits
+// for it, and inserts only if that transaction rolls back. ON CONFLICT names
+// no constraint, so the unique constraint on event_id finds a mail too: one
+// that the code of before fact_id recorded, whose envelope comes again.
+func (q *Queries) RecordNotification(ctx context.Context, arg RecordNotificationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, recordNotification,
+		arg.FactID,
 		arg.EventID,
 		arg.EventType,
 		arg.RecipientEmail,

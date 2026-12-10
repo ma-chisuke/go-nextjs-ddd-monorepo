@@ -4,7 +4,7 @@
 
 | Name | Columns | Comment | Type |
 | ---- | ------- | ------- | ---- |
-| [notification.notifications](notification.notifications.md) | 6 | The mails that Notification sent, one for each event that it handled. | BASE TABLE |
+| [notification.notifications](notification.notifications.md) | 7 | The mails that Notification sent, one for each fact that it handled: the inbox of Notification (TPL-0031). | BASE TABLE |
 
 ## Relations
 
@@ -19,6 +19,7 @@ erDiagram
   text recipient_email
   text subject
   timestamp_with_time_zone sent_at
+  uuid fact_id
 }
 ```
 

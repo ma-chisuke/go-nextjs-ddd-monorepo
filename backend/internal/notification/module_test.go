@@ -3,6 +3,7 @@ package notification
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"strings"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/google/uuid"
 
+	eventadapter "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/notification/internal/adapter/event"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/event"
 )
 
@@ -95,9 +97,9 @@ func TestNewHandlerChoosesTheMailer(t *testing.T) {
 	}
 }
 
-// The handler that NewHandler wires handles events: one of a type that
-// Notification does not handle is ignored before the database or the mail
-// server is needed.
+// The handler that NewHandler wires is the handler of adapter/event: it
+// answers an event of a type that Notification does not read with its error,
+// before the database or the mail server is needed.
 func TestTheHandlerHandlesEvents(t *testing.T) {
 	t.Parallel()
 	for name, deps := range map[string]Deps{"SMTP": smtpDeps(), "SES": sesDeps()} {
@@ -110,8 +112,8 @@ func TestTheHandlerHandlesEvents(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := handler(t.Context(), e); err != nil {
-			t.Errorf("%s: the handler = %v, want nil", name, err)
+		if err := handler(t.Context(), e); !errors.Is(err, eventadapter.ErrUnknownType) {
+			t.Errorf("%s: the handler = %v, want eventadapter.ErrUnknownType", name, err)
 		}
 	}
 }

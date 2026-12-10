@@ -82,10 +82,15 @@ type Envelope struct {
 }
 
 // Handler handles one event of another context. It returns nil when the event
-// is handled, also when it was handled before or is of no interest: the event
-// is then gone. On an error the event comes again later, and after a number of
-// attempts the broker sets it aside. Delivery is at least once, so a handler
-// must be idempotent.
+// is handled, also when its fact was handled before: the event is then gone.
+// On an error the event comes again later, and after a number of attempts the
+// broker sets it aside in the dead-letter queue of the consumer. Delivery is
+// at least once, so a handler must be idempotent: it records the fact of each
+// event that it handled in the inbox of its context, and skips a fact that is
+// there (TPL-0031). A handler answers an event of a type that it does not read
+// with an error, so that the event ends in the dead-letter queue, where a
+// person finds it: such an event means that the subscription of the consumer
+// and its code disagree.
 type Handler func(ctx context.Context, e Envelope) error
 
 // Fact is the fact that an envelope reports, as the inbox of a consumer

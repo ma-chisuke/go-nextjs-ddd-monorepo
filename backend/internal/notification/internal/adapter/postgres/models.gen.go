@@ -10,13 +10,13 @@ import (
 	"github.com/google/uuid"
 )
 
-// The mails that Notification sent, one for each event that it handled.
+// The mails that Notification sent, one for each fact that it handled: the inbox of Notification (TPL-0031).
 type Notification struct {
 	// The id of the notification, a UUID version 7.
 	ID uuid.UUID
-	// The id of the event that the mail reports. Unique, so an event that comes again sends no second mail.
+	// The id of the envelope that brought the fact. Unique: an envelope that comes again sends no second mail.
 	EventID uuid.UUID
-	// The type of that event, such as reservation.ReservationConfirmed.v1.
+	// The type of that envelope, such as reservation.ReservationConfirmed.v1, which names the version of the event.
 	EventType string
 	// The address that the mail went to.
 	RecipientEmail string
@@ -24,4 +24,6 @@ type Notification struct {
 	Subject string
 	// When Notification sent the mail: the time just before it handed the mail to the mail server.
 	SentAt time.Time
+	// The id of the fact that the mail reports, the factid of its envelopes. Unique, so a fact that comes again, as the same envelope or as another version of its event, sends no second mail. Null only for a mail recorded before the column existed.
+	FactID *uuid.UUID
 }

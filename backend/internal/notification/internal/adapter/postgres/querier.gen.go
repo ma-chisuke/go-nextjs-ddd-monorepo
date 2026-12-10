@@ -9,11 +9,13 @@ import (
 )
 
 type Querier interface {
-	// Record the mail of an event, unless a mail of the event is recorded
-	// already: then no row is inserted. When another transaction has inserted
-	// the event and not ended yet, this waits for it, and inserts only if that
-	// transaction rolls back.
-	InsertNotification(ctx context.Context, arg InsertNotificationParams) (int64, error)
+	// Record the mail of a fact in the inbox of Notification (TPL-0031), unless
+	// the mail of the fact is recorded already: then no row is inserted. When
+	// another transaction has recorded the fact and not ended yet, this waits
+	// for it, and inserts only if that transaction rolls back. ON CONFLICT names
+	// no constraint, so the unique constraint on event_id finds a mail too: one
+	// that the code of before fact_id recorded, whose envelope comes again.
+	RecordNotification(ctx context.Context, arg RecordNotificationParams) (int64, error)
 }
 
 var _ Querier = (*Queries)(nil)

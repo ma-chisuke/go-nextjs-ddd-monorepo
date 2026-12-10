@@ -2,18 +2,19 @@
 
 ## Description
 
-The mails that Notification sent, one for each event that it handled.
+The mails that Notification sent, one for each fact that it handled: the inbox of Notification (TPL-0031).
 
 ## Columns
 
 | Name | Type | Default | Nullable | Children | Parents | Comment |
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
 | id | uuid | uuidv7() | false |  |  | The id of the notification, a UUID version 7. |
-| event_id | uuid |  | false |  |  | The id of the event that the mail reports. Unique, so an event that comes again sends no second mail. |
-| event_type | text |  | false |  |  | The type of that event, such as reservation.ReservationConfirmed.v1. |
+| event_id | uuid |  | false |  |  | The id of the envelope that brought the fact. Unique: an envelope that comes again sends no second mail. |
+| event_type | text |  | false |  |  | The type of that envelope, such as reservation.ReservationConfirmed.v1, which names the version of the event. |
 | recipient_email | text |  | false |  |  | The address that the mail went to. |
 | subject | text |  | false |  |  | The subject of the mail. |
 | sent_at | timestamp with time zone |  | false |  |  | When Notification sent the mail: the time just before it handed the mail to the mail server. |
+| fact_id | uuid |  | true |  |  | The id of the fact that the mail reports, the factid of its envelopes. Unique, so a fact that comes again, as the same envelope or as another version of its event, sends no second mail. Null only for a mail recorded before the column existed. |
 
 ## Constraints
 
@@ -34,6 +35,7 @@ The mails that Notification sent, one for each event that it handled.
 | ---- | ---------- |
 | notifications_pkey | CREATE UNIQUE INDEX notifications_pkey ON notification.notifications USING btree (id) |
 | notifications_event_id_key | CREATE UNIQUE INDEX notifications_event_id_key ON notification.notifications USING btree (event_id) |
+| notifications_fact_id_key | CREATE UNIQUE INDEX notifications_fact_id_key ON notification.notifications USING btree (fact_id) |
 
 ## Relations
 
@@ -48,6 +50,7 @@ erDiagram
   text recipient_email
   text subject
   timestamp_with_time_zone sent_at
+  uuid fact_id
 }
 ```
 
