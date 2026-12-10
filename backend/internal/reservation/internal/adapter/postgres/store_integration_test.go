@@ -19,6 +19,7 @@ import (
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/event/eventtest"
 	platformpostgres "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/postgres"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/postgres/postgrestest"
+	eventadapter "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/adapter/event"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/adapter/postgres"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/app"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/app/apptest"
@@ -101,7 +102,7 @@ func book(ctx context.Context, st app.Stores, r domain.Reservation, events []dom
 	if err := st.Keys.Add(ctx, key, at); err != nil {
 		return 0, err
 	}
-	return version, st.Events.Add(ctx, events, version, at)
+	return version, publish(ctx, st, events, version)
 }
 
 // change stores the changed reservation, which the function read at version
@@ -112,7 +113,18 @@ func change(ctx context.Context, st app.Stores, r domain.Reservation, events []d
 	if err != nil {
 		return 0, err
 	}
-	return version, st.Events.Add(ctx, events, version, at)
+	return version, publish(ctx, st, events, version)
+}
+
+// publish stores the integration events of the domain events of a change,
+// which brought the reservation to version, as the use cases do: through the
+// mapping of the service.
+func publish(ctx context.Context, st app.Stores, events []domain.Event, version app.Version) error {
+	envelopes, err := eventadapter.NewMapping().Envelopes(events, version)
+	if err != nil {
+		return err
+	}
+	return st.Events.Add(ctx, envelopes, at)
 }
 
 // run runs fn in one transaction, and returns what fn returned in the run
@@ -381,9 +393,23 @@ func TestStoreKeepsTheEventsOfEachChange(t *testing.T) {
 		}
 	}
 
-	// A domain event that has no integration event fails the change, which
-	// stores nothing: neither the reservation, nor its key.
+	// An envelope that is not valid fails the change, which stores nothing.
 	other, otherKey := confirmed(t, room, hours(15, 16))
+	if _, err := run(ctx, store, func(st app.Stores) (app.Version, error) {
+		version, err := st.Reservations.Add(ctx, other, at)
+		if err != nil {
+			return 0, err
+		}
+		return version, st.Events.Add(ctx, []event.Envelope{{Type: typeConfirmed}}, at)
+	}); err == nil {
+		t.Error("the store added a reservation with an envelope that is not valid")
+	}
+	if _, err := get(ctx, store, other.ID()); !errors.Is(err, app.ErrNotFound) {
+		t.Errorf("got %v, want no reservation", err)
+	}
+
+	// A domain event that the mapping has no case for fails the change,
+	// which stores nothing: neither the reservation, nor its key.
 	if _, err := run(ctx, store, func(st app.Stores) (app.Version, error) {
 		return book(ctx, st, other, []domain.Event{nil}, otherKey)
 	}); err == nil {
@@ -586,7 +612,7 @@ func TestConcurrentBookingsThroughTheUseCase(t *testing.T) {
 		id, err := uuid.NewV7()
 		return domain.ReservationID(id), err
 	})
-	uc := app.New(store, rooms, apptest.NewClock(at.Add(-24*time.Hour)), ids)
+	uc := app.New(store, eventadapter.NewMapping(), rooms, apptest.NewClock(at.Add(-24*time.Hour)), ids)
 
 	const requests = 8
 	errs := make([]error, requests)
@@ -767,11 +793,11 @@ func TestTwoChangesOfTheSameVersion(t *testing.T) {
 	var errs [2]error
 	var wg sync.WaitGroup
 	wg.Go(func() {
-		_, errs[0] = app.New(rescheduling, rooms, clock, &apptest.IDs{}).RescheduleReservation(ctx,
+		_, errs[0] = app.New(rescheduling, eventadapter.NewMapping(), rooms, clock, &apptest.IDs{}).RescheduleReservation(ctx,
 			app.RescheduleReservationInput{Reservation: r.ID(), Read: 1, Attendees: &attendees})
 	})
 	wg.Go(func() {
-		_, errs[1] = app.New(cancellation, rooms, clock, &apptest.IDs{}).CancelReservation(ctx, r.ID(), 1)
+		_, errs[1] = app.New(cancellation, eventadapter.NewMapping(), rooms, clock, &apptest.IDs{}).CancelReservation(ctx, r.ID(), 1)
 	})
 	wg.Wait()
 

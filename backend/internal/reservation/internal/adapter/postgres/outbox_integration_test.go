@@ -24,6 +24,7 @@ import (
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/event/eventtest"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/outbox"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/outbox/outboxtest"
+	eventadapter "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/adapter/event"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/adapter/postgres"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/app"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/app/apptest"
@@ -547,7 +548,7 @@ func TestTheRelayPublishesABooking(t *testing.T) {
 		id, err := uuid.NewV7()
 		return domain.ReservationID(id), err
 	})
-	booked, err := app.New(store, rooms, apptest.NewClock(at.Add(-24*time.Hour)), newID).BookRoom(ctx, app.BookRoomInput{
+	booked, err := app.New(store, eventadapter.NewMapping(), rooms, apptest.NewClock(at.Add(-24*time.Hour)), newID).BookRoom(ctx, app.BookRoomInput{
 		IdempotencyKey: "relay-" + uuid.UUID(room).String(),
 		Room:           room,
 		Period:         hours(10, 11),

@@ -79,7 +79,7 @@ func (s *Reservations) BookRoom(ctx context.Context, in BookRoomInput) (Versione
 		if err := st.Keys.Add(ctx, key, now); err != nil {
 			return Versioned{}, err
 		}
-		if err := st.Events.Add(ctx, events, version, now); err != nil {
+		if err := s.publish(ctx, st, events, version, now); err != nil {
 			return Versioned{}, fmt.Errorf("events: %w", err)
 		}
 		return Versioned{Reservation: r, Version: version}, nil

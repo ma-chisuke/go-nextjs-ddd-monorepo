@@ -1,10 +1,12 @@
 // Package postgres is the database side of the Reservation context: its
 // schema (schema.sql), its queries (queries/), the code that sqlc generates
 // from them (*.gen.go), the transactions and the stores that implement the
-// ports of the use cases over them, and the outbox from which the relay
-// publishes the events of the context (outbox.go). Generated types do not
-// leave this package: the stores turn rows into domain objects and back
-// (TPL-0011), and domain events into integration events (events.go).
+// ports of the use cases over them, and the outbox, into which the store of
+// events writes the integration events of each change (events.go) and from
+// which the relay publishes them (outbox.go). Generated types do not leave
+// this package: the stores turn rows into domain objects and back
+// (TPL-0011). The mapping from domain events to integration events is in
+// adapter/event, so this package does not know the published contract.
 package postgres
 
 import (
@@ -225,26 +227,6 @@ func (s keys) Add(ctx context.Context, key app.IdempotencyKey, at time.Time) err
 		return portError(err)
 	}
 	return nil
-}
-
-// events implements app.EventStore over the queries of one transaction: it
-// writes the integration events of a change into the outbox.
-type events struct{ q *Queries }
-
-// Add writes the integration events of the domain events into the outbox,
-// with version, the version that the change gave the reservation in the same
-// transaction, as their sequence (TPL-0031). A domain event without an
-// integration event fails the whole change.
-func (s events) Add(ctx context.Context, changes []domain.Event, version app.Version, at time.Time) error {
-	sequence, err := int32Of(int(version))
-	if err != nil {
-		return err
-	}
-	pending, err := pendingEvents(changes)
-	if err != nil {
-		return err
-	}
-	return insertEvents(ctx, s.q, pending, sequence, at)
 }
 
 // portError turns the refusals of the constraints into the errors of the

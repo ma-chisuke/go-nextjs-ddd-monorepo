@@ -1,15 +1,18 @@
 // Package app holds the use cases of the Reservation context, one file for
 // each business operation, and the ports through which they reach the world:
-// the transactions of the database with their stores, the directory of
-// rooms, the clock, and the generator of ids (TPL-0004).
+// the transactions of the database with their stores, the mapping from
+// domain events to integration events, the directory of rooms, the clock,
+// and the generator of ids (TPL-0004).
 //
 // A use case asks the other ports first, and then runs its database work as
 // a function in one transaction (TPL-0032): it reads what the domain needs,
 // asks the domain to apply the rules, and stores the result together with
-// the events that the domain returned; other contexts learn of a change
-// through these events. The rules themselves are in the domain package; the
-// errors that belong to a use case, such as a reservation that does not
-// exist, are the kinds in errors.go.
+// the integration events that the mapping makes of the domain events of the
+// change; other contexts learn of a change through these events. app hands
+// the envelopes on, and never reads or builds their data (TPL-0031). The
+// rules themselves are in the domain package; the errors that belong to a
+// use case, such as a reservation that does not exist, are the kinds in
+// errors.go.
 package app
 
 import (
@@ -34,15 +37,16 @@ type Versioned struct {
 
 // Reservations holds the use cases of the context.
 type Reservations struct {
-	tx    Transactions
-	rooms RoomDirectory
-	clock Clock
-	ids   IDGenerator
+	tx      Transactions
+	mapping EventMapping
+	rooms   RoomDirectory
+	clock   Clock
+	ids     IDGenerator
 }
 
 // New returns the use cases over the given ports.
-func New(tx Transactions, rooms RoomDirectory, clock Clock, ids IDGenerator) *Reservations {
-	return &Reservations{tx: tx, rooms: rooms, clock: clock, ids: ids}
+func New(tx Transactions, mapping EventMapping, rooms RoomDirectory, clock Clock, ids IDGenerator) *Reservations {
+	return &Reservations{tx: tx, mapping: mapping, rooms: rooms, clock: clock, ids: ids}
 }
 
 // inTransaction runs fn through Run, and returns what its last run returned:
@@ -137,7 +141,7 @@ func load(ctx context.Context, reservations ReservationReader, id domain.Reserva
 // reservation since the function read it, the store answers with a
 // conflict, which goes back to Run as it is, so that the function runs
 // again.
-func update(ctx context.Context, st Stores, r domain.Reservation, events []domain.Event, read Version, now time.Time) (Versioned, error) {
+func (s *Reservations) update(ctx context.Context, st Stores, r domain.Reservation, events []domain.Event, read Version, now time.Time) (Versioned, error) {
 	version, err := st.Reservations.Update(ctx, r, read, now)
 	switch {
 	case errors.Is(err, ErrOverlap):
@@ -145,10 +149,22 @@ func update(ctx context.Context, st Stores, r domain.Reservation, events []domai
 	case err != nil:
 		return Versioned{}, fmt.Errorf("update %s: %w", r.ID(), err)
 	}
-	if err := st.Events.Add(ctx, events, version, now); err != nil {
+	if err := s.publish(ctx, st, events, version, now); err != nil {
 		return Versioned{}, fmt.Errorf("update %s: events: %w", r.ID(), err)
 	}
 	return Versioned{Reservation: r, Version: version}, nil
+}
+
+// publish turns the domain events of a change into integration events
+// through the mapping, and stores them in the transaction of the change.
+// version is the version that the statement of the change returned, so the
+// sequence of each event is the version that the row holds (TPL-0031).
+func (s *Reservations) publish(ctx context.Context, st Stores, events []domain.Event, version Version, now time.Time) error {
+	envelopes, err := s.mapping.Envelopes(events, version)
+	if err != nil {
+		return err
+	}
+	return st.Events.Add(ctx, envelopes, now)
 }
 
 func versionMismatch(current, read Version) *Error {
