@@ -5,10 +5,13 @@ package postgrestest
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/postgres"
@@ -35,8 +38,48 @@ func Open(t *testing.T, boundedContext string) *pgxpool.Pool {
 // URL returns the URL of the local database for the role. Locally the
 // password of a role is its name (db/local.sql).
 func URL(role string) string {
+	return url(role, role)
+}
+
+// Scratch returns a pool that is connected as the superuser of the local
+// database, with a schema of its own as its search path. The test creates
+// its tables there, and the schema is dropped when the test ends. A test of
+// the platform uses it, because the platform belongs to no context and has no
+// schema or role of its own (TPL-0009).
+func Scratch(t *testing.T) *pgxpool.Pool {
+	t.Helper()
+	superuser := url(env("POSTGRES_USER", "postgres"), env("POSTGRES_PASSWORD", "postgres"))
+	admin, err := postgres.Open(t.Context(), superuser)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer admin.Close()
+	schema := "scratch_" + strings.ToLower(rand.Text())
+	if _, err := admin.Exec(t.Context(), "CREATE SCHEMA "+pgx.Identifier{schema}.Sanitize()); err != nil {
+		t.Fatalf("postgrestest: cannot create a scratch schema as the superuser; run `make db-up` first: %v", err)
+	}
+	t.Cleanup(func() {
+		drop, err := postgres.Open(context.Background(), superuser)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer drop.Close()
+		if _, err := drop.Exec(context.Background(), "DROP SCHEMA "+pgx.Identifier{schema}.Sanitize()+" CASCADE"); err != nil {
+			t.Errorf("postgrestest: cannot drop the scratch schema %s: %v", schema, err)
+		}
+	})
+	pool, err := postgres.Open(t.Context(), superuser+"&search_path="+schema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	return pool
+}
+
+func url(user, password string) string {
 	return fmt.Sprintf("postgres://%s:%s@%s:%s/%s?sslmode=disable",
-		role, role,
+		user, password,
 		env("PGHOST", "127.0.0.1"), env("POSTGRES_PORT", "15432"), env("PGDATABASE", "app"))
 }
 

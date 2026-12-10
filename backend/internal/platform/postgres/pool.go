@@ -1,4 +1,7 @@
-// Package postgres opens the connection pool of a service.
+// Package postgres opens the connection pool of a service, and runs the
+// database work of a use case as a function in one transaction, which runs
+// again after a conflict (TPL-0032). The adapter of a context implements the
+// port of its use cases with Run and ReadStale.
 package postgres
 
 import (
