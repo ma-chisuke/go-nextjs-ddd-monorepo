@@ -44,3 +44,4 @@ None yet.
 | [TPL-0030](template/TPL-0030-who-acts-reaches-an-api-as-a-signed-token.md) | Next.js signs in with OpenID Connect, and tells each API who acts with a token that it signs | accepted | 2026-12-10 |
 | [TPL-0031](template/TPL-0031-events-carry-a-sequence-and-a-fact-id.md) | An event carries the sequence of its aggregate and the id of its fact, and a consumer declares what it reads in one place | accepted | 2026-12-10 |
 | [TPL-0032](template/TPL-0032-a-use-case-runs-a-function-in-one-transaction.md) | A use case runs its database work as a function in one transaction, which runs again after a conflict, and names the reads that may be stale | accepted | 2026-12-10 |
+| [TPL-0033](template/TPL-0033-an-api-names-its-callers.md) | An API names its callers, a caller names the operations that it uses, and a synchronous call goes one step deep | accepted | 2026-12-10 |
