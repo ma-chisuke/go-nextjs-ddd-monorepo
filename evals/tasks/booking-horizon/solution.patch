@@ -1,7 +1,7 @@
 diff --git a/backend/internal/reservation/internal/adapter/http/handler_test.go b/backend/internal/reservation/internal/adapter/http/handler_test.go
 --- a/backend/internal/reservation/internal/adapter/http/handler_test.go
 +++ b/backend/internal/reservation/internal/adapter/http/handler_test.go
-@@ -215,6 +215,11 @@
+@@ -216,6 +216,11 @@
  			with(with(newReservation("", ""), "startsAt", "2026-11-18T09:45:00+09:00"), "endsAt", "2026-11-18T10:45:00+09:00"),
  			"period-in-past", http.StatusUnprocessableEntity, "",
  		},
@@ -153,9 +153,9 @@ diff --git a/docs/contexts/reservation/README.ja.md b/docs/contexts/reservation/
 -予約の決まりのうち時間帯の決まりに反すると、[period-out-of-order](../../problems/period-out-of-order.ja.md)・[period-misaligned](../../problems/period-misaligned.ja.md)・[period-too-long](../../problems/period-too-long.ja.md)・[period-in-past](../../problems/period-in-past.ja.md) のどれかで答える。参加人数と会議室の決まりに反すると、[no-attendees](../../problems/no-attendees.ja.md)・[over-capacity](../../problems/over-capacity.ja.md)・[outside-opening-hours](../../problems/outside-opening-hours.ja.md) のどれかで答える。
 +時間帯の決まりに反すると、[period-out-of-order](../../problems/period-out-of-order.ja.md)・[period-misaligned](../../problems/period-misaligned.ja.md)・[period-too-long](../../problems/period-too-long.ja.md)・[period-in-past](../../problems/period-in-past.ja.md)・[period-too-far-ahead](../../problems/period-too-far-ahead.ja.md) のどれかで答える。参加人数と会議室の決まりに反すると、[no-attendees](../../problems/no-attendees.ja.md)・[over-capacity](../../problems/over-capacity.ja.md)・[outside-opening-hours](../../problems/outside-opening-hours.ja.md) のどれかで答える。
  どの操作も、すべての API に共通する problem で答えることもある。[malformed-request](../../problems/malformed-request.ja.md)・[validation-error](../../problems/validation-error.ja.md)・[unsupported-media-type](../../problems/unsupported-media-type.ja.md)・[not-found](../../problems/not-found.ja.md)・[method-not-allowed](../../problems/method-not-allowed.ja.md)・[internal-error](../../problems/internal-error.ja.md) である。
+ 予約を変える操作は、共通の problem [too-many-conflicts](../../problems/too-many-conflicts.ja.md) で答えることもある。3回の試行のどれでも、同じデータへの別の変更が割り込んだときである。
  この API は独自の認証を持たない。この API に届くのはプライベートなネットワークからだけだからである（TPL-0014）。
- 
-@@ -48,7 +48,7 @@
+@@ -49,7 +49,7 @@
  ## 決まり
  
  - 予約は主催者に代わり、ある参加人数のために、1つの会議室をある時間帯だけ押さえる。予約は確定しているか、取り消されているかのどちらかである。
@@ -164,12 +164,12 @@ diff --git a/docs/contexts/reservation/README.ja.md b/docs/contexts/reservation/
  - 参加人数は1人以上で、会議室の定員に収まる。
  - 時間帯は、会議室のタイムゾーンで読んだ、ある1日の利用時間の中に収まる。
  - 1つの会議室の確定した予約どうしは重ならない。まずユースケースが確かめ、同じ瞬間に保存しようとした2つのリクエストの間では、排他制約 `reservations_no_overlap` が決める。
-@@ -83,4 +83,4 @@
+@@ -85,4 +85,4 @@
  - 変更するフォームと取り消すフォームは、ページが表示したバージョンを `If-Match` で送る。precondition-failed か reservation-cancelled のときは、ページがメッセージと予約の今の状態を表示する（`changes.ts`）。
  - 人が対処できる problem の種類には、それぞれ専用の文言がある。関係する項目があれば、文言はその項目に出る（`problems.ts`）。ほかの problem は、title と detail をそのまま表示する。
  
--<!-- i18n-source: README.md sha256:45a0afc0e55b75e658151206e0e08e0296e9ba941eb622553927b96b03d59b1a -->
-+<!-- i18n-source: README.md sha256:11ab9123ba2d2927bda9506989ead4c74e599376a8590e105f153985c89faa3e -->
+-<!-- i18n-source: README.md sha256:5cd461ab0eaf1420c3051af34e1f51472c5289171a6c22c510f1ac682ce7d157 -->
++<!-- i18n-source: README.md sha256:384b7fad74b7f70d151ab6d7e1553ea142fa78def9a0bf82d9fdb5dd1cee4740 -->
 diff --git a/docs/contexts/reservation/README.md b/docs/contexts/reservation/README.md
 --- a/docs/contexts/reservation/README.md
 +++ b/docs/contexts/reservation/README.md
@@ -180,9 +180,9 @@ diff --git a/docs/contexts/reservation/README.md b/docs/contexts/reservation/REA
 -The rules of a booking on the period answer with [period-out-of-order](../../problems/period-out-of-order.md), [period-misaligned](../../problems/period-misaligned.md), [period-too-long](../../problems/period-too-long.md), or [period-in-past](../../problems/period-in-past.md). Those on the attendees and the room answer with [no-attendees](../../problems/no-attendees.md), [over-capacity](../../problems/over-capacity.md), or [outside-opening-hours](../../problems/outside-opening-hours.md).
 +The rules of a booking on the period answer with [period-out-of-order](../../problems/period-out-of-order.md), [period-misaligned](../../problems/period-misaligned.md), [period-too-long](../../problems/period-too-long.md), [period-in-past](../../problems/period-in-past.md), or [period-too-far-ahead](../../problems/period-too-far-ahead.md). Those on the attendees and the room answer with [no-attendees](../../problems/no-attendees.md), [over-capacity](../../problems/over-capacity.md), or [outside-opening-hours](../../problems/outside-opening-hours.md).
  Every operation can also answer with the problems that every API shares: [malformed-request](../../problems/malformed-request.md), [validation-error](../../problems/validation-error.md), [unsupported-media-type](../../problems/unsupported-media-type.md), [not-found](../../problems/not-found.md), [method-not-allowed](../../problems/method-not-allowed.md), and [internal-error](../../problems/internal-error.md).
+ An operation that changes a reservation can answer with the shared problem [too-many-conflicts](../../problems/too-many-conflicts.md), when other changes of the same data came in between on each of its three tries.
  The API has no authentication of its own, because only the private network reaches it (TPL-0014).
- 
-@@ -48,7 +48,7 @@
+@@ -49,7 +49,7 @@
  ## Rules
  
  - A reservation books one room for a period, for a number of attendees, on behalf of an organizer. It is confirmed or cancelled.

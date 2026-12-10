@@ -29,6 +29,7 @@ import (
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/apitest"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/event"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/event/eventtest"
+	platformpostgres "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/postgres"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/postgres/postgrestest"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/adapter/facility"
 	reservationhttp "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/adapter/http"
@@ -75,7 +76,7 @@ func TestEvalConfirmedEventsNameTheTimeZone(t *testing.T) {
 	// It is 09:00 in Tokyo on 3 June 2030; the reservation is for the day
 	// after.
 	now := time.Date(2030, time.June, 3, 9, 0, 0, 0, tokyo)
-	reservations := app.New(postgres.NewStore(pool), rooms, apptest.NewClock(now), ids)
+	reservations := app.New(postgres.NewTransactions(platformpostgres.NewDB(pool)), rooms, apptest.NewClock(now), ids)
 	handler, err := reservationhttp.NewHandler(reservations, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
