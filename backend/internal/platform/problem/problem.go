@@ -46,6 +46,9 @@ var (
 	UnsupportedMediaType = Type{Slug: "unsupported-media-type", Title: "The media type of the body is not supported", Status: http.StatusUnsupportedMediaType}
 	// ValidationError: the request can be read, and a part of it breaks a rule of the API document.
 	ValidationError = Type{Slug: "validation-error", Title: "The request is not valid", Status: http.StatusUnprocessableEntity}
+	// TooManyConflicts: every try of the change met another change of the
+	// same data, and the tries are used up (platform/postgres).
+	TooManyConflicts = Type{Slug: "too-many-conflicts", Title: "The change met other changes on every try", Status: http.StatusConflict}
 	// PreconditionRequired: the operation needs an If-Match header.
 	PreconditionRequired = Type{Slug: "precondition-required", Title: "The request needs an If-Match header", Status: http.StatusPreconditionRequired}
 	// InternalError: the service failed. The body says nothing about the cause.
@@ -55,7 +58,7 @@ var (
 // CommonTypes lists the kinds above, for the test that every kind has a page.
 func CommonTypes() []Type {
 	return []Type{
-		MalformedRequest, NotFound, MethodNotAllowed, PreconditionFailed,
+		MalformedRequest, NotFound, MethodNotAllowed, PreconditionFailed, TooManyConflicts,
 		UnsupportedMediaType, ValidationError, PreconditionRequired, InternalError,
 	}
 }
