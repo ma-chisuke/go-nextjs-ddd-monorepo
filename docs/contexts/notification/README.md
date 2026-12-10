@@ -1,6 +1,6 @@
 # Notification
 
-Notification is responsible for telling the organizer of a meeting about their reservation: it sends a mail when a reservation is confirmed and when it is cancelled.
+Notification is responsible for telling the organizer of a meeting about their reservation: it sends a mail when a reservation is confirmed, when it is rescheduled, and when it is cancelled.
 It is not responsible for the reservations themselves: Reservation is, and Notification knows of them only what the events of Reservation carry.
 The words below are those of the [glossary](glossary.md).
 
@@ -21,10 +21,11 @@ Notification publishes no event. It consumes these events of Reservation, as [`c
 
 | Event | Contract of its data | What Notification does |
 |---|---|---|
-| `reservation.ReservationConfirmed.v1` | [`ReservationConfirmed.v1.json`](../../../contracts/events/reservation/ReservationConfirmed.v1.json) | Sends the organizer a mail that the reservation is confirmed, with its period and attendees. Reservation publishes this event again when a reservation is rescheduled, so a rescheduling sends another such mail, with the new period. |
+| `reservation.ReservationConfirmed.v1` | [`ReservationConfirmed.v1.json`](../../../contracts/events/reservation/ReservationConfirmed.v1.json) | Sends the organizer a mail that the reservation is confirmed, with its period and attendees. Reservation publishes this event when a room is booked. |
+| `reservation.ReservationRescheduled.v1` | [`ReservationRescheduled.v1.json`](../../../contracts/events/reservation/ReservationRescheduled.v1.json) | Sends the organizer a mail that the reservation is rescheduled, with its new period and attendees, which replace the ones before. |
 | `reservation.ReservationCancelled.v1` | [`ReservationCancelled.v1.json`](../../../contracts/events/reservation/ReservationCancelled.v1.json) | Sends the organizer a mail that the reservation is cancelled. |
 
-The worker is the command `notification` (TPL-0014). It reads the events from the SQS queue that `EVENTS_QUEUE_URL` names, `notification-events`, into which a rule of Notification selects these two types from the event bus. The module `infra/modules/event-subscription` creates the queue, its dead-letter queue `notification-events-dlq`, and the rule; locally, `infra/local/main.tf` calls it.
+The worker is the command `notification` (TPL-0014). It reads the events from the SQS queue that `EVENTS_QUEUE_URL` names, `notification-events`, into which a rule of Notification selects these three types from the event bus. The module `infra/modules/event-subscription` creates the queue, its dead-letter queue `notification-events-dlq`, and the rule; locally, `infra/local/main.tf` calls it, and in AWS, the unit `infra/live/_units/contexts/notification.hcl`. The AsyncAPI document, these two lists of types, and the handler in `internal/adapter/event/` name the same events, and are kept in step by hand.
 
 An event of any other type fails, and so does an event of one of these types whose data breaks its contract, such as one without the address of the organizer. Such an event comes again, and after the last attempt the broker sets it aside in the dead-letter queue of Notification, where a person finds it (TPL-0031). An event of another type there means that the rule of Notification and its code disagree.
 
@@ -58,11 +59,12 @@ Most refusals end when a person fixes the account or the identity. The events ca
 ## Known limits of the sample
 
 - A mail shows the room by its id and the period in UTC, because the events carry neither the name of the room nor its time zone. A product would add them to the events, in a new version of each, or ask Facility for each mail.
+- The mail of a rescheduling shows the period and the attendees after the change, and not those before, which the event does not carry.
 - The adapter `smtp` speaks plain SMTP, without authentication or TLS, which suits Mailpit in the local environment only. In AWS, the mail goes through Amazon SES.
 - Notification does not learn which mail bounced, or which mail a recipient marked as spam. It would need a configuration set of SES that publishes these events, and a consumer of them.
 
 ## What Notification needs from other contexts
 
-- From Reservation, its events, as their JSON Schemas define them. The handler in `internal/adapter/event/` is the anticorruption layer: it reads the data of each event, checks the properties that the mail needs, and hands the use case a `Confirmation` or a `Cancellation`, in the words of Notification. It ignores the properties that it does not read, so Reservation can add properties without breaking Notification. The unit tests hand every example in the two JSON Schemas to the handler, so an example that Notification cannot read fails them.
+- From Reservation, its events, as their JSON Schemas define them. The handler in `internal/adapter/event/` is the anticorruption layer: it reads the data of each event, checks the properties that the mail needs, and hands the use case a `Confirmation`, a `Rescheduling`, or a `Cancellation`, in the words of Notification. It ignores the properties that it does not read, so Reservation can add properties without breaking Notification. The unit tests hand every example in the three JSON Schemas to the handler, so an example that Notification cannot read fails them.
 - Nothing from Facility.
 - A mail server: an SMTP server in the local environment, and Amazon SES in AWS, as [How the mail goes out](#how-the-mail-goes-out) describes.

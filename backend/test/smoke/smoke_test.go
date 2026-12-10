@@ -119,9 +119,9 @@ func TestBookARoomAcrossTheServices(t *testing.T) {
 	}
 
 	// The booking, the rescheduling, and the cancellation each wrote an event
-	// to the outbox. The repeated booking and the refused ones wrote none, so
-	// the organizer gets three mails, and no more.
-	want := []string{"Reservation cancelled", "Reservation confirmed", "Reservation confirmed"}
+	// of its own to the outbox. The repeated booking and the refused ones
+	// wrote none, so the organizer gets three different mails, and no more.
+	want := []string{"Reservation cancelled", "Reservation confirmed", "Reservation rescheduled"}
 	got := openMailbox(t).mailTo(t, organizer, len(want))
 	if strings.Join(got, "; ") != strings.Join(want, "; ") {
 		t.Fatalf("the organizer got the mails %q, want %q", got, want)

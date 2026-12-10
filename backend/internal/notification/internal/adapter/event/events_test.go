@@ -21,8 +21,9 @@ import (
 )
 
 const (
-	typeConfirmed = "reservation.ReservationConfirmed.v1"
-	typeCancelled = "reservation.ReservationCancelled.v1"
+	typeConfirmed   = "reservation.ReservationConfirmed.v1"
+	typeRescheduled = "reservation.ReservationRescheduled.v1"
+	typeCancelled   = "reservation.ReservationCancelled.v1"
 )
 
 var at = time.Date(2026, 11, 18, 9, 0, 0, 0, time.UTC)
@@ -42,7 +43,7 @@ type call struct {
 	useCase string
 	fact    platformevent.Fact
 	booking app.Booking
-	// attendees is those of a confirmation.
+	// attendees is those of a confirmation or a rescheduling.
 	attendees int
 }
 
@@ -59,6 +60,13 @@ func (n *notifier) NotifyConfirmation(_ context.Context, fact platformevent.Fact
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.calls = append(n.calls, call{useCase: "NotifyConfirmation", fact: fact, booking: c.Booking, attendees: c.Attendees})
+	return n.err
+}
+
+func (n *notifier) NotifyRescheduling(_ context.Context, fact platformevent.Fact, r app.Rescheduling) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.calls = append(n.calls, call{useCase: "NotifyRescheduling", fact: fact, booking: r.Booking, attendees: r.Attendees})
 	return n.err
 }
 
@@ -101,6 +109,7 @@ func TestTheHandlerCallsTheUseCaseOfTheType(t *testing.T) {
 		want      call
 	}{
 		{typeConfirmed, `{` + period + `, "attendees": 4}`, call{useCase: "NotifyConfirmation", booking: booking, attendees: 4}},
+		{typeRescheduled, `{` + period + `, "attendees": 6}`, call{useCase: "NotifyRescheduling", booking: booking, attendees: 6}},
 		{typeCancelled, `{` + period + `}`, call{useCase: "NotifyCancellation", booking: booking}},
 	}
 	for _, tt := range tests {
@@ -128,7 +137,7 @@ func TestTheHandlerCallsTheUseCaseOfTheType(t *testing.T) {
 // to its examples reaches it.
 func TestEachExampleOfTheContractReachesAUseCase(t *testing.T) {
 	t.Parallel()
-	for _, eventType := range []string{typeConfirmed, typeCancelled} {
+	for _, eventType := range []string{typeConfirmed, typeRescheduled, typeCancelled} {
 		path, err := eventtest.SchemaPath(eventType)
 		if err != nil {
 			t.Fatal(err)
@@ -200,7 +209,7 @@ func TestTheDataMayCarryMore(t *testing.T) {
 func TestAnEventOfAnotherTypeIsAnError(t *testing.T) {
 	t.Parallel()
 	for _, eventType := range []string{
-		"reservation.ReservationRescheduled.v1",
+		"reservation.ReservationRescheduled.v2",
 		"reservation.ReservationConfirmed.v2",
 		"facility.RoomRegistered.v1",
 	} {
@@ -279,6 +288,10 @@ func TestDataThatBreaksTheContractIsAnError(t *testing.T) {
 		{"no end", typeConfirmed, with("endsAt", nil), "endsAt is missing"},
 		{"no attendees", typeConfirmed, with("attendees", nil), "attendees is missing"},
 		{"attendees as text", typeConfirmed, with("attendees", "four"), "cannot be read"},
+		{"a rescheduling without attendees", typeRescheduled, with("attendees", nil), "attendees is missing"},
+		{"a rescheduling for nobody", typeRescheduled, with("attendees", 0), "attendees is missing or below 1"},
+		{"a rescheduling without an end", typeRescheduled, with("endsAt", nil), "endsAt is missing"},
+		{"a rescheduling for an organizer that is no address", typeRescheduled, with("organizerEmail", "the organizer"), "organizerEmail"},
 		{"no organizer", typeCancelled, with("organizerEmail", nil), "organizerEmail"},
 		{"an organizer that is no address", typeConfirmed, with("organizerEmail", "the organizer"), "organizerEmail"},
 		{"two addresses", typeConfirmed, with("organizerEmail", "a@example.com, b@example.com"), "organizerEmail"},

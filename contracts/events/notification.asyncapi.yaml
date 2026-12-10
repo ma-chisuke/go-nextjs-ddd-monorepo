@@ -37,6 +37,14 @@ operations:
       $ref: "#/channels/reservationEvents"
     messages:
       - $ref: "#/channels/reservationEvents/messages/reservationConfirmed"
+  receiveReservationRescheduled:
+    action: receive
+    title: Receive ReservationRescheduled
+    summary: Mail the organizer that the reservation is rescheduled, with its new period and attendees.
+    channel:
+      $ref: "#/channels/reservationEvents"
+    messages:
+      - $ref: "#/channels/reservationEvents/messages/reservationRescheduled"
   receiveReservationCancelled:
     action: receive
     title: Receive ReservationCancelled

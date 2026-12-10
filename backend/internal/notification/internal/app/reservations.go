@@ -23,13 +23,23 @@ type Booking struct {
 	Organizer string
 }
 
-// Confirmation tells that a reservation holds its room for its period:
-// Reservation confirms a reservation when a room is booked, and again when
-// the reservation is rescheduled.
+// Confirmation tells that a room was booked: the new reservation holds its
+// room for its period.
 type Confirmation struct {
 	Booking
 
 	// Attendees is how many people attend, the organizer included.
+	Attendees int
+}
+
+// Rescheduling tells that a reservation was rescheduled: it holds its room
+// for its new period, with its new attendees. Booking holds the reservation
+// after the change.
+type Rescheduling struct {
+	Booking
+
+	// Attendees is how many people attend after the change, the organizer
+	// included.
 	Attendees int
 }
 
@@ -54,10 +64,20 @@ func confirmedMail(c Confirmation) Message {
 	return Message{
 		To:      c.Organizer,
 		Subject: "Reservation confirmed: " + instant(c.Start),
-		Body: "Your reservation of a meeting room is confirmed.\n" +
-			"If you rescheduled it, this period replaces the one before.\n\n" +
+		Body: "Your reservation of a meeting room is confirmed.\n\n" +
 			details(c.Booking) +
 			fmt.Sprintf("Attendees:   %d\n", c.Attendees),
+	}
+}
+
+func rescheduledMail(r Rescheduling) Message {
+	return Message{
+		To:      r.Organizer,
+		Subject: "Reservation rescheduled: " + instant(r.Start),
+		Body: "Your reservation of a meeting room is rescheduled.\n" +
+			"This period and these attendees replace the ones before.\n\n" +
+			details(r.Booking) +
+			fmt.Sprintf("Attendees:   %d\n", r.Attendees),
 	}
 }
 
