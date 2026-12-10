@@ -40,7 +40,8 @@ func evalClient(t *testing.T) *apitest.Client {
 		Hours:    domain.OpeningHours{Opens: domain.NewTimeOfDay(9, 0), Closes: domain.NewTimeOfDay(18, 0)},
 		TimeZone: evalZone,
 	}
-	reservations := app.New(&apptest.Store{}, apptest.NewRooms(room), apptest.NewClock(evalNow), &apptest.IDs{})
+	store := &apptest.Store{}
+	reservations := app.New(store, store.Mapping(), apptest.NewRooms(room), apptest.NewClock(evalNow), &apptest.IDs{})
 	handler, err := reservationhttp.NewHandler(reservations, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
