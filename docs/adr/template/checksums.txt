@@ -56,3 +56,5 @@ d5946e6a64c2d81b5ba8fbe9958f82af5e89fc38fe89c173389e8f6423159b3f  TPL-0028-relea
 ac0839fffbd7a4c61dab34d89b74227b1d0c88cb126242ab5d18f38f0c843b24  TPL-0028-release-when-a-round-of-feedback-closes.md
 da25268c398bc3df20d6331a675e63dcf101da20572ac7ef66cc088902e7690e  TPL-0029-take-a-later-version-as-a-diff.ja.md
 0eec65bacc4dece377a17d8140928b8f5cb545c68350a4f81952dd48387df430  TPL-0029-take-a-later-version-as-a-diff.md
+5c38efebf5852198cfeb55374985bc8855923dbfb4ed755f994cd6881c0bbf0a  TPL-0030-who-acts-reaches-an-api-as-a-signed-token.ja.md
+c4847f9ef2e1f3309fa9cff85a8fa42ab1c7a0bbb22f5123781d8ea337a0dbea  TPL-0030-who-acts-reaches-an-api-as-a-signed-token.md
