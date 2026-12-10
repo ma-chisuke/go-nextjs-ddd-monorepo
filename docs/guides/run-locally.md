@@ -134,7 +134,7 @@ The mail that the services send in the local system reaches Mailpit, which shows
 <!-- init:remove:begin -->
 The booking, the rescheduling, and the cancellation each wrote an event to the outbox of Reservation. Within a few seconds, the relay publishes each to the bus, the rule of Notification sends it to its queue, and the worker sends a mail to Mailpit.
 
-Open <http://127.0.0.1:18025>. It holds three mails to `organizer@example.com`: two whose subject starts with `Reservation confirmed`, for the booking and for the rescheduling, and one that starts with `Reservation cancelled`. The repeated booking of step 2 and the refused requests sent none.
+Open <http://127.0.0.1:18025>. It holds three mails to `organizer@example.com`, one for each change: their subjects start with `Reservation confirmed` for the booking, `Reservation rescheduled` for the rescheduling, and `Reservation cancelled` for the cancellation. The repeated booking of step 2 and the refused requests sent none.
 
 <!-- init:remove:end -->
 Each process writes one JSON record per line to its log. To follow an event, read the logs of the relay that published it and of the worker that consumed it; each record names the `event_id`:

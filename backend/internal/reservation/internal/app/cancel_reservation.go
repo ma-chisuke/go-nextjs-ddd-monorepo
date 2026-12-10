@@ -21,6 +21,6 @@ func (s *Reservations) CancelReservation(ctx context.Context, id domain.Reservat
 		if err != nil {
 			return Versioned{}, err
 		}
-		return update(ctx, st, cancelled, events, current.Version, now)
+		return s.update(ctx, st, cancelled, events, current.Version, now)
 	})
 }

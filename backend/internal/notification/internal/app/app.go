@@ -1,6 +1,6 @@
 // Package app holds the use cases of the Notification context: they send the
-// organizer of a reservation a mail when the reservation is confirmed, and
-// when it is cancelled.
+// organizer of a reservation a mail when the reservation is confirmed, when
+// it is rescheduled, and when it is cancelled.
 //
 // Notification is a supporting subdomain: it has one rule, send the mail of
 // each fact once. So its use cases are transaction scripts that call the
@@ -44,6 +44,14 @@ func NewNotifier(db *platformpostgres.DB, mailer Mailer, now func() time.Time, l
 // when the mail or the database fails: the event then comes again.
 func (n *Notifier) NotifyConfirmation(ctx context.Context, fact event.Fact, c Confirmation) error {
 	return n.notify(ctx, fact, confirmedMail(c))
+}
+
+// NotifyRescheduling sends the organizer the mail that the reservation was
+// rescheduled, with its new period and attendees, unless the mail of the fact
+// was sent before. It returns an error when the mail or the database fails:
+// the event then comes again.
+func (n *Notifier) NotifyRescheduling(ctx context.Context, fact event.Fact, r Rescheduling) error {
+	return n.notify(ctx, fact, rescheduledMail(r))
 }
 
 // NotifyCancellation sends the organizer the mail that the reservation is

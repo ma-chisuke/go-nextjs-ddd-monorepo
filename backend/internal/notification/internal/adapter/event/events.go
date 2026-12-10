@@ -27,8 +27,9 @@ import (
 // data of each is in contracts/events/reservation/, and
 // contracts/events/notification.asyncapi.yaml receives them.
 var (
-	typeReservationConfirmed = platformevent.Type("reservation", "ReservationConfirmed", 1)
-	typeReservationCancelled = platformevent.Type("reservation", "ReservationCancelled", 1)
+	typeReservationConfirmed   = platformevent.Type("reservation", "ReservationConfirmed", 1)
+	typeReservationRescheduled = platformevent.Type("reservation", "ReservationRescheduled", 1)
+	typeReservationCancelled   = platformevent.Type("reservation", "ReservationCancelled", 1)
 )
 
 // ErrUnknownType is what the handler returns for an event of a type that
@@ -41,6 +42,7 @@ var ErrUnknownType = errors.New("the type is not one that Notification reads")
 // Notifier is what the handler calls: the use cases of app.Notifier.
 type Notifier interface {
 	NotifyConfirmation(ctx context.Context, fact platformevent.Fact, c app.Confirmation) error
+	NotifyRescheduling(ctx context.Context, fact platformevent.Fact, r app.Rescheduling) error
 	NotifyCancellation(ctx context.Context, fact platformevent.Fact, c app.Cancellation) error
 }
 
@@ -67,6 +69,12 @@ func handle(ctx context.Context, notifier Notifier, e platformevent.Envelope) er
 			return err
 		}
 		return notifier.NotifyConfirmation(ctx, e.Fact(), app.Confirmation{Booking: c.translate(), Attendees: c.Attendees})
+	case typeReservationRescheduled:
+		var r rescheduling
+		if err := read(e.Data, &r); err != nil {
+			return err
+		}
+		return notifier.NotifyRescheduling(ctx, e.Fact(), app.Rescheduling{Booking: r.translate(), Attendees: r.Attendees})
 	case typeReservationCancelled:
 		var c cancellation
 		if err := read(e.Data, &c); err != nil {
@@ -78,7 +86,7 @@ func handle(ctx context.Context, notifier Notifier, e platformevent.Envelope) er
 	}
 }
 
-// booking is what both events tell about a reservation.
+// booking is what every event tells about a reservation.
 type booking struct {
 	ReservationID uuid.UUID `json:"reservationId"`
 	RoomID        uuid.UUID `json:"roomId"`
@@ -89,10 +97,18 @@ type booking struct {
 	Organizer string `json:"organizerEmail"`
 }
 
-// confirmation is the data of reservation.ReservationConfirmed.v1: the
-// reservation holds its room for its period. Reservation publishes it when a
-// room is booked, and again when the reservation is rescheduled.
+// confirmation is the data of reservation.ReservationConfirmed.v1: a room
+// was booked, and the new reservation holds it for its period.
 type confirmation struct {
+	booking
+
+	Attendees int `json:"attendees"`
+}
+
+// rescheduling is the data of reservation.ReservationRescheduled.v1: the
+// reservation was rescheduled, and holds its room for its new period, with
+// its new attendees. The data holds the whole reservation after the change.
+type rescheduling struct {
 	booking
 
 	Attendees int `json:"attendees"`
@@ -124,11 +140,19 @@ func read(data json.RawMessage, v checker) error {
 }
 
 func (c *confirmation) check() []error {
-	problems := c.booking.check()
-	if c.Attendees < 1 {
-		problems = append(problems, errors.New("attendees is missing or below 1"))
+	return append(c.booking.check(), checkAttendees(c.Attendees)...)
+}
+
+func (r *rescheduling) check() []error {
+	return append(r.booking.check(), checkAttendees(r.Attendees)...)
+}
+
+// checkAttendees reports attendees that a reservation cannot have.
+func checkAttendees(attendees int) []error {
+	if attendees < 1 {
+		return []error{errors.New("attendees is missing or below 1")}
 	}
-	return problems
+	return nil
 }
 
 func (c *cancellation) check() []error {

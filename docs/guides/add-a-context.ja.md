@@ -31,7 +31,8 @@
    - `internal/adapter/postgres/`。`schema.sql`・`queries/`・`sqlc.yaml` である。`sqlc.yaml` の設定 `database`・`analyzer`・`rules` と、末尾のルール `no-unfiltered-write` は、`lint-sqlc` が頼るので変えない。
    - イベントを発行する文脈では、Reservation がイベントのために持つ次のもの（TPL-0013）。
      - `module.go` の `RelayDeps` と `NewRelay`。文脈の送信箱の上に `platform/outbox` の中継を組み立てる。
-     - `internal/adapter/postgres/` の次のもの。各ドメインイベントを統合イベントに詰め替える `events.go` と、そのテスト `events_test.go` である。次に、中継がイベントを取り出す `outbox.go` と `queries/outbox.sql`、インデックス・`GRANT`・コメントを含む `schema.sql` のテーブル `outbox` である。最後に、変更のイベントをその変更と同じトランザクションで書くストアである。
+     - `internal/adapter/event/` の `events.go` と、そのテスト `events_test.go`。`events.go` は `app` のポート `EventMapping` を実装する詰め替えであり、各ドメインイベントを統合イベントに詰め替える（TPL-0031）。`module.go` がこれをユースケースに渡す。
+     - `internal/adapter/postgres/` の次のもの。変更の封筒を、その変更と同じトランザクションで送信箱に書くストア `events.go` である。次に、中継がイベントを取り出す `outbox.go` と `queries/outbox.sql`、インデックス・`GRANT`・コメントを含む `schema.sql` のテーブル `outbox` である。
      - 送信箱の結合テスト `outbox_integration_test.go` と、`store_integration_test.go` のうち各変更のイベントを確かめるテスト。
 
    生成された `*.gen.go` のファイルはコピーせず、`make gen` を実行する。API を持つ文脈では、`gen-backend.sh` が、ディレクトリ `adapter/http/` と文脈の名前から API の文書を見つける。`gen-frontend.sh` は、フロントエンドのための API の TypeScript の型 `frontend/src/lib/api/<context>.gen.ts` を書く。文脈に画面を持たせるには、[画面を足す](add-a-screen.ja.md)に従う。
@@ -138,4 +139,4 @@
 | 受け取る側の AsyncAPI 文書、または `infra/local/main.tf` かそのユニットの購読 | まだチェックはなく、レビューで見つける（TPL-0013）。購読がないことに `make smoke` が気づくのは、ワーカーの結果を待つときだけである |
 | 文脈の README | まだチェックはなく、レビューで見つける（TPL-0003） |
 
-<!-- i18n-source: add-a-context.md sha256:27094ac697d30e995db436c3d1b5abb5bb8d9ca1ab28829b61832dbce1a1fbb6 -->
+<!-- i18n-source: add-a-context.md sha256:f526f5461185e1047f4f586ef2c6092eea982bbd1efd8acee2131905237d2e82 -->

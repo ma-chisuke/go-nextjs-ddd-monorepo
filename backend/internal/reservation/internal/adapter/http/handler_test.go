@@ -47,7 +47,7 @@ func newEnv(t *testing.T) env {
 	other := room
 	other.ID = domain.RoomID(otherRoomID)
 	e := env{store: &apptest.Store{}, rooms: apptest.NewRooms(room, other), clock: apptest.NewClock(now)}
-	reservations := app.New(e.store, e.rooms, e.clock, &apptest.IDs{})
+	reservations := app.New(e.store, e.store.Mapping(), e.rooms, e.clock, &apptest.IDs{})
 	handler, err := reservationhttp.NewHandler(reservations, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
@@ -484,7 +484,8 @@ func TestRequestsOutsideTheDocument(t *testing.T) {
 
 func TestHealthCheck(t *testing.T) {
 	t.Parallel()
-	reservations := app.New(&apptest.Store{}, apptest.NewRooms(), apptest.NewClock(now), &apptest.IDs{})
+	store := &apptest.Store{}
+	reservations := app.New(store, store.Mapping(), apptest.NewRooms(), apptest.NewClock(now), &apptest.IDs{})
 	handler, err := reservationhttp.NewHandler(reservations, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)

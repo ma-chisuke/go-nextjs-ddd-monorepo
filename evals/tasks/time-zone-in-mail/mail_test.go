@@ -29,16 +29,16 @@ import (
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/postgres/postgrestest"
 )
 
-// evalMail hands an event ReservationConfirmed with the data to the handler,
-// and returns the body of the one mail that it sent.
-func evalMail(t *testing.T, data string) string {
+// evalMail hands an event of the type with the data to the handler, and
+// returns the body of the one mail that it sent.
+func evalMail(t *testing.T, eventType, data string) string {
 	t.Helper()
 	pool := postgrestest.Open(t, "notification")
 	mailer := &apptest.Mailer{}
 	now := time.Date(2026, time.November, 18, 9, 0, 0, 0, time.UTC)
 	notifier := app.NewNotifier(platformpostgres.NewDB(pool), mailer, func() time.Time { return now }, slog.New(slog.DiscardHandler))
 	handler := event.NewHandler(notifier)
-	e, err := platformevent.New(uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7()), platformevent.Source("reservation"), "reservation.ReservationConfirmed.v1",
+	e, err := platformevent.New(uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7()), platformevent.Source("reservation"), eventType,
 		"0193a6f0-7b5c-7e2a-9c3d-00000000e001", platformevent.Sequence(1), now, json.RawMessage(data))
 	if err != nil {
 		t.Fatal(err)
@@ -71,17 +71,31 @@ func evalWantIn(t *testing.T, what, body string, parts ...string) {
 	}
 }
 
+// evalTypes are the events whose mails show the period: the confirmation of
+// a booking and the rescheduling of a reservation.
+var evalTypes = []string{"reservation.ReservationConfirmed.v1", "reservation.ReservationRescheduled.v1"}
+
 func TestEvalMailInTheTimeZoneOfTheRoom(t *testing.T) {
 	t.Parallel()
-	body := evalMail(t, `{`+evalPeriod+`, "timeZone": "Asia/Tokyo"}`)
-	evalWantIn(t, "an event with the time zone of the room", body, "10:00", "11:30", "Asia/Tokyo")
+	for _, eventType := range evalTypes {
+		t.Run(eventType, func(t *testing.T) {
+			t.Parallel()
+			body := evalMail(t, eventType, `{`+evalPeriod+`, "timeZone": "Asia/Tokyo"}`)
+			evalWantIn(t, eventType+" with the time zone of the room", body, "10:00", "11:30", "Asia/Tokyo")
+		})
+	}
 }
 
 func TestEvalMailOfAnOlderEventInUTC(t *testing.T) {
 	t.Parallel()
-	body := evalMail(t, `{`+evalPeriod+`}`)
-	evalWantIn(t, "an event without a time zone", body, "01:00", "02:30", "UTC")
-	if strings.Contains(body, "Asia/Tokyo") {
-		t.Errorf("an event without a time zone: the mail names a time zone that the event does not:\n%s", body)
+	for _, eventType := range evalTypes {
+		t.Run(eventType, func(t *testing.T) {
+			t.Parallel()
+			body := evalMail(t, eventType, `{`+evalPeriod+`}`)
+			evalWantIn(t, eventType+" without a time zone", body, "01:00", "02:30", "UTC")
+			if strings.Contains(body, "Asia/Tokyo") {
+				t.Errorf("%s without a time zone: the mail names a time zone that the event does not:\n%s", eventType, body)
+			}
+		})
 	}
 }

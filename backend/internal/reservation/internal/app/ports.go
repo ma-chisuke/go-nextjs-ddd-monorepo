@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/event"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/domain"
 )
 
@@ -66,9 +67,10 @@ type Transactions interface {
 type Stores struct {
 	Reservations ReservationStore
 	Keys         KeyStore
-	// Events keeps the events of each change in the same transaction as the
-	// change, so that an event is kept if and only if its change is: the
-	// relay of the outbox publishes them afterwards (TPL-0013).
+	// Events keeps the integration events of each change in the same
+	// transaction as the change, so that an event is kept if and only if its
+	// change is: the relay of the outbox publishes them afterwards
+	// (TPL-0013).
 	Events EventStore
 }
 
@@ -120,13 +122,32 @@ type KeyStore interface {
 	Add(ctx context.Context, key IdempotencyKey, at time.Time) error
 }
 
-// EventStore keeps the events of the changes of reservations, for the relay
-// of the outbox.
+// EventStore keeps the integration events of the changes of reservations in
+// the outbox, for its relay.
 type EventStore interface {
-	// Add stores the events of a change of a reservation, which the change
-	// brought to version: the version that Add or Update of the reservation
-	// returned in the same transaction.
-	Add(ctx context.Context, events []domain.Event, version Version, at time.Time) error
+	// Add stores the envelopes that publish a change of a reservation, which
+	// EventMapping made, in the transaction of the change; at is the time of
+	// the change. It refuses an envelope that is not valid.
+	Add(ctx context.Context, envelopes []event.Envelope, at time.Time) error
+}
+
+// EventMapping turns the domain events of a change into the integration
+// events that publish it: the envelopes of the published contract of
+// Reservation, whose shape app does not know (TPL-0031). adapter/event
+// implements it.
+type EventMapping interface {
+	// Envelopes returns the envelopes that publish the domain events of one
+	// change of a reservation, which brought it to version: the version that
+	// Add or Update of the reservation returned in the transaction of the
+	// change, which every envelope carries as its sequence.
+	//
+	// A domain event may have no envelope, when it stays inside the context,
+	// or several, such as two versions of one event while its consumers move
+	// from one to the other. The envelopes of one domain event report one
+	// fact, so they carry the same fact id. Envelopes returns an error for a
+	// domain event that the mapping has no case for: the function of the
+	// change then fails, and stores nothing.
+	Envelopes(events []domain.Event, version Version) ([]event.Envelope, error)
 }
 
 // IdempotencyKey is the key that a client sent with a booking, stored with

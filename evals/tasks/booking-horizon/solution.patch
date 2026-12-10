@@ -71,7 +71,7 @@ diff --git a/backend/internal/reservation/internal/domain/period.go b/backend/in
 diff --git a/backend/internal/reservation/internal/domain/reservation.go b/backend/internal/reservation/internal/domain/reservation.go
 --- a/backend/internal/reservation/internal/domain/reservation.go
 +++ b/backend/internal/reservation/internal/domain/reservation.go
-@@ -165,6 +165,9 @@
+@@ -168,6 +168,9 @@
  			"The period lasts %s, and a reservation lasts at most %s.", describe(period.Length()), describe(LongestPeriod)))
  	case period.Start.Before(now):
  		return newError(KindPeriodInPast, "The period starts in the past.")
@@ -107,7 +107,7 @@ diff --git a/backend/internal/reservation/internal/domain/reservation_test.go b/
  		{"nobody attends", room, on(20, 10, 0, 11, 0), 0, domain.KindNoAttendees},
  		{"the organizer alone attends", room, on(20, 10, 0, 11, 0), 1, 0},
  		{"the attendees fill the room", room, on(20, 10, 0, 11, 0), 8, 0},
-@@ -243,6 +252,7 @@
+@@ -245,6 +254,7 @@
  		{"off the grid", refused(room, on(20, 10, 5, 11, 0), 4), "The period must start and end on a multiple of 15 minutes, such as 10:00, 10:15, or 10:30."},
  		{"too long", refused(room, on(20, 10, 0, 14, 15), 4), "The period lasts 255 minutes, and a reservation lasts at most 4 hours."},
  		{"in the past", refused(room, on(18, 9, 45, 11, 0), 4), "The period starts in the past."},
@@ -115,7 +115,7 @@ diff --git a/backend/internal/reservation/internal/domain/reservation_test.go b/
  		{"nobody attends", refused(room, on(20, 10, 0, 11, 0), 0), "A reservation has at least 1 attendee."},
  		{"over capacity", refused(room, on(20, 10, 0, 11, 0), 9), "The room holds 8 people, and 9 attend."},
  		{
-@@ -342,7 +352,7 @@
+@@ -344,7 +354,7 @@
  	}
  	// The list ends with the last kind. A new kind goes after it, and takes
  	// its place here.
@@ -155,7 +155,7 @@ diff --git a/docs/contexts/reservation/README.ja.md b/docs/contexts/reservation/
  どの操作も、すべての API に共通する problem で答えることもある。[malformed-request](../../problems/malformed-request.ja.md)・[validation-error](../../problems/validation-error.ja.md)・[unsupported-media-type](../../problems/unsupported-media-type.ja.md)・[not-found](../../problems/not-found.ja.md)・[method-not-allowed](../../problems/method-not-allowed.ja.md)・[internal-error](../../problems/internal-error.ja.md) である。
  予約を変える操作は、共通の problem [too-many-conflicts](../../problems/too-many-conflicts.ja.md) で答えることもある。3回の試行のどれでも、同じデータへの別の変更が割り込んだときである。
  この API は独自の認証を持たない。この API に届くのはプライベートなネットワークからだけだからである（TPL-0014）。
-@@ -49,7 +49,7 @@
+@@ -50,7 +50,7 @@
  ## 決まり
  
  - 予約は主催者に代わり、ある参加人数のために、1つの会議室をある時間帯だけ押さえる。予約は確定しているか、取り消されているかのどちらかである。
@@ -164,12 +164,12 @@ diff --git a/docs/contexts/reservation/README.ja.md b/docs/contexts/reservation/
  - 参加人数は1人以上で、会議室の定員に収まる。
  - 時間帯は、会議室のタイムゾーンで読んだ、ある1日の利用時間の中に収まる。
  - 1つの会議室の確定した予約どうしは重ならない。まずユースケースが確かめ、同じ瞬間に保存しようとした2つのリクエストの間では、排他制約 `reservations_no_overlap` が決める。
-@@ -85,4 +85,4 @@
+@@ -86,4 +86,4 @@
  - 変更するフォームと取り消すフォームは、ページが表示したバージョンを `If-Match` で送る。precondition-failed か reservation-cancelled のときは、ページがメッセージと予約の今の状態を表示する（`changes.ts`）。
  - 人が対処できる problem の種類には、それぞれ専用の文言がある。関係する項目があれば、文言はその項目に出る（`problems.ts`）。ほかの problem は、title と detail をそのまま表示する。
  
--<!-- i18n-source: README.md sha256:7e2d03a42facfba0d7e53a997e2627c3998d309e9e3e837196742988928c5795 -->
-+<!-- i18n-source: README.md sha256:7650822a505d924691aa116ef9572a5f65aaaf4b947dc6df70ba7245b3de6f26 -->
+-<!-- i18n-source: README.md sha256:dbb1aad19f01f53729dce762f15118910b9b579d3ca3ec7a21b2b8d038a951f6 -->
++<!-- i18n-source: README.md sha256:5b39389c1a1c3aafc034bab040ba58a0b70becfdb2c0d4a29b55a5abb9f157da -->
 diff --git a/docs/contexts/reservation/README.md b/docs/contexts/reservation/README.md
 --- a/docs/contexts/reservation/README.md
 +++ b/docs/contexts/reservation/README.md
@@ -182,7 +182,7 @@ diff --git a/docs/contexts/reservation/README.md b/docs/contexts/reservation/REA
  Every operation can also answer with the problems that every API shares: [malformed-request](../../problems/malformed-request.md), [validation-error](../../problems/validation-error.md), [unsupported-media-type](../../problems/unsupported-media-type.md), [not-found](../../problems/not-found.md), [method-not-allowed](../../problems/method-not-allowed.md), and [internal-error](../../problems/internal-error.md).
  An operation that changes a reservation can answer with the shared problem [too-many-conflicts](../../problems/too-many-conflicts.md), when other changes of the same data came in between on each of its three tries.
  The API has no authentication of its own, because only the private network reaches it (TPL-0014).
-@@ -49,7 +49,7 @@
+@@ -50,7 +50,7 @@
  ## Rules
  
  - A reservation books one room for a period, for a number of attendees, on behalf of an organizer. It is confirmed or cancelled.

@@ -47,7 +47,15 @@ const confirmedData = `{
 // is deleted when the test ends.
 func confirmed(t *testing.T, pool *pgxpool.Pool) platformevent.Envelope {
 	t.Helper()
-	e := envelope(t, typeConfirmed, confirmedData)
+	return fresh(t, pool, typeConfirmed)
+}
+
+// fresh returns a new event of the type, whose data holds what every type
+// that Notification reads needs. The record of its fact is deleted when the
+// test ends.
+func fresh(t *testing.T, pool *pgxpool.Pool, eventType string) platformevent.Envelope {
+	t.Helper()
+	e := envelope(t, eventType, confirmedData)
 	t.Cleanup(func() {
 		if _, err := pool.Exec(context.Background(), "DELETE FROM notifications WHERE fact_id = $1", e.FactID); err != nil {
 			t.Errorf("cannot delete the record of the test: %v", err)
@@ -127,6 +135,30 @@ func TestAnEventSendsOneMailAndRecordsIt(t *testing.T) {
 	wantOneMail(t, mailer, pool, e)
 	if to := mailer.Sent()[0].To; to != "organizer@example.com" {
 		t.Errorf("the mail went to %q, want the organizer", to)
+	}
+}
+
+// Each type of event that Notification reads sends a mail of its own, which
+// says what happened to the reservation.
+func TestEachTypeSendsItsOwnMail(t *testing.T) {
+	t.Parallel()
+	for eventType, subject := range map[string]string{
+		typeConfirmed:   "Reservation confirmed: Fri, 20 Nov 2026 01:00 UTC",
+		typeRescheduled: "Reservation rescheduled: Fri, 20 Nov 2026 01:00 UTC",
+		typeCancelled:   "Reservation cancelled: Fri, 20 Nov 2026 01:00 UTC",
+	} {
+		t.Run(eventType, func(t *testing.T) {
+			t.Parallel()
+			handle, mailer, pool := handlerInTheDatabase(t)
+			e := fresh(t, pool, eventType)
+			if err := handle(t.Context(), e); err != nil {
+				t.Fatal(err)
+			}
+			wantOneMail(t, mailer, pool, e)
+			if got := mailer.Sent()[0].Subject; got != subject {
+				t.Errorf("the mail of %s has the subject %q, want %q", eventType, got, subject)
+			}
+		})
 	}
 }
 

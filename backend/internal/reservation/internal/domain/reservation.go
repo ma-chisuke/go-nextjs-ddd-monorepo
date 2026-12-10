@@ -81,7 +81,14 @@ func Book(id ReservationID, room Room, period Period, attendees int32, organizer
 		organizer: organizer,
 		status:    StatusConfirmed,
 	}
-	return r, []Event{r.confirmed(now)}, nil
+	return r, []Event{ReservationConfirmed{
+		Reservation: r.id,
+		Room:        r.room,
+		Period:      r.period,
+		Attendees:   r.attendees,
+		Organizer:   r.organizer,
+		OccurredAt:  now,
+	}}, nil
 }
 
 // Reschedule moves the reservation to period and changes the number of its
@@ -100,7 +107,14 @@ func (r Reservation) Reschedule(room Room, period Period, attendees int32, now t
 	changed := r
 	changed.period = period
 	changed.attendees = attendees
-	return changed, []Event{changed.confirmed(now)}, nil
+	return changed, []Event{ReservationRescheduled{
+		Reservation: changed.id,
+		Room:        changed.room,
+		Period:      changed.period,
+		Attendees:   changed.attendees,
+		Organizer:   changed.organizer,
+		OccurredAt:  now,
+	}}, nil
 }
 
 // Cancel cancels the reservation at now, which is at the latest
@@ -137,17 +151,6 @@ func Restore(id ReservationID, room RoomID, period Period, attendees int32, orga
 		attendees: attendees,
 		organizer: organizer,
 		status:    status,
-	}
-}
-
-func (r Reservation) confirmed(now time.Time) ReservationConfirmed {
-	return ReservationConfirmed{
-		Reservation: r.id,
-		Room:        r.room,
-		Period:      r.period,
-		Attendees:   r.attendees,
-		Organizer:   r.organizer,
-		OccurredAt:  now,
 	}
 }
 

@@ -5,8 +5,9 @@
 // cases rely on: versions, the exclusion of overlapping confirmed
 // reservations, unique idempotency keys, and the order of a listing. The
 // tests against a real database (build tag integration) check the database
-// itself. The fake also keeps the events of each change that it committed,
-// so that a test can see which events a use case stored.
+// itself. The fake also keeps the envelopes of each change that it
+// committed, which its mapping made, so that a test can see which domain
+// events a use case stored, and with which sequence.
 package apptest
 
 import (
@@ -20,6 +21,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
+
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/event"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/app"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/domain"
 )
@@ -52,6 +56,9 @@ type Store struct {
 	// each of the next runs that write.
 	meanwhile []func(app.Stores) error
 	runs      int
+
+	mappingOnce sync.Once
+	mapping     *Mapping
 }
 
 var _ app.Transactions = (*Store)(nil)
@@ -60,7 +67,7 @@ var _ app.Transactions = (*Store)(nil)
 type state struct {
 	rows   []row
 	keys   map[string]app.IdempotencyKey
-	events []domain.Event
+	events []event.Envelope
 }
 
 type row struct {
@@ -121,12 +128,34 @@ func (s *Store) Runs() int {
 	return s.runs
 }
 
-// Events returns the events that the store keeps, in the order in which the
-// changes that they report were committed.
-func (s *Store) Events() []domain.Event {
+// Mapping returns the mapping of the use cases over the store: each call
+// returns the same one. Events reads the domain events back from what it
+// made.
+func (s *Store) Mapping() *Mapping {
+	s.mappingOnce.Do(func() { s.mapping = &Mapping{} })
+	return s.mapping
+}
+
+// Envelopes returns the envelopes that the store keeps, in the order in
+// which the changes that they report were committed.
+func (s *Store) Envelopes() []event.Envelope {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return slices.Clone(s.committed.events)
+}
+
+// Events returns the domain events of the envelopes that the store keeps,
+// in the order in which the changes that they report were committed. The
+// mapping of the store (Mapping) made the envelopes; an envelope that it did
+// not make becomes nil.
+func (s *Store) Events() []domain.Event {
+	m := s.Mapping()
+	envelopes := s.Envelopes()
+	out := make([]domain.Event, 0, len(envelopes))
+	for _, e := range envelopes {
+		out = append(out, m.eventOf(e))
+	}
+	return out
 }
 
 func (s *Store) commit(t *tx) {
@@ -285,13 +314,78 @@ func (s keys) Add(_ context.Context, key app.IdempotencyKey, _ time.Time) error 
 // events implements app.EventStore over a transaction.
 type events struct{ tx *tx }
 
-// Add stores the events of a change.
-func (s events) Add(_ context.Context, changes []domain.Event, _ app.Version, _ time.Time) error {
+// Add stores the envelopes of a change, and refuses one that is not valid,
+// as the database would.
+func (s events) Add(_ context.Context, envelopes []event.Envelope, _ time.Time) error {
 	if err := s.tx.write(); err != nil {
 		return err
 	}
-	s.tx.state.events = append(s.tx.state.events, changes...)
+	for _, e := range envelopes {
+		if err := e.Validate(); err != nil {
+			return fmt.Errorf("apptest: %w", err)
+		}
+	}
+	s.tx.state.events = append(s.tx.state.events, envelopes...)
 	return nil
+}
+
+// mappingTime is the time of every envelope of Mapping.
+var mappingTime = time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
+
+// Mapping implements app.EventMapping in memory, for the use cases over a
+// Store (Store.Mapping). It knows nothing of the published contract: it makes
+// one envelope for each domain event, whose type is "apptest." and the Go
+// type of the domain event, whose subject is "apptest", and whose sequence
+// is the version that the use case gave it, and it keeps the domain event by
+// the fact id of the envelope. Fail makes it fail, as the mapping of the
+// service does for a domain event that it has no case for.
+type Mapping struct {
+	mu     sync.Mutex
+	events map[uuid.UUID]domain.Event
+	err    error
+}
+
+var _ app.EventMapping = (*Mapping)(nil)
+
+// Fail makes every call of Envelopes from now on return err; nil ends the
+// failure.
+func (m *Mapping) Fail(err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.err = err
+}
+
+// Envelopes returns one envelope for each domain event, with version as its
+// sequence.
+func (m *Mapping) Envelopes(events []domain.Event, version app.Version) ([]event.Envelope, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.err != nil {
+		return nil, m.err
+	}
+	out := make([]event.Envelope, 0, len(events))
+	for _, e := range events {
+		factID, id := uuid.New(), uuid.New()
+		envelope, err := event.New(id, factID, event.Source("apptest"), fmt.Sprintf("apptest.%T", e), "apptest",
+			event.Sequence(int64(version)), mappingTime, struct{}{})
+		if err != nil {
+			return nil, fmt.Errorf("apptest: %w", err)
+		}
+		if m.events == nil {
+			m.events = map[uuid.UUID]domain.Event{}
+		}
+		m.events[factID] = e
+		out = append(out, envelope)
+	}
+	return out, nil
+}
+
+// eventOf returns the domain event of an envelope that the mapping made, or
+// nil.
+func (m *Mapping) eventOf(e event.Envelope) domain.Event {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.events[e.FactID]
 }
 
 // Rooms implements app.RoomDirectory over a fixed set of rooms. Set Err to

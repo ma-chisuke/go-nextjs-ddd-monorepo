@@ -79,6 +79,7 @@ inputs = {
     sources = ["/contexts/reservation"]
     event_types = [
       "reservation.ReservationConfirmed.v1",
+      "reservation.ReservationRescheduled.v1",
       "reservation.ReservationCancelled.v1",
     ]
   }

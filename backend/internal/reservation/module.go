@@ -2,11 +2,11 @@
 // room, rescheduling, and cancelling. See docs/contexts/reservation/.
 //
 // Reservation is the core subdomain, so it has a domain model with ports and
-// adapters (TPL-0003, TPL-0004). This package wires the adapters, the use
-// cases, the HTTP handler, and the relay of the outbox together, and only
-// cmd/reservation uses it. Other contexts reach Reservation through its HTTP
-// API and its integration events, never through this package or its
-// database schema (TPL-0005).
+// adapters (TPL-0003, TPL-0004). This package wires the adapters, the mapping
+// of its events, the use cases, the HTTP handler, and the relay of the outbox
+// together, and only cmd/reservation uses it. Other contexts reach
+// Reservation through its HTTP API and its integration events, never through
+// this package or its database schema (TPL-0005).
 package reservation
 
 import (
@@ -19,6 +19,7 @@ import (
 
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/outbox"
 	platformpostgres "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/postgres"
+	eventadapter "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/adapter/event"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/adapter/facility"
 	reservationhttp "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/adapter/http"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/adapter/postgres"
@@ -48,6 +49,7 @@ func NewHandler(deps Deps) (http.Handler, error) {
 	}
 	reservations := app.New(
 		postgres.NewTransactions(deps.DB),
+		eventadapter.NewMapping(),
 		rooms,
 		app.ClockFunc(deps.Now),
 		app.IDGeneratorFunc(newReservationID),

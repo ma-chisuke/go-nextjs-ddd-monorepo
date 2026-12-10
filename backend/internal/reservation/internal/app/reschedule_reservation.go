@@ -64,6 +64,6 @@ func (s *Reservations) RescheduleReservation(ctx context.Context, in RescheduleR
 		if err := checkFree(ctx, st.Reservations, changed); err != nil {
 			return Versioned{}, err
 		}
-		return update(ctx, st, changed, events, current.Version, now)
+		return s.update(ctx, st, changed, events, current.Version, now)
 	})
 }

@@ -28,8 +28,11 @@ module "event_bus" {
 }
 # init:remove:begin
 
-# Notification sends mail to the organizer when a reservation is confirmed or
-# cancelled (contracts/events/notification.asyncapi.yaml).
+# Notification sends mail to the organizer when a reservation is confirmed,
+# rescheduled, or cancelled (contracts/events/notification.asyncapi.yaml).
+# The types here, the unit infra/live/_units/contexts/notification.hcl, and
+# the handler in backend/internal/notification/internal/adapter/event/ name
+# the same events.
 module "notification_events" {
   source = "../modules/event-subscription"
 
@@ -38,6 +41,7 @@ module "notification_events" {
   sources        = ["/contexts/reservation"]
   event_types = [
     "reservation.ReservationConfirmed.v1",
+    "reservation.ReservationRescheduled.v1",
     "reservation.ReservationCancelled.v1",
   ]
 }

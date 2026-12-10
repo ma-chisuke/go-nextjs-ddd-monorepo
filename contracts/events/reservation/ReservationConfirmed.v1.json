@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "ReservationConfirmed",
-  "description": "The data of the event reservation.ReservationConfirmed.v1: a reservation holds its room for its period. Reservation publishes it when a room is booked, and again when the reservation is rescheduled, with the new period and attendees. A consumer ignores the properties that it does not know.",
+  "description": "The data of the event reservation.ReservationConfirmed.v1: a room was booked, and the new reservation holds its room for its period. Reservation publishes it when a room is booked, and not when a reservation is rescheduled, which publishes reservation.ReservationRescheduled.v1. A consumer ignores the properties that it does not know.",
   "type": "object",
   "required": ["reservationId", "roomId", "startsAt", "endsAt", "attendees", "organizerEmail"],
   "properties": {

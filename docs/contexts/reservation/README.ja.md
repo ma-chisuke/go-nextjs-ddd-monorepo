@@ -29,20 +29,21 @@ Reservation は、会議室の予約を受け持つ。ある時間帯に会議�
 
 ## イベント
 
-Reservation は2つの統合イベントを発行する。[`contracts/events/reservation.asyncapi.yaml`](../../../contracts/events/reservation.asyncapi.yaml) がそれらを記述し、[`contracts/events/reservation/`](../../../contracts/events/reservation/) の JSON Schema がそれぞれのデータを定める。
+Reservation は3つの統合イベントを発行する。[`contracts/events/reservation.asyncapi.yaml`](../../../contracts/events/reservation.asyncapi.yaml) がそれらを記述し、[`contracts/events/reservation/`](../../../contracts/events/reservation/) の JSON Schema がそれぞれのデータを定める。
 
 | イベント | Reservation が発行するとき |
 |---|---|
-| `reservation.ReservationConfirmed.v1` | 会議室を予約したとき。予約を変更するたびにも、新しい時間帯と参加人数で改めて発行する |
+| `reservation.ReservationConfirmed.v1` | 会議室を予約したとき |
+| `reservation.ReservationRescheduled.v1` | 予約を変更するたび。新しい時間帯と参加人数に、予約のほかの値を添える |
 | `reservation.ReservationCancelled.v1` | 予約を取り消したとき |
 
-- ドメインは、変更のたびにそのドメインイベント（`ReservationConfirmed` か `ReservationCancelled`）を返す。ユースケースは、変更の関数の中でそれをイベントのストアに渡す。ストアはそれを統合イベントに変え、変更と同じトランザクションの中でテーブル `outbox` に書く（TPL-0013）。統合イベントは CloudEvents の封筒であり、その `subject` は予約の ID である。封筒の `sequence` は、変更の SQL 文が返す、変更のあとの予約のバージョンである。`factid` は、その事実に新しく割り当てた ID である（TPL-0031）。したがって、変更がコミットされればイベントも必ず保存され、コミットされなければ保存されない。拒否された変更はイベントを保存しない。同じ冪等キーで再び届いた予約のリクエストも、イベントを保存しない。
+- ドメインは、変更のたびにそのドメインイベントを返す。`ReservationConfirmed`、`ReservationRescheduled`、`ReservationCancelled` のどれかである。ユースケースは変更の関数の中から、ポート `app.EventMapping` 経由でドメインイベントを詰め替えに渡す。そのとき、変更の SQL 文が返した、変更のあとの予約のバージョンも渡す。詰め替えは `internal/adapter/event/` にあり、公開された契約を知る唯一のコードである（TPL-0031）。詰め替えは、ドメインイベントごとに統合イベントを0個、1個、または複数返す。統合イベントは CloudEvents の封筒である。封筒の `subject` は予約の ID である。`sequence` は渡されたバージョンである。`factid` は、その事実に新しく割り当てた ID であり、1つのドメインイベントのどの封筒も同じ値を持つ。ユースケースは封筒をイベントのストアに渡す。ストアは、変更と同じトランザクションの中でそれをテーブル `outbox` に書く（TPL-0013）。したがって、変更がコミットされればイベントも必ず保存され、コミットされなければ保存されない。拒否された変更はイベントを保存しない。同じ冪等キーで再び届いた予約のリクエストも、イベントを保存しない。
 - プラットフォームの中継（`internal/platform/outbox`）は、イベントの ID の順に送信箱を読む。この順は、変更の順にほぼ一致する。中継は各イベントをブローカーに渡し、そのあとで発行済みの印を付ける。中継は予約ごとの順序を保つ。同じ予約のより前のイベント、つまり `sequence` がより低いイベントが送信箱で待っているあいだは、イベントは待つ。ほかの予約のイベントは先へ進む（TPL-0031）。そのために、送信箱は各イベントの `subject` と `sequence` を専用の列にも持つ。`module.go` の `NewRelay` が、ブローカーを受け取って中継を組み立てる。中継は同時にいくつも動かせ、各イベントは最初にそれを取った中継が発行する。
 - 中継は、独立したプロセス `reservation relay` として動く。これは Reservation のコマンドに引数 `relay` を与えたもので、API と同じイメージから動く（TPL-0014）。中継は `platform/awsevents` を通して、`EVENT_BUS_NAME` が指す EventBridge のバスに発行する。そのバスがなければ、起動しない。
 - 配信は少なくとも1回である。中継がイベントをブローカーに渡したあと、印を付ける前に止まると、そのイベントは同じ `id` のまま再び発行される。中継の先のバスは順序を保たないので、1つの予約のイベントが、順序を入れ替えて届くこともある。受け取る側は、処理した各イベントの `factid` を受信箱に記録する。`factid` は、1つの事実のどの封筒も持つ。順序が問題になるときは、1つの予約のイベントの `sequence` を比べる。`time` は、イベントを読む人のためのものである。
 - 中継は、発行済みのイベントを、保持期間（既定では7日）が過ぎてから送信箱から消す。
-- イベントを黙って捨てることはない。統合イベントを持たないドメインイベントがあれば、その変更は失敗する。送信箱の中の読めないイベントは送信箱に残り、エラーとしてログに記録される。ブローカーが拒んだイベントも送信箱に残り、警告としてログに記録される。どちらも同じ予約のあとのイベントを止めるが、中継はほかのイベントの処理を続ける。
-- テストは、イベントのストアが作る統合イベントをすべて、その `type` が指す JSON Schema で検証する。
+- イベントを黙って捨てることはない。詰め替えに case のないドメインイベントがあれば、その変更は失敗する。文脈の中にとどまるドメインイベントには、何も発行しない case を書く。送信箱の中の読めないイベントは送信箱に残り、エラーとしてログに記録される。ブローカーが拒んだイベントも送信箱に残り、警告としてログに記録される。どちらも同じ予約のあとのイベントを止めるが、中継はほかのイベントの処理を続ける。
+- 詰め替えのテストは、詰め替えが作る統合イベントをすべて、その `type` が指す JSON Schema で検証する。case のない種類のドメインイベントがあれば、このテストは失敗する。
 
 Reservation はどのイベントも購読しない。
 
@@ -85,4 +86,4 @@ Reservation は、予約と変更のたびに、会議室の定員・利用時�
 - 変更するフォームと取り消すフォームは、ページが表示したバージョンを `If-Match` で送る。precondition-failed か reservation-cancelled のときは、ページがメッセージと予約の今の状態を表示する（`changes.ts`）。
 - 人が対処できる problem の種類には、それぞれ専用の文言がある。関係する項目があれば、文言はその項目に出る（`problems.ts`）。ほかの problem は、title と detail をそのまま表示する。
 
-<!-- i18n-source: README.md sha256:7e2d03a42facfba0d7e53a997e2627c3998d309e9e3e837196742988928c5795 -->
+<!-- i18n-source: README.md sha256:dbb1aad19f01f53729dce762f15118910b9b579d3ca3ec7a21b2b8d038a951f6 -->

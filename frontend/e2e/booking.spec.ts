@@ -46,11 +46,11 @@ test("a person registers a room, books it, reschedules, and cancels, and gets th
   await main.getByRole("link", { name: room }).click();
   await expect(page.getByRole("heading", { level: 1, name: room })).toBeVisible();
 
-  // Each change wrote an event to the outbox of Reservation; Notification
-  // turned each into one mail.
+  // Each change wrote an event of its own to the outbox of Reservation;
+  // Notification turned each into a mail that says what happened.
   await expectMail(request, email, [
     "Reservation confirmed",
-    "Reservation confirmed",
+    "Reservation rescheduled",
     "Reservation cancelled",
   ]);
 });

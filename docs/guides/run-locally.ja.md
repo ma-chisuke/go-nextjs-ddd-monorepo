@@ -134,7 +134,7 @@ make up
 <!-- init:remove:begin -->
 予約・変更・取り消しは、それぞれ Reservation の送信箱にイベントを1つ書いた。数秒のうちに、中継が各イベントをバスに発行し、Notification のルールがそれを自分のキューに送り、ワーカーが Mailpit にメールを送る。
 
-<http://127.0.0.1:18025> を開く。`organizer@example.com` 宛てのメールが3通ある。予約と変更の2通は件名が `Reservation confirmed` で始まり、取り消しの1通は `Reservation cancelled` で始まる。手順2で繰り返した予約と、拒まれたリクエストは、メールを送っていない。
+<http://127.0.0.1:18025> を開く。`organizer@example.com` 宛てのメールが、変更ごとに1通ずつ、3通ある。件名は、予約のメールが `Reservation confirmed`、変更のメールが `Reservation rescheduled`、取り消しのメールが `Reservation cancelled` で始まる。手順2で繰り返した予約と、拒まれたリクエストは、メールを送っていない。
 
 <!-- init:remove:end -->
 各プロセスは、ログに1行ずつ JSON のレコードを書く。イベントを追うには、そのイベントを発行した中継と、受け取ったワーカーのログを読む。各レコードには `event_id` がある。
@@ -296,4 +296,4 @@ AWS Emulator のバージョンを更新する Renovate のルールはまだな
 2. `EMULATOR_VERSION` と、2つのチェックサム `EMULATOR_SHA256_ARM64` と `EMULATOR_SHA256_AMD64` を変える。各パッケージ（`aarch64` 用と `x86_64` 用）のチェックサムは、`curl --location <パッケージの URL> | shasum -a 256` で得る。パッケージの URL は、Dockerfile の `RUN` 命令にある。
 3. `make up` でイメージをビルドしてエミュレーターのコンテナを作り直し、`make test-integration smoke rehearse-infra` を実行する。新しいバージョンがテンプレートの頼る動きを続けているかは、次のものでわかる。エミュレーターを呼ぶ結合テスト（`platform/awsevents` や Amazon SES へのアダプターのものなど）、スモークテスト、リハーサルである。パッケージがチェックサムや AWS の署名に合わなければ、ビルドが失敗する。
 
-<!-- i18n-source: run-locally.md sha256:3da3d7eecf7d0ab227b1fdc8d80b793d89385cd129517a6afcd343357a04f319 -->
+<!-- i18n-source: run-locally.md sha256:295eccdb96c90adfe49c21ac5c26498d5c31e7b568bd7c4cef9988ca5be27c4f -->
