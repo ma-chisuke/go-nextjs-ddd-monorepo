@@ -14,18 +14,20 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/sesv2"
-	"github.com/jackc/pgx/v5/pgxpool"
 
+	eventadapter "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/notification/internal/adapter/event"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/notification/internal/adapter/ses"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/notification/internal/adapter/smtp"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/notification/internal/app"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/event"
+	platformpostgres "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/postgres"
 )
 
 // Deps is what the context needs from the process that runs it.
 type Deps struct {
-	// Pool connects to the database as the runtime role of Notification.
-	Pool *pgxpool.Pool
+	// DB is the database of Notification, connected as its runtime role. A
+	// consumer of events uses the writer alone (TPL-0032).
+	DB *platformpostgres.DB
 	// Logger receives what the context did with each event.
 	Logger *slog.Logger
 	// Now gives the current time.
@@ -44,14 +46,15 @@ type Deps struct {
 	MailFrom string
 }
 
-// NewHandler returns the handler of the events that Notification receives.
-// It fails when the settings of the mail are not complete.
+// NewHandler returns the handler of the events that Notification receives:
+// the handler of adapter/event over the use cases of app. It fails when the
+// settings of the mail are not complete.
 func NewHandler(deps Deps) (event.Handler, error) {
 	mailer, err := newMailer(deps)
 	if err != nil {
 		return nil, err
 	}
-	return app.NewNotifier(deps.Pool, mailer, deps.Now, deps.Logger).HandleEvent, nil
+	return eventadapter.NewHandler(app.NewNotifier(deps.DB, mailer, deps.Now, deps.Logger)), nil
 }
 
 // newMailer chooses the mailer: SMTP when deps names an SMTP server, and

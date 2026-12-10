@@ -96,6 +96,8 @@ backend/internal/<context>/
         ├── postgres/  schema.sql、queries/、sqlc の生成コード。中核の文脈では、その上のストアも置く。ユースケースは
         │              それをトランザクションの中で受け取る（store.go）。イベントを発行する文脈では、統合イベントへの
         │              詰め替え（events.go）と送信箱（outbox.go）も置く
+        ├── event/     イベントを受け取る文脈だけに置く。ハンドラーは各イベントのデータを読み、文脈の言葉で
+        │              ユースケースを呼ぶ（TPL-0031）
         └── <other>/   ほかの文脈の API の文書から生成したクライアントと、その上のアダプター
 ```
 
@@ -108,7 +110,7 @@ backend/internal/<context>/
 補完の文脈は、トランザクションスクリプトで書く（TPL-0003）。
 補完の文脈は固有の決まりが少なく、ドメイン層と、ドメイン層と行の間の詰め替えは、その決まりより高くつく。そこでユースケースは sqlc が生成した `Querier` を呼び、行を `app` の型へ直接詰め替える。
 
-ワーカーのユースケースを呼ぶのは API の操作ではなく、キューからイベントを受け取る側であり、`module.go` の `NewHandler` が返す `event.Handler` を通して呼ぶ。
+ワーカーのユースケースを呼ぶのは API の操作ではなく、キューからイベントを受け取る側であり、`module.go` の `NewHandler` が返す `event.Handler` を通して呼ぶ。この `event.Handler` は `adapter/event/` のハンドラーである。ハンドラーは各イベントのデータを読み、その文脈の言葉でユースケースを呼ぶ（TPL-0031）。
 
 `lint-arch` は、ディレクトリ `internal/domain/` があるかどうかで2つの種類を見分ける。`app` が自分の `adapter/postgres` を import してよいのは、このディレクトリのない文脈だけである。
 
@@ -139,9 +141,12 @@ backend/internal/facility/       補完：トランザクションスクリプ�
 backend/internal/notification/   補完、ワーカー：トランザクションスクリプト
 ├── module.go                    NewHandler が文脈の event.Handler を返す
 └── internal/
-    ├── app/                     ユースケース Notifier、イベントのためのモデル変換装置（events.go）、ポート Mailer
+    ├── app/                     Notifier のユースケース、メールの文面、ポート Mailer
     └── adapter/
-        ├── postgres/            schema.sql、queries/、sqlc の生成コード
+        ├── event/               Reservation のイベントのハンドラー。モデル変換装置であり、データを読んで、
+        │                        Confirmation か Cancellation を渡してユースケースを呼ぶ
+        ├── postgres/            schema.sql、queries/、sqlc の生成コード。テーブル notifications は文脈の
+        │                        受信箱である
         ├── smtp/                SMTP で送る Mailer。手元の環境で Mailpit に送る
         └── ses/                 Amazon SES で送る Mailer。AWS で使う
 ```
@@ -152,7 +157,7 @@ Reservation は、この製品が存在する理由である決まりを持ち�
 
 Facility が確かめる決まりは、会議室が閉まるより前に開くことと、そのタイムゾーンが存在することの2つだけで、あとは行を保存する。
 
-Notification に固有の決まりは、イベント1つにつきメールを1回だけ送ることの1つだけなので、Facility と同じくトランザクションスクリプトで書く。
+Notification に固有の決まりは、事実1つにつきメールを1回だけ送ることの1つだけなので、Facility と同じくトランザクションスクリプトで書く。
 メールはポート `Mailer` を通して送るので、テストでは `app/apptest/` の偽物を使う。コマンドは、環境変数からアダプターを選ぶ。手元のシステムのように `SMTP_ADDR` が設定されていれば `adapter/smtp` を、AWS のように設定されていなければ `adapter/ses` を使う。
 
 <!-- init:remove:end -->
@@ -300,16 +305,18 @@ sequenceDiagram
     participant bus as EventBridge
     participant queue as SQS
     participant worker as notification<br/>platform/awsevents
+    participant handler as Notification<br/>adapter/event
     participant app as Notification<br/>app
     participant mail as Mailpit または SES
     store->>db: 変更のトランザクションの中で outbox に INSERT
-    relay->>db: 待っているイベントを取る（FOR UPDATE SKIP LOCKED）
+    relay->>db: 待っているイベントを、subject ごとに先頭のものだけ取る（FOR UPDATE SKIP LOCKED）
     relay->>bus: PutEvents、1回に1イベント
     relay->>db: 発行済みの印を付けてコミット
     bus->>queue: Notification のルールが $.detail を送る
     worker->>queue: ReceiveMessage
-    worker->>app: HandleEvent(envelope)
-    app->>db: notifications に INSERT（event_id は一意）
+    worker->>handler: handle(envelope)
+    handler->>app: NotifyConfirmation(fact, confirmation)
+    app->>db: notifications に INSERT（fact_id は一意）
     app->>mail: SMTP または SES
     app->>db: コミット
     worker->>queue: DeleteMessage
@@ -317,15 +324,15 @@ sequenceDiagram
 
 Reservation が発行する型は `reservation.ReservationConfirmed.v1` と `reservation.ReservationCancelled.v1` である。その `source` は `/contexts/reservation` であり、中継はコマンド `reservation relay` である。
 Notification のルールは2つの型をキュー `notification-events` に送り、そのデッドレターキューは `notification-events-dlq` である。ワーカーはコマンド `notification` である。
-そのハンドラー `Notifier.HandleEvent` は、各イベントの id を `notifications` に記録し、`Mailer` でメールを送る。`notifications` の一意制約は2つ目の記録を拒む。
+そのハンドラーは `adapter/event/` にあり、各イベントのデータを読んで `Notifier` のユースケースを呼ぶ。ユースケースは、イベントの事実の ID を Notification の受信箱 `notifications` に記録し、`Mailer` でメールを送る。`notifications` の一意インデックスは2つ目の記録を拒む。
 
 <!-- init:remove:end -->
-1. 発行側のイベントのストアは、各ドメインイベントを統合イベントに詰め替える（`adapter/postgres/events.go`）。統合イベントは CloudEvents 1.0 の封筒（`platform/event`）である。その `type` は `<context>.<Name>.v<N>`、`source` は `/contexts/<context>` である。`data` は、`contracts/events/<context>/` にあるその型の JSON Schema に合う。封筒は、変更のあとの集約のバージョンを `sequence` として持ち、伝える事実の ID を `factid` として持つ（TPL-0031）。ユースケースは、変更の関数の中で、その変更のイベントをこのストアに渡す。そのため、ストアは変更のトランザクションの中で封筒をテーブル `outbox` に書く。統合イベントを持たないドメインイベントがあれば、変更は失敗する。
-2. 中継は、発行側のコマンドのモード `<context> relay` である。中継は、文脈の送信箱（`adapter/postgres.Outbox`）の上で `platform/outbox.Relay` を動かす。これを組み立てるのは `module.go` の `NewRelay` である。中継は1秒ごとに、待っているイベントを id の順に最大20件、`FOR UPDATE SKIP LOCKED` で取る。そのため、複数の中継を同時に動かせる。各イベントを発行側に渡し、発行できたものに同じトランザクションの中で印を付ける。ブローカーが拒んだイベントは送信箱に残り、次に見たときにもう一度試される。発行済みのイベントは、7日後に消す。
+1. 発行側のイベントのストアは、各ドメインイベントを統合イベントに詰め替える（`adapter/postgres/events.go`）。統合イベントは CloudEvents 1.0 の封筒（`platform/event`）である。その `type` は `<context>.<Name>.v<N>`、`source` は `/contexts/<context>` である。`data` は、`contracts/events/<context>/` にあるその型の JSON Schema に合う。封筒は、変更のあとの集約のバージョンを `sequence` として持ち、伝える事実の ID を `factid` として持つ（TPL-0031）。ユースケースは、変更の関数の中で、その変更のイベントをこのストアに渡す。そのため、ストアは変更のトランザクションの中で封筒をテーブル `outbox` に書く。封筒の `subject` と `sequence` は、それぞれ専用の列にも書く。統合イベントを持たないドメインイベントがあれば、変更は失敗する。
+2. 中継は、発行側のコマンドのモード `<context> relay` である。中継は、文脈の送信箱（`adapter/postgres.Outbox`）の上で `platform/outbox.Relay` を動かす。これを組み立てるのは `module.go` の `NewRelay` である。中継は1秒ごとに、待っているイベントを id の順に最大20件、`FOR UPDATE SKIP LOCKED` で取る。そのため、複数の中継を同時に動かせる。ただし、同じ `subject` のより前のイベントが待っているあいだは、そのイベントを取らない。より前のイベントとは、`sequence` がより低いイベントである。そのため、1つの集約のイベントは順に出ていく。ほかの subject のイベントは止まらずに進む（TPL-0031）。中継は各イベントを発行側に渡し、発行できたものに同じトランザクションの中で印を付ける。1回分のイベントを発行できたあいだは、続けて次の分を取る。ブローカーが拒んだイベントは送信箱に残り、同じ subject のあとのイベントを止め、次に見たときにもう一度試される。発行済みのイベントは、7日後に消す。
 3. `platform/awsevents.Publisher` は、`PutEvents` で各イベントをバス `contexts` に載せる。エントリーの `source` と `detail-type` は封筒の `source` と `type` であり、`detail` は封筒である。中継が動き始める前に、`Publisher.Ready` がバスのあることを確かめる。
 4. 受け取る各文脈のルールは、`infra/modules/event-subscription` が作る。このルールは受け取る型を `source` と `detail-type` で選び、`detail` だけを受け取る側のキュー `<context>-events` に送る。`detail` は封筒である。
 5. 受け取る側のワーカーは `platform/awsevents.Consumer` を動かす。これはロングポーリングでメッセージを待ち、各メッセージの本文を封筒として読み、自分の文脈の `event.Handler` を呼ぶ。メッセージを消すのは、ハンドラーが nil を返したあとだけである。そうでなければ、SQS は可視性タイムアウトのあとでメッセージをもう一度見せ、5回受け取られたあとで `<context>-events-dlq` に移す。
-6. ハンドラーは、モデル変換装置（`internal/app/events.go`）でイベントのデータを読み、処理しない型のイベントは無視する。そして1つのトランザクションの中で、イベントの id を一意制約のもとに記録し、自分の仕事をして、コミットする。一意制約は2つ目の記録を拒むので、同じイベントが2回目に届いても記録が見つかり、何もしない。
+6. 受け取る側のハンドラーは `internal/adapter/event/` にあり、その文脈のモデル変換装置である。ハンドラーはイベントのデータを読み、文脈の言葉に詰め替えて、ユースケースを呼ぶ（TPL-0031）。読まない型のイベントにはエラーを返すので、そのイベントはデッドレターキューに行き着く。ユースケースは、自分の仕事と同じトランザクションの中で、イベントの `factid` を文脈の受信箱に記録する。受信箱は文脈のスキーマにあるテーブルであり、その中で事実の ID は一意である。ユースケースは、受信箱にすでにある事実を飛ばす。`platform/postgres` は2つの形を用意する。データベースの中の効果には `HandleFact` を使う。これは `Run` の関数として動き、衝突のあとでやり直す。メールのようなデータベースの外の効果には `ActOnFact` を使う。これは、事実を記録し、効果を起こし、コミットするまでを1回だけ実行する。同じ事実が2回目に届くと、同じ封筒でもイベントの別のバージョンでも、記録が見つかるので何もしない。
 
 配信は少なくとも1回であり、イベントは順序が入れ替わって届くこともある。そのため、受け取る側はどれも冪等である（TPL-0013）。状態を保つ受け取る側は、1つの `subject` のイベントの `sequence` を比べる。封筒の `time` は、読む人のためのものである（TPL-0031）。
 AWS では、バスとキューは手元と同じモジュールから、ユニット `platform` と、受け取る各文脈のユニット `contexts/<context>` が作る（[インフラ](#インフラ)）。手元の環境では、Terraform がそれらを AWS Emulator に適用する（`infra/local/`、TPL-0015、TPL-0017）。
@@ -348,7 +355,7 @@ PostgreSQL 18 の1つのデータベースに、すべての文脈が入る（TP
 | スキーマ | `facility` | `reservation` | `notification` |
 | 所有者のロール。スキーマを所有し、pgschema がこのロールで動く | `facility_owner` | `reservation_owner` | `notification_owner` |
 | 実行時のロール。サービスがこのロールで接続する | `facility_runtime` | `reservation_runtime` | `notification_runtime` |
-| テーブル（`schema.sql` が作る） | `rooms` | `reservations`、`idempotency_keys`、`outbox` | `notifications` |
+| テーブル（`schema.sql` が作る） | `rooms` | `reservations`、`idempotency_keys`、`outbox` | `notifications`（受信箱） |
 
 Reservation の排他制約が必要とする拡張 `btree_gist` は、スキーマ `extensions` に置く。
 
@@ -484,11 +491,13 @@ flowchart LR
 | イベントの JSON Schema の変更は、そのバージョンを受け取る側を壊さず、スキーマのファイルも削除されない（TPL-0013） | `lint-events-breaking` | `make check` |
 | 発行側が作る各統合イベントは、その型の JSON Schema に合う（TPL-0013） | 発行側のテスト（`adapter/postgres/events_test.go`）の `eventtest.AssertMatchesContract` | `make check` |
 | ドメインイベントにはどれも統合イベントがあり、黙って捨てられるものはない（TPL-0013） | 発行側のテスト。ドメインに加わった種類のイベントに見本がなければ失敗し、見本があっても詰め替えと契約がなければ失敗する。実行時には、ストアが変更を拒む | `make check`・実行時 |
-| 受け取る側は、受け取るイベントのすべての例を読める（TPL-0013） | JSON Schema のすべての例を自分の処理にかける、受け取る側のテスト（`internal/app/events_test.go`） | `make check` |
+| 受け取る側は、受け取るイベントのすべての例を読める（TPL-0013） | JSON Schema のすべての例をハンドラーに渡す、受け取る側のハンドラーのテスト（`internal/adapter/event/events_test.go`） | `make check` |
+| 受け取る側は、読まない型のイベントにエラーを返す。そのイベントはデッドレターキューに行き着く（TPL-0031） | 受け取る側のハンドラーのテスト | `make check` |
 | イベントは、その変更がコミットされたときに限り保存される（TPL-0013） | 変更のトランザクションの中で送信箱に書くこと。発行側のストアの結合テスト | `make check-all` |
 | ユースケースは、データベースの処理を1つのトランザクションで実行し、競合のあとはやり直す。クライアントが古いバージョンを読んだ変更は、決してやり直さない（TPL-0032） | `platform/postgres.Run` と、その単体テスト、各競合を起こす結合テスト。`app/apptest` の偽物を使うユースケースのテスト。2つの変更がぶつかる、ストアの結合テスト | `make check`、`make check-all` |
 | 2つの中継が、同じイベントを同時に発行することはない（TPL-0013） | 送信箱のクエリの `FOR UPDATE SKIP LOCKED`。重なって送信箱を読む、送信箱の結合テスト | `make check-all` |
-| 受け取る側は、イベントが何回配信されても、それを1回だけ処理する（TPL-0013） | 処理したイベントの id に対する一意制約。繰り返しの配信と同時の配信を試す、受け取る側の結合テスト | 実行時・`make check-all` |
+| 中継は、1つの subject のイベントを `sequence` の順に発行する。待っているイベントが止めるのは、自分の subject のイベントだけである（TPL-0031） | 送信箱のクエリで、列 `subject` と `sequence` を見る `NOT EXISTS`。送信箱の結合テスト。これは、ブローカーが拒んだイベントと読めない行とほかの中継が押さえているイベントを試す | `make check-all` |
+| 受け取る側は、各事実を1回だけ処理する。その事実のイベントが何回、どのバージョンで配信されても変わらない（TPL-0013、TPL-0031） | `platform/postgres` の受信箱。受け取る側のテーブルの上で働き、そのテーブルの中で、処理した事実の ID は一意である。受信箱のテスト。受け取る側の結合テスト。これは、繰り返しの配信と同時の配信と1つの事実の2つの封筒を試す | 実行時・`make check-all` |
 | メッセージをキューから消すのは、ハンドラーが受け取ったあとだけであり、失敗し続けるメッセージはデッドレターキューに移る（TPL-0013） | `platform/awsevents.Consumer`。AWS Emulator に対するその結合テスト | `make check-all` |
 | イベントは、送信箱からバスとキューを通って受け取る側まで届く（TPL-0013、TPL-0017） | `make smoke`。ただし、`backend/test/smoke/` のテストが受け取る側の処理の結果を待つときに限る | `make check-all` |
 | 文脈は自分のテーブルにだけクエリを出す（TPL-0005、TPL-0009） | 文脈の `schema.sql` だけを読む sqlc。実行時のロールの権限（各文脈の結合テストが試す） | `make check`・実行時・`make check-all` |
@@ -517,7 +526,7 @@ flowchart LR
 | ハーネスの評価の各作業は、いまのリポジトリでは不合格になり、その解答では `make check` を含むすべての基準に合格する（TPL-0020） | エージェントなしで動かす採点（`test-evals`） | `make check-all` |
 
 <!-- init:remove:begin -->
-見本では、イベントの決まりが名指す発行側のテストとストアは Reservation のものであり、受け取る側は Notification である。Notification は、一意制約 `notifications_event_id_key` のもとで各メールを1回だけ送る。
+見本では、イベントの決まりが名指す発行側のテストとストアは Reservation のものであり、受け取る側は Notification である。Notification は、受信箱の一意インデックス `notifications_fact_id_key` のもとで、各事実のメールを1回だけ送る。
 `make smoke` は予約のメールを Mailpit で待つ。`make e2e` のシナリオでは、人が会議室を登録して予約し、それを変更して取り消し、メールを受け取る。
 見本だけの決まりが1つある。
 
@@ -538,4 +547,4 @@ flowchart LR
 - `.trivyignore.yaml` の項目を人が承認していること（TPL-0024）
 - `equivalent-mutants.allow` の行が示す証明を、人が認めていること（TPL-0023）
 
-<!-- i18n-source: ARCHITECTURE.md sha256:428d892580dbd8ac4fb3baa7fc3d4376bf559fac548a5924f98642cfb8955294 -->
+<!-- i18n-source: ARCHITECTURE.md sha256:2bdf51f95afe837ecbb14ca97028ac8a07620668a0d96188b0015773d3ac0c25 -->

@@ -2,6 +2,11 @@
 // database work of a use case as a function in one transaction, which runs
 // again after a conflict (TPL-0032). The adapter of a context implements the
 // port of its use cases with Run and ReadStale.
+//
+// It also holds the inbox of a consumer of events (TPL-0031): HandleFact and
+// ActOnFact record the fact of an event in a table of the consumer's own
+// schema, in the transaction of its work, and skip a fact that was handled
+// before (inbox.go).
 package postgres
 
 import (

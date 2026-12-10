@@ -36,7 +36,7 @@
 
    生成された `*.gen.go` のファイルはコピーせず、`make gen` を実行する。API を持つ文脈では、`gen-backend.sh` が、ディレクトリ `adapter/http/` と文脈の名前から API の文書を見つける。`gen-frontend.sh` は、フロントエンドのための API の TypeScript の型 `frontend/src/lib/api/<context>.gen.ts` を書く。文脈に画面を持たせるには、[画面を足す](add-a-screen.ja.md)に従う。
    ほかの文脈の API を呼ぶには、`internal/adapter/<other>/oapi-codegen.yaml` を足す。中身は Reservation の `adapter/facility/` と同じく、`client: true` と `models: true` である。`make gen` は、そのために `contracts/http/<other>.openapi.yaml` を読む。
-   ワーカーは、Notification の `internal/app/events.go` のように、自分のモデル変換装置で各イベントのデータを読む。配信は少なくとも1回なので、処理した各イベントの id を、その効果と同じトランザクションの中で、一意制約のもとに記録する（TPL-0013）。
+   ワーカーは、Notification と同じく、`internal/adapter/event/` のハンドラーで各イベントのデータを読む。このハンドラーがワーカーのモデル変換装置である。配信は少なくとも1回であり、1つの事実がイベントの2つのバージョンで届くこともある。そのため、ワーカーのユースケースは、処理した各イベントの `factid` を文脈の受信箱に記録する（TPL-0013、TPL-0031）。受信箱は `schema.sql` のテーブルであり、記録は効果と同じトランザクションの中で行う。受信箱の2つの形は、[イベントを変更する](event-changes.ja.md#イベントを購読する)が示す。
    中核の文脈では、その `internal/domain` と `internal/app` を `make/go.mk` の `MUTATION_PACKAGES` に加える。そうすれば、それらのテストがコードの変更に気づくことを `test-mutation` が確かめる（[ミューテーションテスト](mutation-tests.ja.md)）。
 
    確認：`make check`。`lint-arch` はすべてのルールをディレクトリから導くので、新しい文脈に設定は要らない。
@@ -138,4 +138,4 @@
 | 受け取る側の AsyncAPI 文書、または `infra/local/main.tf` かそのユニットの購読 | まだチェックはなく、レビューで見つける（TPL-0013）。購読がないことに `make smoke` が気づくのは、ワーカーの結果を待つときだけである |
 | 文脈の README | まだチェックはなく、レビューで見つける（TPL-0003） |
 
-<!-- i18n-source: add-a-context.md sha256:52932668b66e736afc47fd7cb8ec1e46211355611c0067ae9d96c5235f09fab3 -->
+<!-- i18n-source: add-a-context.md sha256:27094ac697d30e995db436c3d1b5abb5bb8d9ca1ab28829b61832dbce1a1fbb6 -->

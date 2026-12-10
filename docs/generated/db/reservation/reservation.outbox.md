@@ -8,11 +8,13 @@ The integration events of Reservation, stored with the change that they report, 
 
 | Name | Type | Default | Nullable | Children | Parents | Comment |
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
-| id | uuid | uuidv7() | false |  |  | The id of the event, a UUID version 7, as in its envelope. The relay publishes the events in the order of their id. |
+| id | uuid | uuidv7() | false |  |  | The id of the event, a UUID version 7, as in its envelope. The relay takes the events that wait in the order of their id, and those of one subject in the order of their sequence. |
 | event_type | text |  | false |  |  | The CloudEvents type of the event, such as reservation.ReservationConfirmed.v1, for people who read the table. |
 | payload | jsonb |  | false |  |  | The whole CloudEvents envelope of the event, as the relay publishes it. |
 | created_at | timestamp with time zone |  | false |  |  | When the change that the event reports was stored. |
 | published_at | timestamp with time zone |  | true |  |  | When the relay published the event. Null while the event waits. |
+| subject | text |  | true |  |  | The subject of the envelope: the id of the reservation that the event is about. The relay publishes no event while an earlier event of its subject waits (TPL-0031). Null only for an event written before the column existed, which waits for no other event and holds up none. |
+| sequence | bigint |  | true |  |  | The sequence of the envelope, as a number: the version of the reservation after the change. It orders the events of one subject, and the id orders those with the same sequence. |
 
 ## Constraints
 
@@ -31,6 +33,7 @@ The integration events of Reservation, stored with the change that they report, 
 | outbox_pkey | CREATE UNIQUE INDEX outbox_pkey ON reservation.outbox USING btree (id) |
 | outbox_published_at_idx | CREATE INDEX outbox_published_at_idx ON reservation.outbox USING btree (published_at) WHERE (published_at IS NOT NULL) |
 | outbox_unpublished_id_idx | CREATE INDEX outbox_unpublished_id_idx ON reservation.outbox USING btree (id) WHERE (published_at IS NULL) |
+| outbox_unpublished_subject_idx | CREATE INDEX outbox_unpublished_subject_idx ON reservation.outbox USING btree (subject, sequence, id) WHERE (published_at IS NULL) |
 
 ## Relations
 
@@ -44,6 +47,8 @@ erDiagram
   jsonb payload
   timestamp_with_time_zone created_at
   timestamp_with_time_zone published_at
+  text subject
+  bigint sequence
 }
 ```
 

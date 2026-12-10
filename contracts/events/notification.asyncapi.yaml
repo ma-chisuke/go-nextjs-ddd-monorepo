@@ -15,9 +15,12 @@ info:
     these events into its SQS queue (TPL-0013).
 
     Delivery is at least once, and events can arrive out of order.
-    Notification records the `id` of each event that it handled and sends no
-    second mail for it, ignores an event of any other type, and sets aside an
-    event whose `data` breaks its contract in its dead-letter queue.
+    Notification records the `factid` of each event that it handled in its
+    inbox, and sends no second mail for that fact, whether the event comes
+    again as the same envelope or as another version with another `id`
+    (TPL-0031). It answers an event of a type that it does not receive here
+    with an error, and an event whose `data` breaks its contract too, so
+    that both end in its dead-letter queue.
   license:
     name: MIT No Attribution
     url: https://spdx.org/licenses/MIT-0.html

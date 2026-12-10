@@ -22,8 +22,14 @@ type Querier interface {
 	// pair. A filter that is null selects every reservation.
 	ListReservations(ctx context.Context, arg ListReservationsParams) ([]ListReservationsRow, error)
 	// Up to batch_size events that wait, the oldest first, locked until the end
-	// of the transaction. The events that another relay holds are left out, so
-	// two relays never take the same event at once.
+	// of the transaction. An event is left out while an earlier event of its
+	// subject waits, one with a lower sequence, or with the same sequence and a
+	// lower id: the relay publishes the events of one subject in that order
+	// (TPL-0031). The earlier event may wait because the broker refused it,
+	// because its row cannot be read, or because another relay holds it now. So
+	// one call takes at most one event of a subject. The events that another
+	// relay holds are left out as well, so two relays never take the same event
+	// at once.
 	LockUnpublishedEvents(ctx context.Context, batchSize int32) ([]LockUnpublishedEventsRow, error)
 	MarkEventsPublished(ctx context.Context, arg MarkEventsPublishedParams) (int64, error)
 	// The same test as the exclusion constraint reservations_no_overlap, so that

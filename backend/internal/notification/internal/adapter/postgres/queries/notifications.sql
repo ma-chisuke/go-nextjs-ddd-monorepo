@@ -1,11 +1,13 @@
--- name: InsertNotification :execrows
--- Record the mail of an event, unless a mail of the event is recorded
--- already: then no row is inserted. When another transaction has inserted
--- the event and not ended yet, this waits for it, and inserts only if that
--- transaction rolls back.
-INSERT INTO notifications (event_id, event_type, recipient_email, subject, sent_at)
+-- name: RecordNotification :execrows
+-- Record the mail of a fact in the inbox of Notification (TPL-0031), unless
+-- the mail of the fact is recorded already: then no row is inserted. When
+-- another transaction has recorded the fact and not ended yet, this waits
+-- for it, and inserts only if that transaction rolls back. ON CONFLICT names
+-- no constraint, so the unique constraint on event_id finds a mail too: one
+-- that the code of before fact_id recorded, whose envelope comes again.
+INSERT INTO notifications (fact_id, event_id, event_type, recipient_email, subject, sent_at)
 VALUES (
-    sqlc.arg(event_id), sqlc.arg(event_type), sqlc.arg(recipient_email),
-    sqlc.arg(subject), sqlc.arg(sent_at)
+    sqlc.arg(fact_id)::uuid, sqlc.arg(event_id), sqlc.arg(event_type),
+    sqlc.arg(recipient_email), sqlc.arg(subject), sqlc.arg(sent_at)
 )
-ON CONFLICT (event_id) DO NOTHING;
+ON CONFLICT DO NOTHING;

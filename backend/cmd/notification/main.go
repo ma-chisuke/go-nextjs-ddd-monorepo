@@ -72,7 +72,7 @@ func run(ctx context.Context, getenv func(string) string, stdout io.Writer) erro
 	defer pool.Close()
 
 	handle, err := notification.NewHandler(notification.Deps{
-		Pool:     pool,
+		DB:       postgres.NewDB(pool),
 		Logger:   logger,
 		Now:      time.Now,
 		SMTPAddr: smtpAddr,

@@ -1,17 +1,33 @@
 -- name: InsertOutboxEvent :exec
-INSERT INTO outbox (id, event_type, payload, created_at)
-VALUES (sqlc.arg(id), sqlc.arg(event_type), sqlc.arg(payload), sqlc.arg(created_at));
+INSERT INTO outbox (id, event_type, subject, sequence, payload, created_at)
+VALUES (
+    sqlc.arg(id), sqlc.arg(event_type), sqlc.arg(subject)::text, sqlc.arg(sequence)::bigint,
+    sqlc.arg(payload), sqlc.arg(created_at)
+);
 
 -- name: LockUnpublishedEvents :many
 -- Up to batch_size events that wait, the oldest first, locked until the end
--- of the transaction. The events that another relay holds are left out, so
--- two relays never take the same event at once.
-SELECT id, payload
-FROM outbox
-WHERE published_at IS NULL
-ORDER BY id
+-- of the transaction. An event is left out while an earlier event of its
+-- subject waits, one with a lower sequence, or with the same sequence and a
+-- lower id: the relay publishes the events of one subject in that order
+-- (TPL-0031). The earlier event may wait because the broker refused it,
+-- because its row cannot be read, or because another relay holds it now. So
+-- one call takes at most one event of a subject. The events that another
+-- relay holds are left out as well, so two relays never take the same event
+-- at once.
+SELECT waiting.id, waiting.subject, waiting.sequence, waiting.payload
+FROM outbox AS waiting
+WHERE waiting.published_at IS NULL
+    AND NOT EXISTS (
+        SELECT 1
+        FROM outbox AS earlier
+        WHERE earlier.published_at IS NULL
+            AND earlier.subject = waiting.subject
+            AND (earlier.sequence, earlier.id) < (waiting.sequence, waiting.id)
+    )
+ORDER BY waiting.id
 LIMIT sqlc.arg(batch_size)
-FOR UPDATE SKIP LOCKED;
+FOR UPDATE OF waiting SKIP LOCKED;
 
 -- name: MarkEventsPublished :execrows
 UPDATE outbox

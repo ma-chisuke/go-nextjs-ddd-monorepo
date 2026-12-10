@@ -1,0 +1,66 @@
+package app
+
+import (
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+func TestTheTextOfEachMail(t *testing.T) {
+	t.Parallel()
+	// Times with an offset, to show that the mail writes them in UTC.
+	tokyo := time.FixedZone("JST", 9*60*60)
+	booking := Booking{
+		Reservation: uuid.MustParse("0193a6f0-7b5c-7e2a-9c3d-1f2e3d4c5b6a"),
+		Room:        uuid.MustParse("0193a6f0-1a2b-7c3d-8e4f-5a6b7c8d9e0f"),
+		Start:       time.Date(2026, 11, 20, 10, 0, 0, 0, tokyo),
+		End:         time.Date(2026, 11, 20, 11, 0, 0, 0, tokyo),
+		Organizer:   "organizer@example.com",
+	}
+	tests := []struct {
+		name string
+		got  Message
+		want Message
+	}{
+		{
+			name: "confirmation",
+			got:  confirmedMail(Confirmation{Booking: booking, Attendees: 4}),
+			want: Message{
+				To:      "organizer@example.com",
+				Subject: "Reservation confirmed: Fri, 20 Nov 2026 01:00 UTC",
+				Body: "Your reservation of a meeting room is confirmed.\n" +
+					"If you rescheduled it, this period replaces the one before.\n" +
+					"\n" +
+					"Reservation: 0193a6f0-7b5c-7e2a-9c3d-1f2e3d4c5b6a\n" +
+					"Room:        0193a6f0-1a2b-7c3d-8e4f-5a6b7c8d9e0f\n" +
+					"From:        Fri, 20 Nov 2026 01:00 UTC\n" +
+					"Until:       Fri, 20 Nov 2026 02:00 UTC\n" +
+					"Attendees:   4\n",
+			},
+		},
+		{
+			name: "cancellation",
+			got:  cancelledMail(Cancellation{Booking: booking}),
+			want: Message{
+				To:      "organizer@example.com",
+				Subject: "Reservation cancelled: Fri, 20 Nov 2026 01:00 UTC",
+				Body: "Your reservation of a meeting room is cancelled.\n" +
+					"The room is free again for this period.\n" +
+					"\n" +
+					"Reservation: 0193a6f0-7b5c-7e2a-9c3d-1f2e3d4c5b6a\n" +
+					"Room:        0193a6f0-1a2b-7c3d-8e4f-5a6b7c8d9e0f\n" +
+					"From:        Fri, 20 Nov 2026 01:00 UTC\n" +
+					"Until:       Fri, 20 Nov 2026 02:00 UTC\n",
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if tt.got != tt.want {
+				t.Errorf("the mail is\n%+v\nwant\n%+v", tt.got, tt.want)
+			}
+		})
+	}
+}

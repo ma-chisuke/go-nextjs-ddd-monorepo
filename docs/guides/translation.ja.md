@@ -52,6 +52,8 @@
 | outbox | 送信箱 |
 | relay（送信箱の） | 中継 |
 | envelope（イベントの） | 封筒 |
+| inbox（イベントを受け取る側の） | 受信箱 |
+| fact（イベントが伝える）、fact id | 事実、事実の ID |
 | open-host service | 共用サービス |
 | published language | 公開された言語 |
 | anticorruption layer | モデル変換装置 |
@@ -244,4 +246,4 @@
 | starter file（`tools/init/starter/`） | スターターファイル |
 | placeholder（`make init` が埋める、スターターファイルの一部） | プレースホルダー |
 
-<!-- i18n-source: translation.md sha256:bcdbc123e1c2c8067375268bc16ef3c77fd5b15dc982cc2286912a2dc9eab142 -->
+<!-- i18n-source: translation.md sha256:18eb2f3429d2acda26aead20b3ab656cf8f42d9526660a695b659adbafc4533e -->

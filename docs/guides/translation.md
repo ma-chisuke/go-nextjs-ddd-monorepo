@@ -52,6 +52,8 @@ Use these Japanese terms. The table grows when a new term appears; add the term 
 | outbox | 送信箱 |
 | relay (of the outbox) | 中継 |
 | envelope (of an event) | 封筒 |
+| inbox (of a consumer of events) | 受信箱 |
+| fact (that an event reports), fact id | 事実、事実の ID |
 | open-host service | 共用サービス |
 | published language | 公開された言語 |
 | anticorruption layer | モデル変換装置 |

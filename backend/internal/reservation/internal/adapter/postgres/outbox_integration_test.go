@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/event"
@@ -267,49 +268,239 @@ func TestOverlappingDrainsPublishEachEventOnce(t *testing.T) {
 	t.Logf("the first relay published %d events of the test, and the second one %d", len(first.published), len(second.published))
 }
 
-// An event that cannot be read is a bug of the code that wrote it: it is
-// logged and stays in the outbox, and the other events are published.
-func TestDrainGoesOnPastAnEventThatCannotBeRead(t *testing.T) {
-	store, room, pool := newStore(t)
-	o, log := newOutbox(pool, time.Now)
-	ctx := t.Context()
-
-	// Two bad rows, older than the event of the test: one that is not an
-	// envelope, and one that holds an envelope under another id. Each names
-	// the room of the test, so that the test deletes it at the end.
-	notAnEnvelope, otherID := newUUID(t), newUUID(t)
-	valid, err := event.New(newUUID(t), newUUID(t), event.Source("reservation"), "reservation.Broken.v1", newUUID(t).String(), event.Sequence(1), at,
+// envelopeAbout returns a valid envelope with the id about the subject at
+// the version. Its data names the room of the test, so that the test deletes
+// its row at the end.
+func envelopeAbout(t *testing.T, id uuid.UUID, subject string, version int64, room domain.RoomID) event.Envelope {
+	t.Helper()
+	e, err := event.New(id, newUUID(t), event.Source("reservation"), "reservation.Broken.v1", subject, event.Sequence(version), at,
 		map[string]string{"roomId": uuid.UUID(room).String()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	insert := "INSERT INTO outbox (id, event_type, payload, created_at) VALUES ($1, 'reservation.Broken.v1', $2, $3)"
-	if _, err := pool.Exec(ctx, insert, notAnEnvelope, fmt.Sprintf(`{"data": {"roomId": %q}}`, uuid.UUID(room)), at); err != nil {
+	return e
+}
+
+// insertRow writes a row into the outbox by hand, as a writer with a bug
+// would, or a writer of before the columns subject and sequence.
+func insertRow(t *testing.T, pool *pgxpool.Pool, id uuid.UUID, subject *string, sequence *int64, payload any) {
+	t.Helper()
+	const insert = `INSERT INTO outbox (id, event_type, subject, sequence, payload, created_at)
+		VALUES ($1, 'reservation.Broken.v1', $2, $3, $4, $5)`
+	if _, err := pool.Exec(t.Context(), insert, id, subject, sequence, payload, at); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(ctx, insert, otherID, valid, at); err != nil {
+}
+
+// isMarked reports whether the outbox marks the row as published.
+func isMarked(t *testing.T, pool *pgxpool.Pool, id uuid.UUID) bool {
+	t.Helper()
+	var published bool
+	if err := pool.QueryRow(t.Context(), "SELECT published_at IS NOT NULL FROM outbox WHERE id = $1", id).Scan(&published); err != nil {
 		t.Fatal(err)
 	}
+	return published
+}
+
+// An event that cannot be read is a bug of the code that wrote it: it is
+// logged and stays in the outbox. It holds up the later events of the
+// subject in its row, as an event that the broker refused does, and the
+// events of the other subjects are published. A row of before the column
+// subject, whose subject is null, holds up no other event.
+func TestDrainGoesOnPastAnEventThatCannotBeRead(t *testing.T) {
+	store, room, pool := newStore(t)
+	o, log := newOutbox(pool, time.Now)
+	ctx := t.Context()
+	ptr := func(s string) *string { return &s }
+	seq := func(n int64) *int64 { return &n }
+
+	// Bad rows, older than the event of the test: one that is not an
+	// envelope, one that holds an envelope under another id, one whose
+	// subject is not that of its envelope, and one without a subject that is
+	// not an envelope either.
+	broken, misplaced, mislabeled := newUUID(t).String(), newUUID(t).String(), newUUID(t).String()
+	notAnEnvelope, otherID, otherSubject, oldAndBroken := newUUID(t), newUUID(t), newUUID(t), newUUID(t)
+	roomOnly := fmt.Sprintf(`{"data": {"roomId": %q}}`, uuid.UUID(room))
+	insertRow(t, pool, notAnEnvelope, ptr(broken), seq(1), roomOnly)
+	insertRow(t, pool, otherID, ptr(misplaced), seq(1), envelopeAbout(t, newUUID(t), misplaced, 1, room))
+	insertRow(t, pool, otherSubject, ptr(mislabeled), seq(1), envelopeAbout(t, otherSubject, newUUID(t).String(), 1, room))
+	insertRow(t, pool, oldAndBroken, nil, nil, roomOnly)
+	unreadable := []uuid.UUID{notAnEnvelope, otherID, otherSubject, oldAndBroken}
+	// A valid event after the row of its subject that is not an envelope, and
+	// a valid event of before the column subject.
+	behind := envelopeAbout(t, newUUID(t), broken, 2, room)
+	insertRow(t, pool, behind.ID, ptr(broken), seq(2), behind)
+	old := envelopeAbout(t, newUUID(t), newUUID(t).String(), 1, room)
+	insertRow(t, pool, old.ID, nil, nil, old)
 	r := add(t, store, room, hours(10, 11))
 
-	d, n := drain(ctx, t, o, batch, mine(r))
-	if got, want := idsOf(d.published), eventIDs(t, pool, r); !slices.Equal(got, want) || n != 1 {
-		t.Errorf("Drain published %v (%d), want only the event of the test %v", got, n, want)
+	ours := func(e event.Envelope) bool { return mine(r)(e) || e.ID == behind.ID || e.ID == old.ID }
+	d, n := drain(ctx, t, o, batch, ours)
+	want := append([]uuid.UUID{old.ID}, eventIDs(t, pool, r)...)
+	if got := idsOf(d.published); !slices.Equal(got, want) || n != 2 {
+		t.Errorf("Drain published %v (%d), want the event of before the column and the event of the test %v", got, n, want)
 	}
-	if slices.Contains(d.all, notAnEnvelope) || slices.Contains(d.all, otherID) || slices.Contains(d.all, valid.ID) {
-		t.Errorf("Drain handed a row that cannot be read to publish: %v", d.all)
+	for _, id := range append(slices.Clone(unreadable), behind.ID) {
+		if slices.Contains(d.all, id) {
+			t.Errorf("Drain handed the row %s to publish, which cannot be read or waits behind one: %v", id, d.all)
+		}
+		if isMarked(t, pool, id) {
+			t.Errorf("the row %s is marked as published", id)
+		}
 	}
-	for _, id := range []uuid.UUID{notAnEnvelope, otherID} {
-		var published bool
-		if err := pool.QueryRow(ctx, "SELECT published_at IS NOT NULL FROM outbox WHERE id = $1", id).Scan(&published); err != nil {
-			t.Fatal(err)
-		}
-		if published {
-			t.Errorf("the row %s that cannot be read is marked as published", id)
-		}
+	for _, id := range unreadable {
 		if !strings.Contains(log.String(), `"level":"ERROR","msg":"an event of the outbox cannot be read, and stays in the outbox","event_id":"`+id.String()+`"`) {
 			t.Errorf("the log does not report the row %s that cannot be read:\n%s", id, log)
 		}
+	}
+	if strings.Contains(log.String(), behind.ID.String()) {
+		t.Errorf("the log reports the event %s, which is valid and waits:\n%s", behind.ID, log)
+	}
+}
+
+// The relay publishes the events of one reservation in the order of their
+// sequence (TPL-0031). An event that the broker refused holds up the later
+// events of its reservation, and the events of the other reservations go
+// on. One Drain takes one event of a reservation at most.
+func TestDrainKeepsTheOrderOfAReservation(t *testing.T) {
+	store, room, pool := newStore(t)
+	o, _ := newOutbox(pool, time.Now)
+	ctx := t.Context()
+
+	// A reservation that is booked, rescheduled, and cancelled, and another
+	// one that is booked.
+	r := add(t, store, room, hours(9, 10))
+	room8 := domain.Room{ID: room, Capacity: 8, Hours: domain.OpeningHours{Closes: domain.NewTimeOfDay(23, 0)}}
+	moved, events, err := r.Reschedule(room8, hours(12, 13), 6, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run(ctx, store, func(st app.Stores) (app.Version, error) { return change(ctx, st, moved, events, 1) }); err != nil {
+		t.Fatal(err)
+	}
+	cancelled, events, err := moved.Cancel(at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run(ctx, store, func(st app.Stores) (app.Version, error) { return change(ctx, st, cancelled, events, 2) }); err != nil {
+		t.Fatal(err)
+	}
+	other := add(t, store, room, hours(15, 16))
+	history, otherEvent := eventIDs(t, pool, r), eventIDs(t, pool, other)
+	if len(history) != 3 || len(otherEvent) != 1 {
+		t.Fatalf("the outbox holds %d and %d events of the two reservations, want 3 and 1", len(history), len(otherEvent))
+	}
+	all := mine(r, other)
+
+	// The broker refuses the booking of the first reservation: its later
+	// events are not even tried, and the event of the other one goes out.
+	d, n := drain(ctx, t, o, batch, func(e event.Envelope) bool { return all(e) && e.ID != history[0] })
+	if got := idsOf(d.published); !slices.Equal(got, otherEvent) || n != 1 {
+		t.Errorf("Drain published %v (%d), want the event of the other reservation %v alone", got, n, otherEvent)
+	}
+	if !slices.Contains(d.all, history[0]) || slices.Contains(d.all, history[1]) || slices.Contains(d.all, history[2]) {
+		t.Errorf("Drain handed %v to publish, want the first event of the reservation %s and none of its later ones", d.all, history[0])
+	}
+
+	// Then each Drain publishes the next event of the reservation, in the
+	// order of the sequence, and nothing more.
+	for i, id := range history {
+		d, n := drain(ctx, t, o, batch, all)
+		if got := idsOf(d.published); !slices.Equal(got, []uuid.UUID{id}) || n != 1 {
+			t.Fatalf("Drain %d published %v (%d), want the event %d of the reservation %s alone", i+1, got, n, i+1, id)
+		}
+		if want := event.Sequence(int64(i + 1)); d.published[0].Sequence != want {
+			t.Errorf("Drain %d published the sequence %q, want %q", i+1, d.published[0].Sequence, want)
+		}
+	}
+	if d, n := drain(ctx, t, o, batch, all); len(d.published) != 0 || n != 0 {
+		t.Errorf("a Drain after every event was published published %v (%d), want nothing", idsOf(d.published), n)
+	}
+}
+
+// The sequence orders the events of a reservation, and the id only the
+// events of one sequence: two tasks whose clocks differ can give a later
+// change the lower id.
+func TestDrainOrdersAReservationBySequenceNotById(t *testing.T) {
+	_, room, pool := newStore(t)
+	o, _ := newOutbox(pool, time.Now)
+	subject := newUUID(t).String()
+	lowerID, higherID := newUUID(t), newUUID(t)
+	second, first := envelopeAbout(t, lowerID, subject, 2, room), envelopeAbout(t, higherID, subject, 1, room)
+	version := func(n int64) *int64 { return &n }
+	insertRow(t, pool, lowerID, &subject, version(2), second)
+	insertRow(t, pool, higherID, &subject, version(1), first)
+	ours := func(e event.Envelope) bool { return e.Subject == subject }
+
+	for _, want := range []uuid.UUID{higherID, lowerID} {
+		d, n := drain(t.Context(), t, o, batch, ours)
+		if got := idsOf(d.published); !slices.Equal(got, []uuid.UUID{want}) || n != 1 {
+			t.Fatalf("Drain published %v (%d), want %s alone", got, n, want)
+		}
+	}
+}
+
+// Another relay that holds the event of a reservation, and has not published
+// it yet, holds up the later events of that reservation, and not the events
+// of the others. When it rolls back, the event waits again, before the later
+// ones; when it commits the mark, the next event goes out.
+func TestAnEventThatAnotherRelayHoldsHoldsUpItsReservation(t *testing.T) {
+	store, room, pool := newStore(t)
+	o, _ := newOutbox(pool, time.Now)
+	ctx := t.Context()
+	r := add(t, store, room, hours(9, 10))
+	moved, events, err := r.Reschedule(domain.Room{ID: room, Capacity: 8, Hours: domain.OpeningHours{Closes: domain.NewTimeOfDay(23, 0)}}, hours(12, 13), 6, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run(ctx, store, func(st app.Stores) (app.Version, error) { return change(ctx, st, moved, events, 1) }); err != nil {
+		t.Fatal(err)
+	}
+	other := add(t, store, room, hours(15, 16))
+	history, otherEvent := eventIDs(t, pool, r), eventIDs(t, pool, other)
+	all := mine(r, other)
+
+	// hold locks the first event as a relay does, drains the outbox, which
+	// must publish want, and ends the transaction of the lock with end.
+	hold := func(want []uuid.UUID, end func(pgx.Tx) error) {
+		t.Helper()
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+		if _, err := tx.Exec(ctx, "SELECT id FROM outbox WHERE id = $1 FOR UPDATE", history[0]); err != nil {
+			t.Fatal(err)
+		}
+		d, n := drain(ctx, t, o, batch, all)
+		if got := idsOf(d.published); !slices.Equal(got, want) || n != len(want) {
+			t.Errorf("while another relay holds the first event, Drain published %v (%d), want %v", got, n, want)
+		}
+		if slices.Contains(d.all, history[0]) || slices.Contains(d.all, history[1]) {
+			t.Errorf("while another relay holds the first event, Drain handed %v to publish, want none of the reservation %v", d.all, history)
+		}
+		if err := end(tx); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// The other relay fails, and rolls back: the first event comes next. The
+	// event of the other reservation went out meanwhile.
+	hold(otherEvent, func(tx pgx.Tx) error { return tx.Rollback(ctx) })
+	if d, _ := drain(ctx, t, o, batch, func(event.Envelope) bool { return false }); !slices.Contains(d.all, history[0]) || slices.Contains(d.all, history[1]) {
+		t.Errorf("after the other relay rolled back, Drain handed %v to publish, want the first event %s and not the second", d.all, history[0])
+	}
+
+	// The other relay publishes it, and commits the mark: the second event
+	// comes next.
+	hold(nil, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "UPDATE outbox SET published_at = now() WHERE id = $1", history[0]); err != nil {
+			return err
+		}
+		return tx.Commit(ctx)
+	})
+	if d, n := drain(ctx, t, o, batch, all); !slices.Equal(idsOf(d.published), history[1:]) || n != 1 {
+		t.Errorf("after the other relay published the first event, Drain published %v (%d), want the second event %s", idsOf(d.published), n, history[1])
 	}
 }
 

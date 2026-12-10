@@ -26,13 +26,18 @@ func (q *Queries) DeletePublishedEvents(ctx context.Context, before time.Time) (
 }
 
 const insertOutboxEvent = `-- name: InsertOutboxEvent :exec
-INSERT INTO outbox (id, event_type, payload, created_at)
-VALUES ($1, $2, $3, $4)
+INSERT INTO outbox (id, event_type, subject, sequence, payload, created_at)
+VALUES (
+    $1, $2, $3::text, $4::bigint,
+    $5, $6
+)
 `
 
 type InsertOutboxEventParams struct {
 	ID        uuid.UUID
 	EventType string
+	Subject   string
+	Sequence  int64
 	Payload   []byte
 	CreatedAt time.Time
 }
@@ -41,6 +46,8 @@ func (q *Queries) InsertOutboxEvent(ctx context.Context, arg InsertOutboxEventPa
 	_, err := q.db.Exec(ctx, insertOutboxEvent,
 		arg.ID,
 		arg.EventType,
+		arg.Subject,
+		arg.Sequence,
 		arg.Payload,
 		arg.CreatedAt,
 	)
@@ -48,22 +55,37 @@ func (q *Queries) InsertOutboxEvent(ctx context.Context, arg InsertOutboxEventPa
 }
 
 const lockUnpublishedEvents = `-- name: LockUnpublishedEvents :many
-SELECT id, payload
-FROM outbox
-WHERE published_at IS NULL
-ORDER BY id
+SELECT waiting.id, waiting.subject, waiting.sequence, waiting.payload
+FROM outbox AS waiting
+WHERE waiting.published_at IS NULL
+    AND NOT EXISTS (
+        SELECT 1
+        FROM outbox AS earlier
+        WHERE earlier.published_at IS NULL
+            AND earlier.subject = waiting.subject
+            AND (earlier.sequence, earlier.id) < (waiting.sequence, waiting.id)
+    )
+ORDER BY waiting.id
 LIMIT $1
-FOR UPDATE SKIP LOCKED
+FOR UPDATE OF waiting SKIP LOCKED
 `
 
 type LockUnpublishedEventsRow struct {
-	ID      uuid.UUID
-	Payload []byte
+	ID       uuid.UUID
+	Subject  *string
+	Sequence *int64
+	Payload  []byte
 }
 
 // Up to batch_size events that wait, the oldest first, locked until the end
-// of the transaction. The events that another relay holds are left out, so
-// two relays never take the same event at once.
+// of the transaction. An event is left out while an earlier event of its
+// subject waits, one with a lower sequence, or with the same sequence and a
+// lower id: the relay publishes the events of one subject in that order
+// (TPL-0031). The earlier event may wait because the broker refused it,
+// because its row cannot be read, or because another relay holds it now. So
+// one call takes at most one event of a subject. The events that another
+// relay holds are left out as well, so two relays never take the same event
+// at once.
 func (q *Queries) LockUnpublishedEvents(ctx context.Context, batchSize int32) ([]LockUnpublishedEventsRow, error) {
 	rows, err := q.db.Query(ctx, lockUnpublishedEvents, batchSize)
 	if err != nil {
@@ -73,7 +95,12 @@ func (q *Queries) LockUnpublishedEvents(ctx context.Context, batchSize int32) ([
 	items := []LockUnpublishedEventsRow{}
 	for rows.Next() {
 		var i LockUnpublishedEventsRow
-		if err := rows.Scan(&i.ID, &i.Payload); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.Subject,
+			&i.Sequence,
+			&i.Payload,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

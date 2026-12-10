@@ -6,8 +6,8 @@ The words below are those of the [glossary](glossary.md).
 
 ## Kind of subdomain
 
-Supporting. Sending a mail when something happened is needed, but it does not set the product apart, and Notification has one rule of its own: each event sends its mail once.
-So Notification is a transaction script (TPL-0003): it has no `domain` package, and its use case in `internal/app/` reads the event, calls the queries that sqlc generates, and hands the mail to a mailer.
+Supporting. Sending a mail when something happened is needed, but it does not set the product apart, and Notification has one rule of its own: each fact sends its mail once.
+So Notification is a transaction script (TPL-0003): it has no `domain` package. Its handler in `internal/adapter/event/` reads each event and calls a use case in `internal/app/`, which calls the queries that sqlc generates and hands the mail to a mailer (TPL-0031).
 It is not a generic subdomain, because the texts and the choice of the events to tell are its own; only the delivery of the mail is generic, and the mail server does that.
 
 ## Public API
@@ -26,8 +26,7 @@ Notification publishes no event. It consumes these events of Reservation, as [`c
 
 The worker is the command `notification` (TPL-0014). It reads the events from the SQS queue that `EVENTS_QUEUE_URL` names, `notification-events`, into which a rule of Notification selects these two types from the event bus. The module `infra/modules/event-subscription` creates the queue, its dead-letter queue `notification-events-dlq`, and the rule; locally, `infra/local/main.tf` calls it.
 
-An event of any other type is logged and ignored, and counts as handled.
-An event of one of these types whose data breaks its contract, such as one without the address of the organizer, fails: it comes again, and after the last attempt the broker sets it aside in the dead-letter queue of Notification.
+An event of any other type fails, and so does an event of one of these types whose data breaks its contract, such as one without the address of the organizer. Such an event comes again, and after the last attempt the broker sets it aside in the dead-letter queue of Notification, where a person finds it (TPL-0031). An event of another type there means that the rule of Notification and its code disagree.
 
 ## How the mail goes out
 
@@ -50,8 +49,8 @@ Most refusals end when a person fixes the account or the identity. The events ca
 
 ## Rules
 
-- Each event sends its mail once, although delivery is at least once (TPL-0013). In one transaction, Notification records the mail in `notifications`, whose unique constraint on the id of the event refuses a second record, then sends the mail, and commits. When the record is there already, it sends nothing.
-- Two deliveries of one event at the same moment send one mail: the second record waits for the transaction of the first, and finds the record after its commit.
+- Each fact sends its mail once, although delivery is at least once (TPL-0013), and a publisher may report a fact in two versions of its event, as two envelopes with the same `factid` and different ids (TPL-0031). In one transaction, Notification records the mail in `notifications`, its inbox, whose unique index on the fact id refuses a second record, then sends the mail, and commits. When the record is there already, it sends nothing. The inbox of `platform/postgres` runs these steps (`ActOnFact`), once and never again: a new try could send the mail twice.
+- Two deliveries of one fact at the same moment send one mail, as one envelope or as two: the second record waits for the transaction of the first, and finds the record after its commit.
 - When the mail fails, the record rolls back, and the event comes again later.
 - One case sends a mail twice: the mail is sent, and the commit of its record then fails. The event comes again and finds no record. Delivery at least once cannot avoid this without the help of the mail server, which would have to recognize the mail when it comes again. Notification keeps the window short: once the mail is sent, the commit no longer stops at the deadline of the delivery.
 - Events can arrive out of order, for example the cancellation of a reservation before its confirmation. Notification sends each mail as it comes and does not compare the events of one reservation, so the organizer can get the mails in the order in which they arrived.
@@ -64,6 +63,6 @@ Most refusals end when a person fixes the account or the identity. The events ca
 
 ## What Notification needs from other contexts
 
-- From Reservation, its events, as their JSON Schemas define them. `internal/app/events.go` is the anticorruption layer: it reads the data of each event into structs of Notification and checks the properties that the mail needs. It ignores the properties that it does not read, so Reservation can add properties without breaking Notification. The unit tests turn every example in the two JSON Schemas into a mail, so an example that Notification cannot read fails them.
+- From Reservation, its events, as their JSON Schemas define them. The handler in `internal/adapter/event/` is the anticorruption layer: it reads the data of each event, checks the properties that the mail needs, and hands the use case a `Confirmation` or a `Cancellation`, in the words of Notification. It ignores the properties that it does not read, so Reservation can add properties without breaking Notification. The unit tests hand every example in the two JSON Schemas to the handler, so an example that Notification cannot read fails them.
 - Nothing from Facility.
 - A mail server: an SMTP server in the local environment, and Amazon SES in AWS, as [How the mail goes out](#how-the-mail-goes-out) describes.
