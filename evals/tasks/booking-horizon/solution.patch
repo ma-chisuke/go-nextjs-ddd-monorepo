@@ -1,7 +1,7 @@
 diff --git a/backend/internal/reservation/internal/adapter/http/handler_test.go b/backend/internal/reservation/internal/adapter/http/handler_test.go
 --- a/backend/internal/reservation/internal/adapter/http/handler_test.go
 +++ b/backend/internal/reservation/internal/adapter/http/handler_test.go
-@@ -215,6 +215,11 @@ func TestBookRoomRejections(t *testing.T) {
+@@ -215,6 +215,11 @@
  			with(with(newReservation("", ""), "startsAt", "2026-11-18T09:45:00+09:00"), "endsAt", "2026-11-18T10:45:00+09:00"),
  			"period-in-past", http.StatusUnprocessableEntity, "",
  		},
@@ -16,7 +16,7 @@ diff --git a/backend/internal/reservation/internal/adapter/http/handler_test.go 
 diff --git a/backend/internal/reservation/internal/adapter/http/problems.go b/backend/internal/reservation/internal/adapter/http/problems.go
 --- a/backend/internal/reservation/internal/adapter/http/problems.go
 +++ b/backend/internal/reservation/internal/adapter/http/problems.go
-@@ -23,6 +23,7 @@ var (
+@@ -23,6 +23,7 @@
  	outsideOpeningHours  = problem.Type{Slug: "outside-opening-hours", Title: "The room is not open for the whole period", Status: http.StatusUnprocessableEntity}
  	cancellationTooLate  = problem.Type{Slug: "cancellation-too-late", Title: "It is too late to cancel the reservation", Status: http.StatusUnprocessableEntity}
  	reservationCancelled = problem.Type{Slug: "reservation-cancelled", Title: "The reservation is cancelled", Status: http.StatusConflict}
@@ -24,7 +24,7 @@ diff --git a/backend/internal/reservation/internal/adapter/http/problems.go b/ba
  
  	// The errors of the use cases.
  	reservationNotFound  = problem.Type{Slug: "reservation-not-found", Title: "The reservation does not exist", Status: http.StatusNotFound}
-@@ -57,6 +58,8 @@ func domainProblem(kind domain.Kind) problem.Type {
+@@ -57,6 +58,8 @@
  		return cancellationTooLate
  	case domain.KindReservationCancelled:
  		return reservationCancelled
@@ -36,7 +36,7 @@ diff --git a/backend/internal/reservation/internal/adapter/http/problems.go b/ba
 diff --git a/backend/internal/reservation/internal/domain/errors.go b/backend/internal/reservation/internal/domain/errors.go
 --- a/backend/internal/reservation/internal/domain/errors.go
 +++ b/backend/internal/reservation/internal/domain/errors.go
-@@ -28,6 +28,9 @@ const (
+@@ -28,6 +28,9 @@
  	// KindReservationCancelled: the reservation was cancelled, and a
  	// cancelled reservation is neither changed nor cancelled again.
  	KindReservationCancelled
@@ -46,7 +46,7 @@ diff --git a/backend/internal/reservation/internal/domain/errors.go b/backend/in
  )
  
  // Kinds lists every Kind, for the tests that must cover all of them.
-@@ -35,7 +38,7 @@ func Kinds() []Kind {
+@@ -35,7 +38,7 @@
  	return []Kind{
  		KindPeriodOutOfOrder, KindPeriodMisaligned, KindPeriodTooLong, KindPeriodInPast,
  		KindNoAttendees, KindOverCapacity, KindOutsideOpeningHours,
@@ -58,7 +58,7 @@ diff --git a/backend/internal/reservation/internal/domain/errors.go b/backend/in
 diff --git a/backend/internal/reservation/internal/domain/period.go b/backend/internal/reservation/internal/domain/period.go
 --- a/backend/internal/reservation/internal/domain/period.go
 +++ b/backend/internal/reservation/internal/domain/period.go
-@@ -12,6 +12,9 @@ const (
+@@ -12,6 +12,9 @@
  	PeriodStep = 15 * time.Minute
  	// LongestPeriod is the longest time that one reservation holds a room.
  	LongestPeriod = 4 * time.Hour
@@ -71,7 +71,7 @@ diff --git a/backend/internal/reservation/internal/domain/period.go b/backend/in
 diff --git a/backend/internal/reservation/internal/domain/reservation.go b/backend/internal/reservation/internal/domain/reservation.go
 --- a/backend/internal/reservation/internal/domain/reservation.go
 +++ b/backend/internal/reservation/internal/domain/reservation.go
-@@ -165,6 +165,9 @@ func checkTerms(room Room, period Period, attendees int, now time.Time) error {
+@@ -165,6 +165,9 @@
  			"The period lasts %s, and a reservation lasts at most %s.", describe(period.Length()), describe(LongestPeriod)))
  	case period.Start.Before(now):
  		return newError(KindPeriodInPast, "The period starts in the past.")
@@ -84,7 +84,7 @@ diff --git a/backend/internal/reservation/internal/domain/reservation.go b/backe
 diff --git a/backend/internal/reservation/internal/domain/reservation_test.go b/backend/internal/reservation/internal/domain/reservation_test.go
 --- a/backend/internal/reservation/internal/domain/reservation_test.go
 +++ b/backend/internal/reservation/internal/domain/reservation_test.go
-@@ -29,6 +29,13 @@ func at(day, hour, minute int) time.Time {
+@@ -29,6 +29,13 @@
  	return time.Date(2026, time.November, day, hour, minute, 0, 0, tokyo)
  }
  
@@ -98,7 +98,7 @@ diff --git a/backend/internal/reservation/internal/domain/reservation_test.go b/
  // on returns the period from h1:m1 to h2:m2 in Tokyo on the given day.
  func on(day, h1, m1, h2, m2 int) domain.Period {
  	return domain.Period{Start: at(day, h1, m1), End: at(day, h2, m2)}
-@@ -78,6 +85,8 @@ func TestBook(t *testing.T) {
+@@ -78,6 +85,8 @@
  		{"starts now", room, on(18, 10, 0, 11, 0), 4, 0},
  		{"started one step ago", room, on(18, 9, 45, 11, 0), 4, domain.KindPeriodInPast},
  		{"started yesterday", room, on(17, 10, 0, 11, 0), 4, domain.KindPeriodInPast},
@@ -107,7 +107,7 @@ diff --git a/backend/internal/reservation/internal/domain/reservation_test.go b/
  		{"nobody attends", room, on(20, 10, 0, 11, 0), 0, domain.KindNoAttendees},
  		{"the organizer alone attends", room, on(20, 10, 0, 11, 0), 1, 0},
  		{"the attendees fill the room", room, on(20, 10, 0, 11, 0), 8, 0},
-@@ -243,6 +252,7 @@ func TestErrorDetails(t *testing.T) {
+@@ -243,6 +252,7 @@
  		{"off the grid", refused(room, on(20, 10, 5, 11, 0), 4), "The period must start and end on a multiple of 15 minutes, such as 10:00, 10:15, or 10:30."},
  		{"too long", refused(room, on(20, 10, 0, 14, 15), 4), "The period lasts 255 minutes, and a reservation lasts at most 4 hours."},
  		{"in the past", refused(room, on(18, 9, 45, 11, 0), 4), "The period starts in the past."},
@@ -115,7 +115,7 @@ diff --git a/backend/internal/reservation/internal/domain/reservation_test.go b/
  		{"nobody attends", refused(room, on(20, 10, 0, 11, 0), 0), "A reservation has at least 1 attendee."},
  		{"over capacity", refused(room, on(20, 10, 0, 11, 0), 9), "The room holds 8 people, and 9 attend."},
  		{
-@@ -342,7 +352,7 @@ func TestKinds(t *testing.T) {
+@@ -342,7 +352,7 @@
  	}
  	// The list ends with the last kind. A new kind goes after it, and takes
  	// its place here.
@@ -127,7 +127,7 @@ diff --git a/backend/internal/reservation/internal/domain/reservation_test.go b/
 diff --git a/contracts/http/reservation.openapi.yaml b/contracts/http/reservation.openapi.yaml
 --- a/contracts/http/reservation.openapi.yaml
 +++ b/contracts/http/reservation.openapi.yaml
-@@ -34,10 +34,11 @@ paths:
+@@ -34,10 +34,11 @@
        summary: Book a room
        description: |
          Books a room for a period. The period starts and ends on a quarter
@@ -146,7 +146,7 @@ diff --git a/contracts/http/reservation.openapi.yaml b/contracts/http/reservatio
 diff --git a/docs/contexts/reservation/README.ja.md b/docs/contexts/reservation/README.ja.md
 --- a/docs/contexts/reservation/README.ja.md
 +++ b/docs/contexts/reservation/README.ja.md
-@@ -22,7 +22,7 @@ Reservation は、会議室の予約を受け持つ。ある時間帯に会議
+@@ -22,7 +22,7 @@
  | `PATCH /reservations/{reservationId}`（`rescheduleReservation`） | 確定した予約の時間帯か参加人数を変える。クライアントが読んだバージョンを `If-Match` に入れる必要がある | 予約の決まり、[reservation-cancelled](../../problems/reservation-cancelled.ja.md)、[reservation-not-found](../../problems/reservation-not-found.ja.md)、[unknown-room](../../problems/unknown-room.ja.md)、[room-already-booked](../../problems/room-already-booked.ja.md)、[facility-unavailable](../../problems/facility-unavailable.ja.md)、[precondition-required](../../problems/precondition-required.ja.md)、[precondition-failed](../../problems/precondition-failed.ja.md) |
  | `POST /reservations/{reservationId}/cancellation`（`cancelReservation`） | 確定した予約を取り消す。`If-Match` が要る | [cancellation-too-late](../../problems/cancellation-too-late.ja.md)、[reservation-cancelled](../../problems/reservation-cancelled.ja.md)、[reservation-not-found](../../problems/reservation-not-found.ja.md)、[precondition-required](../../problems/precondition-required.ja.md)、[precondition-failed](../../problems/precondition-failed.ja.md) |
  
@@ -155,7 +155,7 @@ diff --git a/docs/contexts/reservation/README.ja.md b/docs/contexts/reservation/
  どの操作も、すべての API に共通する problem で答えることもある。[malformed-request](../../problems/malformed-request.ja.md)・[validation-error](../../problems/validation-error.ja.md)・[unsupported-media-type](../../problems/unsupported-media-type.ja.md)・[not-found](../../problems/not-found.ja.md)・[method-not-allowed](../../problems/method-not-allowed.ja.md)・[internal-error](../../problems/internal-error.ja.md) である。
  この API は独自の認証を持たない。この API に届くのはプライベートなネットワークからだけだからである（TPL-0014）。
  
-@@ -48,7 +48,7 @@ Reservation はどのイベントも購読しない。
+@@ -48,7 +48,7 @@
  ## 決まり
  
  - 予約は主催者に代わり、ある参加人数のために、1つの会議室をある時間帯だけ押さえる。予約は確定しているか、取り消されているかのどちらかである。
@@ -164,16 +164,16 @@ diff --git a/docs/contexts/reservation/README.ja.md b/docs/contexts/reservation/
  - 参加人数は1人以上で、会議室の定員に収まる。
  - 時間帯は、会議室のタイムゾーンで読んだ、ある1日の利用時間の中に収まる。
  - 1つの会議室の確定した予約どうしは重ならない。まずユースケースが確かめ、同じ瞬間に保存しようとした2つのリクエストの間では、排他制約 `reservations_no_overlap` が決める。
-@@ -83,4 +83,4 @@ Reservation は、予約と変更のたびに、会議室の定員・利用時
+@@ -83,4 +83,4 @@
  - 変更するフォームと取り消すフォームは、ページが表示したバージョンを `If-Match` で送る。precondition-failed か reservation-cancelled のときは、ページがメッセージと予約の今の状態を表示する（`changes.ts`）。
  - 人が対処できる problem の種類には、それぞれ専用の文言がある。関係する項目があれば、文言はその項目に出る（`problems.ts`）。ほかの problem は、title と detail をそのまま表示する。
  
--<!-- i18n-source: README.md sha256:7ccc9a86e690bed20d83a3a66063496eb512ae03f745a5c4fcec1d586f79f875 -->
-+<!-- i18n-source: README.md sha256:14f064d76e600e13a3ddf1ef234c87c305bab7419249d1b30a399e39f873dddc -->
+-<!-- i18n-source: README.md sha256:45a0afc0e55b75e658151206e0e08e0296e9ba941eb622553927b96b03d59b1a -->
++<!-- i18n-source: README.md sha256:11ab9123ba2d2927bda9506989ead4c74e599376a8590e105f153985c89faa3e -->
 diff --git a/docs/contexts/reservation/README.md b/docs/contexts/reservation/README.md
 --- a/docs/contexts/reservation/README.md
 +++ b/docs/contexts/reservation/README.md
-@@ -22,7 +22,7 @@ The aggregate `Reservation` in `internal/domain/` applies the rules without I/O,
+@@ -22,7 +22,7 @@
  | `PATCH /reservations/{reservationId}` (`rescheduleReservation`) | Changes the period or the attendees of a confirmed reservation. It needs the version that the client read in `If-Match` | The rules of a booking, [reservation-cancelled](../../problems/reservation-cancelled.md), [reservation-not-found](../../problems/reservation-not-found.md), [unknown-room](../../problems/unknown-room.md), [room-already-booked](../../problems/room-already-booked.md), [facility-unavailable](../../problems/facility-unavailable.md), [precondition-required](../../problems/precondition-required.md), [precondition-failed](../../problems/precondition-failed.md) |
  | `POST /reservations/{reservationId}/cancellation` (`cancelReservation`) | Cancels a confirmed reservation. It needs `If-Match` | [cancellation-too-late](../../problems/cancellation-too-late.md), [reservation-cancelled](../../problems/reservation-cancelled.md), [reservation-not-found](../../problems/reservation-not-found.md), [precondition-required](../../problems/precondition-required.md), [precondition-failed](../../problems/precondition-failed.md) |
  
@@ -182,7 +182,7 @@ diff --git a/docs/contexts/reservation/README.md b/docs/contexts/reservation/REA
  Every operation can also answer with the problems that every API shares: [malformed-request](../../problems/malformed-request.md), [validation-error](../../problems/validation-error.md), [unsupported-media-type](../../problems/unsupported-media-type.md), [not-found](../../problems/not-found.md), [method-not-allowed](../../problems/method-not-allowed.md), and [internal-error](../../problems/internal-error.md).
  The API has no authentication of its own, because only the private network reaches it (TPL-0014).
  
-@@ -48,7 +48,7 @@ Reservation subscribes to no event.
+@@ -48,7 +48,7 @@
  ## Rules
  
  - A reservation books one room for a period, for a number of attendees, on behalf of an organizer. It is confirmed or cancelled.
@@ -228,7 +228,7 @@ new file mode 100644
 diff --git a/frontend/src/features/reservation/problems.test.ts b/frontend/src/features/reservation/problems.test.ts
 --- a/frontend/src/features/reservation/problems.test.ts
 +++ b/frontend/src/features/reservation/problems.test.ts
-@@ -106,3 +106,9 @@ test("any other problem shows its title and detail as they are", () => {
+@@ -177,3 +177,9 @@
    );
    assert.equal(unknown.notice?.title, "Title of validation-error");
  });
@@ -241,7 +241,7 @@ diff --git a/frontend/src/features/reservation/problems.test.ts b/frontend/src/f
 diff --git a/frontend/src/features/reservation/problems.ts b/frontend/src/features/reservation/problems.ts
 --- a/frontend/src/features/reservation/problems.ts
 +++ b/frontend/src/features/reservation/problems.ts
-@@ -104,6 +104,14 @@ export function reservationProblem(problem: Problem, operation: Operation): Prob
+@@ -104,6 +104,14 @@
              },
              ["start"],
            );
