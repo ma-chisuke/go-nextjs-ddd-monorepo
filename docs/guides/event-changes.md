@@ -5,6 +5,19 @@ A consumer is written against one version of the schema, and it goes on reading 
 Two checks in `make check` guard the contract: `lint-events` checks that each schema is well formed, and `lint-events-breaking` compares each schema with its version on the base branch and fails on a change that a consumer of that version could not read.
 The models named here belong to the sample contexts of the template, Facility, Reservation, and Notification; in a repository where `make init` removed them, the `README.md` at the root says where to read them.
 
+## The envelope
+
+An event travels in a CloudEvents 1.0 envelope, `event.Envelope` of `backend/internal/platform/event`, whose `data` is what the JSON Schema of the event defines.
+Besides the attributes of CloudEvents, the envelope carries three extension attributes (TPL-0031):
+
+- `sequence`: the version of the aggregate that `subject` names, after the change that the event reports. `event.Sequence` writes it in 19 digits with leading zeros, so that two sequences compare as strings in the order of their changes. The store writes into the envelope the version that the statement of the change returns, in the transaction of the change.
+- `factid`: the id of the fact that the event reports. Every envelope that reports the same fact carries the same value, while `id` identifies one envelope.
+- `traceparent`: the W3C trace context of the request that caused the change. It is optional, and no service fills it yet.
+
+The bus promises no order (TPL-0013).
+A consumer that keeps state stores the `sequence` with it, and drops an event whose `sequence` is lower than the one that it holds.
+The `time` says when the change happened, for a person who reads it; no rule compares two of them.
+
 ## Make a change
 
 A change that every consumer of the version can still read goes into the file of that version:
@@ -37,6 +50,7 @@ Only a context that stops publishing altogether takes its schemas with it: delet
 - `events/required`: in every schema in the file, each name in `required` is a key of `properties` of the same schema.
 - `events/examples`: `examples` has at least one entry, and each entry matches the schema, formats included.
 - `events/asyncapi`: the AsyncAPI document of the context, `contracts/events/<context>.asyncapi.yaml`, has a message whose `name` is `<context>.<Name>.v<N>` and whose `payload` refers to the file with a `$ref`, directly or through a reference inside the document (`#/...`). A message is any mapping in the document that has a `name` and a `payload`.
+- `events/envelope`: the payload of that message is an envelope that defines `sequence` and `factid` in its `properties` and names them in its `required` (TPL-0031). The envelope is the payload itself, the schemas of its `allOf`, and the schemas that these refer to inside the document. A property of `data` does not count, and neither does a schema of `anyOf` or `oneOf`.
 
 "At every depth" and "in the file" mean every schema inside the schema, which these keywords hold:
 
@@ -77,17 +91,17 @@ Each finding names the JSON pointer of the place, what it was, and what it is. T
 
 2. Add the event to the AsyncAPI document of the context, `contracts/events/<context>.asyncapi.yaml`, or write the document in the form of `contracts/events/reservation.asyncapi.yaml`:
 
-   - a message named `<context>.<Name>.v1` whose payload is the CloudEvents envelope with `data: {$ref: ./<context>/<Name>.v1.json}`;
+   - a message named `<context>.<Name>.v1` whose payload is the CloudEvents envelope of the context, which requires `sequence` and `factid`, with `data: {$ref: ./<context>/<Name>.v1.json}`;
    - the message in the channel of the context;
    - an operation that sends it.
 
-   Check: `lint-contracts` lints the document, and `lint-events` fails until the message refers to the schema.
+   Check: `lint-contracts` lints the document, and `lint-events` fails until the message refers to the schema in such an envelope.
 
-3. In the publisher, map the domain event to the integration event: a case in `integrationEvent` of `adapter/postgres/events.go`, with a struct for its data, built with `event.New` and the type `event.Type("<context>", "<Name>", 1)`. In the tests of the publisher, pass each event that it produces through `eventtest.AssertMatchesContract` (`backend/internal/platform/event/eventtest`). It fails the test when the data does not match the schema of its type, formats included.
+3. In the publisher, map the domain event to the integration event: a case in `integrationEvent` of `adapter/postgres/events.go`, with a struct for its data and the type `event.Type("<context>", "<Name>", 1)`. Each domain event gets a new fact id. The store builds the envelope with `event.New` once the statement of the change has returned the new version, which becomes the `sequence`. In the tests of the publisher, pass each event that it produces through `eventtest.AssertMatchesContract` (`backend/internal/platform/event/eventtest`). It fails the test when the data does not match the schema of its type, formats included.
 
    `backend/internal/reservation/internal/adapter/postgres/events_test.go` is the example. It holds a sample of each type of domain event, passes each through the mapping and `AssertMatchesContract`, and fails when the domain gains a type of event without a sample. The store refuses a change whose domain event has no mapping.
 
-   Check: `test-go`, and `make test-integration`, which needs Docker and takes about a minute: a test of the relay compares the whole data of a published event with what it expects.
+   Check: `test-go`, and `make test-integration`, which needs Docker and takes about a minute. A test of the store checks that each event carries the version of its change as its `sequence`, and a test of the relay compares the whole data of a published event with what it expects.
 
 4. In each consumer that handles the event, read its data in the anticorruption layer of the consumer, and turn every example of the schema into what the consumer does with it. `backend/internal/notification/internal/app/events_test.go` is the example: it reads the schemas as files, so a new example reaches it. Then add the event to the subscription of the consumer, as [Subscribe to events](#subscribe-to-events) describes.
 
