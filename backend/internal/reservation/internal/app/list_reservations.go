@@ -37,7 +37,8 @@ type cursor struct {
 // ListReservations returns one page of the reservations that the filters
 // select, confirmed and cancelled, in the order of their start and then of
 // their id, and the cursor of the next page. The next cursor is empty on the
-// last page.
+// last page. It reads on the writer, so that a page shows a reservation that
+// the client has just booked.
 func (s *Reservations) ListReservations(ctx context.Context, in ListReservationsInput) (page []domain.Reservation, next string, err error) {
 	var after cursor
 	if in.Cursor != "" {
@@ -49,13 +50,15 @@ func (s *Reservations) ListReservations(ctx context.Context, in ListReservations
 	limit := max(in.Limit, 1)
 	// One reservation more than the page, to learn whether another page
 	// follows.
-	page, err = s.store.List(ctx, ListQuery{
-		Room:       in.Room,
-		From:       in.From,
-		To:         in.To,
-		AfterStart: after.Start,
-		AfterID:    domain.ReservationID(after.ID),
-		Limit:      limit + 1,
+	page, err = inTransaction(ctx, s.tx, func(st Stores) ([]domain.Reservation, error) {
+		return st.Reservations.List(ctx, ListQuery{
+			Room:       in.Room,
+			From:       in.From,
+			To:         in.To,
+			AfterStart: after.Start,
+			AfterID:    domain.ReservationID(after.ID),
+			Limit:      limit + 1,
+		})
 	})
 	if err != nil {
 		return nil, "", fmt.Errorf("list reservations: %w", err)

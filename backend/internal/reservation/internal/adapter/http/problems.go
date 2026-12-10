@@ -79,6 +79,8 @@ func appProblem(kind app.Kind) problem.Type {
 		return facilityUnavailable
 	case app.KindInvalidCursor:
 		return invalidCursor
+	case app.KindTooManyConflicts:
+		return problem.TooManyConflicts
 	}
 	return problem.InternalError
 }

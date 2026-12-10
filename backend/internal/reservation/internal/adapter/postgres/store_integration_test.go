@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/event"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/event/eventtest"
+	platformpostgres "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/postgres"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/postgres/postgrestest"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/adapter/postgres"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/app"
@@ -26,16 +28,17 @@ import (
 // at is a moment far enough ahead that every rule about the past holds.
 var at = time.Date(2030, time.June, 3, 9, 0, 0, 0, time.UTC)
 
-// newStore returns the store over the real database, connected as the runtime
-// role of Reservation, and a room of its own for the test. Other tests run at
-// the same time and leave their rows, so a test looks only at its own room;
-// the rows of the room, and their events, are deleted when the test ends.
-func newStore(t *testing.T) (store *postgres.Store, room domain.RoomID, pool *pgxpool.Pool) {
+// newStore returns the transactions over the real database, connected as the
+// runtime role of Reservation, through which a test reaches the stores, and
+// a room of its own for the test. Other tests run at the same time and leave
+// their rows, so a test looks only at its own room; the rows of the room, and
+// their events, are deleted when the test ends.
+func newStore(t *testing.T) (store *postgres.Transactions, room domain.RoomID, pool *pgxpool.Pool) {
 	t.Helper()
 	pool = postgrestest.Open(t, "reservation")
 	room = domain.RoomID(newUUID(t))
 	deleteRoom(t, pool, room)
-	return postgres.NewStore(pool), room, pool
+	return postgres.NewTransactions(platformpostgres.NewDB(pool)), room, pool
 }
 
 // deleteRoom deletes the reservations of the room and their events when the
@@ -88,13 +91,71 @@ func bookedEvents(r domain.Reservation) []domain.Event {
 	}}
 }
 
-func add(t *testing.T, store *postgres.Store, room domain.RoomID, period domain.Period) domain.Reservation {
+// book stores a new reservation with its key and the events of its booking,
+// as the use case does, and returns its version.
+func book(ctx context.Context, st app.Stores, r domain.Reservation, events []domain.Event, key app.IdempotencyKey) (app.Version, error) {
+	version, err := st.Reservations.Add(ctx, r, at)
+	if err != nil {
+		return 0, err
+	}
+	if err := st.Keys.Add(ctx, key, at); err != nil {
+		return 0, err
+	}
+	return version, st.Events.Add(ctx, events, version, at)
+}
+
+// change stores the changed reservation, which the function read at version
+// read, and the events of the change, as the use cases do, and returns the
+// new version.
+func change(ctx context.Context, st app.Stores, r domain.Reservation, events []domain.Event, read app.Version) (app.Version, error) {
+	version, err := st.Reservations.Update(ctx, r, read, at)
+	if err != nil {
+		return 0, err
+	}
+	return version, st.Events.Add(ctx, events, version, at)
+}
+
+// run runs fn in one transaction, and returns what fn returned in the run
+// that committed.
+func run[T any](ctx context.Context, store *postgres.Transactions, fn func(app.Stores) (T, error)) (T, error) {
+	var result T
+	err := store.Run(ctx, func(st app.Stores) error {
+		var err error
+		result, err = fn(st)
+		return err
+	})
+	return result, err
+}
+
+// add books a new confirmed reservation of the room, with a key of its own.
+func add(t *testing.T, store *postgres.Transactions, room domain.RoomID, period domain.Period) domain.Reservation {
 	t.Helper()
 	r, key := confirmed(t, room, period)
-	if _, err := store.Add(t.Context(), r, bookedEvents(r), key, at); err != nil {
+	_, err := run(t.Context(), store, func(st app.Stores) (app.Version, error) {
+		return book(t.Context(), st, r, bookedEvents(r), key)
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
 	return r
+}
+
+// get reads the reservation with the id, through ReadStale.
+func get(ctx context.Context, store *postgres.Transactions, id domain.ReservationID) (app.Versioned, error) {
+	var v app.Versioned
+	err := store.ReadStale(ctx, func(st app.ReadStores) error {
+		var err error
+		v, err = st.Reservations.Get(ctx, id)
+		return err
+	})
+	return v, err
+}
+
+// findKey reads the idempotency key.
+func findKey(ctx context.Context, store *postgres.Transactions, key string) (app.IdempotencyKey, error) {
+	return run(ctx, store, func(st app.Stores) (app.IdempotencyKey, error) {
+		return st.Keys.Find(ctx, key)
+	})
 }
 
 // storedEvent is a row of the outbox.
@@ -172,14 +233,16 @@ func TestStoreKeepsReservations(t *testing.T) {
 	ctx := t.Context()
 
 	r, key := confirmed(t, room, hours(10, 11))
-	version, err := store.Add(ctx, r, bookedEvents(r), key, at)
+	version, err := run(ctx, store, func(st app.Stores) (app.Version, error) {
+		return book(ctx, st, r, bookedEvents(r), key)
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if version != 1 {
 		t.Errorf("a new reservation is at version %d, want 1", version)
 	}
-	got, err := store.Get(ctx, r.ID())
+	got, err := get(ctx, store, r.ID())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,36 +252,56 @@ func TestStoreKeepsReservations(t *testing.T) {
 		got.Reservation.Status() != domain.StatusConfirmed {
 		t.Errorf("got %+v, want the stored reservation %+v at version 1", got, r)
 	}
-	stored, err := store.FindKey(ctx, key.Key)
+	stored, err := findKey(ctx, store, key.Key)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if stored != key {
 		t.Errorf("got the key %+v, want %+v", stored, key)
 	}
-	if _, err := store.FindKey(ctx, "no-such-key-"+r.ID().String()); !errors.Is(err, app.ErrNotFound) {
+	if _, err := findKey(ctx, store, "no-such-key-"+r.ID().String()); !errors.Is(err, app.ErrNotFound) {
 		t.Errorf("got %v for a key that does not exist, want app.ErrNotFound", err)
 	}
-	if _, err := store.Get(ctx, domain.ReservationID(newUUID(t))); !errors.Is(err, app.ErrNotFound) {
+	if _, err := get(ctx, store, domain.ReservationID(newUUID(t))); !errors.Is(err, app.ErrNotFound) {
 		t.Errorf("got %v for a reservation that does not exist, want app.ErrNotFound", err)
 	}
 
-	// A change names the version it read, and counts.
+	// A change names the version that the function read, and counts. A row at
+	// another version changed since the function read it: the store reports
+	// the conflict of the platform, after which Run runs the function again.
 	cancelled, events, err := got.Reservation.Cancel(at)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.Update(ctx, cancelled, events, 2, at); !errors.Is(err, app.ErrVersionConflict) {
-		t.Errorf("got %v for a change of version 2, want app.ErrVersionConflict", err)
+	err = store.Run(ctx, func(st app.Stores) error {
+		if _, err := st.Reservations.Update(ctx, cancelled, 2, at); !errors.Is(err, platformpostgres.ErrConflict) {
+			t.Errorf("got %v for a change of version 2, want platformpostgres.ErrConflict", err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
-	version, err = store.Update(ctx, cancelled, events, 1, at)
+	// A function that meets the conflict on every run gives up.
+	runs := 0
+	err = store.Run(ctx, func(st app.Stores) error {
+		runs++
+		_, err := st.Reservations.Update(ctx, cancelled, 2, at)
+		return err
+	})
+	if !errors.Is(err, app.ErrTooManyConflicts) || !errors.Is(err, platformpostgres.ErrConflict) || runs != 3 {
+		t.Errorf("got %v after %d runs, want app.ErrTooManyConflicts after 3 runs", err, runs)
+	}
+	version, err = run(ctx, store, func(st app.Stores) (app.Version, error) {
+		return change(ctx, st, cancelled, events, 1)
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if version != 2 {
 		t.Errorf("the change led to version %d, want 2", version)
 	}
-	if got, _ := store.Get(ctx, r.ID()); got.Version != 2 || got.Reservation.Status() != domain.StatusCancelled {
+	if got, _ := get(ctx, store, r.ID()); got.Version != 2 || got.Reservation.Status() != domain.StatusCancelled {
 		t.Errorf("got %+v, want the cancelled reservation at version 2", got)
 	}
 }
@@ -230,10 +313,7 @@ func TestStoreKeepsTheEventsOfEachChange(t *testing.T) {
 	store, room, pool := newStore(t)
 	ctx := t.Context()
 
-	r, key := confirmed(t, room, hours(10, 11))
-	if _, err := store.Add(ctx, r, bookedEvents(r), key, at); err != nil {
-		t.Fatal(err)
-	}
+	r := add(t, store, room, hours(10, 11))
 	booked := wantEventTypes(t, pool, r.ID(), typeConfirmed)
 	if len(booked) == 1 && (!booked[0].createdAt.Equal(at) || !booked[0].Time.Equal(at)) {
 		t.Errorf("the event of the booking was created at %s and happened at %s, want both at %s", booked[0].createdAt, booked[0].Time, at)
@@ -245,7 +325,7 @@ func TestStoreKeepsTheEventsOfEachChange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.Update(ctx, moved, events, 1, at); err != nil {
+	if _, err := run(ctx, store, func(st app.Stores) (app.Version, error) { return change(ctx, st, moved, events, 1) }); err != nil {
 		t.Fatal(err)
 	}
 	cancelled, events, err := moved.Cancel(at)
@@ -253,10 +333,11 @@ func TestStoreKeepsTheEventsOfEachChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A change of a version that is gone stores no event.
-	if _, err := store.Update(ctx, cancelled, events, 1, at); !errors.Is(err, app.ErrVersionConflict) {
-		t.Errorf("got %v for a change of version 1, want app.ErrVersionConflict", err)
+	_, err = run(ctx, store, func(st app.Stores) (app.Version, error) { return change(ctx, st, cancelled, events, 1) })
+	if !errors.Is(err, app.ErrTooManyConflicts) {
+		t.Errorf("got %v for a change of version 1, want app.ErrTooManyConflicts", err)
 	}
-	if _, err := store.Update(ctx, cancelled, events, 2, at); err != nil {
+	if _, err := run(ctx, store, func(st app.Stores) (app.Version, error) { return change(ctx, st, cancelled, events, 2) }); err != nil {
 		t.Fatal(err)
 	}
 	stored := wantEventTypes(t, pool, r.ID(), typeConfirmed, typeConfirmed, typeCancelled)
@@ -286,18 +367,25 @@ func TestStoreKeepsTheEventsOfEachChange(t *testing.T) {
 	}
 
 	// A domain event that has no integration event fails the change, which
-	// stores nothing.
+	// stores nothing: neither the reservation, nor its key.
 	other, otherKey := confirmed(t, room, hours(15, 16))
-	if _, err := store.Add(ctx, other, []domain.Event{nil}, otherKey, at); err == nil {
+	if _, err := run(ctx, store, func(st app.Stores) (app.Version, error) {
+		return book(ctx, st, other, []domain.Event{nil}, otherKey)
+	}); err == nil {
 		t.Error("the store added a reservation with an event that has no integration event")
 	}
-	if _, err := store.Get(ctx, other.ID()); !errors.Is(err, app.ErrNotFound) {
+	if _, err := get(ctx, store, other.ID()); !errors.Is(err, app.ErrNotFound) {
 		t.Errorf("got %v, want no reservation", err)
 	}
-	if _, err := store.Update(ctx, cancelled, []domain.Event{nil}, 3, at); err == nil {
+	if _, err := findKey(ctx, store, otherKey.Key); !errors.Is(err, app.ErrNotFound) {
+		t.Errorf("got %v, want no idempotency key", err)
+	}
+	if _, err := run(ctx, store, func(st app.Stores) (app.Version, error) {
+		return change(ctx, st, cancelled, []domain.Event{nil}, 3)
+	}); err == nil {
 		t.Error("the store changed a reservation with an event that has no integration event")
 	}
-	if got, _ := store.Get(ctx, r.ID()); got.Version != 3 {
+	if got, _ := get(ctx, store, r.ID()); got.Version != 3 {
 		t.Errorf("the reservation is at version %d, want 3: the failed change changed it", got.Version)
 	}
 }
@@ -309,15 +397,18 @@ func TestStoreRefusesOverlaps(t *testing.T) {
 	first := add(t, store, room, hours(10, 12))
 
 	overlapping, key := confirmed(t, room, hours(11, 13))
-	if _, err := store.Add(ctx, overlapping, bookedEvents(overlapping), key, at); !errors.Is(err, app.ErrOverlap) {
+	_, err := run(ctx, store, func(st app.Stores) (app.Version, error) {
+		return book(ctx, st, overlapping, bookedEvents(overlapping), key)
+	})
+	if !errors.Is(err, app.ErrOverlap) {
 		t.Errorf("got %v, want app.ErrOverlap", err)
 	}
 	// The transaction stored nothing: neither the reservation, nor its key,
 	// nor its event.
-	if _, err := store.Get(ctx, overlapping.ID()); !errors.Is(err, app.ErrNotFound) {
+	if _, err := get(ctx, store, overlapping.ID()); !errors.Is(err, app.ErrNotFound) {
 		t.Errorf("got %v, want no reservation", err)
 	}
-	if _, err := store.FindKey(ctx, key.Key); !errors.Is(err, app.ErrNotFound) {
+	if _, err := findKey(ctx, store, key.Key); !errors.Is(err, app.ErrNotFound) {
 		t.Errorf("got %v, want no idempotency key", err)
 	}
 	wantEventTypes(t, pool, overlapping.ID())
@@ -326,13 +417,16 @@ func TestStoreRefusesOverlaps(t *testing.T) {
 	add(t, store, room, hours(9, 10))
 
 	// The use case asks first; the database answers the same.
-	overlaps, err := store.Overlaps(ctx, room, hours(11, 12), domain.ReservationID{})
-	if err != nil || !overlaps {
-		t.Errorf("got %v, %v, want an overlap from 11:00 to 12:00", overlaps, err)
+	overlaps := func(except domain.ReservationID) (bool, error) {
+		return run(ctx, store, func(st app.Stores) (bool, error) {
+			return st.Reservations.Overlaps(ctx, room, hours(11, 12), except)
+		})
 	}
-	overlaps, err = store.Overlaps(ctx, room, hours(11, 12), first.ID())
-	if err != nil || overlaps {
-		t.Errorf("got %v, %v, want no overlap when the reservation itself is left out", overlaps, err)
+	if got, err := overlaps(domain.ReservationID{}); err != nil || !got {
+		t.Errorf("got %v, %v, want an overlap from 11:00 to 12:00", got, err)
+	}
+	if got, err := overlaps(first.ID()); err != nil || got {
+		t.Errorf("got %v, %v, want no overlap when the reservation itself is left out", got, err)
 	}
 
 	// A move onto another reservation is refused too.
@@ -340,7 +434,7 @@ func TestStoreRefusesOverlaps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.Update(ctx, moved, events, 1, at); !errors.Is(err, app.ErrOverlap) {
+	if _, err := run(ctx, store, func(st app.Stores) (app.Version, error) { return change(ctx, st, moved, events, 1) }); !errors.Is(err, app.ErrOverlap) {
 		t.Errorf("got %v, want app.ErrOverlap", err)
 	}
 	// The refused move stored no event: the booking is the only one.
@@ -351,7 +445,7 @@ func TestStoreRefusesOverlaps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.Update(ctx, cancelled, events, 1, at); err != nil {
+	if _, err := run(ctx, store, func(st app.Stores) (app.Version, error) { return change(ctx, st, cancelled, events, 1) }); err != nil {
 		t.Fatal(err)
 	}
 	add(t, store, room, hours(10, 12))
@@ -364,15 +458,19 @@ func TestStoreRefusesATakenKey(t *testing.T) {
 	_, key := confirmed(t, room, hours(10, 11))
 	first, _ := confirmed(t, room, hours(10, 11))
 	key.Reservation = first.ID()
-	if _, err := store.Add(ctx, first, bookedEvents(first), key, at); err != nil {
+	if _, err := run(ctx, store, func(st app.Stores) (app.Version, error) {
+		return book(ctx, st, first, bookedEvents(first), key)
+	}); err != nil {
 		t.Fatal(err)
 	}
 	second, _ := confirmed(t, room, hours(14, 15))
 	key.Reservation = second.ID()
-	if _, err := store.Add(ctx, second, bookedEvents(second), key, at); !errors.Is(err, app.ErrKeyTaken) {
+	if _, err := run(ctx, store, func(st app.Stores) (app.Version, error) {
+		return book(ctx, st, second, bookedEvents(second), key)
+	}); !errors.Is(err, app.ErrKeyTaken) {
 		t.Errorf("got %v, want app.ErrKeyTaken", err)
 	}
-	if _, err := store.Get(ctx, second.ID()); !errors.Is(err, app.ErrNotFound) {
+	if _, err := get(ctx, store, second.ID()); !errors.Is(err, app.ErrNotFound) {
 		t.Errorf("got %v, want no reservation: the key and the reservation are stored together or not at all", err)
 	}
 	wantEventTypes(t, pool, second.ID())
@@ -393,7 +491,12 @@ func TestStoreListsInPages(t *testing.T) {
 		t.Helper()
 		var starts []int
 		for {
-			page, err := store.List(ctx, q)
+			var page []domain.Reservation
+			err := store.ReadStale(ctx, func(st app.ReadStores) error {
+				var err error
+				page, err = st.Reservations.List(ctx, q)
+				return err
+			})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -432,7 +535,9 @@ func TestConcurrentBookingsOfOneSlot(t *testing.T) {
 		r, key := confirmed(t, room, hours(10, 11))
 		wg.Go(func() {
 			<-start
-			_, errs[i] = store.Add(t.Context(), r, bookedEvents(r), key, at)
+			_, errs[i] = run(t.Context(), store, func(st app.Stores) (app.Version, error) {
+				return book(t.Context(), st, r, bookedEvents(r), key)
+			})
 		})
 	}
 	close(start)
@@ -501,6 +606,195 @@ func TestConcurrentBookingsThroughTheUseCase(t *testing.T) {
 	t.Logf("%d concurrent bookings through the use case: %d succeeded", requests, succeeded)
 	if succeeded != 1 {
 		t.Errorf("%d bookings succeeded, want exactly 1", succeeded)
+	}
+}
+
+// meeting lets two functions wait for each other at one point of their first
+// run.
+type meeting struct {
+	arrived chan struct{}
+	all     chan struct{}
+	once    sync.Once
+}
+
+func newMeeting() *meeting {
+	return &meeting{arrived: make(chan struct{}, 2), all: make(chan struct{})}
+}
+
+// meet returns when both functions have come to it, or when ctx ends.
+func (m *meeting) meet(ctx context.Context) error {
+	m.arrived <- struct{}{}
+	if len(m.arrived) == 2 {
+		m.once.Do(func() { close(m.all) })
+	}
+	select {
+	case <-m.all:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("the other function did not come: %w", ctx.Err())
+	}
+}
+
+// Two changes of one reservation meet: each function reads the reservation
+// at version 1 before either writes, and neither carries a version that a
+// client read. The second write finds the reservation at version 2, the
+// function runs again from its read, and both changes are stored, one after
+// the other.
+func TestTwoChangesWithoutTheVersionOfAClient(t *testing.T) {
+	t.Parallel()
+	store, room, pool := newStore(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	r := add(t, store, room, hours(10, 11))
+	room8 := domain.Room{ID: room, Capacity: 8, Hours: domain.OpeningHours{Closes: domain.NewTimeOfDay(23, 0)}}
+	m := newMeeting()
+	var runs atomic.Int32
+	attend := func(attendees int32) func() error {
+		first := true
+		return func() error {
+			return store.Run(ctx, func(st app.Stores) error {
+				runs.Add(1)
+				current, err := st.Reservations.Get(ctx, r.ID())
+				if err != nil {
+					return err
+				}
+				if first {
+					first = false
+					if err := m.meet(ctx); err != nil {
+						return err
+					}
+				}
+				changed, events, err := current.Reservation.Reschedule(room8, current.Reservation.Period(), attendees, at)
+				if err != nil {
+					return err
+				}
+				_, err = change(ctx, st, changed, events, current.Version)
+				return err
+			})
+		}
+	}
+	var errs [2]error
+	var wg sync.WaitGroup
+	wg.Go(func() { errs[0] = attend(5)() })
+	wg.Go(func() { errs[1] = attend(6)() })
+	wg.Wait()
+	if errs[0] != nil || errs[1] != nil {
+		t.Fatalf("got %v, want both changes to succeed", errs)
+	}
+	if n := runs.Load(); n != 3 {
+		t.Errorf("the functions ran %d times, want 3: the one that wrote second ran again", n)
+	}
+	got, err := get(ctx, store, r.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Version != 3 {
+		t.Errorf("the reservation is at version %d, want 3: both changes are stored", got.Version)
+	}
+	stored := wantEventTypes(t, pool, r.ID(), typeConfirmed, typeConfirmed, typeConfirmed)
+	for i, e := range stored {
+		if want := event.Sequence(int64(i + 1)); e.Sequence != want {
+			t.Errorf("the event %d has the sequence %q, want %q", i+1, e.Sequence, want)
+		}
+	}
+}
+
+// meetingBeforeUpdate makes the functions of a use case wait for those of
+// another at the first write of their first run.
+type meetingBeforeUpdate struct {
+	app.Transactions
+	meeting *meeting
+	runs    atomic.Int32
+	once    sync.Once
+}
+
+func (t *meetingBeforeUpdate) Run(ctx context.Context, fn func(app.Stores) error) error {
+	return t.Transactions.Run(ctx, func(st app.Stores) error {
+		t.runs.Add(1)
+		st.Reservations = waitingReservations{ReservationStore: st.Reservations, t: t}
+		return fn(st)
+	})
+}
+
+type waitingReservations struct {
+	app.ReservationStore
+	t *meetingBeforeUpdate
+}
+
+func (s waitingReservations) Update(ctx context.Context, r domain.Reservation, read app.Version, at time.Time) (app.Version, error) {
+	var err error
+	s.t.once.Do(func() { err = s.t.meeting.meet(ctx) })
+	if err != nil {
+		return 0, err
+	}
+	return s.ReservationStore.Update(ctx, r, read, at)
+}
+
+// Two clients change one reservation at the same moment, each with the
+// version 1 that it read: a rescheduling and a cancellation. Both functions
+// read the reservation before either writes. One change is stored; the
+// function of the other runs again, finds the reservation at version 2, and
+// refuses the change with the business error of a stale version. Nothing of
+// its first run is stored.
+func TestTwoChangesOfTheSameVersion(t *testing.T) {
+	t.Parallel()
+	store, room, pool := newStore(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	r := add(t, store, room, hours(10, 11))
+	rooms := apptest.NewRooms(domain.Room{ID: room, Capacity: 8, Hours: domain.OpeningHours{Closes: domain.NewTimeOfDay(23, 0)}})
+	clock := apptest.NewClock(at.Add(-24 * time.Hour))
+	m := newMeeting()
+	rescheduling := &meetingBeforeUpdate{Transactions: store, meeting: m}
+	cancellation := &meetingBeforeUpdate{Transactions: store, meeting: m}
+
+	attendees := int32(6)
+	var errs [2]error
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		_, errs[0] = app.New(rescheduling, rooms, clock, &apptest.IDs{}).RescheduleReservation(ctx,
+			app.RescheduleReservationInput{Reservation: r.ID(), Read: 1, Attendees: &attendees})
+	})
+	wg.Go(func() {
+		_, errs[1] = app.New(cancellation, rooms, clock, &apptest.IDs{}).CancelReservation(ctx, r.ID(), 1)
+	})
+	wg.Wait()
+
+	refused := -1
+	for i, err := range errs {
+		var business *app.Error
+		switch {
+		case err == nil:
+		case errors.As(err, &business) && business.Kind == app.KindVersionMismatch:
+			refused = i
+		default:
+			t.Fatalf("got the error %v, want success or the business error KindVersionMismatch", err)
+		}
+	}
+	if refused < 0 || errs[1-refused] != nil {
+		t.Fatalf("got %v, want one change stored and the other refused", errs)
+	}
+	got, err := get(ctx, store, r.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{typeConfirmed, typeConfirmed}
+	if refused == 0 {
+		// The cancellation was stored, and the rescheduling refused.
+		want[1] = typeCancelled
+		if got.Reservation.Status() != domain.StatusCancelled || got.Reservation.Attendees() != 4 {
+			t.Errorf("got %+v, want the reservation cancelled, with its 4 attendees", got)
+		}
+	} else if got.Reservation.Status() != domain.StatusConfirmed || got.Reservation.Attendees() != 6 {
+		t.Errorf("got %+v, want the reservation confirmed, with 6 attendees", got)
+	}
+	if got.Version != 2 {
+		t.Errorf("the reservation is at version %d, want 2: one change is stored", got.Version)
+	}
+	wantEventTypes(t, pool, r.ID(), want...)
+	// The rescheduling reads the reservation once before it asks Facility.
+	if n := rescheduling.runs.Load() + cancellation.runs.Load(); n != 4 {
+		t.Errorf("the use cases ran %d functions, want 4: the first read of the rescheduling, a run of each change, and a second run of the refused one", n)
 	}
 }
 
