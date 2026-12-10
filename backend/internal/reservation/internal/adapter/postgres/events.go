@@ -41,16 +41,29 @@ type reservationCancelledData struct {
 	OrganizerEmail string    `json:"organizerEmail"`
 }
 
-// integrationEvent returns the integration event, with the id, that publishes
-// a domain event. The domain event is what happened in the words of this
-// context; the integration event is the published contract of it
+// pendingEvent is the integration event of a domain event before its change
+// is stored: everything but its sequence, which is the version that the
+// statement of the change gives the reservation (TPL-0031).
+type pendingEvent struct {
+	// id is the id of the envelope, and factID the id of the fact that it
+	// reports.
+	id, factID uuid.UUID
+	eventType  string
+	subject    string
+	at         time.Time
+	data       json.RawMessage
+}
+
+// integrationEvent returns the integration event, with its ids, that
+// publishes a domain event. The domain event is what happened in the words of
+// this context; the integration event is the published contract of it
 // (contracts/events/reservation/). A domain event without an integration
 // event is an error, never dropped: a new type of domain event needs its
 // case here, and its contract.
-func integrationEvent(id uuid.UUID, e domain.Event) (event.Envelope, error) {
+func integrationEvent(id, factID uuid.UUID, e domain.Event) (pendingEvent, error) {
 	switch e := e.(type) {
 	case domain.ReservationConfirmed:
-		return event.New(id, event.Source(contextName), typeReservationConfirmed, e.Reservation.String(), e.OccurredAt,
+		return newPendingEvent(id, factID, typeReservationConfirmed, e.Reservation, e.OccurredAt,
 			reservationConfirmedData{
 				ReservationID:  uuid.UUID(e.Reservation),
 				RoomID:         uuid.UUID(e.Room),
@@ -60,7 +73,7 @@ func integrationEvent(id uuid.UUID, e domain.Event) (event.Envelope, error) {
 				OrganizerEmail: e.Organizer,
 			})
 	case domain.ReservationCancelled:
-		return event.New(id, event.Source(contextName), typeReservationCancelled, e.Reservation.String(), e.OccurredAt,
+		return newPendingEvent(id, factID, typeReservationCancelled, e.Reservation, e.OccurredAt,
 			reservationCancelledData{
 				ReservationID:  uuid.UUID(e.Reservation),
 				RoomID:         uuid.UUID(e.Room),
@@ -69,38 +82,67 @@ func integrationEvent(id uuid.UUID, e domain.Event) (event.Envelope, error) {
 				OrganizerEmail: e.Organizer,
 			})
 	}
-	return event.Envelope{}, fmt.Errorf("store reservation: the domain event %T has no integration event", e)
+	return pendingEvent{}, fmt.Errorf("store reservation: the domain event %T has no integration event", e)
 }
 
-// outboxEvents returns the rows of the outbox that publish the domain events
-// of a change stored at the instant. Each event gets a new id, a UUID version
-// 7, and the relay publishes the events in the order of their ids, which is
-// close to the order of their changes. The rows are made before the
-// transaction that stores them, so a domain event without a mapping stores
-// nothing at all.
-func outboxEvents(events []domain.Event, at time.Time) ([]InsertOutboxEventParams, error) {
-	rows := make([]InsertOutboxEventParams, 0, len(events))
+// newPendingEvent returns the integration event of the type about the
+// reservation, with data marshaled as JSON.
+func newPendingEvent(id, factID uuid.UUID, eventType string, reservation domain.ReservationID, at time.Time, data any) (pendingEvent, error) {
+	raw, err := json.Marshal(data)
+	if err != nil {
+		return pendingEvent{}, fmt.Errorf("store reservation: event %s: data: %w", eventType, err)
+	}
+	return pendingEvent{id: id, factID: factID, eventType: eventType, subject: reservation.String(), at: at, data: raw}, nil
+}
+
+// envelope returns the envelope of the event, whose sequence is the version
+// of the reservation after the change.
+func (p pendingEvent) envelope(version int32) (event.Envelope, error) {
+	return event.New(p.id, p.factID, event.Source(contextName), p.eventType, p.subject,
+		event.Sequence(int64(version)), p.at, p.data)
+}
+
+// pendingEvents returns the integration events of the domain events of a
+// change. Each one reports a fact of its own, so it gets a new fact id, and
+// its envelope a new id, both UUIDs version 7. The relay publishes the events
+// in the order of their ids, which is close to the order of their changes.
+// The events are made before the transaction that stores them, so a domain
+// event without a mapping stores nothing at all.
+func pendingEvents(events []domain.Event) ([]pendingEvent, error) {
+	out := make([]pendingEvent, 0, len(events))
 	for _, e := range events {
+		factID, err := uuid.NewV7()
+		if err != nil {
+			return nil, fmt.Errorf("store reservation: the fact id of an event: %w", err)
+		}
 		id, err := uuid.NewV7()
 		if err != nil {
 			return nil, fmt.Errorf("store reservation: the id of an event: %w", err)
 		}
-		envelope, err := integrationEvent(id, e)
+		p, err := integrationEvent(id, factID, e)
 		if err != nil {
 			return nil, err
 		}
-		payload, err := json.Marshal(envelope)
-		if err != nil {
-			return nil, fmt.Errorf("store reservation: event %s: %w", envelope.Type, err)
-		}
-		rows = append(rows, InsertOutboxEventParams{ID: id, EventType: envelope.Type, Payload: payload, CreatedAt: at})
+		out = append(out, p)
 	}
-	return rows, nil
+	return out, nil
 }
 
-// insertEvents writes rows into the outbox, in the transaction of q.
-func insertEvents(ctx context.Context, q *Queries, rows []InsertOutboxEventParams) error {
-	for _, row := range rows {
+// insertEvents writes the events into the outbox, in the transaction of q,
+// with version, the version of the reservation that the change stored in
+// that transaction: the statement of the change returned it, so the sequence
+// of each event is the version that the row holds.
+func insertEvents(ctx context.Context, q *Queries, events []pendingEvent, version int32, at time.Time) error {
+	for _, p := range events {
+		envelope, err := p.envelope(version)
+		if err != nil {
+			return err
+		}
+		payload, err := json.Marshal(envelope)
+		if err != nil {
+			return fmt.Errorf("store reservation: event %s: %w", envelope.Type, err)
+		}
+		row := InsertOutboxEventParams{ID: envelope.ID, EventType: envelope.Type, Payload: payload, CreatedAt: at}
 		if err := q.InsertOutboxEvent(ctx, row); err != nil {
 			return err
 		}

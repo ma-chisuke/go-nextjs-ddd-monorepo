@@ -19,8 +19,8 @@ var at = time.Date(2026, 11, 18, 9, 0, 0, 0, time.UTC)
 
 func envelope(t *testing.T, eventType string, data string) event.Envelope {
 	t.Helper()
-	e, err := event.New(uuid.Must(uuid.NewV7()), event.Source("reservation"), eventType,
-		"0193a6f0-7b5c-7e2a-9c3d-1f2e3d4c5b6a", at, json.RawMessage(data))
+	e, err := event.New(uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7()), event.Source("reservation"), eventType,
+		"0193a6f0-7b5c-7e2a-9c3d-1f2e3d4c5b6a", event.Sequence(1), at, json.RawMessage(data))
 	if err != nil {
 		t.Fatal(err)
 	}

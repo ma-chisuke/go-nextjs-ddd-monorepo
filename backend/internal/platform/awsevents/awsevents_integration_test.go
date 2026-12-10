@@ -148,7 +148,7 @@ func subscribe(t *testing.T, cfg aws.Config) subscription {
 
 func envelope(t *testing.T, eventType string) event.Envelope {
 	t.Helper()
-	e, err := event.New(uuid.Must(uuid.NewV7()), source, eventType, uuid.NewString(),
+	e, err := event.New(uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7()), source, eventType, uuid.NewString(), event.Sequence(1),
 		time.Date(2026, 11, 20, 1, 0, 0, 0, time.UTC), map[string]any{"attendees": 4, "organizerEmail": "organizer@example.com"})
 	if err != nil {
 		t.Fatal(err)

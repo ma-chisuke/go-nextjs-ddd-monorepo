@@ -72,11 +72,13 @@ func TestEverySampleOfADomainEvent(t *testing.T) {
 func TestIntegrationEventsMatchTheirContracts(t *testing.T) {
 	t.Parallel()
 	for name, sample := range eventSamples {
-		id, err := uuid.NewV7()
+		id, factID := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+		pending, err := integrationEvent(id, factID, sample.event)
 		if err != nil {
-			t.Fatal(err)
+			t.Errorf("%s: %v", name, err)
+			continue
 		}
-		e, err := integrationEvent(id, sample.event)
+		e, err := pending.envelope(3)
 		if err != nil {
 			t.Errorf("%s: %v", name, err)
 			continue
@@ -85,9 +87,10 @@ func TestIntegrationEventsMatchTheirContracts(t *testing.T) {
 		if want := "reservation." + name + ".v1"; e.Type != want {
 			t.Errorf("%s: the type is %q, want %q", name, e.Type, want)
 		}
-		if e.ID != id || e.Source != "/contexts/reservation" || e.Subject != sampleReservation.String() ||
-			!e.Time.Equal(sampleTime) || e.Time.Location() != time.UTC {
-			t.Errorf("%s: got the envelope %+v, want the id %s, the source /contexts/reservation, the reservation as subject, and the time of the change in UTC", name, e, id)
+		if e.ID != id || e.FactID != factID || e.Source != "/contexts/reservation" || e.Subject != sampleReservation.String() ||
+			e.Sequence != "0000000000000000003" || !e.Time.Equal(sampleTime) || e.Time.Location() != time.UTC {
+			t.Errorf("%s: got the envelope %+v, want the id %s, the fact id %s, the source /contexts/reservation, "+
+				"the reservation as subject, its version 3 as sequence, and the time of the change in UTC", name, e, id, factID)
 		}
 		if string(e.Data) != sample.data {
 			t.Errorf("%s: got the data\n%s\nwant\n%s", name, e.Data, sample.data)
@@ -101,9 +104,36 @@ func TestIntegrationEventsMatchTheirContracts(t *testing.T) {
 		if err != nil {
 			t.Errorf("%s: the stored envelope does not parse: %v", name, err)
 		}
-		if parsed.ID != e.ID || parsed.Type != e.Type || !parsed.Time.Equal(e.Time) || string(parsed.Data) != string(e.Data) {
+		if parsed.ID != e.ID || parsed.FactID != e.FactID || parsed.Type != e.Type || parsed.Sequence != e.Sequence ||
+			!parsed.Time.Equal(e.Time) || string(parsed.Data) != string(e.Data) {
 			t.Errorf("%s: got %+v back from the outbox, want %+v", name, parsed, e)
 		}
+	}
+}
+
+// Each domain event of a change reports a fact of its own: its envelope and
+// its fact get new ids, which follow the order of the events.
+func TestEachEventOfAChangeIsAFactOfItsOwn(t *testing.T) {
+	t.Parallel()
+	confirmed := eventSamples["ReservationConfirmed"].event
+	cancelled := eventSamples["ReservationCancelled"].event
+	pending, err := pendingEvents([]domain.Event{confirmed, cancelled})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pending) != 2 {
+		t.Fatalf("got %d events, want 2", len(pending))
+	}
+	ids := []uuid.UUID{pending[0].id, pending[0].factID, pending[1].id, pending[1].factID}
+	for i, id := range ids {
+		if id.Version() != 7 || slices.Contains(ids[:i], id) {
+			t.Errorf("the ids %v are not four new UUIDs version 7", ids)
+			break
+		}
+	}
+	if pending[0].eventType != "reservation.ReservationConfirmed.v1" || pending[1].eventType != "reservation.ReservationCancelled.v1" ||
+		strings.Compare(pending[0].id.String(), pending[1].id.String()) >= 0 {
+		t.Errorf("got the events %+v, want the confirmation, then the cancellation, in the order of their ids", pending)
 	}
 }
 
@@ -111,8 +141,11 @@ func TestIntegrationEventsMatchTheirContracts(t *testing.T) {
 func TestADomainEventWithoutAMappingFails(t *testing.T) {
 	t.Parallel()
 	for _, e := range []domain.Event{nil, &domain.ReservationConfirmed{Reservation: sampleReservation}} {
-		if got, err := integrationEvent(uuid.New(), e); err == nil {
+		if got, err := integrationEvent(uuid.New(), uuid.New(), e); err == nil {
 			t.Errorf("the domain event %#v became %+v, want an error", e, got)
+		}
+		if got, err := pendingEvents([]domain.Event{eventSamples["ReservationConfirmed"].event, e}); err == nil {
+			t.Errorf("the domain events with %#v became %+v, want an error", e, got)
 		}
 	}
 }

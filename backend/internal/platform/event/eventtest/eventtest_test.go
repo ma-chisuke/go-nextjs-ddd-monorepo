@@ -35,8 +35,8 @@ func inRepository(t *testing.T) {
 
 func happened(t *testing.T, data map[string]any) event.Envelope {
 	t.Helper()
-	e, err := event.New(uuid.Must(uuid.NewV7()), event.Source("sample"),
-		event.Type("sample", "ThingHappened", 1), "", time.Now(), data)
+	e, err := event.New(uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7()), event.Source("sample"),
+		event.Type("sample", "ThingHappened", 1), "", event.Sequence(1), time.Now(), data)
 	if err != nil {
 		t.Fatal(err)
 	}

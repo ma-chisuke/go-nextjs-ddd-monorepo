@@ -260,6 +260,18 @@ func TestStoreKeepsTheEventsOfEachChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	stored := wantEventTypes(t, pool, r.ID(), typeConfirmed, typeConfirmed, typeCancelled)
+	// Each event carries the version that its change gave the reservation,
+	// and reports a fact of its own.
+	facts := map[uuid.UUID]bool{}
+	for i, e := range stored {
+		if want := event.Sequence(int64(i + 1)); e.Sequence != want {
+			t.Errorf("the event %d of the reservation has the sequence %q, want %q, its version after the change", i+1, e.Sequence, want)
+		}
+		if facts[e.FactID] || e.FactID == e.ID {
+			t.Errorf("the event %d of the reservation has the fact id %s, want one of its own", i+1, e.FactID)
+		}
+		facts[e.FactID] = true
+	}
 	if len(stored) == 3 {
 		var data struct {
 			StartsAt  time.Time `json:"startsAt"`
