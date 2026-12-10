@@ -46,5 +46,6 @@
 | [TPL-0032](template/TPL-0032-a-use-case-runs-a-function-in-one-transaction.ja.md) | ユースケースは、データベースの処理を1つのトランザクションの関数として実行し、競合のあとはやり直し、古くてもよい読み取りを明示する | accepted | 2026-12-10 |
 | [TPL-0033](template/TPL-0033-an-api-names-its-callers.ja.md) | API は呼び出し元を名指し、呼び出し元は使う操作を名指し、同期の呼び出しは1段までとする | accepted | 2026-12-10 |
 | [TPL-0034](template/TPL-0034-stg-stops-its-tasks-outside-working-hours.ja.md) | stg は稼働時間の外でタスクを止め、データベースが休止できるようにする | accepted | 2026-12-10 |
+| [TPL-0035](template/TPL-0035-processes-speak-opentelemetry.ja.md) | すべてのプロセスは、タスクの中のコレクターに OpenTelemetry で話し、アラームは1つのモジュールが持つ | accepted | 2026-12-10 |
 
-<!-- i18n-source: README.md sha256:4d4ea4145efd5633101c5dde278a5a3c97064a43f9f61e52e5254cda368f9442 -->
+<!-- i18n-source: README.md sha256:6065da4166799b4e5b2f71b552949ace895d49496014c3d3c7e46a060ec8c3eb -->

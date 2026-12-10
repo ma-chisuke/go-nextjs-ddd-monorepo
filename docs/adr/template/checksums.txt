@@ -66,3 +66,5 @@ fdb7fc09662290fa7373417ad580d65bdaaf905257bb0727de78cd28ff851b77  TPL-0032-a-use
 43aae36133a0b5abfddbf16171767864c94152e0f55e41bdeb7406122521f2e1  TPL-0033-an-api-names-its-callers.md
 edfa2d8c01942bce0878ac99aaa04340d2bc16b457574aee6d1c1c9ced00ef32  TPL-0034-stg-stops-its-tasks-outside-working-hours.ja.md
 9c2ca690e9b8db94428553898b329e836fe5bee6a58398e3e20e4cf67c84c591  TPL-0034-stg-stops-its-tasks-outside-working-hours.md
+528aad3b5f407c69290f44a6699875fe24fa54a98898dbacf97730d87a75a639  TPL-0035-processes-speak-opentelemetry.ja.md
+0f18968a9fa51f1230654f0e6b6357af7793a38b2dd8671a610fb49eb245491f  TPL-0035-processes-speak-opentelemetry.md
