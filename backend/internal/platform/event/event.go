@@ -88,6 +88,23 @@ type Envelope struct {
 // must be idempotent.
 type Handler func(ctx context.Context, e Envelope) error
 
+// Fact is the fact that an envelope reports, as the inbox of a consumer
+// records it (TPL-0031).
+type Fact struct {
+	// ID is the fact id of the envelope. Every envelope of the fact carries
+	// it, so a consumer deduplicates by it.
+	ID uuid.UUID
+	// EventID and EventType are the id and the type of the envelope that
+	// brought the fact, for a person who reads the record.
+	EventID   uuid.UUID
+	EventType string
+}
+
+// Fact returns the fact that e reports.
+func (e Envelope) Fact() Fact {
+	return Fact{ID: e.FactID, EventID: e.ID, EventType: e.Type}
+}
+
 // Source returns the source of the events of a context, such as
 // "/contexts/reservation".
 func Source(contextName string) string {

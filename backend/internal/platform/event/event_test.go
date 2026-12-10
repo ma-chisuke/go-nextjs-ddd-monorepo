@@ -37,6 +37,20 @@ func TestNewMakesACloudEvent(t *testing.T) {
 	}
 }
 
+// The fact of an envelope is its fact id, with the id and the type of the
+// envelope.
+func TestTheFactOfAnEnvelope(t *testing.T) {
+	e, err := event.New(id, factID, event.Source("reservation"), event.Type("reservation", "ReservationConfirmed", 2),
+		"0193a6f0-7b5c-7e2a-9c3d-1f2e3d4c5b6b", event.Sequence(1), at, map[string]int{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := event.Fact{ID: factID, EventID: id, EventType: "reservation.ReservationConfirmed.v2"}
+	if got := e.Fact(); got != want {
+		t.Errorf("the fact is %+v, want %+v", got, want)
+	}
+}
+
 // The order of two sequences as strings is the order of their versions, as
 // the sequence extension of CloudEvents asks.
 func TestSequencesCompareAsTheirVersions(t *testing.T) {
