@@ -11,10 +11,11 @@
 封筒は、CloudEvents の属性のほかに、3つの拡張属性を持つ（TPL-0031）。
 
 - `sequence`：`subject` が指す集約の、イベントが伝える変更のあとのバージョン。`event.Sequence` は、これを19桁で書き、足りない桁は先頭に 0 を置く。そのため、2つの `sequence` を文字列として比べた順は、変更の順と一致する。ストアは、変更の SQL 文が返すバージョンを、変更と同じトランザクションの中で封筒に書く。
-- `factid`：イベントが伝える事実の ID。同じ事実を伝える封筒は、どれも同じ値を持つ。一方、`id` は1つの封筒を識別する。
+- `factid`：イベントが伝える事実の ID。同じ事実を伝える封筒は、どれも同じ値を持つ。一方、`id` は1つの封筒を識別する。受け取る側は、受信箱で `factid` によって重複を除く。
 - `traceparent`：変更を引き起こしたリクエストの、W3C のトレースコンテキスト。省略でき、今はどのサービスも入れていない。
 
-バスは順序を約束しない（TPL-0013）。
+中継は、1つの `subject` のイベントを `sequence` の順に発行する。同じ subject のより前のイベントが送信箱で待っているあいだは、そのイベントを発行しない。ほかの subject のイベントは先へ進む（TPL-0031）。
+その先のバスは順序を約束しない（TPL-0013）。
 状態を保つ受け取る側は、`sequence` を状態と一緒に保存し、手元の `sequence` より低いイベントを捨てる。
 `time` は、変更がいつ起きたかを、読む人に伝える。2つの `time` を比べる規則はない。
 
@@ -103,7 +104,7 @@
 
    確認：`test-go` と `make test-integration`。後者は Docker が必要で、1分ほどかかる。ストアのテストは、各イベントが自分の変更のバージョンを `sequence` に持つことを確かめる。リレーのテストの1つが、発行したイベントのデータ全体を、期待する値と比べる。
 
-4. そのイベントを処理する各受け取る側で、受け取る側のモデル変換装置でデータを読む。そして、スキーマのすべての例を、受け取る側がそれぞれについて行うことに変えるテストを書く。手本は `backend/internal/notification/internal/app/events_test.go` である。このテストはスキーマをファイルとして読むので、新しい例もそのまま試される。そのうえで、[イベントを購読する](#イベントを購読する)のとおりに、受け取る側の購読にそのイベントを足す。
+4. そのイベントを処理する各受け取る側で、`internal/adapter/event/` のハンドラーでデータを読む。このハンドラーは受け取る側のモデル変換装置であり、受け取る側の言葉でユースケースを呼ぶ（TPL-0031）。ハンドラーのテストでは、スキーマのすべての例をハンドラーに渡す。手本は `backend/internal/notification/internal/adapter/event/events_test.go` である。このテストはスキーマをファイルとして読むので、新しい例もそのまま試される。そのうえで、[イベントを購読する](#イベントを購読する)のとおりに、受け取る側の購読にそのイベントを足す。
 
    確認：`test-go`。
 
@@ -113,9 +114,10 @@
 
 1. 受け取る側の AsyncAPI 文書 `contracts/events/<context>.asyncapi.yaml`。受け取るイベントごとに、`receive` の操作を書く。チャネルは発行側のチャネルを参照し（たとえば `$ref: ./reservation.asyncapi.yaml#/channels/reservationEvents`）、各操作はそのチャネルのメッセージを参照する。形は `contracts/events/notification.asyncapi.yaml` にならう。`lint-contracts` がこれを lint する。この文書のない受け取る側を報告するチェックはない。
 2. `infra/local/main.tf` の購読。モジュール `infra/modules/event-subscription` を呼ぶ。渡すのは、文脈の名前、バス `module.event_bus.name`、各発行側の `source`（`/contexts/<publisher>`）、各イベントの `type` である。モジュールが作るのは、キュー `<context>-events` とそのデッドレターキュー `<context>-events-dlq`、そしてルールである。ルールは、選んだイベントの封筒をキューへ送る。`make aws-apply` が、これを AWS Emulator に適用する。AWS では、購読は受け取る側のユニットが持つ予定である。
-3. ハンドラーとコマンド。`module.go` の `NewHandler` は `event.Handler` を返し、`cmd/<context>` はそれを使って `platform/awsevents` の受け取る側を動かす（[文脈を足す](add-a-context.ja.md)の手順3）。ハンドラーは冪等にする。処理した各イベントの id を、その効果と同じトランザクションの中で、一意制約のもとに記録する。処理しない種類のイベントには nil を返す。
+3. ハンドラーとコマンド。`module.go` の `NewHandler` は `event.Handler` を返し、`cmd/<context>` はそれを使って `platform/awsevents` の受け取る側を動かす（[文脈を足す](add-a-context.ja.md)の手順3）。ハンドラーは `internal/adapter/event/` に置く。ハンドラーは各イベントのデータを読み、文脈の言葉に詰め替えて、ユースケースを呼ぶ（TPL-0031）。読まない型のイベントにはエラーを返す。そのイベントは受け取る側のデッドレターキューに行き着き、人がそこで見つける。
+   ユースケースは、`platform/postgres` の受信箱によって冪等にする。文脈の `schema.sql` のテーブルが、処理した各イベントの `factid` を一意に持つ。クエリは事実を記録し、それが新しいかどうかを返す。たとえば、`:execrows` の `INSERT ... ON CONFLICT DO NOTHING` である。データベースの中の効果には `postgres.HandleFact` を使う。これは、事実の記録と仕事を `Run` の1つの関数で実行し、すでにある事実を飛ばす。Notification のメールのようなデータベースの外の効果には `postgres.ActOnFact` を使う。これは、事実を記録し、効果を起こし、コミットするまでを1回だけ実行する。やり直さないので、エラーはハンドラーに戻り、イベントはもう一度届く。記録をコミットした事実は、2回目には何も起こさない。同じ封筒で届いても、イベントの別のバージョンで届いても変わらない。
 4. `compose.yaml` のサービス。形は `notification` にならい、`EVENTS_QUEUE_URL` を `https://sqs.us-east-1.amazonaws.com/000000000000/<context>-events` にする。エミュレーターはキューに AWS と同じ形の名前を付け、その URL に自分のエンドポイントで答える。
 
 確認：`make up` がワーカーを起動し、`make test-integration` がその結合テストを実行する。`make smoke` が購読まで確かめるのは、そのシナリオがワーカーの結果を待つときだけである。見本のスモークテストは、Notification のメールを待つ。
 
-<!-- i18n-source: event-changes.md sha256:9b40219413bb73fc96b16ebf1998e15759f346771e91a8811ba1c9376693a44d -->
+<!-- i18n-source: event-changes.md sha256:c6aca4918a0ab43cead2ffd5c7808dff9390bef886b6d1f24ab2c2d8061c56bb -->

@@ -28,11 +28,11 @@
 | strict server の操作と、エラーから problem への対応表 | `internal/adapter/http/` |
 | `schema.sql`、`queries/`、生成したクエリ、ストアと、それをユースケースの関数に渡すトランザクション（TPL-0032） | `internal/adapter/postgres/` |
 | ドメインイベントから統合イベントへの詰め替えと、送信箱 | `internal/adapter/postgres/` の `events.go` と `outbox.go` |
-| ワーカーが受け取るイベントのハンドラーと、そのデータの読み取り | `internal/app/` と、その `events.go`。`NewHandler` がハンドラーを `event.Handler` として返す |
+| ワーカーが受け取るイベントのハンドラー。データを読み、文脈の言葉でユースケースを呼ぶ（TPL-0031） | `internal/adapter/event/`。`NewHandler` がハンドラーを `event.Handler` として返す |
 | ほかの文脈の生成したクライアントと、この文脈の言葉への変換 | `internal/adapter/<other>/` |
 | 外のサービス（メールサーバーなど）へのポートのアダプター | `internal/adapter/<name>/`。たとえば `adapter/smtp/` |
 
-すべての文脈が使い、どの文脈のものでもないコードは `internal/platform/` に置く。たとえば、接続プールと、競合のあとで関数をやり直すトランザクション（`postgres`）、イベントの封筒（`event`）、中継（`outbox`）、AWS のアダプター（`awsconfig`・`awsevents`）である。
+すべての文脈が使い、どの文脈のものでもないコードは `internal/platform/` に置く。たとえば、接続プール・競合のあとで関数をやり直すトランザクション・イベントを受け取る側の受信箱（`postgres`）、イベントの封筒（`event`）、中継（`outbox`）、AWS のアダプター（`awsconfig`・`awsevents`）である。
 
 ## チェックが守らせる決まり
 
@@ -51,4 +51,4 @@
 - `eventtest.AssertMatchesContract`：発行側のテストは、各統合イベントをこれに通す。統合イベントのないドメインイベントがあると、その変更は失敗し、詰め替えのテストも失敗する。（TPL-0013）
 - `make check-all` の `lint-sql-plan`・`lint-sqlc`・`lint-db-docs`：スキーマの変更ごとの安全な DDL、prepare できるクエリ、すべてのテーブルと列のコメント。（TPL-0010、TPL-0011、TPL-0023）
 
-<!-- i18n-source: AGENTS.md sha256:898b975fabeabe5dd185f182a2655a2ebab49f3388bc01dafb8c8b94778b9aa1 -->
+<!-- i18n-source: AGENTS.md sha256:7eafa84f3a5eea214e8f31cee95bdd8b9b1edf54e4054e00ef26c61e70df54b7 -->

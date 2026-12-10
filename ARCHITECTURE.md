@@ -97,6 +97,8 @@ backend/internal/<context>/
         ├── postgres/  schema.sql, queries/, and the code that sqlc generates; in a core context also the stores
         │              over it, which a use case receives in a transaction (store.go); in a context that publishes
         │              events also the mapping to integration events (events.go) and the outbox (outbox.go)
+        ├── event/     in a context that consumes events: the handler, which reads the data of each event and
+        │              calls a use case in the words of the context (TPL-0031)
         └── <other>/   the client generated from the API document of another context, and the adapter over it
 ```
 
@@ -109,7 +111,7 @@ The function receives the stores of that transaction, and `platform/postgres` op
 A supporting context is a set of transaction scripts (TPL-0003).
 It has few rules of its own, and a domain layer, with the mapping between it and the rows, would cost more than they do, so the use cases call the `Querier` that sqlc generates and map rows to the types of `app` directly.
 
-The use case of a worker is not called by an operation of an API but by the consumer of its queue, through the `event.Handler` that `NewHandler` in `module.go` returns.
+The use case of a worker is not called by an operation of an API but by the consumer of its queue, through the `event.Handler` that `NewHandler` in `module.go` returns: the handler in `adapter/event/`, which reads the data of each event and calls the use case in the words of its context (TPL-0031).
 
 `lint-arch` tells the two kinds apart by the directory `internal/domain/`: only in a context without it may `app` import its own `adapter/postgres`.
 
@@ -140,9 +142,12 @@ backend/internal/facility/       supporting: transaction scripts
 backend/internal/notification/   supporting, a worker: a transaction script
 ├── module.go                    NewHandler returns the event.Handler of the context
 └── internal/
-    ├── app/                     the use case Notifier, the anticorruption layer for events (events.go), and the port Mailer
+    ├── app/                     the use cases of Notifier, the texts of the mails, and the port Mailer
     └── adapter/
-        ├── postgres/            schema.sql, queries/, and the code that sqlc generates
+        ├── event/               the handler of the events of Reservation, the anticorruption layer: it reads their data,
+        │                        and calls the use cases with a Confirmation or a Cancellation
+        ├── postgres/            schema.sql, queries/, and the code that sqlc generates; the table notifications is the
+        │                        inbox of the context
         ├── smtp/                the Mailer over SMTP, to Mailpit in the local environment
         └── ses/                 the Mailer over Amazon SES, in AWS
 ```
@@ -152,7 +157,7 @@ Its use cases load what the domain needs through the ports `RoomDirectory`, `Clo
 
 Facility checks two rules, that a room opens before it closes and that its time zone exists, and stores rows.
 
-Notification has one rule of its own, that each event sends its mail once, so it is a transaction script like Facility.
+Notification has one rule of its own, that each fact sends its mail once, so it is a transaction script like Facility.
 It sends its mail through the port `Mailer`, so its tests use a fake in `app/apptest/`. The command picks the adapter from its environment: `adapter/smtp` when `SMTP_ADDR` is set, as in the local system, and `adapter/ses` otherwise, as in AWS.
 
 <!-- init:remove:end -->
@@ -300,16 +305,18 @@ sequenceDiagram
     participant bus as EventBridge
     participant queue as SQS
     participant worker as notification<br/>platform/awsevents
+    participant handler as Notification<br/>adapter/event
     participant app as Notification<br/>app
     participant mail as Mailpit or SES
     store->>db: INSERT into outbox, in the transaction of the change
-    relay->>db: take the waiting events (FOR UPDATE SKIP LOCKED)
+    relay->>db: take the waiting events, the first of each subject (FOR UPDATE SKIP LOCKED)
     relay->>bus: PutEvents, one event per call
     relay->>db: mark them as published, and commit
     bus->>queue: the rule of Notification sends $.detail
     worker->>queue: ReceiveMessage
-    worker->>app: HandleEvent(envelope)
-    app->>db: INSERT into notifications (unique event_id)
+    worker->>handler: handle(envelope)
+    handler->>app: NotifyConfirmation(fact, confirmation)
+    app->>db: INSERT into notifications (unique fact_id)
     app->>mail: SMTP or SES
     app->>db: commit
     worker->>queue: DeleteMessage
@@ -317,15 +324,15 @@ sequenceDiagram
 
 Reservation publishes the types `reservation.ReservationConfirmed.v1` and `reservation.ReservationCancelled.v1`, with the `source` `/contexts/reservation`, and its relay is the command `reservation relay`.
 The rule of Notification selects the two types into the queue `notification-events`, whose dead-letter queue is `notification-events-dlq`, and the worker is the command `notification`.
-Its handler, `Notifier.HandleEvent`, records the id of each event in `notifications`, whose unique constraint refuses a second record, and sends the mail through the `Mailer`.
+Its handler, in `adapter/event/`, reads the data of each event and calls a use case of `Notifier`. The use case records the fact id of the event in `notifications`, the inbox of Notification, whose unique index refuses a second record, and sends the mail through the `Mailer`.
 
 <!-- init:remove:end -->
-1. The store of events of the publisher turns each domain event into an integration event (`adapter/postgres/events.go`): a CloudEvents 1.0 envelope (`platform/event`) whose `type` is `<context>.<Name>.v<N>`, whose `source` is `/contexts/<context>`, and whose `data` matches the JSON Schema of the type in `contracts/events/<context>/`. The envelope carries the version of the aggregate after the change as its `sequence`, and the id of the fact that it reports as its `factid` (TPL-0031). The use case hands it the events of a change in the function of the change, so the store writes the envelope to the table `outbox` in the transaction of the change. A domain event without an integration event fails the change.
-2. The relay is a mode of the command of the publisher, `<context> relay`. It runs `platform/outbox.Relay` over the outbox of the context (`adapter/postgres.Outbox`), which `NewRelay` in `module.go` builds. Once a second, it takes up to 20 waiting events in the order of their ids with `FOR UPDATE SKIP LOCKED`, so that several relays can run at once. It hands each event to the publisher and marks the published ones in the same transaction. An event that the broker refuses stays in the outbox and comes again with the next look. Published events are deleted after seven days.
+1. The store of events of the publisher turns each domain event into an integration event (`adapter/postgres/events.go`): a CloudEvents 1.0 envelope (`platform/event`) whose `type` is `<context>.<Name>.v<N>`, whose `source` is `/contexts/<context>`, and whose `data` matches the JSON Schema of the type in `contracts/events/<context>/`. The envelope carries the version of the aggregate after the change as its `sequence`, and the id of the fact that it reports as its `factid` (TPL-0031). The use case hands it the events of a change in the function of the change, so the store writes the envelope to the table `outbox` in the transaction of the change, with its `subject` and its `sequence` in columns of their own. A domain event without an integration event fails the change.
+2. The relay is a mode of the command of the publisher, `<context> relay`. It runs `platform/outbox.Relay` over the outbox of the context (`adapter/postgres.Outbox`), which `NewRelay` in `module.go` builds. Once a second, it takes up to 20 waiting events in the order of their ids with `FOR UPDATE SKIP LOCKED`, so that several relays can run at once. It leaves out an event while an earlier event of the same `subject` waits, one with a lower `sequence`: the events of one aggregate leave in their order, and the events of other subjects go on (TPL-0031). It hands each event to the publisher, marks the published ones in the same transaction, and takes the next batch while a batch publishes events. An event that the broker refuses stays in the outbox, holds up the later events of its subject, and comes again with the next look. Published events are deleted after seven days.
 3. `platform/awsevents.Publisher` puts each event on the bus `contexts` with `PutEvents`, as an entry whose `source` and `detail-type` are the `source` and the `type` of the envelope, and whose `detail` is the envelope. Before the relay starts, `Publisher.Ready` checks that the bus exists.
 4. The rule of each consuming context, which `infra/modules/event-subscription` creates, selects the types that it consumes by `source` and `detail-type`, and sends the `detail` alone, the envelope, to the queue `<context>-events` of the consumer.
 5. The worker of the consumer runs `platform/awsevents.Consumer`, which waits for messages with long polling, reads each body as an envelope, and calls the `event.Handler` of its context. It deletes a message only after the handler returned nil. Otherwise SQS shows the message again after its visibility timeout, and moves it to `<context>-events-dlq` after five receives.
-6. The handler reads the data of the event in its anticorruption layer (`internal/app/events.go`) and ignores a type that it does not handle. In one transaction, it records the id of the event under a unique constraint, which refuses a second record, does its work, and commits. A second delivery of the event finds the record and does nothing.
+6. The handler of the consumer, in `internal/adapter/event/`, is its anticorruption layer: it reads the data of the event, translates it into the words of its context, and calls a use case (TPL-0031). It answers an event of a type that it does not read with an error, so that the event ends in the dead-letter queue. The use case records the `factid` of the event in the inbox of its context, a table of its schema that is unique on the fact id, in the transaction of its work, and skips a fact that is there. `platform/postgres` offers two forms: `HandleFact` for an effect inside the database, a function of `Run` that runs again after a conflict, and `ActOnFact` for an effect outside it, such as a mail, which records the fact, acts, and commits, once. A second delivery of the fact, as the same envelope or as another version of its event, finds the record and does nothing.
 
 Delivery is at least once, and events can arrive out of order, so every consumer is idempotent (TPL-0013). A consumer that keeps state compares the `sequence` of the events of one `subject`, and the `time` of an envelope is for a person who reads it (TPL-0031).
 In AWS, the bus and the queues come from the same modules as locally, through the unit `platform` and the unit of each consuming context, `contexts/<context>` ([Infrastructure](#infrastructure)); in the local environment, Terraform applies them to AWS Emulator (`infra/local/`, TPL-0015, TPL-0017).
@@ -348,7 +355,7 @@ The parts of the samples:
 | Schema | `facility` | `reservation` | `notification` |
 | Owner role: owns the schema; pgschema runs as it | `facility_owner` | `reservation_owner` | `notification_owner` |
 | Runtime role: the service connects as it | `facility_runtime` | `reservation_runtime` | `notification_runtime` |
-| Tables, from `schema.sql` | `rooms` | `reservations`, `idempotency_keys`, `outbox` | `notifications` |
+| Tables, from `schema.sql` | `rooms` | `reservations`, `idempotency_keys`, `outbox` | `notifications`, its inbox |
 
 The extension `btree_gist`, which the exclusion constraint of Reservation needs, lives in the schema `extensions`.
 
@@ -484,11 +491,13 @@ Each rule below holds because a check fails when a change breaks it.
 | A change to the JSON Schema of an event breaks no consumer of its version, and no schema file is deleted (TPL-0013) | `lint-events-breaking` | `make check` |
 | Each integration event that a publisher makes matches the JSON Schema of its type (TPL-0013) | `eventtest.AssertMatchesContract` in the tests of the publisher (`adapter/postgres/events_test.go`) | `make check` |
 | Each domain event has an integration event; none is dropped (TPL-0013) | A test of the publisher that fails when the domain gains a type of event without a sample, and then without a mapping and a contract; the store refuses the change at run time | `make check`, run time |
-| A consumer reads every example of the events that it consumes (TPL-0013) | The tests of the consumer, which turn every example of the JSON Schemas into what it does (`internal/app/events_test.go`) | `make check` |
+| A consumer reads every example of the events that it consumes (TPL-0013) | The tests of the handler of the consumer, which hand it every example of the JSON Schemas (`internal/adapter/event/events_test.go`) | `make check` |
+| A consumer answers an event of a type that it does not read with an error, so that the event ends in its dead-letter queue (TPL-0031) | The tests of the handler of the consumer | `make check` |
 | An event is stored if and only if its change commits (TPL-0013) | The outbox is written in the transaction of the change; the integration tests of the stores of the publisher | `make check-all` |
 | A use case runs its work on the database in one transaction, runs it again after a conflict, and never runs again a change whose client read an old version (TPL-0032) | `platform/postgres.Run`, with its unit tests and its integration tests that provoke each conflict; the tests of the use cases over the fakes of `app/apptest`; the integration tests of the stores, where two changes meet | `make check`, `make check-all` |
 | Two relays never publish the same event at once (TPL-0013) | `FOR UPDATE SKIP LOCKED` in the query of the outbox; the integration tests of the outbox, with overlapping drains | `make check-all` |
-| A consumer handles each event once, however often it is delivered (TPL-0013) | A unique constraint on the ids of the events that it handled; the integration tests of the consumer, with a repeated and a concurrent delivery | Run time, `make check-all` |
+| The relay publishes the events of one subject in the order of their sequence, and an event that waits holds up its own subject alone (TPL-0031) | `NOT EXISTS` over the columns `subject` and `sequence` in the query of the outbox; the integration tests of the outbox, with a refused event, a row that cannot be read, and an event that another relay holds | `make check-all` |
+| A consumer handles each fact once, however often and in whichever version its event is delivered (TPL-0013, TPL-0031) | The inbox of `platform/postgres`, over a table of the consumer in which each fact id that it handled is unique; the tests of the inbox, and the integration tests of the consumer, with a repeated delivery, a concurrent one, and two envelopes of one fact | Run time, `make check-all` |
 | A message is deleted from the queue only after its handler took it, and one that keeps failing moves to the dead-letter queue (TPL-0013) | `platform/awsevents.Consumer`; its integration tests against AWS Emulator | `make check-all` |
 | An event travels from the outbox through the bus and the queue to its consumer (TPL-0013, TPL-0017) | `make smoke`, when its tests in `backend/test/smoke/` wait for what a consumer does | `make check-all` |
 | A context queries only its own tables (TPL-0005, TPL-0009) | sqlc, which reads only the `schema.sql` of the context; the privileges of the runtime role, which the integration tests of each context try | `make check`, run time, `make check-all` |
@@ -517,7 +526,7 @@ Each rule below holds because a check fails when a change breaks it.
 | Each task of the evaluation of the harness fails on the repository as it is, and passes every criterion with its solution, `make check` included (TPL-0020) | The graders, run without an agent (`test-evals`) | `make check-all` |
 
 <!-- init:remove:begin -->
-In the samples, Reservation is the publisher whose tests and store the rules of the events name, and Notification the consumer: it sends each mail once, under the unique constraint `notifications_event_id_key`.
+In the samples, Reservation is the publisher whose tests and store the rules of the events name, and Notification the consumer: it sends the mail of each fact once, under the unique index `notifications_fact_id_key` of its inbox.
 `make smoke` waits for the mails of a booking in Mailpit, and the scenarios of `make e2e` have a person register a room, book it, reschedule, and cancel, and get the mails.
 One rule belongs to the samples alone:
 

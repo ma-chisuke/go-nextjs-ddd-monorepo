@@ -11,10 +11,11 @@ An event travels in a CloudEvents 1.0 envelope, `event.Envelope` of `backend/int
 Besides the attributes of CloudEvents, the envelope carries three extension attributes (TPL-0031):
 
 - `sequence`: the version of the aggregate that `subject` names, after the change that the event reports. `event.Sequence` writes it in 19 digits with leading zeros, so that two sequences compare as strings in the order of their changes. The store writes into the envelope the version that the statement of the change returns, in the transaction of the change.
-- `factid`: the id of the fact that the event reports. Every envelope that reports the same fact carries the same value, while `id` identifies one envelope.
+- `factid`: the id of the fact that the event reports. Every envelope that reports the same fact carries the same value, while `id` identifies one envelope. A consumer deduplicates by `factid`, in its inbox.
 - `traceparent`: the W3C trace context of the request that caused the change. It is optional, and no service fills it yet.
 
-The bus promises no order (TPL-0013).
+The relay publishes the events of one `subject` in the order of their `sequence`: it does not publish an event while an earlier event of its subject waits in the outbox, and events of other subjects go on (TPL-0031).
+The bus behind it promises no order (TPL-0013).
 A consumer that keeps state stores the `sequence` with it, and drops an event whose `sequence` is lower than the one that it holds.
 The `time` says when the change happened, for a person who reads it; no rule compares two of them.
 
@@ -103,7 +104,7 @@ Each finding names the JSON pointer of the place, what it was, and what it is. T
 
    Check: `test-go`, and `make test-integration`, which needs Docker and takes about a minute. A test of the store checks that each event carries the version of its change as its `sequence`, and a test of the relay compares the whole data of a published event with what it expects.
 
-4. In each consumer that handles the event, read its data in the anticorruption layer of the consumer, and turn every example of the schema into what the consumer does with it. `backend/internal/notification/internal/app/events_test.go` is the example: it reads the schemas as files, so a new example reaches it. Then add the event to the subscription of the consumer, as [Subscribe to events](#subscribe-to-events) describes.
+4. In each consumer that handles the event, read its data in the handler of the consumer in `internal/adapter/event/`, its anticorruption layer, and call a use case in the words of the consumer (TPL-0031). Hand every example of the schema to the handler in its tests. `backend/internal/notification/internal/adapter/event/events_test.go` is the example: it reads the schemas as files, so a new example reaches it. Then add the event to the subscription of the consumer, as [Subscribe to events](#subscribe-to-events) describes.
 
    Check: `test-go`.
 
@@ -113,7 +114,8 @@ A new consumer subscribes without a change to the publisher (TPL-0013). It needs
 
 1. Its AsyncAPI document, `contracts/events/<context>.asyncapi.yaml`, with a `receive` operation for each event that it consumes. Its channel refers to the channel of the publisher, such as `$ref: ./reservation.asyncapi.yaml#/channels/reservationEvents`, and each operation to a message of that channel, as in `contracts/events/notification.asyncapi.yaml`. `lint-contracts` lints it; no check reports a consumer without one.
 2. Its subscription in `infra/local/main.tf`: a call of the module `infra/modules/event-subscription` with the name of the context, the bus `module.event_bus.name`, the `source` of each publisher (`/contexts/<publisher>`), and the `type` of each event. The module creates the queue `<context>-events`, its dead-letter queue `<context>-events-dlq`, and the rule that sends the envelope of each selected event to the queue. `make aws-apply` applies it to AWS Emulator. In AWS, the subscription will live in the unit of the consumer.
-3. Its handler and its command: `NewHandler` in `module.go` returns an `event.Handler`, and `cmd/<context>` runs the consumer of `platform/awsevents` with it ([Add a context](add-a-context.md), step 3). The handler is idempotent: it records the id of each event that it handled under a unique constraint, in the transaction of its effect, and returns nil for an event of a type that it does not handle.
+3. Its handler and its command: `NewHandler` in `module.go` returns an `event.Handler`, and `cmd/<context>` runs the consumer of `platform/awsevents` with it ([Add a context](add-a-context.md), step 3). The handler lives in `internal/adapter/event/`: it reads the data of each event, translates it into the words of the context, and calls a use case (TPL-0031). It answers an event of a type that it does not read with an error, so that the event ends in the dead-letter queue of the consumer, where a person finds it.
+   The use case is idempotent through the inbox of `platform/postgres`. A table in `schema.sql` of the context holds the `factid` of each event that it handled, unique, and a query records a fact and says whether it is new, such as `INSERT ... ON CONFLICT DO NOTHING` with `:execrows`. For an effect inside the database, `postgres.HandleFact` records the fact and runs the work in one function of `Run`, and skips a fact that is there. For an effect outside the database, such as the mail of Notification, `postgres.ActOnFact` records the fact, acts, and commits, once: it never runs again, so the error goes back to the handler and the event comes again. A fact recorded and committed sends nothing a second time, whether it comes as the same envelope or as another version of its event.
 4. Its service in `compose.yaml`, in the form of `notification`, with `EVENTS_QUEUE_URL` set to `https://sqs.us-east-1.amazonaws.com/000000000000/<context>-events`: the emulator names its queues as AWS does, and answers for that URL on its own endpoint.
 
 Check: `make up` starts the worker, and `make test-integration` runs its integration tests. `make smoke` covers the subscription only if its scenario waits for what the worker does, as the smoke test of the samples waits for the mail of Notification.
