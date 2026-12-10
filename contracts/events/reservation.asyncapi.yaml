@@ -38,17 +38,27 @@ channels:
     messages:
       reservationConfirmed:
         $ref: "#/components/messages/reservationConfirmed"
+      reservationRescheduled:
+        $ref: "#/components/messages/reservationRescheduled"
       reservationCancelled:
         $ref: "#/components/messages/reservationCancelled"
 operations:
   publishReservationConfirmed:
     action: send
     title: Publish ReservationConfirmed
-    summary: A room was booked, or a reservation was rescheduled.
+    summary: A room was booked.
     channel:
       $ref: "#/channels/reservationEvents"
     messages:
       - $ref: "#/channels/reservationEvents/messages/reservationConfirmed"
+  publishReservationRescheduled:
+    action: send
+    title: Publish ReservationRescheduled
+    summary: A reservation was rescheduled.
+    channel:
+      $ref: "#/channels/reservationEvents"
+    messages:
+      - $ref: "#/channels/reservationEvents/messages/reservationRescheduled"
   publishReservationCancelled:
     action: send
     title: Publish ReservationCancelled
@@ -62,7 +72,7 @@ components:
     reservationConfirmed:
       name: reservation.ReservationConfirmed.v1
       title: ReservationConfirmed, version 1
-      summary: A reservation holds its room for its period.
+      summary: A room was booked, and the new reservation holds it for its period.
       contentType: application/cloudevents+json
       payload:
         allOf:
@@ -73,6 +83,20 @@ components:
                 const: reservation.ReservationConfirmed.v1
               data:
                 $ref: ./reservation/ReservationConfirmed.v1.json
+    reservationRescheduled:
+      name: reservation.ReservationRescheduled.v1
+      title: ReservationRescheduled, version 1
+      summary: A reservation was rescheduled, and holds its room for its new period, with its new attendees.
+      contentType: application/cloudevents+json
+      payload:
+        allOf:
+          - $ref: "#/components/schemas/cloudEvent"
+          - type: object
+            properties:
+              type:
+                const: reservation.ReservationRescheduled.v1
+              data:
+                $ref: ./reservation/ReservationRescheduled.v1.json
     reservationCancelled:
       name: reservation.ReservationCancelled.v1
       title: ReservationCancelled, version 1

@@ -9,9 +9,9 @@ type Event interface {
 	event()
 }
 
-// ReservationConfirmed says that a reservation holds its room for its period,
-// with its attendees. It happens when a room is booked, and again when the
-// reservation is rescheduled, with the new period and attendees.
+// ReservationConfirmed says that a room was booked: the new reservation holds
+// its room for its period, with its attendees. A reschedule is
+// ReservationRescheduled.
 type ReservationConfirmed struct {
 	Reservation ReservationID
 	Room        RoomID
@@ -19,6 +19,20 @@ type ReservationConfirmed struct {
 	Attendees   int32
 	Organizer   string
 	// OccurredAt is when the reservation was confirmed.
+	OccurredAt time.Time
+}
+
+// ReservationRescheduled says that a confirmed reservation was rescheduled:
+// it holds its room for its new period, with its new attendees. It carries
+// the whole reservation after the change, so that who sees this event alone
+// knows its terms.
+type ReservationRescheduled struct {
+	Reservation ReservationID
+	Room        RoomID
+	Period      Period
+	Attendees   int32
+	Organizer   string
+	// OccurredAt is when the reservation was rescheduled.
 	OccurredAt time.Time
 }
 
@@ -34,5 +48,7 @@ type ReservationCancelled struct {
 }
 
 func (ReservationConfirmed) event() {}
+
+func (ReservationRescheduled) event() {}
 
 func (ReservationCancelled) event() {}

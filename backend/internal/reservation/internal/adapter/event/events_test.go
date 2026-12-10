@@ -55,6 +55,17 @@ var eventSamples = map[string]struct {
 				`"startsAt":"2026-11-20T01:00:00Z","endsAt":"2026-11-20T02:00:00Z","attendees":4,"organizerEmail":"organizer@example.com"}`,
 		}},
 	},
+	"ReservationRescheduled": {
+		event: domain.ReservationRescheduled{
+			Reservation: sampleReservation, Room: sampleRoom, Period: samplePeriod, Attendees: 6,
+			Organizer: "organizer@example.com", OccurredAt: sampleTime,
+		},
+		published: []integration{{
+			"reservation.ReservationRescheduled.v1",
+			`{"reservationId":"0193a6f0-7b5c-7e2a-9c3d-1f2e3d4c5b6a","roomId":"0193a6f0-1a2b-7c3d-8e4f-5a6b7c8d9e0f",` +
+				`"startsAt":"2026-11-20T01:00:00Z","endsAt":"2026-11-20T02:00:00Z","attendees":6,"organizerEmail":"organizer@example.com"}`,
+		}},
+	},
 	"ReservationCancelled": {
 		event: domain.ReservationCancelled{
 			Reservation: sampleReservation, Room: sampleRoom, Period: samplePeriod,

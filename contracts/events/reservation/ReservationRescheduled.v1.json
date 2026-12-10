@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ReservationRescheduled",
+  "description": "The data of the event reservation.ReservationRescheduled.v1: a confirmed reservation was rescheduled, and holds its room for its new period, with its new attendees. Reservation publishes it when the period or the number of attendees of a reservation changes. The data holds the whole reservation after the change, so that a consumer that sees this event alone knows its terms. A consumer ignores the properties that it does not know.",
+  "type": "object",
+  "required": ["reservationId", "roomId", "startsAt", "endsAt", "attendees", "organizerEmail"],
+  "properties": {
+    "reservationId": {
+      "description": "The id of the reservation.",
+      "type": "string",
+      "format": "uuid"
+    },
+    "roomId": {
+      "description": "The id of the reserved room, as the Facility API knows it. A reschedule keeps the room of the reservation.",
+      "type": "string",
+      "format": "uuid"
+    },
+    "startsAt": {
+      "description": "When the reservation starts after the change. The period includes this instant.",
+      "type": "string",
+      "format": "date-time"
+    },
+    "endsAt": {
+      "description": "When the reservation ends after the change. The period excludes this instant.",
+      "type": "string",
+      "format": "date-time"
+    },
+    "attendees": {
+      "description": "The number of people who attend after the change, the organizer included.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "organizerEmail": {
+      "description": "The email address of the person who organizes the meeting.",
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 254
+    }
+  },
+  "examples": [
+    {
+      "reservationId": "0193a6f0-7b5c-7e2a-9c3d-1f2e3d4c5b6a",
+      "roomId": "0193a6f0-1a2b-7c3d-8e4f-5a6b7c8d9e0f",
+      "startsAt": "2026-11-20T02:00:00Z",
+      "endsAt": "2026-11-20T03:30:00Z",
+      "attendees": 6,
+      "organizerEmail": "organizer@example.com"
+    }
+  ]
+}

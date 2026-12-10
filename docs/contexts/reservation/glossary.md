@@ -14,7 +14,8 @@ Each row names an exported type of the package `backend/internal/reservation/int
 | `Period` | period | The time during which a reservation holds a room. It includes its start and excludes its end, so one reservation may end when the next starts. |
 | `Status` | status | Whether a reservation holds its room: confirmed or cancelled. |
 | `Event` | domain event | Something that happened to a reservation, which other parts of the business may act on. |
-| `ReservationConfirmed` | reservation confirmed | A reservation holds its room for its period, with its attendees: the room was booked, or the reservation was rescheduled. |
+| `ReservationConfirmed` | reservation confirmed | A room was booked: the new reservation holds its room for its period, with its attendees. |
+| `ReservationRescheduled` | reservation rescheduled | A confirmed reservation was rescheduled: it holds its room for its new period, with its new attendees. |
 | `ReservationCancelled` | reservation cancelled | A reservation was cancelled, and its room is free for its period. |
 | `Kind` | kind of business error | Which rule of reservations a request breaks. |
 | `Error` | business error | A rule of reservations rejects the request. |

@@ -143,7 +143,9 @@ func TestReschedule(t *testing.T) {
 	if original.Period() != on(20, 10, 0, 11, 0) || original.Attendees() != 4 {
 		t.Errorf("rescheduling changed the reservation it was called on: %+v", original)
 	}
-	want := domain.ReservationConfirmed{
+	// A reschedule is an event of its own, not another confirmation, and it
+	// carries the whole reservation after the change.
+	want := domain.ReservationRescheduled{
 		Reservation: reservationID, Room: roomID, Period: on(20, 14, 0, 16, 0),
 		Attendees: 6, Organizer: "organizer@example.com", OccurredAt: now,
 	}

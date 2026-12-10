@@ -29,12 +29,24 @@ const contextName = "reservation"
 // is contracts/events/reservation/<Name>.v<N>.json, and a message of
 // contracts/events/reservation.asyncapi.yaml refers to it.
 var (
-	typeReservationConfirmed = platformevent.Type(contextName, "ReservationConfirmed", 1)
-	typeReservationCancelled = platformevent.Type(contextName, "ReservationCancelled", 1)
+	typeReservationConfirmed   = platformevent.Type(contextName, "ReservationConfirmed", 1)
+	typeReservationRescheduled = platformevent.Type(contextName, "ReservationRescheduled", 1)
+	typeReservationCancelled   = platformevent.Type(contextName, "ReservationCancelled", 1)
 )
 
 // reservationConfirmedData is the data of reservation.ReservationConfirmed.v1.
 type reservationConfirmedData struct {
+	ReservationID  uuid.UUID `json:"reservationId"`
+	RoomID         uuid.UUID `json:"roomId"`
+	StartsAt       time.Time `json:"startsAt"`
+	EndsAt         time.Time `json:"endsAt"`
+	Attendees      int32     `json:"attendees"`
+	OrganizerEmail string    `json:"organizerEmail"`
+}
+
+// reservationRescheduledData is the data of
+// reservation.ReservationRescheduled.v1.
+type reservationRescheduledData struct {
 	ReservationID  uuid.UUID `json:"reservationId"`
 	RoomID         uuid.UUID `json:"roomId"`
 	StartsAt       time.Time `json:"startsAt"`
@@ -75,6 +87,15 @@ func publish(e domain.Event) ([]published, error) {
 	switch e := e.(type) {
 	case domain.ReservationConfirmed:
 		return one(typeReservationConfirmed, e.Reservation, e.OccurredAt, reservationConfirmedData{
+			ReservationID:  uuid.UUID(e.Reservation),
+			RoomID:         uuid.UUID(e.Room),
+			StartsAt:       e.Period.Start.UTC(),
+			EndsAt:         e.Period.End.UTC(),
+			Attendees:      e.Attendees,
+			OrganizerEmail: e.Organizer,
+		}), nil
+	case domain.ReservationRescheduled:
+		return one(typeReservationRescheduled, e.Reservation, e.OccurredAt, reservationRescheduledData{
 			ReservationID:  uuid.UUID(e.Reservation),
 			RoomID:         uuid.UUID(e.Room),
 			StartsAt:       e.Period.Start.UTC(),

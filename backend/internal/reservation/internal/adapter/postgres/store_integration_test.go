@@ -250,8 +250,9 @@ func wantEventTypes(t *testing.T, pool *pgxpool.Pool, id domain.ReservationID, t
 
 // The types of the events of Reservation.
 const (
-	typeConfirmed = "reservation.ReservationConfirmed.v1"
-	typeCancelled = "reservation.ReservationCancelled.v1"
+	typeConfirmed   = "reservation.ReservationConfirmed.v1"
+	typeRescheduled = "reservation.ReservationRescheduled.v1"
+	typeCancelled   = "reservation.ReservationCancelled.v1"
 )
 
 func TestStoreKeepsReservations(t *testing.T) {
@@ -346,7 +347,7 @@ func TestStoreKeepsTheEventsOfEachChange(t *testing.T) {
 		t.Errorf("the event of the booking was created at %s and happened at %s, want both at %s", booked[0].createdAt, booked[0].Time, at)
 	}
 
-	// A rescheduling confirms the reservation again, with its new terms.
+	// A rescheduling is an event of its own, with the new terms.
 	room8 := domain.Room{ID: room, Capacity: 8, Hours: domain.OpeningHours{Closes: domain.NewTimeOfDay(23, 0)}}
 	moved, events, err := r.Reschedule(room8, hours(12, 13), 6, at)
 	if err != nil {
@@ -367,7 +368,7 @@ func TestStoreKeepsTheEventsOfEachChange(t *testing.T) {
 	if _, err := run(ctx, store, func(st app.Stores) (app.Version, error) { return change(ctx, st, cancelled, events, 2) }); err != nil {
 		t.Fatal(err)
 	}
-	stored := wantEventTypes(t, pool, r.ID(), typeConfirmed, typeConfirmed, typeCancelled)
+	stored := wantEventTypes(t, pool, r.ID(), typeConfirmed, typeRescheduled, typeCancelled)
 	// Each event carries the version that its change gave the reservation,
 	// and reports a fact of its own.
 	facts := map[uuid.UUID]bool{}
@@ -732,7 +733,7 @@ func TestTwoChangesWithoutTheVersionOfAClient(t *testing.T) {
 	if got.Version != 3 {
 		t.Errorf("the reservation is at version %d, want 3: both changes are stored", got.Version)
 	}
-	stored := wantEventTypes(t, pool, r.ID(), typeConfirmed, typeConfirmed, typeConfirmed)
+	stored := wantEventTypes(t, pool, r.ID(), typeConfirmed, typeRescheduled, typeRescheduled)
 	for i, e := range stored {
 		if want := event.Sequence(int64(i + 1)); e.Sequence != want {
 			t.Errorf("the event %d has the sequence %q, want %q", i+1, e.Sequence, want)
@@ -819,7 +820,7 @@ func TestTwoChangesOfTheSameVersion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{typeConfirmed, typeConfirmed}
+	want := []string{typeConfirmed, typeRescheduled}
 	if refused == 0 {
 		// The cancellation was stored, and the rescheduling refused.
 		want[1] = typeCancelled
