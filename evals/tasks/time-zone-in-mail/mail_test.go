@@ -1,12 +1,13 @@
 //go:build integration
 
-package app_test
+package event_test
 
 // The acceptance test of the task time-zone-in-mail (evals/) on the side of
 // Notification. The grader copies this file into
-// backend/internal/notification/internal/app/ and runs it against a database
-// of its own. It hands events to the handler of Notification, as the worker
-// does, and reads the mail that the in-memory mailer of the tests caught. It
+// backend/internal/notification/internal/adapter/event/ and runs it against a
+// database of its own. It hands events to the handler of Notification, over
+// its use cases, as the worker does, and reads the mail that the in-memory
+// mailer of the tests caught. It
 // looks for the times and the name of the time zone in the body, not for a
 // whole sentence, so that it does not depend on how the mail is worded. Its
 // names start with eval, so that it meets nothing of the tests next to it.
@@ -20,9 +21,11 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/notification/internal/adapter/event"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/notification/internal/app"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/notification/internal/app/apptest"
-	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/event"
+	platformevent "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/event"
+	platformpostgres "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/postgres"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/postgres/postgrestest"
 )
 
@@ -33,13 +36,14 @@ func evalMail(t *testing.T, data string) string {
 	pool := postgrestest.Open(t, "notification")
 	mailer := &apptest.Mailer{}
 	now := time.Date(2026, time.November, 18, 9, 0, 0, 0, time.UTC)
-	notifier := app.NewNotifier(pool, mailer, func() time.Time { return now }, slog.New(slog.DiscardHandler))
-	e, err := event.New(uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7()), event.Source("reservation"), "reservation.ReservationConfirmed.v1",
-		"0193a6f0-7b5c-7e2a-9c3d-00000000e001", event.Sequence(1), now, json.RawMessage(data))
+	notifier := app.NewNotifier(platformpostgres.NewDB(pool), mailer, func() time.Time { return now }, slog.New(slog.DiscardHandler))
+	handler := event.NewHandler(notifier)
+	e, err := platformevent.New(uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7()), platformevent.Source("reservation"), "reservation.ReservationConfirmed.v1",
+		"0193a6f0-7b5c-7e2a-9c3d-00000000e001", platformevent.Sequence(1), now, json.RawMessage(data))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := notifier.HandleEvent(t.Context(), e); err != nil {
+	if err := handler(t.Context(), e); err != nil {
 		t.Fatalf("the handler refused the event: %v\n%s", err, data)
 	}
 	sent := mailer.Sent()

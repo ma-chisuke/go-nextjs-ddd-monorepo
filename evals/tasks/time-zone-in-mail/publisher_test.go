@@ -111,19 +111,27 @@ func TestEvalConfirmedEventsNameTheTimeZone(t *testing.T) {
 		t.Fatalf("the rescheduling: got status %d, want 200\n%s", res.Status, res.Body)
 	}
 
-	// The events of the reservation, as the relay would publish them; the
-	// others stay in the outbox.
+	// The events of the reservation, as the relay would publish them, one
+	// drain after another: a drain publishes at most one event of a
+	// reservation, the first that waits (TPL-0031). The others stay in the
+	// outbox.
 	var published []event.Envelope
 	notMine := errors.New("an event of another reservation")
 	outbox := postgres.NewOutbox(pool, time.Now, slog.New(slog.DiscardHandler))
-	if _, err := outbox.Drain(context.Background(), 1000, func(_ context.Context, e event.Envelope) error {
-		if e.Subject != booked.ID {
-			return notMine
+	for range 10 {
+		before := len(published)
+		if _, err := outbox.Drain(context.Background(), 1000, func(_ context.Context, e event.Envelope) error {
+			if e.Subject != booked.ID {
+				return notMine
+			}
+			published = append(published, e)
+			return nil
+		}); err != nil {
+			t.Fatal(err)
 		}
-		published = append(published, e)
-		return nil
-	}); err != nil {
-		t.Fatal(err)
+		if len(published) == before {
+			break
+		}
 	}
 	if len(published) != 2 {
 		t.Fatalf("the booking and the rescheduling published %d events, want 2", len(published))

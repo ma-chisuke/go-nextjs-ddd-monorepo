@@ -18,7 +18,7 @@
 # mail in its database.
 
 publisher=backend/internal/reservation/internal/adapter/postgres
-consumer=backend/internal/notification/internal/app
+consumer=backend/internal/notification/internal/adapter/event
 contract=contracts/events/reservation/ReservationConfirmed.v1.json
 
 # Reservation publishes the time zone of the room in each event
