@@ -1541,7 +1541,20 @@ case_lint_events__asyncapi() {
   # A message whose payload refers to another schema.
   run sed -i.orig -e 's|: ./reservation/ReservationCancelled.v1.json|: ./reservation/ReservationConfirmed.v1.json|' \
     contracts/events/reservation.asyncapi.yaml
-  fails 'contracts/events/reservation.asyncapi.yaml:73: [events/asyncapi] the message reservation.ReservationCancelled.v1 does not refer'
+  fails 'contracts/events/reservation.asyncapi.yaml:77: [events/asyncapi] the message reservation.ReservationCancelled.v1 does not refer'
+  run git checkout -- contracts/events/reservation.asyncapi.yaml
+  drop contracts/events/reservation.asyncapi.yaml.orig
+  passes
+}
+
+case_lint_events__envelope() {
+  # An envelope that does not require sequence, then one without factid.
+  run sed -i.orig -e 's/, sequence, factid, data]/, factid, data]/' contracts/events/reservation.asyncapi.yaml
+  fails 'contracts/events/reservation.asyncapi.yaml:63: [events/envelope] the envelope of the message reservation.ReservationConfirmed.v1 does not define and require sequence'
+  run git checkout -- contracts/events/reservation.asyncapi.yaml
+  run sed -i.orig -e '/^        factid:$/,/^        traceparent:$/{' -e '/^        traceparent:$/!d' -e '}' \
+    contracts/events/reservation.asyncapi.yaml
+  fails 'contracts/events/reservation.asyncapi.yaml:77: [events/envelope] the envelope of the message reservation.ReservationCancelled.v1 does not define and require factid'
   run git checkout -- contracts/events/reservation.asyncapi.yaml
   drop contracts/events/reservation.asyncapi.yaml.orig
   passes

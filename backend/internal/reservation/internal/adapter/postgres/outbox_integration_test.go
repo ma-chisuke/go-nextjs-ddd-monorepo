@@ -278,7 +278,7 @@ func TestDrainGoesOnPastAnEventThatCannotBeRead(t *testing.T) {
 	// envelope, and one that holds an envelope under another id. Each names
 	// the room of the test, so that the test deletes it at the end.
 	notAnEnvelope, otherID := newUUID(t), newUUID(t)
-	valid, err := event.New(newUUID(t), event.Source("reservation"), "reservation.Broken.v1", newUUID(t).String(), at,
+	valid, err := event.New(newUUID(t), newUUID(t), event.Source("reservation"), "reservation.Broken.v1", newUUID(t).String(), event.Sequence(1), at,
 		map[string]string{"roomId": uuid.UUID(room).String()})
 	if err != nil {
 		t.Fatal(err)
@@ -393,6 +393,10 @@ func TestTheRelayPublishesABooking(t *testing.T) {
 	eventtest.AssertMatchesContract(t, e)
 	if e.Type != typeConfirmed || e.Source != "/contexts/reservation" {
 		t.Errorf("the relay published the event %s from %s, want %s from /contexts/reservation", e.Type, e.Source, typeConfirmed)
+	}
+	if e.Sequence != event.Sequence(int64(booked.Version)) || e.FactID == uuid.Nil || e.FactID == e.ID {
+		t.Errorf("the relay published the sequence %q and the fact id %s, want %q, the version of the booking, and a fact id of its own",
+			e.Sequence, e.FactID, event.Sequence(int64(booked.Version)))
 	}
 	// PostgreSQL keeps jsonb in a form of its own, so the data comes back
 	// with the same members in another order.

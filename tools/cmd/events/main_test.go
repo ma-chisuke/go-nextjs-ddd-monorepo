@@ -30,7 +30,9 @@ func schema(floorType string) string {
 }
 
 const asyncAPI = "asyncapi: 3.0.0\ncomponents:\n  messages:\n    roomCleaned:\n" +
-	"      name: facility.RoomCleaned.v1\n      payload:\n        $ref: ./facility/RoomCleaned.v1.json\n"
+	"      name: facility.RoomCleaned.v1\n      payload:\n        required: [sequence, factid, data]\n" +
+	"        properties:\n          sequence: {type: string}\n          factid: {type: string}\n" +
+	"          data: {$ref: ./facility/RoomCleaned.v1.json}\n"
 
 // repository writes the event of the fixtures, whose floor has the given
 // type, into a new directory.

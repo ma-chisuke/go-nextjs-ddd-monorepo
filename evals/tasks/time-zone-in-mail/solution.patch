@@ -215,14 +215,14 @@ diff --git a/backend/internal/reservation/internal/adapter/postgres/events.go b/
  }
  
  // reservationCancelledData is the data of reservation.ReservationCancelled.v1.
-@@ -58,6 +61,7 @@
+@@ -71,6 +74,7 @@
  				EndsAt:         e.Period.End.UTC(),
  				Attendees:      e.Attendees,
  				OrganizerEmail: e.Organizer,
 +				TimeZone:       e.TimeZone.String(),
  			})
  	case domain.ReservationCancelled:
- 		return event.New(id, event.Source(contextName), typeReservationCancelled, e.Reservation.String(), e.OccurredAt,
+ 		return newPendingEvent(id, factID, typeReservationCancelled, e.Reservation, e.OccurredAt,
 diff --git a/backend/internal/reservation/internal/adapter/postgres/events_test.go b/backend/internal/reservation/internal/adapter/postgres/events_test.go
 --- a/backend/internal/reservation/internal/adapter/postgres/events_test.go
 +++ b/backend/internal/reservation/internal/adapter/postgres/events_test.go

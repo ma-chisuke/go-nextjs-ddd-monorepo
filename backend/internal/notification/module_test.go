@@ -105,8 +105,8 @@ func TestTheHandlerHandlesEvents(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		e, err := event.New(uuid.Must(uuid.NewV7()), event.Source("facility"), "facility.RoomRegistered.v1", "",
-			time.Now(), json.RawMessage(`{}`))
+		e, err := event.New(uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7()), event.Source("facility"), "facility.RoomRegistered.v1", "room-1",
+			event.Sequence(1), time.Now(), json.RawMessage(`{}`))
 		if err != nil {
 			t.Fatal(err)
 		}

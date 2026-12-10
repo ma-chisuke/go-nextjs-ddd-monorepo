@@ -3,7 +3,9 @@
 // and the AsyncAPI document of its context, contracts/events/<context>.asyncapi.yaml.
 //
 // Lint checks that each schema is well formed: its file name, its dialect,
-// its descriptions, an open shape, and examples that match it. Breaking
+// its descriptions, an open shape, and examples that match it. It also checks
+// that a message of the AsyncAPI document refers to the schema, in an
+// envelope with the attributes that every event carries (TPL-0031). Breaking
 // compares each schema with its version at a base commit, and fails on a
 // change that a consumer of that version could not read.
 // docs/guides/event-changes.md describes the rules for the people who meet
@@ -37,6 +39,7 @@ const (
 	RuleRequired    = "events/required"
 	RuleExamples    = "events/examples"
 	RuleAsyncAPI    = "events/asyncapi"
+	RuleEnvelope    = "events/envelope"
 )
 
 // Rule identifiers of Breaking.
@@ -50,6 +53,8 @@ const (
 const (
 	// see names the decision record that explains the rules.
 	see = "TPL-0013"
+	// seeEnvelope names the decision record that explains RuleEnvelope.
+	seeEnvelope = "TPL-0031"
 	// guide describes the rules for the people who meet a finding.
 	guide = "docs/guides/event-changes.md"
 	// contractsDir holds the event contracts.

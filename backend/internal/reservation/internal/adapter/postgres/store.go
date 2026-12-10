@@ -56,13 +56,13 @@ func NewStore(pool *pgxpool.Pool) *Store {
 // transaction. The exclusion constraint refuses an overlapping confirmed
 // reservation, and the unique constraint a key that is taken; when two
 // requests race, the database makes the second wait for the first and then
-// refuses it.
+// refuses it. The events carry the version that the insert returns.
 func (s *Store) Add(ctx context.Context, r domain.Reservation, events []domain.Event, key app.IdempotencyKey, at time.Time) (app.Version, error) {
 	params, err := insertParams(r, at)
 	if err != nil {
 		return 0, err
 	}
-	outboxed, err := outboxEvents(events, at)
+	outboxed, err := pendingEvents(events)
 	if err != nil {
 		return 0, err
 	}
@@ -82,7 +82,7 @@ func (s *Store) Add(ctx context.Context, r domain.Reservation, events []domain.E
 		if err != nil {
 			return err
 		}
-		return insertEvents(ctx, q, outboxed)
+		return insertEvents(ctx, q, outboxed, version, at)
 	})
 	if err != nil {
 		return 0, portError(err)
@@ -103,7 +103,8 @@ func (s *Store) Get(ctx context.Context, id domain.ReservationID) (app.Versioned
 }
 
 // Update replaces the reservation if it is still at version read, and stores
-// its events, in one transaction.
+// its events, in one transaction. The events carry the version that the
+// update returns.
 func (s *Store) Update(ctx context.Context, r domain.Reservation, events []domain.Event, read app.Version, at time.Time) (app.Version, error) {
 	readVersion, err := int32Of(int(read))
 	if err != nil {
@@ -113,7 +114,7 @@ func (s *Store) Update(ctx context.Context, r domain.Reservation, events []domai
 	if err != nil {
 		return 0, err
 	}
-	outboxed, err := outboxEvents(events, at)
+	outboxed, err := pendingEvents(events)
 	if err != nil {
 		return 0, err
 	}
@@ -133,7 +134,7 @@ func (s *Store) Update(ctx context.Context, r domain.Reservation, events []domai
 		if err != nil {
 			return err
 		}
-		return insertEvents(ctx, q, outboxed)
+		return insertEvents(ctx, q, outboxed, version, at)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		// The reservation exists, because the use case read it: another

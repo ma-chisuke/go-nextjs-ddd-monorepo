@@ -305,7 +305,8 @@ func (l fsLoader) Load(location string) (any, error) {
 }
 
 // checkAsyncAPI checks that a message of the AsyncAPI document of the context
-// has the type of the event as its name and refers to the schema.
+// has the type of the event as its name and refers to the schema, in an
+// envelope with the attributes that every event carries.
 func (l *linter) checkAsyncAPI(f *schemaFile, ev event) error {
 	docPath := ev.asyncAPIPath()
 	doc, ok := l.documents[docPath]
@@ -337,6 +338,7 @@ func (l *linter) checkAsyncAPI(f *schemaFile, ev event) error {
 			continue
 		}
 		if slices.Contains(m.refs, f.path) {
+			l.checkEnvelope(docPath, m)
 			return nil
 		}
 		named = append(named, m)
@@ -352,6 +354,23 @@ func (l *linter) checkAsyncAPI(f *schemaFile, ev event) error {
 			fmt.Sprintf("refer to the schema of the event in the payload, as in data: {$ref: %s}", ref))
 	}
 	return nil
+}
+
+// checkEnvelope checks that the payload of the message of an event defines
+// and requires the extension attributes that a consumer relies on: sequence
+// for the order of the events of an aggregate, and factid for one fact in
+// several envelopes (TPL-0031).
+func (l *linter) checkEnvelope(docPath string, m message) {
+	if len(m.lacks) == 0 {
+		return
+	}
+	f := newFinding(docPath, m.line, RuleEnvelope,
+		fmt.Sprintf("the envelope of the message %s does not define and require %s", m.name, strings.Join(m.lacks, " and ")),
+		"define each in the properties of the envelope and name it in required, as the schema cloudEvent of "+
+			"contracts/events/reservation.asyncapi.yaml does: sequence, the version of the aggregate after the change, "+
+			"orders the events of an aggregate, and factid identifies the fact that several envelopes report")
+	f.See = seeEnvelope
+	l.findings = append(l.findings, f)
 }
 
 // describe names the kind of a JSON value.

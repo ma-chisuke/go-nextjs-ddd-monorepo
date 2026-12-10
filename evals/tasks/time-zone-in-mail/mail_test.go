@@ -34,8 +34,8 @@ func evalMail(t *testing.T, data string) string {
 	mailer := &apptest.Mailer{}
 	now := time.Date(2026, time.November, 18, 9, 0, 0, 0, time.UTC)
 	notifier := app.NewNotifier(pool, mailer, func() time.Time { return now }, slog.New(slog.DiscardHandler))
-	e, err := event.New(uuid.Must(uuid.NewV7()), event.Source("reservation"), "reservation.ReservationConfirmed.v1",
-		"0193a6f0-7b5c-7e2a-9c3d-00000000e001", now, json.RawMessage(data))
+	e, err := event.New(uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7()), event.Source("reservation"), "reservation.ReservationConfirmed.v1",
+		"0193a6f0-7b5c-7e2a-9c3d-00000000e001", event.Sequence(1), now, json.RawMessage(data))
 	if err != nil {
 		t.Fatal(err)
 	}

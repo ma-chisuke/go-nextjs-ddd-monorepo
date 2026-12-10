@@ -5,6 +5,19 @@
 `make check` の2つのチェックが、この契約を守る。`lint-events` は、各スキーマが正しい形をしているかを調べる。`lint-events-breaking` は、各スキーマをベースブランチ上のバージョンと比べ、そのバージョンの受け取る側が読めなくなる変更で失敗する。
 ここで手本に挙げるものは、テンプレートの見本の文脈である Facility・Reservation・Notification にある。`make init` が見本を取り除いたリポジトリでは、見本を読める場所をルートの `README.md` が示す。
 
+## 封筒
+
+イベントは、CloudEvents 1.0 の封筒に入って運ばれる。封筒は `backend/internal/platform/event` の `event.Envelope` であり、その `data` はイベントの JSON Schema が定めるものである。
+封筒は、CloudEvents の属性のほかに、3つの拡張属性を持つ（TPL-0031）。
+
+- `sequence`：`subject` が指す集約の、イベントが伝える変更のあとのバージョン。`event.Sequence` は、これを19桁で書き、足りない桁は先頭に 0 を置く。そのため、2つの `sequence` を文字列として比べた順は、変更の順と一致する。ストアは、変更の SQL 文が返すバージョンを、変更と同じトランザクションの中で封筒に書く。
+- `factid`：イベントが伝える事実の ID。同じ事実を伝える封筒は、どれも同じ値を持つ。一方、`id` は1つの封筒を識別する。
+- `traceparent`：変更を引き起こしたリクエストの、W3C のトレースコンテキスト。省略でき、今はどのサービスも入れていない。
+
+バスは順序を約束しない（TPL-0013）。
+状態を保つ受け取る側は、`sequence` を状態と一緒に保存し、手元の `sequence` より低いイベントを捨てる。
+`time` は、変更がいつ起きたかを、読む人に伝える。2つの `time` を比べる規則はない。
+
 ## 変更の仕方
 
 そのバージョンを受け取る側がどれも読み続けられる変更は、そのバージョンのファイルに直接書く。
@@ -37,6 +50,7 @@
 - `events/required`：ファイルのどのスキーマでも、`required` の各名前が、同じスキーマの `properties` のキーである。
 - `events/examples`：`examples` に1つ以上の要素があり、どの要素も、形式（`format`）まで含めてスキーマに合う。
 - `events/asyncapi`：文脈の AsyncAPI 文書 `contracts/events/<context>.asyncapi.yaml` に、次のメッセージがある。`name` が `<context>.<Name>.v<N>` であり、`payload` が `$ref` でこのファイルを参照するメッセージである。参照は直接でも、文書の中の参照（`#/...`）を経由してもよい。ここでメッセージとは、文書の中で `name` と `payload` を持つマッピングのすべてを指す。
+- `events/envelope`：そのメッセージの `payload` が封筒であり、`sequence` と `factid` を `properties` で定め、`required` で名指す（TPL-0031）。ここで封筒とは、`payload` そのもの、その `allOf` のスキーマ、そしてそれらが文書の中で参照するスキーマを合わせたものである。`data` のプロパティは数えない。`anyOf` や `oneOf` のスキーマも数えない。
 
 「どの深さの」と「ファイルのどの」は、スキーマの中にあるすべてのスキーマを指す。それらを持つのは、次のキーワードである。
 
@@ -77,17 +91,17 @@
 
 2. 文脈の AsyncAPI 文書 `contracts/events/<context>.asyncapi.yaml` にイベントを足す。文書がなければ、`contracts/events/reservation.asyncapi.yaml` の形で書く。足すのは次の3つである。
 
-   - `<context>.<Name>.v1` という名前のメッセージ。そのペイロードは、`data: {$ref: ./<context>/<Name>.v1.json}` を持つ CloudEvents の封筒である。
+   - `<context>.<Name>.v1` という名前のメッセージ。そのペイロードは文脈の CloudEvents の封筒であり、`data: {$ref: ./<context>/<Name>.v1.json}` を持つ。この封筒は、`sequence` と `factid` を必須にする。
    - 文脈のチャネルに置く、そのメッセージ
    - そのメッセージを送る操作
 
-   確認：`lint-contracts` が文書を lint する。`lint-events` は、メッセージがスキーマを参照するまで失敗する。
+   確認：`lint-contracts` が文書を lint する。`lint-events` は、メッセージがそのような封筒の中でスキーマを参照するまで失敗する。
 
-3. 発行側で、ドメインイベントを統合イベントに詰め替える。`adapter/postgres/events.go` の `integrationEvent` に case を足し、そのデータの構造体を書く。イベントは、`event.New` と型 `event.Type("<context>", "<Name>", 1)` で作る。発行側のテストでは、発行側が作る各イベントを `eventtest.AssertMatchesContract`（`backend/internal/platform/event/eventtest`）に通す。データがその型のスキーマに形式まで含めて合わなければ、テストは失敗する。
+3. 発行側で、ドメインイベントを統合イベントに詰め替える。`adapter/postgres/events.go` の `integrationEvent` に case を足し、そのデータの構造体と型 `event.Type("<context>", "<Name>", 1)` を書く。ドメインイベントごとに、新しい事実の ID を割り当てる。ストアは、変更の SQL 文が新しいバージョンを返してから、`event.New` で封筒を作る。そのバージョンが `sequence` になる。発行側のテストでは、発行側が作る各イベントを `eventtest.AssertMatchesContract`（`backend/internal/platform/event/eventtest`）に通す。データがその型のスキーマに形式まで含めて合わなければ、テストは失敗する。
 
    手本は `backend/internal/reservation/internal/adapter/postgres/events_test.go` である。このテストは、ドメインイベントの種類ごとに見本を持ち、それぞれを詰め替えと `AssertMatchesContract` に通す。見本のない種類のイベントがドメインに加わると、このテストは失敗する。詰め替えのないドメインイベントを含む変更は、ストアが拒む。
 
-   確認：`test-go` と `make test-integration`。後者は Docker が必要で、1分ほどかかる。リレーのテストの1つが、発行したイベントのデータ全体を、期待する値と比べる。
+   確認：`test-go` と `make test-integration`。後者は Docker が必要で、1分ほどかかる。ストアのテストは、各イベントが自分の変更のバージョンを `sequence` に持つことを確かめる。リレーのテストの1つが、発行したイベントのデータ全体を、期待する値と比べる。
 
 4. そのイベントを処理する各受け取る側で、受け取る側のモデル変換装置でデータを読む。そして、スキーマのすべての例を、受け取る側がそれぞれについて行うことに変えるテストを書く。手本は `backend/internal/notification/internal/app/events_test.go` である。このテストはスキーマをファイルとして読むので、新しい例もそのまま試される。そのうえで、[イベントを購読する](#イベントを購読する)のとおりに、受け取る側の購読にそのイベントを足す。
 
@@ -104,4 +118,4 @@
 
 確認：`make up` がワーカーを起動し、`make test-integration` がその結合テストを実行する。`make smoke` が購読まで確かめるのは、そのシナリオがワーカーの結果を待つときだけである。見本のスモークテストは、Notification のメールを待つ。
 
-<!-- i18n-source: event-changes.md sha256:b32475322507a46c2995067f3b25692a0644503a185f2ef9a0772aa469a2b73e -->
+<!-- i18n-source: event-changes.md sha256:9b40219413bb73fc96b16ebf1998e15759f346771e91a8811ba1c9376693a44d -->

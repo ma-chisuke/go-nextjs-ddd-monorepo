@@ -16,3 +16,10 @@ components:
   schemas:
     envelope:
       type: object
+      required: [sequence, factid]
+      properties:
+        sequence:
+          type: string
+        factid:
+          type: string
+          format: uuid

@@ -21,8 +21,8 @@ func events(t *testing.T, n int) []event.Envelope {
 	t.Helper()
 	made := make([]event.Envelope, n)
 	for i := range made {
-		e, err := event.New(uuid.Must(uuid.NewV7()), event.Source("reservation"),
-			event.Type("reservation", "ReservationConfirmed", 1), "", time.Now(), map[string]int{"n": i})
+		e, err := event.New(uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7()), event.Source("reservation"),
+			event.Type("reservation", "ReservationConfirmed", 1), "reservation-1", event.Sequence(1), time.Now(), map[string]int{"n": i})
 		if err != nil {
 			t.Fatal(err)
 		}
