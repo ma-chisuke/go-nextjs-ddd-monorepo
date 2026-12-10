@@ -1,17 +1,21 @@
 // Package apptest provides in-memory stand-ins for the ports of the
 // Reservation context, for tests that run without a database or the
-// Facility API. The store keeps the rules of the database that the use cases
-// rely on: versions, the exclusion of overlapping confirmed reservations,
-// unique idempotency keys, and the order of a listing. The tests against a
-// real database (build tag integration) check the database itself. The store
-// also keeps the events of each change that it accepted, so that a test can
-// see which events a use case stored.
+// Facility API. The fake of the transactions runs each function as the
+// adapter does, and its stores keep the rules of the database that the use
+// cases rely on: versions, the exclusion of overlapping confirmed
+// reservations, unique idempotency keys, and the order of a listing. The
+// tests against a real database (build tag integration) check the database
+// itself. The fake also keeps the events of each change that it committed,
+// so that a test can see which events a use case stored.
 package apptest
 
 import (
 	"cmp"
 	"context"
 	"encoding/binary"
+	"errors"
+	"fmt"
+	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -20,9 +24,40 @@ import (
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/domain"
 )
 
-// Store implements app.Store in memory. The zero value is an empty store.
+// Tries is how often Run runs a function at most, as the adapter does.
+const Tries = 3
+
+// errConflict is what a write returns when another transaction committed
+// since the run of the function began.
+var errConflict = errors.New("apptest: another transaction committed since this one began")
+
+// Store implements app.Transactions in memory. The zero value holds nothing.
+//
+// Run runs a function on a copy of what the store holds, and keeps the copy
+// only when the function returns nil, as a transaction commits or rolls
+// back. One function runs at a time.
+//
+// A write of a function meets a conflict when another transaction committed
+// since its run began; Meanwhile makes one commit. Run then runs the function
+// again, three times at most, and then returns app.ErrTooManyConflicts. The
+// fake is stricter than the database, which, under read committed, answers
+// with a conflict only a write to a row that changed. A test that needs a
+// conflict asks for one.
 type Store struct {
-	mu     sync.Mutex
+	mu        sync.Mutex
+	committed state
+	// commits counts the transactions that committed.
+	commits int
+	// meanwhile holds the changes that other transactions commit, one in
+	// each of the next runs that write.
+	meanwhile []func(app.Stores) error
+	runs      int
+}
+
+var _ app.Transactions = (*Store)(nil)
+
+// state is what the store holds.
+type state struct {
 	rows   []row
 	keys   map[string]app.IdempotencyKey
 	events []domain.Event
@@ -33,80 +68,107 @@ type row struct {
 	version     app.Version
 }
 
-var _ app.Store = (*Store)(nil)
-
-// Add stores a new reservation at version 1 with its events and its
-// idempotency key, and refuses it as the database would.
-func (s *Store) Add(_ context.Context, r domain.Reservation, events []domain.Event, key app.IdempotencyKey, _ time.Time) (app.Version, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.overlaps(r.Room(), r.Period(), r.ID()) && r.Status() == domain.StatusConfirmed {
-		return 0, app.ErrOverlap
-	}
-	if _, taken := s.keys[key.Key]; taken {
-		return 0, app.ErrKeyTaken
-	}
-	if s.keys == nil {
-		s.keys = map[string]app.IdempotencyKey{}
-	}
-	s.keys[key.Key] = key
-	s.rows = append(s.rows, row{reservation: r, version: 1})
-	s.events = append(s.events, events...)
-	return 1, nil
+func (s state) clone() state {
+	return state{rows: slices.Clone(s.rows), keys: maps.Clone(s.keys), events: slices.Clone(s.events)}
 }
 
-// Get returns the reservation with the id, or app.ErrNotFound.
-func (s *Store) Get(_ context.Context, id domain.ReservationID) (app.Versioned, error) {
+// Run runs fn on a copy of what the store holds, and keeps the copy when fn
+// returns nil. When fn returns a conflict of a write, Run runs it again on a
+// new copy, three times at most.
+func (s *Store) Run(_ context.Context, fn func(app.Stores) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, stored := range s.rows {
-		if stored.reservation.ID() == id {
-			return app.Versioned{Reservation: stored.reservation, Version: stored.version}, nil
+	var err error
+	for range Tries {
+		s.runs++
+		t := &tx{store: s, state: s.committed.clone(), begun: s.commits}
+		err = fn(t.stores())
+		if err == nil {
+			s.commit(t)
+			return nil
+		}
+		if !errors.Is(err, errConflict) {
+			return err
 		}
 	}
-	return app.Versioned{}, app.ErrNotFound
+	return fmt.Errorf("%w: %w", app.ErrTooManyConflicts, err)
 }
 
-// Update replaces the reservation at version read and stores the events of
-// the change, and refuses it as the database would.
-func (s *Store) Update(_ context.Context, r domain.Reservation, events []domain.Event, read app.Version, _ time.Time) (app.Version, error) {
+// ReadStale runs fn on a copy of what the store holds, which it never keeps.
+func (s *Store) ReadStale(_ context.Context, fn func(app.ReadStores) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for i, stored := range s.rows {
-		if stored.reservation.ID() != r.ID() {
-			continue
-		}
-		if stored.version != read {
-			return 0, app.ErrVersionConflict
-		}
-		if r.Status() == domain.StatusConfirmed && s.overlaps(r.Room(), r.Period(), r.ID()) {
-			return 0, app.ErrOverlap
-		}
-		s.rows[i] = row{reservation: r, version: read + 1}
-		s.events = append(s.events, events...)
-		return read + 1, nil
-	}
-	return 0, app.ErrVersionConflict
+	t := &tx{store: s, state: s.committed.clone(), begun: s.commits}
+	return fn(app.ReadStores{Reservations: reservations{t}})
+}
+
+// Meanwhile lets other transactions make the changes and commit, each in one
+// of the next runs of a function that write: after the function has read,
+// at its first write. That write meets a conflict, as in the database when
+// the change touched a row that the function read, and Run runs the
+// function again, which sees the change. A change that does nothing still
+// commits, and makes the conflict alone.
+func (s *Store) Meanwhile(changes ...func(app.Stores) error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.meanwhile = append(s.meanwhile, changes...)
+}
+
+// Runs returns how often the store has run a function in Run.
+func (s *Store) Runs() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.runs
 }
 
 // Events returns the events that the store keeps, in the order in which the
-// changes that they report were stored.
+// changes that they report were committed.
 func (s *Store) Events() []domain.Event {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return slices.Clone(s.events)
+	return slices.Clone(s.committed.events)
 }
 
-// Overlaps reports whether a confirmed reservation of the room, other than
-// except, overlaps the period.
-func (s *Store) Overlaps(_ context.Context, room domain.RoomID, period domain.Period, except domain.ReservationID) (bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.overlaps(room, period, except), nil
+func (s *Store) commit(t *tx) {
+	s.committed = t.state
+	s.commits++
 }
 
-func (s *Store) overlaps(room domain.RoomID, period domain.Period, except domain.ReservationID) bool {
-	for _, stored := range s.rows {
+// tx is one transaction: a copy of what the store held when it began.
+type tx struct {
+	store *Store
+	state state
+	// begun is the number of commits when the transaction began.
+	begun int
+	// other marks the transaction of a change of Meanwhile.
+	other bool
+}
+
+func (t *tx) stores() app.Stores {
+	return app.Stores{Reservations: reservations{t}, Keys: keys{t}, Events: events{t}}
+}
+
+// write lets a change of Meanwhile commit first, and returns errConflict when
+// another transaction committed since this one began.
+func (t *tx) write() error {
+	s := t.store
+	if !t.other && len(s.meanwhile) > 0 {
+		change := s.meanwhile[0]
+		s.meanwhile = s.meanwhile[1:]
+		other := &tx{store: s, state: s.committed.clone(), begun: s.commits, other: true}
+		if err := change(other.stores()); err != nil {
+			return fmt.Errorf("apptest: the change of another transaction: %w", err)
+		}
+		s.commit(other)
+	}
+	if s.commits != t.begun {
+		return errConflict
+	}
+	return nil
+}
+
+func (t *tx) overlaps(room domain.RoomID, period domain.Period, except domain.ReservationID) bool {
+	for _, stored := range t.state.rows {
 		r := stored.reservation
 		if r.ID() != except && r.Room() == room && r.Status() == domain.StatusConfirmed && r.Period().Overlaps(period) {
 			return true
@@ -115,12 +177,29 @@ func (s *Store) overlaps(room domain.RoomID, period domain.Period, except domain
 	return false
 }
 
+// reservations implements app.ReservationStore over a transaction.
+type reservations struct{ tx *tx }
+
+// Get returns the reservation with the id, or app.ErrNotFound.
+func (s reservations) Get(_ context.Context, id domain.ReservationID) (app.Versioned, error) {
+	for _, stored := range s.tx.state.rows {
+		if stored.reservation.ID() == id {
+			return app.Versioned{Reservation: stored.reservation, Version: stored.version}, nil
+		}
+	}
+	return app.Versioned{}, app.ErrNotFound
+}
+
+// Overlaps reports whether a confirmed reservation of the room, other than
+// except, overlaps the period.
+func (s reservations) Overlaps(_ context.Context, room domain.RoomID, period domain.Period, except domain.ReservationID) (bool, error) {
+	return s.tx.overlaps(room, period, except), nil
+}
+
 // List returns the reservations that q selects, in the order of (start, id).
-func (s *Store) List(_ context.Context, q app.ListQuery) ([]domain.Reservation, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	sorted := make([]domain.Reservation, 0, len(s.rows))
-	for _, stored := range s.rows {
+func (s reservations) List(_ context.Context, q app.ListQuery) ([]domain.Reservation, error) {
+	sorted := make([]domain.Reservation, 0, len(s.tx.state.rows))
+	for _, stored := range s.tx.state.rows {
 		sorted = append(sorted, stored.reservation)
 	}
 	slices.SortFunc(sorted, compare)
@@ -144,15 +223,75 @@ func compare(a, b domain.Reservation) int {
 	return cmp.Or(a.Period().Start.Compare(b.Period().Start), slices.Compare(ida[:], idb[:]))
 }
 
-// FindKey returns the idempotency key, or app.ErrNotFound.
-func (s *Store) FindKey(_ context.Context, key string) (app.IdempotencyKey, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	stored, ok := s.keys[key]
+// Add stores a new reservation at version 1, and refuses it as the database
+// would.
+func (s reservations) Add(_ context.Context, r domain.Reservation, _ time.Time) (app.Version, error) {
+	if err := s.tx.write(); err != nil {
+		return 0, err
+	}
+	if r.Status() == domain.StatusConfirmed && s.tx.overlaps(r.Room(), r.Period(), r.ID()) {
+		return 0, app.ErrOverlap
+	}
+	s.tx.state.rows = append(s.tx.state.rows, row{reservation: r, version: 1})
+	return 1, nil
+}
+
+// Update replaces the reservation at version read, and refuses it as the
+// database would.
+func (s reservations) Update(_ context.Context, r domain.Reservation, read app.Version, _ time.Time) (app.Version, error) {
+	if err := s.tx.write(); err != nil {
+		return 0, err
+	}
+	for i, stored := range s.tx.state.rows {
+		if stored.reservation.ID() != r.ID() || stored.version != read {
+			continue
+		}
+		if r.Status() == domain.StatusConfirmed && s.tx.overlaps(r.Room(), r.Period(), r.ID()) {
+			return 0, app.ErrOverlap
+		}
+		s.tx.state.rows[i] = row{reservation: r, version: read + 1}
+		return read + 1, nil
+	}
+	return 0, fmt.Errorf("apptest: the reservation %s is not at version %d: %w", r.ID(), read, errConflict)
+}
+
+// keys implements app.KeyStore over a transaction.
+type keys struct{ tx *tx }
+
+// Find returns the idempotency key, or app.ErrNotFound.
+func (s keys) Find(_ context.Context, key string) (app.IdempotencyKey, error) {
+	stored, ok := s.tx.state.keys[key]
 	if !ok {
 		return app.IdempotencyKey{}, app.ErrNotFound
 	}
 	return stored, nil
+}
+
+// Add stores the idempotency key, and refuses one that the store holds.
+func (s keys) Add(_ context.Context, key app.IdempotencyKey, _ time.Time) error {
+	if err := s.tx.write(); err != nil {
+		return err
+	}
+	if _, taken := s.tx.state.keys[key.Key]; taken {
+		return app.ErrKeyTaken
+	}
+	if s.tx.state.keys == nil {
+		s.tx.state.keys = map[string]app.IdempotencyKey{}
+	}
+	s.tx.state.keys[key.Key] = key
+	return nil
+}
+
+// events implements app.EventStore over a transaction.
+type events struct{ tx *tx }
+
+// Add stores the events of a change.
+func (s events) Add(_ context.Context, changes []domain.Event, _ app.Version, _ time.Time) error {
+	if err := s.tx.write(); err != nil {
+		return err
+	}
+	s.tx.state.events = append(s.tx.state.events, changes...)
+	return nil
 }
 
 // Rooms implements app.RoomDirectory over a fixed set of rooms. Set Err to

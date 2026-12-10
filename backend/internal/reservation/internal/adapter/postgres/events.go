@@ -106,8 +106,9 @@ func (p pendingEvent) envelope(version int32) (event.Envelope, error) {
 // change. Each one reports a fact of its own, so it gets a new fact id, and
 // its envelope a new id, both UUIDs version 7. The relay publishes the events
 // in the order of their ids, which is close to the order of their changes.
-// The events are made before the transaction that stores them, so a domain
-// event without a mapping stores nothing at all.
+// The events are made before any of them is written. A domain event without a
+// mapping fails the function of the use case, whose transaction rolls back,
+// so the change stores nothing at all.
 func pendingEvents(events []domain.Event) ([]pendingEvent, error) {
 	out := make([]pendingEvent, 0, len(events))
 	for _, e := range events {

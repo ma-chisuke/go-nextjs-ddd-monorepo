@@ -1,10 +1,10 @@
 // Package postgres is the database side of the Reservation context: its
 // schema (schema.sql), its queries (queries/), the code that sqlc generates
-// from them (*.gen.go), the store that implements the port of the use cases
-// over them, and the outbox from which the relay publishes the events of the
-// context (outbox.go). Generated types do not leave this package: the store
-// turns rows into domain objects and back (TPL-0011), and domain events into
-// integration events (events.go).
+// from them (*.gen.go), the transactions and the stores that implement the
+// ports of the use cases over them, and the outbox from which the relay
+// publishes the events of the context (outbox.go). Generated types do not
+// leave this package: the stores turn rows into domain objects and back
+// (TPL-0011), and domain events into integration events (events.go).
 package postgres
 
 import (
@@ -17,14 +17,14 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/pgxpool"
 
+	platformpostgres "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/postgres"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/app"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/domain"
 )
 
-// The SQLSTATEs and the constraints that the store turns into the errors of
-// the port.
+// The SQLSTATEs and the constraints that the stores turn into the errors of
+// the ports.
 const (
 	exclusionViolation = "23P01"
 	uniqueViolation    = "23505"
@@ -38,61 +38,59 @@ const (
 	statusCancelled = "cancelled"
 )
 
-// Store implements app.Store over PostgreSQL, connected as the runtime role
-// of Reservation.
-type Store struct {
-	pool    *pgxpool.Pool
-	queries *Queries
+// Transactions implements app.Transactions over the database of the
+// service, connected as the runtime role of Reservation. Each function gets
+// the stores of its own transaction: no store has a pool, and none opens a
+// transaction (TPL-0032).
+type Transactions struct {
+	db *platformpostgres.DB
 }
 
-var _ app.Store = (*Store)(nil)
+var _ app.Transactions = (*Transactions)(nil)
 
-// NewStore returns the store over pool.
-func NewStore(pool *pgxpool.Pool) *Store {
-	return &Store{pool: pool, queries: New(pool)}
+// NewTransactions returns the transactions over db.
+func NewTransactions(db *platformpostgres.DB) *Transactions {
+	return &Transactions{db: db}
 }
 
-// Add stores the reservation, its events, and its idempotency key in one
-// transaction. The exclusion constraint refuses an overlapping confirmed
-// reservation, and the unique constraint a key that is taken; when two
-// requests race, the database makes the second wait for the first and then
-// refuses it. The events carry the version that the insert returns.
-func (s *Store) Add(ctx context.Context, r domain.Reservation, events []domain.Event, key app.IdempotencyKey, at time.Time) (app.Version, error) {
-	params, err := insertParams(r, at)
-	if err != nil {
-		return 0, err
-	}
-	outboxed, err := pendingEvents(events)
-	if err != nil {
-		return 0, err
-	}
-	var version int32
-	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		q := s.queries.WithTx(tx)
-		var err error
-		if version, err = q.InsertReservation(ctx, params); err != nil {
-			return err
-		}
-		err = q.InsertIdempotencyKey(ctx, InsertIdempotencyKeyParams{
-			ReservationID: uuid.UUID(key.Reservation),
-			Key:           key.Key,
-			Fingerprint:   key.Fingerprint,
-			CreatedAt:     at,
-		})
-		if err != nil {
-			return err
-		}
-		return insertEvents(ctx, q, outboxed, version, at)
-	})
-	if err != nil {
-		return 0, portError(err)
-	}
-	return app.Version(version), nil
+// Run implements app.Transactions with platformpostgres.Run, at the
+// isolation level read committed.
+func (t *Transactions) Run(ctx context.Context, fn func(app.Stores) error) error {
+	return tooManyConflicts(platformpostgres.Run(ctx, t.db, stores, fn))
 }
+
+// ReadStale implements app.Transactions with platformpostgres.ReadStale.
+func (t *Transactions) ReadStale(ctx context.Context, fn func(app.ReadStores) error) error {
+	return tooManyConflicts(platformpostgres.ReadStale(ctx, t.db, readStores, fn))
+}
+
+// stores returns the stores of the transaction.
+func stores(tx pgx.Tx) app.Stores {
+	q := New(tx)
+	return app.Stores{Reservations: reservations{q}, Keys: keys{q}, Events: events{q}}
+}
+
+// readStores returns the stores of the read-only transaction.
+func readStores(tx pgx.Tx) app.ReadStores {
+	return app.ReadStores{Reservations: reservations{New(tx)}}
+}
+
+// tooManyConflicts adds the error of the port to the error of the platform
+// for a conflict that outlasted every try.
+func tooManyConflicts(err error) error {
+	if errors.Is(err, platformpostgres.ErrTooManyConflicts) {
+		return fmt.Errorf("%w: %w", app.ErrTooManyConflicts, err)
+	}
+	return err
+}
+
+// reservations implements app.ReservationStore over the queries of one
+// transaction.
+type reservations struct{ q *Queries }
 
 // Get returns the reservation with the id.
-func (s *Store) Get(ctx context.Context, id domain.ReservationID) (app.Versioned, error) {
-	row, err := s.queries.GetReservation(ctx, uuid.UUID(id))
+func (s reservations) Get(ctx context.Context, id domain.ReservationID) (app.Versioned, error) {
+	row, err := s.q.GetReservation(ctx, uuid.UUID(id))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return app.Versioned{}, app.ErrNotFound
 	}
@@ -102,55 +100,10 @@ func (s *Store) Get(ctx context.Context, id domain.ReservationID) (app.Versioned
 	return versioned(row)
 }
 
-// Update replaces the reservation if it is still at version read, and stores
-// its events, in one transaction. The events carry the version that the
-// update returns.
-func (s *Store) Update(ctx context.Context, r domain.Reservation, events []domain.Event, read app.Version, at time.Time) (app.Version, error) {
-	readVersion, err := int32Of(int(read))
-	if err != nil {
-		return 0, err
-	}
-	status, err := statusText(r.Status())
-	if err != nil {
-		return 0, err
-	}
-	outboxed, err := pendingEvents(events)
-	if err != nil {
-		return 0, err
-	}
-	var version int32
-	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		q := s.queries.WithTx(tx)
-		var err error
-		version, err = q.UpdateReservation(ctx, UpdateReservationParams{
-			StartsAt:    r.Period().Start,
-			EndsAt:      r.Period().End,
-			Attendees:   r.Attendees(),
-			Status:      status,
-			At:          at,
-			ID:          uuid.UUID(r.ID()),
-			ReadVersion: readVersion,
-		})
-		if err != nil {
-			return err
-		}
-		return insertEvents(ctx, q, outboxed, version, at)
-	})
-	if errors.Is(err, pgx.ErrNoRows) {
-		// The reservation exists, because the use case read it: another
-		// change came first.
-		return 0, app.ErrVersionConflict
-	}
-	if err != nil {
-		return 0, portError(err)
-	}
-	return app.Version(version), nil
-}
-
 // Overlaps reports whether a confirmed reservation of the room, other than
 // except, overlaps the period.
-func (s *Store) Overlaps(ctx context.Context, room domain.RoomID, period domain.Period, except domain.ReservationID) (bool, error) {
-	overlaps, err := s.queries.Overlaps(ctx, OverlapsParams{
+func (s reservations) Overlaps(ctx context.Context, room domain.RoomID, period domain.Period, except domain.ReservationID) (bool, error) {
+	overlaps, err := s.q.Overlaps(ctx, OverlapsParams{
 		RoomID:   uuid.UUID(room),
 		ExceptID: uuid.UUID(except),
 		StartsAt: period.Start,
@@ -163,7 +116,7 @@ func (s *Store) Overlaps(ctx context.Context, room domain.RoomID, period domain.
 }
 
 // List returns the reservations that q selects, in the order of (start, id).
-func (s *Store) List(ctx context.Context, q app.ListQuery) ([]domain.Reservation, error) {
+func (s reservations) List(ctx context.Context, q app.ListQuery) ([]domain.Reservation, error) {
 	limit, err := int32Of(q.Limit)
 	if err != nil {
 		return nil, err
@@ -179,7 +132,7 @@ func (s *Store) List(ctx context.Context, q app.ListQuery) ([]domain.Reservation
 		room := uuid.UUID(*q.Room)
 		params.RoomID = &room
 	}
-	rows, err := s.queries.ListReservations(ctx, params)
+	rows, err := s.q.ListReservations(ctx, params)
 	if err != nil {
 		return nil, fmt.Errorf("list reservations: %w", err)
 	}
@@ -194,9 +147,58 @@ func (s *Store) List(ctx context.Context, q app.ListQuery) ([]domain.Reservation
 	return page, nil
 }
 
-// FindKey returns the idempotency key.
-func (s *Store) FindKey(ctx context.Context, key string) (app.IdempotencyKey, error) {
-	row, err := s.queries.GetIdempotencyKey(ctx, key)
+// Add inserts the reservation at version 1. The exclusion constraint refuses
+// an overlapping confirmed reservation; when two transactions race, the
+// database makes the second wait for the first and then refuses it.
+func (s reservations) Add(ctx context.Context, r domain.Reservation, at time.Time) (app.Version, error) {
+	params, err := insertParams(r, at)
+	if err != nil {
+		return 0, err
+	}
+	version, err := s.q.InsertReservation(ctx, params)
+	if err != nil {
+		return 0, portError(err)
+	}
+	return app.Version(version), nil
+}
+
+// Update replaces the reservation if it is still at version read. A row at
+// another version was changed by another transaction since the function read
+// it: Update returns platformpostgres.ErrConflict, and the function runs
+// again.
+func (s reservations) Update(ctx context.Context, r domain.Reservation, read app.Version, at time.Time) (app.Version, error) {
+	readVersion, err := int32Of(int(read))
+	if err != nil {
+		return 0, err
+	}
+	status, err := statusText(r.Status())
+	if err != nil {
+		return 0, err
+	}
+	version, err := s.q.UpdateReservation(ctx, UpdateReservationParams{
+		StartsAt:    r.Period().Start,
+		EndsAt:      r.Period().End,
+		Attendees:   r.Attendees(),
+		Status:      status,
+		At:          at,
+		ID:          uuid.UUID(r.ID()),
+		ReadVersion: readVersion,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, fmt.Errorf("update reservation %s at version %d: %w", r.ID(), read, platformpostgres.ErrConflict)
+	}
+	if err != nil {
+		return 0, portError(err)
+	}
+	return app.Version(version), nil
+}
+
+// keys implements app.KeyStore over the queries of one transaction.
+type keys struct{ q *Queries }
+
+// Find returns the idempotency key.
+func (s keys) Find(ctx context.Context, key string) (app.IdempotencyKey, error) {
+	row, err := s.q.GetIdempotencyKey(ctx, key)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return app.IdempotencyKey{}, app.ErrNotFound
 	}
@@ -208,6 +210,41 @@ func (s *Store) FindKey(ctx context.Context, key string) (app.IdempotencyKey, er
 		Fingerprint: row.Fingerprint,
 		Reservation: domain.ReservationID(row.ReservationID),
 	}, nil
+}
+
+// Add inserts the idempotency key. The unique constraint refuses a key that
+// another transaction stored, even at the same time.
+func (s keys) Add(ctx context.Context, key app.IdempotencyKey, at time.Time) error {
+	err := s.q.InsertIdempotencyKey(ctx, InsertIdempotencyKeyParams{
+		ReservationID: uuid.UUID(key.Reservation),
+		Key:           key.Key,
+		Fingerprint:   key.Fingerprint,
+		CreatedAt:     at,
+	})
+	if err != nil {
+		return portError(err)
+	}
+	return nil
+}
+
+// events implements app.EventStore over the queries of one transaction: it
+// writes the integration events of a change into the outbox.
+type events struct{ q *Queries }
+
+// Add writes the integration events of the domain events into the outbox,
+// with version, the version that the change gave the reservation in the same
+// transaction, as their sequence (TPL-0031). A domain event without an
+// integration event fails the whole change.
+func (s events) Add(ctx context.Context, changes []domain.Event, version app.Version, at time.Time) error {
+	sequence, err := int32Of(int(version))
+	if err != nil {
+		return err
+	}
+	pending, err := pendingEvents(changes)
+	if err != nil {
+		return err
+	}
+	return insertEvents(ctx, s.q, pending, sequence, at)
 }
 
 // portError turns the refusals of the constraints into the errors of the

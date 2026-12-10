@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/outbox"
+	platformpostgres "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/postgres"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/adapter/facility"
 	reservationhttp "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/adapter/http"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/adapter/postgres"
@@ -27,8 +28,9 @@ import (
 
 // Deps is what the context needs from the process that runs it.
 type Deps struct {
-	// Pool connects to the database as the runtime role of Reservation.
-	Pool *pgxpool.Pool
+	// DB is the database of Reservation, connected as its runtime role. The
+	// use cases run their work there in transactions (TPL-0032).
+	DB *platformpostgres.DB
 	// Logger receives the access log and the errors of the context.
 	Logger *slog.Logger
 	// Now gives the current time.
@@ -45,7 +47,7 @@ func NewHandler(deps Deps) (http.Handler, error) {
 		return nil, err
 	}
 	reservations := app.New(
-		postgres.NewStore(deps.Pool),
+		postgres.NewTransactions(deps.DB),
 		rooms,
 		app.ClockFunc(deps.Now),
 		app.IDGeneratorFunc(newReservationID),

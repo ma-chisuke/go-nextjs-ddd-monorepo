@@ -30,7 +30,8 @@ type BookRoomInput struct {
 // BookRoom books a room. The domain applies the rules of a booking to the
 // room as Facility describes it, and the store refuses a period that another
 // confirmed reservation of the room overlaps. The new reservation is stored
-// with the event ReservationConfirmed.
+// with its idempotency key and the event ReservationConfirmed, in one
+// transaction.
 //
 // A request whose idempotency key was stored before gets the reservation of
 // that key, provided that it is the same request; nothing new is booked, and
@@ -40,9 +41,12 @@ func (s *Reservations) BookRoom(ctx context.Context, in BookRoomInput) (Versione
 	if err != nil {
 		return Versioned{}, fmt.Errorf("book room: %w", err)
 	}
-	if v, answered, err := s.repeated(ctx, in.IdempotencyKey, fingerprint); answered {
+	// A repeat needs nothing of Facility, so the key is looked for first.
+	if v, answered, err := s.lookForRepeat(ctx, in.IdempotencyKey, fingerprint); answered {
 		return v, err
 	}
+	// Facility answers before the transaction: the function touches the
+	// database alone (TPL-0032). So do the generator of ids and the clock.
 	room, err := s.room(ctx, in.Room)
 	if err != nil {
 		return Versioned{}, err
@@ -56,22 +60,35 @@ func (s *Reservations) BookRoom(ctx context.Context, in BookRoomInput) (Versione
 	if err != nil {
 		return Versioned{}, err
 	}
-	if err := s.checkFree(ctx, r); err != nil {
-		// The reservation in the way may be the first try of this request,
-		// stored after the look above: a client that gave up on it sent it
-		// again with the same key. Then this request repeats it, as it does
-		// when the store refuses the write below.
-		if v, answered, repeatErr := s.repeated(ctx, in.IdempotencyKey, fingerprint); answered {
-			return v, repeatErr
-		}
-		return Versioned{}, err
-	}
 	key := IdempotencyKey{Key: in.IdempotencyKey, Fingerprint: fingerprint, Reservation: id}
-	version, err := s.store.Add(ctx, r, events, key, now)
+	booked, err := inTransaction(ctx, s.tx, func(st Stores) (Versioned, error) {
+		if err := checkFree(ctx, st.Reservations, r); err != nil {
+			// The reservation in the way may be the first try of this
+			// request, stored after the look above: a client that gave up
+			// on it sent it again with the same key. Then this request
+			// repeats it, as it does when the store refuses the write below.
+			if v, answered, repeatErr := repeated(ctx, st, in.IdempotencyKey, fingerprint); answered {
+				return v, repeatErr
+			}
+			return Versioned{}, err
+		}
+		version, err := st.Reservations.Add(ctx, r, now)
+		if err != nil {
+			return Versioned{}, err
+		}
+		if err := st.Keys.Add(ctx, key, now); err != nil {
+			return Versioned{}, err
+		}
+		if err := st.Events.Add(ctx, events, version, now); err != nil {
+			return Versioned{}, fmt.Errorf("events: %w", err)
+		}
+		return Versioned{Reservation: r, Version: version}, nil
+	})
 	if errors.Is(err, ErrOverlap) || errors.Is(err, ErrKeyTaken) {
-		// Another request was stored between the checks above and this one.
-		// If it came with the same key, this request repeats it.
-		v, answered, repeatErr := s.repeated(ctx, in.IdempotencyKey, fingerprint)
+		// Another request was stored between the checks above and the write,
+		// and the transaction ended with the refusal. If the other request
+		// came with the same key, this request repeats it.
+		v, answered, repeatErr := s.lookForRepeat(ctx, in.IdempotencyKey, fingerprint)
 		switch {
 		case answered:
 			return v, repeatErr
@@ -82,7 +99,20 @@ func (s *Reservations) BookRoom(ctx context.Context, in BookRoomInput) (Versione
 	if err != nil {
 		return Versioned{}, fmt.Errorf("book room: %w", err)
 	}
-	return Versioned{Reservation: r, Version: version}, nil
+	return booked, nil
+}
+
+// lookForRepeat runs repeated in a transaction of its own.
+func (s *Reservations) lookForRepeat(ctx context.Context, key, fingerprint string) (v Versioned, answered bool, err error) {
+	type answer struct {
+		v        Versioned
+		answered bool
+	}
+	a, err := inTransaction(ctx, s.tx, func(st Stores) (answer, error) {
+		v, answered, err := repeated(ctx, st, key, fingerprint)
+		return answer{v: v, answered: answered}, err
+	})
+	return a.v, a.answered, err
 }
 
 // repeated looks for the idempotency key. answered is false when the key is
@@ -90,8 +120,8 @@ func (s *Reservations) BookRoom(ctx context.Context, in BookRoomInput) (Versione
 // request: when the key came before with the same request, v is the
 // reservation that it booked; with another request, err says that the key was
 // reused; and when the store fails, err is its failure.
-func (s *Reservations) repeated(ctx context.Context, key, fingerprint string) (v Versioned, answered bool, err error) {
-	stored, err := s.store.FindKey(ctx, key)
+func repeated(ctx context.Context, st Stores, key, fingerprint string) (v Versioned, answered bool, err error) {
+	stored, err := st.Keys.Find(ctx, key)
 	if errors.Is(err, ErrNotFound) {
 		return Versioned{}, false, nil
 	}
@@ -102,7 +132,7 @@ func (s *Reservations) repeated(ctx context.Context, key, fingerprint string) (v
 		return Versioned{}, true, newError(KindIdempotencyKeyReused,
 			"The Idempotency-Key came before with another request. Use a new key for each booking.")
 	}
-	v, err = s.store.Get(ctx, stored.Reservation)
+	v, err = st.Reservations.Get(ctx, stored.Reservation)
 	if err != nil {
 		return Versioned{}, true, fmt.Errorf("book room: the reservation of the idempotency key: %w", err)
 	}

@@ -34,6 +34,7 @@ var (
 
 type env struct {
 	client *apitest.Client
+	store  *apptest.Store
 	rooms  *apptest.Rooms
 	clock  *apptest.Clock
 }
@@ -45,8 +46,8 @@ func newEnv(t *testing.T) env {
 	t.Helper()
 	other := room
 	other.ID = domain.RoomID(otherRoomID)
-	e := env{rooms: apptest.NewRooms(room, other), clock: apptest.NewClock(now)}
-	reservations := app.New(&apptest.Store{}, e.rooms, e.clock, &apptest.IDs{})
+	e := env{store: &apptest.Store{}, rooms: apptest.NewRooms(room, other), clock: apptest.NewClock(now)}
+	reservations := app.New(e.store, e.rooms, e.clock, &apptest.IDs{})
 	handler, err := reservationhttp.NewHandler(reservations, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
@@ -246,6 +247,35 @@ func TestBookRoomWhenFacilityDoesNotAnswer(t *testing.T) {
 	wantProblem(t, res, "facility-unavailable", http.StatusServiceUnavailable)
 	if got := res.Header.Get("Retry-After"); got != "10" {
 		t.Errorf("got Retry-After %q, want 10", got)
+	}
+}
+
+// A change that meets other changes on each of its tries stores nothing,
+// and the client sends it again.
+func TestChangesThatMeetOtherChangesOnEveryTry(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	others := func() {
+		nothing := func(app.Stores) error { return nil }
+		e.store.Meanwhile(nothing, nothing, nothing)
+	}
+	others()
+	res := e.client.Do(http.MethodPost, "/reservations", newReservation("10:00", "11:00"), key("k1"))
+	wantProblem(t, res, "too-many-conflicts", http.StatusConflict)
+	r, etag := e.book(t, "k1", "10:00", "11:00")
+	if etag != `"1"` {
+		t.Errorf("the booking sent again has the ETag %s, want \"1\": the first request stored nothing", etag)
+	}
+
+	others()
+	res = e.client.Do(http.MethodPatch, "/reservations/"+r.Id.String(), map[string]any{"attendees": 2}, ifMatch(etag))
+	wantProblem(t, res, "too-many-conflicts", http.StatusConflict)
+	others()
+	res = e.client.Do(http.MethodPost, "/reservations/"+r.Id.String()+"/cancellation", nil, ifMatch(etag))
+	wantProblem(t, res, "too-many-conflicts", http.StatusConflict)
+	res = e.client.Do(http.MethodPost, "/reservations/"+r.Id.String()+"/cancellation", nil, ifMatch(etag))
+	if res.Status != http.StatusOK {
+		t.Errorf("got status %d, want 200 for the cancellation sent again\n%s", res.Status, res.Body)
 	}
 }
 

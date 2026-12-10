@@ -8,7 +8,7 @@ Reservation は、会議室の予約を受け持つ。ある時間帯に会議�
 
 中核の業務領域である。予約の決まりこそが製品をほかと分ける要素であり、それらの決まりは互いに依存する。会議室のタイムゾーンによって時間帯がどの日に属するかが決まり、その日によって利用時間が決まる。重なりは、同時に届いた2つのリクエストの間でも起こりうる。
 そこで Reservation は、ポートとアダプターを備えたドメインモデルで書く（TPL-0003、TPL-0004）。
-`internal/domain/` の集約 `Reservation` は、I/O をせずに決まりを適用し、現在時刻と新しい ID を引数で受け取る。`internal/app/` のユースケースは、集約が必要とするものをポートを通して読み込み、結果を保存する。
+`internal/domain/` の集約 `Reservation` は、I/O をせずに決まりを適用し、現在時刻と新しい ID を引数で受け取る。`internal/app/` のユースケースは、集約が必要とするものをポートを通して読み込む。各ユースケースは、1つのトランザクションで実行する関数の中で読み、決め、保存する。別のトランザクションとの競合のあとは、関数をやり直す（TPL-0032）。
 
 ## 公開する API
 
@@ -24,6 +24,7 @@ Reservation は、会議室の予約を受け持つ。ある時間帯に会議�
 
 予約の決まりのうち時間帯の決まりに反すると、[period-out-of-order](../../problems/period-out-of-order.ja.md)・[period-misaligned](../../problems/period-misaligned.ja.md)・[period-too-long](../../problems/period-too-long.ja.md)・[period-in-past](../../problems/period-in-past.ja.md) のどれかで答える。参加人数と会議室の決まりに反すると、[no-attendees](../../problems/no-attendees.ja.md)・[over-capacity](../../problems/over-capacity.ja.md)・[outside-opening-hours](../../problems/outside-opening-hours.ja.md) のどれかで答える。
 どの操作も、すべての API に共通する problem で答えることもある。[malformed-request](../../problems/malformed-request.ja.md)・[validation-error](../../problems/validation-error.ja.md)・[unsupported-media-type](../../problems/unsupported-media-type.ja.md)・[not-found](../../problems/not-found.ja.md)・[method-not-allowed](../../problems/method-not-allowed.ja.md)・[internal-error](../../problems/internal-error.ja.md) である。
+予約を変える操作は、共通の problem [too-many-conflicts](../../problems/too-many-conflicts.ja.md) で答えることもある。3回の試行のどれでも、同じデータへの別の変更が割り込んだときである。
 この API は独自の認証を持たない。この API に届くのはプライベートなネットワークからだけだからである（TPL-0014）。
 
 ## イベント
@@ -35,13 +36,13 @@ Reservation は2つの統合イベントを発行する。[`contracts/events/res
 | `reservation.ReservationConfirmed.v1` | 会議室を予約したとき。予約を変更するたびにも、新しい時間帯と参加人数で改めて発行する |
 | `reservation.ReservationCancelled.v1` | 予約を取り消したとき |
 
-- ドメインは、変更のたびにそのドメインイベント（`ReservationConfirmed` か `ReservationCancelled`）を返す。ストアはそれを統合イベントに変え、変更と同じトランザクションの中でテーブル `outbox` に書く（TPL-0013）。統合イベントは CloudEvents の封筒であり、その `subject` は予約の ID である。封筒の `sequence` は、変更の SQL 文が返す、変更のあとの予約のバージョンである。`factid` は、その事実に新しく割り当てた ID である（TPL-0031）。したがって、変更がコミットされればイベントも必ず保存され、コミットされなければ保存されない。拒否された変更はイベントを保存しない。同じ冪等キーで再び届いた予約のリクエストも、イベントを保存しない。
+- ドメインは、変更のたびにそのドメインイベント（`ReservationConfirmed` か `ReservationCancelled`）を返す。ユースケースは、変更の関数の中でそれをイベントのストアに渡す。ストアはそれを統合イベントに変え、変更と同じトランザクションの中でテーブル `outbox` に書く（TPL-0013）。統合イベントは CloudEvents の封筒であり、その `subject` は予約の ID である。封筒の `sequence` は、変更の SQL 文が返す、変更のあとの予約のバージョンである。`factid` は、その事実に新しく割り当てた ID である（TPL-0031）。したがって、変更がコミットされればイベントも必ず保存され、コミットされなければ保存されない。拒否された変更はイベントを保存しない。同じ冪等キーで再び届いた予約のリクエストも、イベントを保存しない。
 - プラットフォームの中継（`internal/platform/outbox`）は、イベントの ID の順に送信箱を読む。この順は、変更の順にほぼ一致する。中継は各イベントをブローカーに渡し、そのあとで発行済みの印を付ける。`module.go` の `NewRelay` が、ブローカーを受け取って中継を組み立てる。中継は同時にいくつも動かせ、各イベントは最初にそれを取った中継が発行する。
 - 中継は、独立したプロセス `reservation relay` として動く。これは Reservation のコマンドに引数 `relay` を与えたもので、API と同じイメージから動く（TPL-0014）。中継は `platform/awsevents` を通して、`EVENT_BUS_NAME` が指す EventBridge のバスに発行する。そのバスがなければ、起動しない。
 - 配信は少なくとも1回である。中継がイベントをブローカーに渡したあと、印を付ける前に止まると、そのイベントは同じ `id` のまま再び発行される。1つの予約のイベントが、順序を入れ替えて届くこともある。そのため受け取る側は、処理した各イベントの `id` か、1つの事実のどの封筒も持つ `factid` を記録する。順序が問題になるときは、1つの予約のイベントの `sequence` を比べる。`time` は、イベントを読む人のためのものである。
 - 中継は、発行済みのイベントを、保持期間（既定では7日）が過ぎてから送信箱から消す。
 - イベントを黙って捨てることはない。統合イベントを持たないドメインイベントがあれば、その変更は失敗する。送信箱の中の読めないイベントは送信箱に残り、エラーとしてログに記録され、中継はほかのイベントの処理を続ける。
-- テストは、ストアが作る統合イベントをすべて、その `type` が指す JSON Schema で検証する。
+- テストは、イベントのストアが作る統合イベントをすべて、その `type` が指す JSON Schema で検証する。
 
 Reservation はどのイベントも購読しない。
 
@@ -55,6 +56,7 @@ Reservation はどのイベントも購読しない。
 - 変更した予約は、新しい予約と同じ決まりに従う。取り消した予約は、変更も、もう一度の取り消しもできない。
 - 予約は、始まる30分前まで取り消せる。取り消した時点から、その時間帯の会議室は空く。
 - どの変更も、読んだときの予約のバージョンを示し、それ以降に予約が変わっていれば失敗する（楽観的ロック）。
+- ユースケースの中では、書き込みの時点で予約が読んだときから変わっていれば、読み取りからやり直す。実行は3回までである。クライアントが読んだバージョンは毎回比べるので、古いバージョンに対する変更は拒まれ、決してやり直されない。
 - 同じ冪等キーと同じ内容で再び届いた予約のリクエストは、何も新しく予約せず、最初の予約を受け取る。内容が違えば失敗する。
 
 数値はドメインの定数であり、`internal/domain/period.go` の `PeriodStep`・`LongestPeriod`・`CancellationNotice` である。
@@ -83,4 +85,4 @@ Reservation は、予約と変更のたびに、会議室の定員・利用時�
 - 変更するフォームと取り消すフォームは、ページが表示したバージョンを `If-Match` で送る。precondition-failed か reservation-cancelled のときは、ページがメッセージと予約の今の状態を表示する（`changes.ts`）。
 - 人が対処できる problem の種類には、それぞれ専用の文言がある。関係する項目があれば、文言はその項目に出る（`problems.ts`）。ほかの problem は、title と detail をそのまま表示する。
 
-<!-- i18n-source: README.md sha256:45a0afc0e55b75e658151206e0e08e0296e9ba941eb622553927b96b03d59b1a -->
+<!-- i18n-source: README.md sha256:5cd461ab0eaf1420c3051af34e1f51472c5289171a6c22c510f1ac682ce7d157 -->

@@ -2,20 +2,15 @@ package app
 
 import (
 	"context"
-	"errors"
-	"fmt"
 
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/domain"
 )
 
-// GetReservation returns the reservation with the id, with its version.
+// GetReservation returns the reservation with the id, with its version. It
+// reads on the writer: a client reads a reservation to change it, or to see
+// a change that it has just made.
 func (s *Reservations) GetReservation(ctx context.Context, id domain.ReservationID) (Versioned, error) {
-	v, err := s.store.Get(ctx, id)
-	if errors.Is(err, ErrNotFound) {
-		return Versioned{}, newError(KindReservationNotFound, fmt.Sprintf("No reservation has the id %s.", id))
-	}
-	if err != nil {
-		return Versioned{}, fmt.Errorf("get reservation %s: %w", id, err)
-	}
-	return v, nil
+	return inTransaction(ctx, s.tx, func(st Stores) (Versioned, error) {
+		return get(ctx, st.Reservations, id)
+	})
 }

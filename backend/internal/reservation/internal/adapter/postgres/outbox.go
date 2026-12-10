@@ -15,9 +15,9 @@ import (
 )
 
 // Outbox implements outbox.Source over the table outbox, connected as the
-// runtime role of Reservation. The store writes each event there in the
-// transaction of its change (Store.Add, Store.Update), and the relay of the
-// platform reads it from here (TPL-0013).
+// runtime role of Reservation. A use case writes each event there in the
+// transaction of its change, through the store of events, and the relay of
+// the platform reads it from here (TPL-0013).
 type Outbox struct {
 	pool    *pgxpool.Pool
 	queries *Queries

@@ -25,13 +25,16 @@ const (
 	KindFacilityUnavailable
 	// KindInvalidCursor: the cursor did not come from this API.
 	KindInvalidCursor
+	// KindTooManyConflicts: each run of the function of the use case met a
+	// conflict with another transaction, and the runs are used up.
+	KindTooManyConflicts
 )
 
 // Kinds lists every Kind, for the tests that must cover all of them.
 func Kinds() []Kind {
 	return []Kind{
 		KindReservationNotFound, KindUnknownRoom, KindRoomAlreadyBooked, KindVersionMismatch,
-		KindIdempotencyKeyReused, KindFacilityUnavailable, KindInvalidCursor,
+		KindIdempotencyKeyReused, KindFacilityUnavailable, KindInvalidCursor, KindTooManyConflicts,
 	}
 }
 

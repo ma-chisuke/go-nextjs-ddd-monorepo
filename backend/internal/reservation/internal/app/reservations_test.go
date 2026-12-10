@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -198,30 +199,64 @@ func TestBookRoomThatIsBooked(t *testing.T) {
 	}
 }
 
-// racingStore stands for a store in which another request stores its
-// reservation between the checks of the use case and its own write: the
-// checks see nothing, and the write is refused. With checked, the other
-// request is stored earlier, between the look for the key and the check of
-// overlaps, which sees it.
-type racingStore struct {
+// withStores runs the functions of the use cases on the fake, with the
+// stores that wrap makes of the stores of each transaction.
+type withStores struct {
 	*apptest.Store
-	findKeyCalls int
-	checked      bool
+	wrap func(app.Stores) app.Stores
 }
 
-func (s *racingStore) Overlaps(ctx context.Context, room domain.RoomID, period domain.Period, except domain.ReservationID) (bool, error) {
-	if s.checked {
-		return s.Store.Overlaps(ctx, room, period, except)
+func (w withStores) Run(ctx context.Context, fn func(app.Stores) error) error {
+	return w.Store.Run(ctx, func(st app.Stores) error { return fn(w.wrap(st)) })
+}
+
+// racing stands for a database in which another request stored its
+// reservation after the use case looked for the key, and before it wrote:
+// the first look for the key and the check of overlaps see nothing, and the
+// write is refused. With checked, the other request is stored earlier,
+// between the first look for the key and the check of overlaps, which sees
+// it.
+type racing struct {
+	finds   int
+	checked bool
+}
+
+func (r *racing) wrap(st app.Stores) app.Stores {
+	st.Reservations = racingReservations{ReservationStore: st.Reservations, race: r}
+	st.Keys = racingKeys{KeyStore: st.Keys, race: r}
+	return st
+}
+
+type racingReservations struct {
+	app.ReservationStore
+	race *racing
+}
+
+func (s racingReservations) Overlaps(ctx context.Context, room domain.RoomID, period domain.Period, except domain.ReservationID) (bool, error) {
+	if s.race.checked {
+		return s.ReservationStore.Overlaps(ctx, room, period, except)
 	}
 	return false, nil
 }
 
-func (s *racingStore) FindKey(ctx context.Context, key string) (app.IdempotencyKey, error) {
-	s.findKeyCalls++
-	if s.findKeyCalls == 1 {
+type racingKeys struct {
+	app.KeyStore
+	race *racing
+}
+
+func (s racingKeys) Find(ctx context.Context, key string) (app.IdempotencyKey, error) {
+	s.race.finds++
+	if s.race.finds == 1 {
 		return app.IdempotencyKey{}, app.ErrNotFound
 	}
-	return s.Store.FindKey(ctx, key)
+	return s.KeyStore.Find(ctx, key)
+}
+
+// racingUseCases returns the use cases over store, in a race that checked
+// describes.
+func racingUseCases(store *apptest.Store, ids app.IDGenerator, checked bool) *app.Reservations {
+	race := &racing{checked: checked}
+	return app.New(withStores{Store: store, wrap: race.wrap}, apptest.NewRooms(roomA), apptest.NewClock(now), ids)
 }
 
 func TestBookRoomInARace(t *testing.T) {
@@ -234,14 +269,14 @@ func TestBookRoomInARace(t *testing.T) {
 	}
 
 	// The store refuses an overlapping reservation that the check missed.
-	racing := app.New(&racingStore{Store: store}, apptest.NewRooms(roomA), apptest.NewClock(now), ids)
+	racing := racingUseCases(store, ids, false)
 	_, err = racing.BookRoom(t.Context(), booking("k2", on(10, 11)))
 	wantAppKind(t, err, app.KindRoomAlreadyBooked)
 	wantEvents(t, store, confirmedEvent(winner.Reservation.ID(), on(10, 11), 4))
 
 	// A repeat of the winner that lost the race gets the reservation of the
 	// winner.
-	racing = app.New(&racingStore{Store: store}, apptest.NewRooms(roomA), apptest.NewClock(now), ids)
+	racing = racingUseCases(store, ids, false)
 	got, err := racing.BookRoom(t.Context(), booking("k1", on(10, 11)))
 	if err != nil {
 		t.Fatal(err)
@@ -252,7 +287,9 @@ func TestBookRoomInARace(t *testing.T) {
 
 	// Another request with the key of the winner that lost the race is
 	// refused, as it would be without the race.
-	racing = app.New(&racingStore{Store: store}, apptest.NewRooms(roomA), apptest.NewClock(now), ids)
+	// The reservation was written before the key was refused, and is gone
+	// with the transaction.
+	racing = racingUseCases(store, ids, false)
 	_, err = racing.BookRoom(t.Context(), booking("k1", on(12, 13)))
 	wantAppKind(t, err, app.KindIdempotencyKeyReused)
 	wantEvents(t, store, confirmedEvent(winner.Reservation.ID(), on(10, 11), 4))
@@ -271,8 +308,7 @@ func TestBookRoomRepeatedWhileTheFirstTryIsStored(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	again, err := app.New(&racingStore{Store: store, checked: true}, apptest.NewRooms(roomA), apptest.NewClock(now), ids).
-		BookRoom(t.Context(), booking("k1", on(10, 11)))
+	again, err := racingUseCases(store, ids, true).BookRoom(t.Context(), booking("k1", on(10, 11)))
 	if err != nil {
 		t.Fatalf("got %v, want the reservation of the first try", err)
 	}
@@ -282,13 +318,11 @@ func TestBookRoomRepeatedWhileTheFirstTryIsStored(t *testing.T) {
 
 	// Another request with that key is refused as a reuse of the key, as it
 	// would be without the race.
-	_, err = app.New(&racingStore{Store: store, checked: true}, apptest.NewRooms(roomA), apptest.NewClock(now), ids).
-		BookRoom(t.Context(), booking("k1", on(10, 12)))
+	_, err = racingUseCases(store, ids, true).BookRoom(t.Context(), booking("k1", on(10, 12)))
 	wantAppKind(t, err, app.KindIdempotencyKeyReused)
 
 	// A request with another key finds the room booked.
-	_, err = app.New(&racingStore{Store: store, checked: true}, apptest.NewRooms(roomA), apptest.NewClock(now), ids).
-		BookRoom(t.Context(), booking("k2", on(10, 11)))
+	_, err = racingUseCases(store, ids, true).BookRoom(t.Context(), booking("k2", on(10, 11)))
 	wantAppKind(t, err, app.KindRoomAlreadyBooked)
 	wantEvents(t, store, confirmedEvent(first.Reservation.ID(), on(10, 11), 4))
 }
@@ -383,10 +417,13 @@ func TestRescheduleReservation(t *testing.T) {
 	// A reservation that does not exist.
 	_, err = f.uc.RescheduleReservation(t.Context(), app.RescheduleReservationInput{Reservation: apptest.ID(42), Read: 1})
 	wantAppKind(t, err, app.KindReservationNotFound)
-	// Facility does not answer.
+	// Facility does not answer. A client that read an old version learns it
+	// all the same: the reservation is read before Facility is asked.
 	f.rooms.Fail(app.ErrRoomsUnavailable)
 	_, err = f.uc.RescheduleReservation(t.Context(), app.RescheduleReservationInput{Reservation: id, Read: 3, Attendees: &attendees})
 	wantAppKind(t, err, app.KindFacilityUnavailable)
+	_, err = f.uc.RescheduleReservation(t.Context(), app.RescheduleReservationInput{Reservation: id, Read: 2, Attendees: &attendees})
+	wantAppKind(t, err, app.KindVersionMismatch)
 
 	// Each rescheduling confirms the reservation again, with its new period
 	// and attendees; a refused one is no event.
@@ -397,44 +434,174 @@ func TestRescheduleReservation(t *testing.T) {
 		confirmedEvent(id, on(12, 14), 6))
 }
 
-// conflictingStore stands for a store in which another request changes the
-// reservation between the read of the use case and its write.
-type conflictingStore struct{ *apptest.Store }
-
-func (s conflictingStore) Update(context.Context, domain.Reservation, []domain.Event, app.Version, time.Time) (app.Version, error) {
-	return 0, app.ErrVersionConflict
+// rescheduled returns the change of another transaction that sets the
+// attendees of the reservation, as another client's rescheduling does.
+func rescheduled(ctx context.Context, id domain.ReservationID, attendees int32) func(app.Stores) error {
+	return func(st app.Stores) error {
+		v, err := st.Reservations.Get(ctx, id)
+		if err != nil {
+			return err
+		}
+		changed, events, err := v.Reservation.Reschedule(roomA, v.Reservation.Period(), attendees, now)
+		if err != nil {
+			return err
+		}
+		version, err := st.Reservations.Update(ctx, changed, v.Version, now)
+		if err != nil {
+			return err
+		}
+		return st.Events.Add(ctx, events, version, now)
+	}
 }
 
+// nothing is the change of another transaction that commits and changes
+// nothing that a use case reads.
+func nothing(app.Stores) error { return nil }
+
+// runs returns how often the fake ran a function during call.
+func runs(store *apptest.Store, call func()) int {
+	before := store.Runs()
+	call()
+	return store.Runs() - before
+}
+
+// Another transaction commits while the function of a use case runs, and
+// the first write of the function meets a conflict. The function runs again,
+// reads anew, and succeeds: the result and the events are those of the
+// second run alone.
+func TestAFunctionRunsAgainAfterAConflict(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.store.Meanwhile(nothing)
+	var booked app.Versioned
+	if n := runs(f.store, func() { booked = f.book(t, "k1", on(10, 11)) }); n != 3 {
+		t.Errorf("the booking ran %d functions, want 3: the look for the key, and two runs of the booking", n)
+	}
+	if booked.Version != 1 || booked.Reservation.ID() != apptest.ID(1) {
+		t.Errorf("got %+v, want the reservation of the booking at version 1", booked)
+	}
+	id := booked.Reservation.ID()
+
+	attendees := int32(6)
+	f.store.Meanwhile(nothing)
+	var moved app.Versioned
+	var err error
+	n := runs(f.store, func() {
+		moved, err = f.uc.RescheduleReservation(t.Context(), app.RescheduleReservationInput{Reservation: id, Read: 1, Attendees: &attendees})
+	})
+	if err != nil || moved.Version != 2 || moved.Reservation.Attendees() != 6 || n != 3 {
+		t.Errorf("got %+v and %v after %d runs, want version 2 with 6 attendees after 3 runs", moved, err, n)
+	}
+
+	f.store.Meanwhile(nothing)
+	var cancelled app.Versioned
+	n = runs(f.store, func() { cancelled, err = f.uc.CancelReservation(t.Context(), id, 2) })
+	if err != nil || cancelled.Version != 3 || cancelled.Reservation.Status() != domain.StatusCancelled || n != 2 {
+		t.Errorf("got %+v and %v after %d runs, want version 3, cancelled, after 2 runs", cancelled, err, n)
+	}
+	wantEvents(t, f.store,
+		confirmedEvent(id, on(10, 11), 4),
+		confirmedEvent(id, on(10, 11), 6),
+		domain.ReservationCancelled{
+			Reservation: id, Room: roomA.ID, Period: on(10, 11),
+			Organizer: "organizer@example.com", OccurredAt: now,
+		})
+}
+
+// A booking whose first write meets another booking of the same slot runs
+// again, and the second run finds the slot booked: the decision rests on what
+// the run reads.
+func TestABookingThatMeetsAnotherRunsAgain(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	other := domain.Restore(apptest.ID(99), roomA.ID, on(10, 11), 2, "other@example.com", domain.StatusConfirmed)
+	f.store.Meanwhile(func(st app.Stores) error {
+		_, err := st.Reservations.Add(t.Context(), other, now)
+		return err
+	})
+	n := runs(f.store, func() {
+		_, err := f.uc.BookRoom(t.Context(), booking("k1", on(10, 11)))
+		wantAppKind(t, err, app.KindRoomAlreadyBooked)
+	})
+	if n != 3 {
+		t.Errorf("the booking ran %d functions, want 3: the look for the key, and two runs of the booking", n)
+	}
+	page, _, err := f.uc.ListReservations(t.Context(), app.ListReservationsInput{Limit: 10})
+	if err != nil || len(page) != 1 || page[0].ID() != other.ID() {
+		t.Errorf("got %v and %v, want the other reservation alone", page, err)
+	}
+}
+
+// Another client changes the reservation between the read of a use case and
+// its write. The write meets a conflict, and the function runs again: it
+// reads the reservation at the version of the other change, which is not the
+// version that the client read. The change is refused as it would be without
+// the race, and never tried a third time, so that it overwrites nothing that
+// the client did not see.
 func TestChangeInARace(t *testing.T) {
 	t.Parallel()
-	store := &apptest.Store{}
-	ids := &apptest.IDs{}
-	uc := app.New(store, apptest.NewRooms(roomA), apptest.NewClock(now), ids)
-	booked, err := uc.BookRoom(t.Context(), booking("k1", on(10, 11)))
-	if err != nil {
-		t.Fatal(err)
+	f := newFixture(t)
+	booked := f.book(t, "k1", on(10, 11))
+	id := booked.Reservation.ID()
+
+	f.store.Meanwhile(rescheduled(t.Context(), id, 6))
+	n := runs(f.store, func() {
+		_, err := f.uc.CancelReservation(t.Context(), id, 1)
+		wantAppKind(t, err, app.KindVersionMismatch)
+	})
+	if n != 2 {
+		t.Errorf("the cancellation ran %d functions, want 2", n)
 	}
-	racing := app.New(conflictingStore{store}, apptest.NewRooms(roomA), apptest.NewClock(now), ids)
-	_, err = racing.CancelReservation(t.Context(), booked.Reservation.ID(), 1)
-	wantAppKind(t, err, app.KindVersionMismatch)
+
 	attendees := int32(2)
-	_, err = racing.RescheduleReservation(t.Context(), app.RescheduleReservationInput{Reservation: booked.Reservation.ID(), Read: 1, Attendees: &attendees})
-	wantAppKind(t, err, app.KindVersionMismatch)
+	f.store.Meanwhile(rescheduled(t.Context(), id, 7))
+	n = runs(f.store, func() {
+		_, err := f.uc.RescheduleReservation(t.Context(), app.RescheduleReservationInput{Reservation: id, Read: 2, Attendees: &attendees})
+		wantAppKind(t, err, app.KindVersionMismatch)
+	})
+	if n != 3 {
+		t.Errorf("the rescheduling ran %d functions, want 3: the first read, and two runs of the change", n)
+	}
 
 	// The store refuses an overlapping period that the check of a
 	// rescheduling missed.
-	later, err := uc.BookRoom(t.Context(), booking("k2", on(12, 13)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	racing = app.New(&racingStore{Store: store}, apptest.NewRooms(roomA), apptest.NewClock(now), ids)
+	later := f.book(t, "k2", on(12, 13))
 	start := at(20, 10, 0)
-	_, err = racing.RescheduleReservation(t.Context(), app.RescheduleReservationInput{Reservation: later.Reservation.ID(), Read: 1, Start: &start})
+	_, err := racingUseCases(f.store, &apptest.IDs{}, false).RescheduleReservation(t.Context(),
+		app.RescheduleReservationInput{Reservation: later.Reservation.ID(), Read: 1, Start: &start})
 	wantAppKind(t, err, app.KindRoomAlreadyBooked)
 
-	wantEvents(t, store,
-		confirmedEvent(booked.Reservation.ID(), on(10, 11), 4),
+	// Only the changes of the other client are stored.
+	wantEvents(t, f.store,
+		confirmedEvent(id, on(10, 11), 4),
+		confirmedEvent(id, on(10, 11), 6),
+		confirmedEvent(id, on(10, 11), 7),
 		confirmedEvent(later.Reservation.ID(), on(12, 13), 4))
+}
+
+// When every run of a function meets a conflict, the use case gives up with a
+// business error of its own, and stores nothing.
+func TestTooManyConflicts(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.store.Meanwhile(nothing, nothing, nothing)
+	n := runs(f.store, func() {
+		_, err := f.uc.BookRoom(t.Context(), booking("k1", on(10, 11)))
+		wantAppKind(t, err, app.KindTooManyConflicts)
+		if !errors.Is(err, app.ErrTooManyConflicts) {
+			t.Errorf("the error %v does not keep its cause, which the log needs", err)
+		}
+		want := "book room: Other changes of the same data came in between on every try. Send the request again."
+		if err == nil || !strings.HasPrefix(err.Error(), want) {
+			t.Errorf("got the error %v, want it to start with %q", err, want)
+		}
+	})
+	if n != 1+apptest.Tries {
+		t.Errorf("the booking ran %d functions, want the look for the key and %d runs of the booking", n, apptest.Tries)
+	}
+	wantEvents(t, f.store)
+	_, err := f.uc.GetReservation(t.Context(), apptest.ID(1))
+	wantAppKind(t, err, app.KindReservationNotFound)
 }
 
 func TestCancelReservation(t *testing.T) {
@@ -568,80 +735,123 @@ func TestListReservations(t *testing.T) {
 	wantAppKind(t, err, app.KindInvalidCursor)
 }
 
-// listingStore records the queries that reach List.
-type listingStore struct {
-	*apptest.Store
-	queries []app.ListQuery
+// listing records the queries that reach List.
+type listing struct {
+	app.ReservationStore
+	queries *[]app.ListQuery
 }
 
-func (s *listingStore) List(ctx context.Context, q app.ListQuery) ([]domain.Reservation, error) {
-	s.queries = append(s.queries, q)
-	return s.Store.List(ctx, q)
+func (s listing) List(ctx context.Context, q app.ListQuery) ([]domain.Reservation, error) {
+	*s.queries = append(*s.queries, q)
+	return s.ReservationStore.List(ctx, q)
 }
 
 // A page asks the store for one reservation more than it holds, to learn
 // whether another page follows, and for no more.
 func TestListReservationsAsksForOneMore(t *testing.T) {
 	t.Parallel()
-	store := &listingStore{Store: &apptest.Store{}}
+	var queries []app.ListQuery
+	store := withStores{Store: &apptest.Store{}, wrap: func(st app.Stores) app.Stores {
+		st.Reservations = listing{ReservationStore: st.Reservations, queries: &queries}
+		return st
+	}}
 	uc := app.New(store, apptest.NewRooms(roomA), apptest.NewClock(now), &apptest.IDs{})
 	if _, _, err := uc.ListReservations(t.Context(), app.ListReservationsInput{Limit: 2}); err != nil {
 		t.Fatal(err)
 	}
-	if len(store.queries) != 1 || store.queries[0].Limit != 3 {
-		t.Errorf("got the queries %+v, want one with the limit 3", store.queries)
+	if len(queries) != 1 || queries[0].Limit != 3 {
+		t.Errorf("got the queries %+v, want one with the limit 3", queries)
 	}
 }
 
-// brokenStore fails in the method named broken, as a store whose database
-// goes down in the middle of a use case.
-type brokenStore struct {
-	*apptest.Store
-	broken string
-}
+// broken makes the stores fail in the method that it names, as stores
+// whose database goes down in the middle of a use case.
+type broken string
 
 var errDown = errors.New("the database is down")
 
-func (s brokenStore) Add(ctx context.Context, r domain.Reservation, events []domain.Event, key app.IdempotencyKey, at time.Time) (app.Version, error) {
-	if s.broken == "Add" {
-		return 0, errDown
-	}
-	return s.Store.Add(ctx, r, events, key, at)
+func (b broken) wrap(st app.Stores) app.Stores {
+	st.Reservations = brokenReservations{ReservationStore: st.Reservations, broken: b}
+	st.Keys = brokenKeys{KeyStore: st.Keys, broken: b}
+	st.Events = brokenEvents{EventStore: st.Events, broken: b}
+	return st
 }
 
-func (s brokenStore) Get(ctx context.Context, id domain.ReservationID) (app.Versioned, error) {
+// useCases returns the use cases of the fixture, over stores that fail in
+// the method that b names.
+func (b broken) useCases(f fixture) *app.Reservations {
+	return app.New(withStores{Store: f.store, wrap: b.wrap}, f.rooms, f.clock, &apptest.IDs{})
+}
+
+type brokenReservations struct {
+	app.ReservationStore
+	broken broken
+}
+
+func (s brokenReservations) Get(ctx context.Context, id domain.ReservationID) (app.Versioned, error) {
 	if s.broken == "Get" {
 		return app.Versioned{}, errDown
 	}
-	return s.Store.Get(ctx, id)
+	return s.ReservationStore.Get(ctx, id)
 }
 
-func (s brokenStore) Update(ctx context.Context, r domain.Reservation, events []domain.Event, read app.Version, at time.Time) (app.Version, error) {
-	if s.broken == "Update" {
-		return 0, errDown
-	}
-	return s.Store.Update(ctx, r, events, read, at)
-}
-
-func (s brokenStore) Overlaps(ctx context.Context, room domain.RoomID, period domain.Period, except domain.ReservationID) (bool, error) {
+func (s brokenReservations) Overlaps(ctx context.Context, room domain.RoomID, period domain.Period, except domain.ReservationID) (bool, error) {
 	if s.broken == "Overlaps" {
 		return false, errDown
 	}
-	return s.Store.Overlaps(ctx, room, period, except)
+	return s.ReservationStore.Overlaps(ctx, room, period, except)
 }
 
-func (s brokenStore) List(ctx context.Context, q app.ListQuery) ([]domain.Reservation, error) {
+func (s brokenReservations) List(ctx context.Context, q app.ListQuery) ([]domain.Reservation, error) {
 	if s.broken == "List" {
 		return nil, errDown
 	}
-	return s.Store.List(ctx, q)
+	return s.ReservationStore.List(ctx, q)
 }
 
-func (s brokenStore) FindKey(ctx context.Context, key string) (app.IdempotencyKey, error) {
-	if s.broken == "FindKey" {
+func (s brokenReservations) Add(ctx context.Context, r domain.Reservation, at time.Time) (app.Version, error) {
+	if s.broken == "Add" {
+		return 0, errDown
+	}
+	return s.ReservationStore.Add(ctx, r, at)
+}
+
+func (s brokenReservations) Update(ctx context.Context, r domain.Reservation, read app.Version, at time.Time) (app.Version, error) {
+	if s.broken == "Update" {
+		return 0, errDown
+	}
+	return s.ReservationStore.Update(ctx, r, read, at)
+}
+
+type brokenKeys struct {
+	app.KeyStore
+	broken broken
+}
+
+func (s brokenKeys) Find(ctx context.Context, key string) (app.IdempotencyKey, error) {
+	if s.broken == "Find" {
 		return app.IdempotencyKey{}, errDown
 	}
-	return s.Store.FindKey(ctx, key)
+	return s.KeyStore.Find(ctx, key)
+}
+
+func (s brokenKeys) Add(ctx context.Context, key app.IdempotencyKey, at time.Time) error {
+	if s.broken == "AddKey" {
+		return errDown
+	}
+	return s.KeyStore.Add(ctx, key, at)
+}
+
+type brokenEvents struct {
+	app.EventStore
+	broken broken
+}
+
+func (s brokenEvents) Add(ctx context.Context, events []domain.Event, version app.Version, at time.Time) error {
+	if s.broken == "AddEvents" {
+		return errDown
+	}
+	return s.EventStore.Add(ctx, events, version, at)
 }
 
 // A failure of the store is not a business error: it reaches the client as
@@ -652,14 +862,14 @@ func TestFailuresOfTheStore(t *testing.T) {
 	attendees := int32(2)
 	tests := []struct {
 		name   string
-		broken string
+		broken broken
 		call   func(ctx context.Context, uc *app.Reservations, booked app.Versioned) error
 	}{
 		{"get", "Get", func(ctx context.Context, uc *app.Reservations, booked app.Versioned) error {
 			_, err := uc.GetReservation(ctx, booked.Reservation.ID())
 			return err
 		}},
-		{"look for the key of a booking", "FindKey", func(ctx context.Context, uc *app.Reservations, _ app.Versioned) error {
+		{"look for the key of a booking", "Find", func(ctx context.Context, uc *app.Reservations, _ app.Versioned) error {
 			_, err := uc.BookRoom(ctx, booking("k2", on(12, 13)))
 			return err
 		}},
@@ -675,6 +885,18 @@ func TestFailuresOfTheStore(t *testing.T) {
 			_, err := uc.BookRoom(ctx, booking("k2", on(12, 13)))
 			return err
 		}},
+		{"add the key of a booking", "AddKey", func(ctx context.Context, uc *app.Reservations, _ app.Versioned) error {
+			_, err := uc.BookRoom(ctx, booking("k2", on(12, 13)))
+			return err
+		}},
+		{"add the events of a booking", "AddEvents", func(ctx context.Context, uc *app.Reservations, _ app.Versioned) error {
+			_, err := uc.BookRoom(ctx, booking("k2", on(12, 13)))
+			return err
+		}},
+		{"load a rescheduling", "Get", func(ctx context.Context, uc *app.Reservations, booked app.Versioned) error {
+			_, err := uc.RescheduleReservation(ctx, app.RescheduleReservationInput{Reservation: booked.Reservation.ID(), Read: 1, Attendees: &attendees})
+			return err
+		}},
 		{"check a rescheduling for overlaps", "Overlaps", func(ctx context.Context, uc *app.Reservations, booked app.Versioned) error {
 			_, err := uc.RescheduleReservation(ctx, app.RescheduleReservationInput{Reservation: booked.Reservation.ID(), Read: 1, Attendees: &attendees})
 			return err
@@ -683,11 +905,19 @@ func TestFailuresOfTheStore(t *testing.T) {
 			_, err := uc.RescheduleReservation(ctx, app.RescheduleReservationInput{Reservation: booked.Reservation.ID(), Read: 1, Attendees: &attendees})
 			return err
 		}},
+		{"add the events of a rescheduling", "AddEvents", func(ctx context.Context, uc *app.Reservations, booked app.Versioned) error {
+			_, err := uc.RescheduleReservation(ctx, app.RescheduleReservationInput{Reservation: booked.Reservation.ID(), Read: 1, Attendees: &attendees})
+			return err
+		}},
 		{"load a cancellation", "Get", func(ctx context.Context, uc *app.Reservations, booked app.Versioned) error {
 			_, err := uc.CancelReservation(ctx, booked.Reservation.ID(), 1)
 			return err
 		}},
 		{"update a cancellation", "Update", func(ctx context.Context, uc *app.Reservations, booked app.Versioned) error {
+			_, err := uc.CancelReservation(ctx, booked.Reservation.ID(), 1)
+			return err
+		}},
+		{"add the events of a cancellation", "AddEvents", func(ctx context.Context, uc *app.Reservations, booked app.Versioned) error {
 			_, err := uc.CancelReservation(ctx, booked.Reservation.ID(), 1)
 			return err
 		}},
@@ -701,13 +931,18 @@ func TestFailuresOfTheStore(t *testing.T) {
 			t.Parallel()
 			f := newFixture(t)
 			booked := f.book(t, "k1", on(10, 11))
-			uc := app.New(brokenStore{Store: f.store, broken: tt.broken}, f.rooms, f.clock, &apptest.IDs{})
-			err := tt.call(t.Context(), uc, booked)
+			err := tt.call(t.Context(), tt.broken.useCases(f), booked)
 			var business *app.Error
 			if !errors.Is(err, errDown) || errors.As(err, &business) {
 				t.Errorf("got %v, want the failure of the store, not a business error", err)
 			}
+			// The transaction rolled back what the use case wrote before the
+			// failure: the store holds the first booking alone, unchanged.
 			wantEvents(t, f.store, confirmedEvent(booked.Reservation.ID(), on(10, 11), 4))
+			page, _, err := f.uc.ListReservations(t.Context(), app.ListReservationsInput{Limit: 10})
+			if err != nil || len(page) != 1 || page[0] != booked.Reservation {
+				t.Errorf("the store holds %+v (%v), want the first booking alone, as it was", page, err)
+			}
 		})
 	}
 }
@@ -721,13 +956,11 @@ func TestOverlapsAreRefusedBeforeAWrite(t *testing.T) {
 	f.book(t, "k1", on(10, 12))
 	later := f.book(t, "k2", on(12, 13))
 
-	uc := app.New(brokenStore{Store: f.store, broken: "Add"}, f.rooms, f.clock, &apptest.IDs{})
-	_, err := uc.BookRoom(t.Context(), booking("k3", on(11, 13)))
+	_, err := broken("Add").useCases(f).BookRoom(t.Context(), booking("k3", on(11, 13)))
 	wantAppKind(t, err, app.KindRoomAlreadyBooked)
 
-	uc = app.New(brokenStore{Store: f.store, broken: "Update"}, f.rooms, f.clock, &apptest.IDs{})
 	start := at(20, 11, 0)
-	_, err = uc.RescheduleReservation(t.Context(), app.RescheduleReservationInput{Reservation: later.Reservation.ID(), Read: 1, Start: &start})
+	_, err = broken("Update").useCases(f).RescheduleReservation(t.Context(), app.RescheduleReservationInput{Reservation: later.Reservation.ID(), Read: 1, Start: &start})
 	wantAppKind(t, err, app.KindRoomAlreadyBooked)
 }
 
@@ -777,11 +1010,17 @@ func TestTimesAfterTheYear9999(t *testing.T) {
 	_, err := f.uc.BookRoom(t.Context(), booking("k1", far(3)))
 	wantJSONFailure(err)
 
-	for i, key := range []string{"k1", "k2"} {
-		r := domain.Restore(apptest.ID(uint64(i+1)), roomA.ID, far(3+i), 4, "organizer@example.com", domain.StatusConfirmed)
-		if _, err := f.store.Add(t.Context(), r, nil, app.IdempotencyKey{Key: key, Reservation: r.ID()}, now); err != nil {
-			t.Fatal(err)
+	err = f.store.Run(t.Context(), func(st app.Stores) error {
+		for i := range 2 {
+			r := domain.Restore(apptest.ID(uint64(i+1)), roomA.ID, far(3+i), 4, "organizer@example.com", domain.StatusConfirmed)
+			if _, err := st.Reservations.Add(t.Context(), r, now); err != nil {
+				return err
+			}
 		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 	_, _, err = f.uc.ListReservations(t.Context(), app.ListReservationsInput{Limit: 1})
 	wantJSONFailure(err)
@@ -801,7 +1040,7 @@ func TestKinds(t *testing.T) {
 	}
 	// The list ends with the last kind. A new kind goes after it, and takes
 	// its place here.
-	if last := app.KindInvalidCursor; len(kinds) != int(last) {
+	if last := app.KindTooManyConflicts; len(kinds) != int(last) {
 		t.Errorf("Kinds() lists %d kinds, want every kind up to %d", len(kinds), last)
 	}
 }

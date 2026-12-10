@@ -24,33 +24,46 @@ type RescheduleReservationInput struct {
 // with the event ReservationConfirmed, which carries the new period and
 // attendees.
 func (s *Reservations) RescheduleReservation(ctx context.Context, in RescheduleReservationInput) (Versioned, error) {
-	current, err := s.load(ctx, in.Reservation, in.Read)
+	// Facility answers before the transaction, so the reservation is read
+	// once to learn its room, and once more inside the function, to decide
+	// on what it holds then. The room of a reservation never changes, so the
+	// room that Facility describes is still the one of the reservation. A
+	// client that read an old version learns it before Facility is asked.
+	first, err := inTransaction(ctx, s.tx, func(st Stores) (Versioned, error) {
+		return load(ctx, st.Reservations, in.Reservation, in.Read)
+	})
 	if err != nil {
 		return Versioned{}, err
 	}
-	r := current.Reservation
-	period := r.Period()
-	if in.Start != nil {
-		period.Start = *in.Start
-	}
-	if in.End != nil {
-		period.End = *in.End
-	}
-	attendees := r.Attendees()
-	if in.Attendees != nil {
-		attendees = *in.Attendees
-	}
-	room, err := s.room(ctx, r.Room())
+	room, err := s.room(ctx, first.Reservation.Room())
 	if err != nil {
 		return Versioned{}, err
 	}
 	now := s.clock.Now()
-	changed, events, err := r.Reschedule(room, period, attendees, now)
-	if err != nil {
-		return Versioned{}, err
-	}
-	if err := s.checkFree(ctx, changed); err != nil {
-		return Versioned{}, err
-	}
-	return s.update(ctx, changed, events, in.Read, now)
+	return inTransaction(ctx, s.tx, func(st Stores) (Versioned, error) {
+		current, err := load(ctx, st.Reservations, in.Reservation, in.Read)
+		if err != nil {
+			return Versioned{}, err
+		}
+		r := current.Reservation
+		period := r.Period()
+		if in.Start != nil {
+			period.Start = *in.Start
+		}
+		if in.End != nil {
+			period.End = *in.End
+		}
+		attendees := r.Attendees()
+		if in.Attendees != nil {
+			attendees = *in.Attendees
+		}
+		changed, events, err := r.Reschedule(room, period, attendees, now)
+		if err != nil {
+			return Versioned{}, err
+		}
+		if err := checkFree(ctx, st.Reservations, changed); err != nil {
+			return Versioned{}, err
+		}
+		return update(ctx, st, changed, events, current.Version, now)
+	})
 }
