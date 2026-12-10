@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"io"
 	"math/big"
 	"time"
 
@@ -65,7 +66,7 @@ func NewDB(writer *pgxpool.Pool) *DB {
 	return &DB{
 		writer: writer,
 		reader: writer,
-		retry:  retry{tries: maxTries, pause: pause, wait: wait},
+		retry:  retry{tries: maxTries, pause: pauses(rand.Reader), wait: wait},
 	}
 }
 
@@ -166,14 +167,15 @@ type retry struct {
 	wait func(ctx context.Context, d time.Duration) error
 }
 
-// do runs try until it returns nil or an error for which again is false, at
-// most r.tries times, and returns what the last try returned. When every try
-// failed with an error for which again is true, it returns
-// ErrTooManyConflicts, which wraps the error of the last try.
+// do runs try until it returns an error for which again is false, at most
+// r.tries times, and returns what the last try returned. again is false for
+// nil, so a try that succeeds is the last. When every try failed with an
+// error for which again is true, do returns ErrTooManyConflicts, which wraps
+// the error of the last try.
 func (r retry) do(ctx context.Context, again func(error) bool, try func(context.Context) error) error {
 	for n := 1; ; n++ {
 		err := try(ctx)
-		if err == nil || !again(err) {
+		if !again(err) {
 			return err
 		}
 		if n >= r.tries {
@@ -185,16 +187,19 @@ func (r retry) do(ctx context.Context, again func(error) bool, try func(context.
 	}
 }
 
-// pause returns the pause after the try with the number n, from 1: at random
-// between half and all of firstPause·2^(n-1).
-func pause(n int) time.Duration {
-	full := firstPause << (n - 1)
-	half := full / 2
-	jitter, err := rand.Int(rand.Reader, big.NewInt(int64(half)))
-	if err != nil {
-		return full
+// pauses returns the pause after the try with the number n, from 1: at
+// random between half and all of firstPause·2^(n-1), with the random numbers
+// of random. If random fails, the pause is all of it.
+func pauses(random io.Reader) func(n int) time.Duration {
+	return func(n int) time.Duration {
+		full := firstPause << (n - 1)
+		half := full / 2
+		jitter, err := rand.Int(random, big.NewInt(int64(half)))
+		if err != nil {
+			return full
+		}
+		return half + time.Duration(jitter.Int64())
 	}
-	return half + time.Duration(jitter.Int64())
 }
 
 // wait waits for d, or until ctx ends, and then returns the error of ctx.

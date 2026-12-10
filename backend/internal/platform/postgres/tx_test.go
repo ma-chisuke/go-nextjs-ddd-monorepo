@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"slices"
@@ -38,6 +39,7 @@ func TestTheErrorsAfterWhichAFunctionRunsAgain(t *testing.T) {
 		{"a deadline that passed", context.DeadlineExceeded, false, false},
 		{"an error of the business", errBusiness, false, false},
 		{"too many conflicts", ErrTooManyConflicts, false, false},
+		{"no error", nil, false, false},
 	}
 	for _, tt := range tests {
 		if got := conflict(tt.err); got != tt.write {
@@ -175,6 +177,7 @@ func TestAContextThatEndsDuringAPause(t *testing.T) {
 
 func TestThePausesGrowAndVary(t *testing.T) {
 	t.Parallel()
+	pause := pauses(rand.Reader)
 	for n := 1; n <= maxTries; n++ {
 		full := firstPause << (n - 1)
 		seen := map[time.Duration]bool{}
@@ -187,6 +190,23 @@ func TestThePausesGrowAndVary(t *testing.T) {
 		}
 		if len(seen) < 10 {
 			t.Errorf("100 pauses after try %d took %d values, want them to vary", n, len(seen))
+		}
+	}
+}
+
+// failingReader is a source of random numbers that fails.
+type failingReader struct{}
+
+func (failingReader) Read([]byte) (int, error) { return 0, errors.New("no random numbers") }
+
+// Without random numbers, the pause is the longest that it can be, so that
+// the tries still wait.
+func TestAPauseWithoutRandomNumbers(t *testing.T) {
+	t.Parallel()
+	pause := pauses(failingReader{})
+	for n := 1; n <= maxTries; n++ {
+		if got, want := pause(n), firstPause<<(n-1); got != want {
+			t.Errorf("the pause after try %d is %s without random numbers, want %s", n, got, want)
 		}
 	}
 }
