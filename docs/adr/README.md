@@ -42,3 +42,4 @@ None yet.
 | [TPL-0028](template/TPL-0028-release-when-a-round-of-feedback-closes.md) | Release the template from Conventional Commits, when a round of feedback closes | accepted | 2026-12-06 |
 | [TPL-0029](template/TPL-0029-take-a-later-version-as-a-diff.md) | A project takes a later version of the template as a diff between two initialized copies | accepted | 2026-12-09 |
 | [TPL-0030](template/TPL-0030-who-acts-reaches-an-api-as-a-signed-token.md) | Next.js signs in with OpenID Connect, and tells each API who acts with a token that it signs | accepted | 2026-12-10 |
+| [TPL-0031](template/TPL-0031-events-carry-a-sequence-and-a-fact-id.md) | An event carries the sequence of its aggregate and the id of its fact, and a consumer declares what it reads in one place | accepted | 2026-12-10 |
