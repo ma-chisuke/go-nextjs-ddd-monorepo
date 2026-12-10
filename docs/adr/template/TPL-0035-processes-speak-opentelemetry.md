@@ -1,0 +1,174 @@
+---
+status: accepted
+date: 2026-12-10
+---
+
+# TPL-0035: Every process speaks OpenTelemetry to a collector in its task, and one module owns the alarms
+
+## Context and Problem Statement
+
+The template deploys a system that nobody can watch.
+A review of the architecture on 2026-12-06 found the following.
+
+- There is no alarm, no topic for notifications, and no dashboard.
+- A deployment that succeeds says nothing about health. The services do not wait for a steady state, nothing is tested after the apply, and a version that starts and answers only 500 passes. So stg is no gate before prd.
+- There is no request id and no trace. The access log has the method, the path, the status, and the duration. The frontend logs nothing.
+- The problem that a person sees has no id to quote, and when an API cannot be reached, the screen shows the message of the exception.
+- A relay that is stuck, a dead-letter queue that fills, and an event that EventBridge could not deliver are found by reading logs (TPL-0013). EventBridge drops such an event after a day: the target of a rule has no dead-letter queue, and the bus has no archive.
+- The load balancer writes no access log (left open in TPL-0024).
+
+The owner of the template decided on 2026-12-08 that the template owns monitoring, with OpenTelemetry in the processes and AWS as the destination by default.
+
+How does a process report what it does, how is one action of a person followed through the web server, the APIs, and the events, and what tells a person that something is wrong?
+
+## Decision Drivers
+
+- Nothing in the code of a process names where the data goes, so that a project can send it elsewhere.
+- The destination by default needs no further account and no secret: it works right after `make init`.
+- The local system and the tests run without AWS (TPL-0017).
+- The names of the fields of a log are a contract: the searches and the dashboards of a project depend on them.
+- stg must be a gate before prd.
+- By default a context has no route to the internet (TPL-0014).
+
+## Considered Options
+
+For how the data leaves a process:
+
+- OpenTelemetry in the process, and a collector as a second container of the task
+- A software development kit of AWS in the process that sends to AWS directly
+- Logs alone, with metrics that filters derive from them
+
+For the health of a deployment:
+
+- Wait for the steady state, then test stg through its public entry before prd is approved
+- A health check that queries the database
+- The circuit breaker of the deployment alone, as today
+
+## Decision Outcome
+
+Chosen options: "OpenTelemetry in the process, and a collector as a second container of the task" and "Wait for the steady state, then test stg through its public entry", because the code then knows a protocol and no vendor, and a version that cannot do its work stops at stg.
+
+The rules are as follows.
+
+**Traces and metrics.**
+
+- Every process of the backend and the web server are instrumented with OpenTelemetry for traces and metrics, and send them with OTLP to an address that the environment names. Without that address a process sends nothing, which is the state of the local system and of the tests.
+- In AWS, each task runs a collector as a second container. It signs its requests with the role of the task, and sends traces to AWS X-Ray and metrics to Amazon CloudWatch, through interface endpoints for `xray` and `monitoring`.
+- The configuration of the collector is the one place that names the destination. A guide says how to send the data elsewhere.
+- `env.hcl` names the share of traces that is kept. stg keeps all of them.
+- Logs stay as they are: structured lines on standard output, which Amazon ECS sends to CloudWatch Logs.
+
+**One id through the system.**
+
+- A request carries the `traceparent` of W3C Trace Context from the web server to an API, from an API to another API, and into the envelope of an event (TPL-0031), from which a consumer continues the trace.
+- Every line of a log that is written while a request or an event is handled carries the ids of the trace and of the span.
+- A problem (TPL-0008) carries the id of the trace as a member, and the screen for an error shows it, so that a person can quote it.
+- A screen never shows the message of an exception.
+
+**The fields of a log.**
+
+- The names below are fixed. A name follows the semantic conventions of OpenTelemetry where they have one.
+
+| Field | Content |
+|---|---|
+| `trace_id`, `span_id` | The trace and the span of the line. |
+| `service` | The process, such as `reservation-api`, `reservation-relay`, or `web`. |
+| `event_id`, `event_type`, `fact_id` | The envelope that is published or handled (TPL-0031). |
+| `actor_kind`, `actor_id` | Who acts: a person or a process (TPL-0030). |
+| `use_case`, `outcome` | The use case, and whether it succeeded, was refused, or failed. |
+
+- A use case that changes something writes one line with `actor_kind`, `actor_id`, `use_case`, the id of what it changed, and `outcome`. This is the record of who did what. The template does not protect it against change, and a guide names where a product adds that.
+- A log never holds a token, a key, or the body of a request.
+
+**Alarms.**
+
+- One module, `monitoring`, creates the alarms and one dashboard of an environment, and a topic that the alarms notify. `env.hcl` names who subscribes.
+- The alarms by default: a failed deployment; the share of 5xx and the unhealthy targets of the load balancer; fewer running tasks of a service than it wants; a message in a dead-letter queue, and its age; the age of the oldest row of an outbox that is not published; failed invocations of a rule; the CPU and the connections of the database.
+- The relay reports the age of the oldest waiting row of its outbox as a metric. This is what shows a person an event that holds up its aggregate (TPL-0031).
+- An alarm on running tasks follows the working hours of the environment (TPL-0034).
+- The module is the part that depends on the destination. A project that sends its data elsewhere replaces it.
+
+**Deployments.**
+
+- A deployment waits until each service is steady, and fails otherwise.
+- After a deployment of stg, the workflow runs the smoke test through the public entry of stg: it books, reschedules, and cancels a reservation, and waits for the mails. The job that deploys prd needs that test to pass, and then the approval of a person (TPL-0018).
+- The health check of a service stays shallow and does not query the database (TPL-0016). A check that did would restart every task when the database is away for a moment.
+
+**Events that are not delivered.**
+
+- The target of each rule gets a retry policy and a dead-letter queue of its own, so that an event that EventBridge cannot deliver is kept.
+- The bus gets an archive, with a retention that `env.hcl` names.
+- A guide describes how to move messages back from a dead-letter queue, and how to replay from the archive.
+
+**The load balancer.**
+
+- The load balancer writes its access log to a bucket of Amazon S3, with a retention that `env.hcl` names.
+
+### Consequences
+
+- Good, because one action can be followed from the screen to the mail, and a person can quote an id that finds it.
+- Good, because the code names no vendor, and the local system and the tests need nothing new.
+- Good, because a stuck relay, a filling dead-letter queue, and a failed deployment reach a person without anyone reading logs.
+- Good, because a version that answers only errors stops before prd.
+- Good, because an event that could not be delivered is kept.
+- Bad, because every task runs one more container, next to the proxy of Service Connect, and pays for its CPU and memory.
+- Bad, because two more interface endpoints, the traces, the metrics, the archive, and the access logs each cost money in both environments. The amounts are not estimated here.
+- Bad, because the change is wide: every process, the modules, and the workflow of deployment.
+- Bad, because the thresholds of the alarms are guesses until an environment has run. A project must tune them.
+- Bad, because the collector is one more image to pin and to scan (TPL-0024), and its configuration is one more thing that can be wrong only in AWS.
+- Bad, because the smoke test writes data into stg at every deployment.
+- Bad, because the record of who did what is a log: whoever may write to the log group can change it.
+
+### Confirmation
+
+- The tests of `platform` assert, with an exporter in memory, that a request and an event that it causes share one trace, and that a line of a log carries its ids.
+- The API tests expect the id of the trace in every problem.
+- A rule of `lint-arch` fails for a package outside `platform` that imports an exporter or a kit of a vendor.
+- The tests of the fields of a log fail for a line that uses another name for a field of the table.
+- The tests of the modules assert the alarms, the topic, the dead-letter queue and the retry policy of each target, the archive, and the access log.
+- A scenario in a browser causes an error and expects an id on the screen, and no message of an exception.
+- The first apply of stg proves what no test can: that the collector reaches its endpoints, that a trace appears, and that each alarm can fire. The guide for deployment lists these steps.
+
+## Pros and Cons of the Options
+
+### OpenTelemetry in the process, and a collector as a second container
+
+- Good, because the process speaks a standard protocol, and the destination is configuration.
+- Good, because the collector holds the credentials of AWS and the process holds none for this.
+- Bad, because of the container and its cost.
+
+### A kit of AWS in the process that sends directly
+
+- Good, because no second container runs.
+- Bad, because the code names AWS, and another destination means changing every process.
+
+### Logs alone
+
+- Good, because nothing is added to a process.
+- Bad, because nothing ties the lines of two processes together, and a metric from a filter knows only what a line says.
+
+### Wait for the steady state, then test stg through its public entry
+
+- Good, because the test does what a person does, through every part.
+- Bad, because a deployment takes longer, and the test can fail for a reason outside the change.
+
+### A health check that queries the database
+
+- Good, because a task that cannot reach the database is replaced.
+- Bad, because a short failure of the database restarts every task at once, and the check keeps a cluster from pausing (TPL-0016).
+
+### The circuit breaker alone
+
+- Good, because nothing changes.
+- Bad, because it sees that a task starts, not that it works.
+
+## More Information
+
+- [OTLP endpoints of Amazon CloudWatch](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/CloudWatch-OTLPEndpoint.html): endpoints for traces, metrics, and logs, with Signature Version 4, which a collector provides through an extension. Read on 2026-12-10.
+- [Interface endpoints of CloudWatch](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/cloudwatch-and-interface-VPC.html): each signal uses the interface endpoint of its service. Read on 2026-12-10.
+- [The collector on Amazon ECS](https://aws-otel.github.io/docs/setup/ecs): AWS Distro for OpenTelemetry describes the collector as a second container of a task, also on Fargate. Read on 2026-12-10.
+- The pages disagree on whether the endpoint for traces needs Transaction Search of CloudWatch: the page for Amazon ECS says that it does, and the pages of CloudWatch say that it does not. The first apply of stg decides.
+- The collector is chosen with the implementation, by TPL-0023: the one of AWS Distro for OpenTelemetry, or the one of the OpenTelemetry project with the extension for signing.
+- [W3C Trace Context](https://www.w3.org/TR/trace-context/), [OpenTelemetry semantic conventions](https://opentelemetry.io/docs/specs/semconv/).
+- TPL-0008 (problems), TPL-0013 (events), TPL-0014 (tasks and endpoints), TPL-0018 (the approval of prd), TPL-0030 (the actor).
+- TPL-0031 (`traceparent` in the envelope), TPL-0034 (working hours).
