@@ -58,3 +58,5 @@ da25268c398bc3df20d6331a675e63dcf101da20572ac7ef66cc088902e7690e  TPL-0029-take-
 0eec65bacc4dece377a17d8140928b8f5cb545c68350a4f81952dd48387df430  TPL-0029-take-a-later-version-as-a-diff.md
 5c38efebf5852198cfeb55374985bc8855923dbfb4ed755f994cd6881c0bbf0a  TPL-0030-who-acts-reaches-an-api-as-a-signed-token.ja.md
 c4847f9ef2e1f3309fa9cff85a8fa42ab1c7a0bbb22f5123781d8ea337a0dbea  TPL-0030-who-acts-reaches-an-api-as-a-signed-token.md
+250b9997e5d1e1c23575ef38532d2de02fdaef142b2f31afb291ff31964a106c  TPL-0031-events-carry-a-sequence-and-a-fact-id.ja.md
+da1c6d6753202acff348ca8a2af0a68f4af600fce88f975ddc222a4dee9bf02a  TPL-0031-events-carry-a-sequence-and-a-fact-id.md
