@@ -40,6 +40,36 @@ locals {
     }
   ]...)
 
+  # The instances after the first are readers.
+  has_reader = var.instance_count > 1
+
+  # The URLs in the secret of each role, by their key in the JSON, as the
+  # host that each reaches. url reaches the writer. read_url, in the secret
+  # of a runtime role while the cluster has a reader, reaches the reader
+  # endpoint, for the reads that a use case lets go stale (TPL-0032); without
+  # a reader the key is absent, and the service reads from the writer. The
+  # owner role changes the schema, which only the writer takes.
+  url_hosts = {
+    for key, role in local.roles : key => merge(
+      { url = aws_rds_cluster.this.endpoint },
+      role.kind == "runtime" && local.has_reader ? { read_url = aws_rds_cluster.this.reader_endpoint } : {},
+    )
+  }
+
+  # Secrets Manager gets secret_string_wo only when its version changes. The
+  # version of a runtime secret therefore follows read_url as well as the
+  # passwords: 2 * password_version - 1 without a reader, and
+  # 2 * password_version with one. Each pair of the two has a version of its
+  # own, so a change of instance_count across 1 writes the runtime secrets
+  # anew, and a service never names a key that its secret lacks, nor misses
+  # one that it holds. The old passwords are kept nowhere to be sent again,
+  # so such a change gives the runtime roles new passwords too.
+  secret_versions = {
+    for key, role in local.roles : key => (
+      role.kind == "runtime" ? 2 * var.password_version - (local.has_reader ? 0 : 1) : var.password_version
+    )
+  }
+
   # An image in Amazon ECR: account, Region, repository, then a tag, a digest,
   # or both. The execution role may pull from that repository only.
   ecr_image_pattern = "^([0-9]{12})\\.dkr\\.ecr\\.([a-z0-9-]+)\\.amazonaws\\.com(?:\\.cn)?/([a-z0-9][a-z0-9._/-]*)(?::[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?(?:@sha256:[0-9a-f]{64})?$"
@@ -162,20 +192,22 @@ resource "aws_rds_cluster_instance" "this" {
 # Secrets of the roles --------------------------------------------------------
 
 # One secret for each role of each context, as JSON with the keys username,
-# password, and url. The service of a context reads the url of its runtime
-# role as DATABASE_URL; the task that prepares the database reads the
-# password of each role and sets it on the role.
+# password, and url, and read_url in the secret of a runtime role while the
+# cluster has a reader. The service of a context reads the url of its runtime
+# role as DATABASE_URL, and read_url as DATABASE_READ_URL; the task that
+# prepares the database reads the password of each role and sets it on the
+# role.
 resource "aws_secretsmanager_secret" "role" {
   for_each = local.roles
 
   name        = "${var.environment}/database/${each.value.context}/${each.value.kind}"
-  description = "The role ${each.value.name} in the database ${var.database_name} of ${var.environment}: JSON with username, password, and url."
+  description = "The role ${each.value.name} in the database ${var.database_name} of ${var.environment}: JSON with username, password, and url${each.value.kind == "runtime" ? ", and read_url while the cluster has a reader" : ""}."
 }
 
 # A password that never enters the state of Terraform: the ephemeral resource
 # makes it at each run, and the write-only argument sends it to Secrets
-# Manager only when password_version changes. Letters and digits only, so it
-# can stand in a URL as it is.
+# Manager only when the version of the secret changes (local.secret_versions).
+# Letters and digits only, so it can stand in a URL as it is.
 ephemeral "random_password" "role" {
   for_each = local.roles
 
@@ -187,12 +219,17 @@ resource "aws_secretsmanager_secret_version" "role" {
   for_each = local.roles
 
   secret_id = aws_secretsmanager_secret.role[each.key].id
-  secret_string_wo = jsonencode({
-    username = each.value.name
-    password = ephemeral.random_password.role[each.key].result
-    url      = "postgres://${each.value.name}:${ephemeral.random_password.role[each.key].result}@${aws_rds_cluster.this.endpoint}:${local.port}/${var.database_name}?sslmode=require"
-  })
-  secret_string_wo_version = var.password_version
+  secret_string_wo = jsonencode(merge(
+    {
+      username = each.value.name
+      password = ephemeral.random_password.role[each.key].result
+    },
+    {
+      for key, host in local.url_hosts[each.key] :
+      key => "postgres://${each.value.name}:${ephemeral.random_password.role[each.key].result}@${host}:${local.port}/${var.database_name}?sslmode=require"
+    },
+  ))
+  secret_string_wo_version = local.secret_versions[each.key]
 }
 
 # The task that prepares the database -----------------------------------------

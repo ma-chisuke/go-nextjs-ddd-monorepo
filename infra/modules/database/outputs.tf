@@ -19,8 +19,13 @@ output "security_group_id" {
 }
 
 output "runtime_secret_arns" {
-  description = "The ARN of the secret of the runtime role of each context, by context. The key `url` of the secret is the `DATABASE_URL` of the service of that context: its task definition reads it with `valueFrom = \"<ARN>:url::\"`, and its execution role needs `secretsmanager:GetSecretValue` on the ARN."
+  description = "The ARN of the secret of the runtime role of each context, by context. The key `url` of the secret is the `DATABASE_URL` of the service of that context: its task definition reads it with `valueFrom = \"<ARN>:url::\"`, and its execution role needs `secretsmanager:GetSecretValue` on the ARN. The key `read_url` is its `DATABASE_READ_URL`, while `has_reader` is true."
   value       = { for context in var.contexts : context => aws_secretsmanager_secret.role["${context}/runtime"].arn }
+}
+
+output "has_reader" {
+  description = "Whether the cluster has a reader, which it has with more than one instance. Then the secret of each runtime role also holds the key `read_url`, the URL of the reader endpoint, which the service of that context reads as `DATABASE_READ_URL` (TPL-0032), with `valueFrom = \"<ARN>:read_url::\"`; otherwise the key is absent. Pass it on as `database.has_reader` of the module context-service: ECS does not start a task whose secret lacks a key that the task definition names."
+  value       = local.has_reader
 }
 
 output "db_task" {

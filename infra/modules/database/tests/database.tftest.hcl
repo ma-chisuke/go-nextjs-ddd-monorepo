@@ -36,7 +36,8 @@ mock_provider "aws" {
     }
   }
 
-  # RDS returns the secret of the master user once it has made it.
+  # RDS returns the secret of the master user once it has made it, and the
+  # two endpoints of the cluster: the writer and the readers.
   mock_resource "aws_rds_cluster" {
     defaults = {
       master_user_secret = [{
@@ -44,6 +45,8 @@ mock_provider "aws" {
         kms_key_id    = ""
         secret_status = "active"
       }]
+      endpoint        = "test.cluster-c0abcdefghij.ap-northeast-1.rds.amazonaws.com"
+      reader_endpoint = "test.cluster-ro-c0abcdefghij.ap-northeast-1.rds.amazonaws.com"
     }
   }
 }
@@ -288,6 +291,104 @@ run "each_context_gets_a_secret_for_each_role" {
   assert {
     condition     = toset(keys(output.runtime_secret_arns)) == toset(["facility", "reservation"]) && output.runtime_secret_arns["facility"] == aws_secretsmanager_secret.role["facility/runtime"].arn
     error_message = "The output runtime_secret_arns names the secret of the runtime role of each context."
+  }
+}
+
+# The value of a secret goes through a write-only argument, which no test can
+# read. The runs below assert on what the module builds it from: the host of
+# each URL by its key in the JSON (local.url_hosts), and the version that
+# makes Terraform send the value again.
+run "one_instance_gives_the_secrets_no_reader" {
+  command = apply
+
+  assert {
+    condition = !output.has_reader && alltrue([
+      for hosts in values(local.url_hosts) :
+      hosts == { url = "test.cluster-c0abcdefghij.ap-northeast-1.rds.amazonaws.com" }
+    ])
+    error_message = "With one instance, each secret holds url, which reaches the writer, and none holds read_url."
+  }
+
+  assert {
+    condition     = alltrue([for version in aws_secretsmanager_secret_version.role : version.secret_string_wo_version == 1])
+    error_message = "With one instance and the first passwords, every secret is at version 1."
+  }
+}
+
+run "two_instances_give_each_runtime_role_the_reader" {
+  command = apply
+
+  variables {
+    instance_count = 2
+  }
+
+  assert {
+    condition = output.has_reader && local.url_hosts == {
+      "facility/owner" = {
+        url = "test.cluster-c0abcdefghij.ap-northeast-1.rds.amazonaws.com"
+      }
+      "facility/runtime" = {
+        url      = "test.cluster-c0abcdefghij.ap-northeast-1.rds.amazonaws.com"
+        read_url = "test.cluster-ro-c0abcdefghij.ap-northeast-1.rds.amazonaws.com"
+      }
+      "reservation/owner" = {
+        url = "test.cluster-c0abcdefghij.ap-northeast-1.rds.amazonaws.com"
+      }
+      "reservation/runtime" = {
+        url      = "test.cluster-c0abcdefghij.ap-northeast-1.rds.amazonaws.com"
+        read_url = "test.cluster-ro-c0abcdefghij.ap-northeast-1.rds.amazonaws.com"
+      }
+    }
+    error_message = "With a reader, the secret of each runtime role also holds read_url, which reaches the reader endpoint; the secret of an owner role does not."
+  }
+
+  # The run before applied one instance, at version 1: the runtime secrets
+  # move to another version, so Terraform sends them again, with read_url.
+  assert {
+    condition = { for key, version in aws_secretsmanager_secret_version.role : key => version.secret_string_wo_version } == {
+      "facility/owner"      = 1
+      "facility/runtime"    = 2
+      "reservation/owner"   = 1
+      "reservation/runtime" = 2
+    }
+    error_message = "A reader gives the runtime secrets a version of their own, so that a change of instance_count across 1 reaches them; the owner secrets keep theirs."
+  }
+}
+
+run "new_passwords_without_a_reader_have_a_version_of_their_own" {
+  command = plan
+
+  variables {
+    password_version = 2
+  }
+
+  assert {
+    condition = { for key, version in aws_secretsmanager_secret_version.role : key => version.secret_string_wo_version } == {
+      "facility/owner"      = 2
+      "facility/runtime"    = 3
+      "reservation/owner"   = 2
+      "reservation/runtime" = 3
+    }
+    error_message = "A new password_version moves every secret to a version that no other pair of password_version and reader has."
+  }
+}
+
+run "new_passwords_with_a_reader_have_a_version_of_their_own" {
+  command = plan
+
+  variables {
+    password_version = 2
+    instance_count   = 3
+  }
+
+  assert {
+    condition = { for key, version in aws_secretsmanager_secret_version.role : key => version.secret_string_wo_version } == {
+      "facility/owner"      = 2
+      "facility/runtime"    = 4
+      "reservation/owner"   = 2
+      "reservation/runtime" = 4
+    }
+    error_message = "A new password_version moves every secret to a version that no other pair of password_version and reader has; the count of readers does not matter."
   }
 }
 
