@@ -15,7 +15,6 @@ import (
 	"time"
 
 	facilityhttp "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/facility/internal/adapter/http"
-	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/facility/internal/adapter/postgres"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/facility/internal/adapter/postgres/postgrestest"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/facility/internal/app"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/apitest"
@@ -24,10 +23,11 @@ import (
 
 var evalRegisteredAt = time.Date(2026, time.November, 18, 9, 0, 0, 0, time.UTC)
 
-// evalClientOver returns a client of the Facility API over the queries.
-func evalClientOver(t *testing.T, queries postgres.Querier) *apitest.Client {
+// evalClientOver returns a client of the Facility API whose use cases run
+// their database work through tx.
+func evalClientOver(t *testing.T, tx app.Transactions) *apitest.Client {
 	t.Helper()
-	rooms := app.NewRooms(queries, func() time.Time { return evalRegisteredAt })
+	rooms := app.NewRooms(tx, func() time.Time { return evalRegisteredAt })
 	handler, err := facilityhttp.NewHandler(rooms, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
