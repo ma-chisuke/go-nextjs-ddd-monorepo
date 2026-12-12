@@ -59,7 +59,7 @@ date: 2026-11-19
 - 悪い点：Renovate のアプリは、ブランチをプッシュしてプルリクエストを開くために、リポジトリへの書き込みの権限を必要とする。信頼する相手が1つ増える。
 - 悪い点：設定を誤ると、ある種類の固定の更新が知らないうちに止まることがある。スキーマではそれを見分けられない。
 - 悪い点：Renovate のどのマネージャーも読まない固定は、更新されない。`infra/local/aws-emulator/Dockerfile` のビルド引数にある、AWS Emulator のバージョンとそのパッケージのチェックサムがそれにあたり、人が手で更新する（TPL-0017）。`frontend/Dockerfile` の pnpm と `db/Dockerfile` の pgschema も、2026年11月まではそうだった。いまは、どちらのビルドも、リリースとそのチェックサムを `mise.lock` から受け取る（TPL-0024）。そのため、`mise.toml` の更新だけで更新が済む。
-- 悪い点：check-jsonschema に同梱されたスキーマは、アプリが動かす Renovate より古い。Renovate がオプションの名前や形を変えると、設定を移行するプルリクエストは `lint-schema` で失敗する。check-jsonschema のリリースが新しいスキーマを同梱するまで、この状態が続く。2026年11月28日から残っているものが1つある。`dependencyDashboard` は `true` のままで、Renovate はいまこれをオブジェクトとして書く。
+- 悪い点：check-jsonschema に同梱されたスキーマは、アプリが動かす Renovate より古い。Renovate がオプションの名前や形を変えると、設定を移行するプルリクエストは `lint-schema` で失敗する。check-jsonschema のリリースが新しいスキーマを同梱するまで、この状態が続く。これは一度起きた。2026年11月28日から12月12日まで、Renovate がオブジェクトとして書く `dependencyDashboard` は `true` のままだった。`true` を受け付けないスキーマを同梱する check-jsonschema 0.40.0 への更新で、移行を済ませた。
 - 悪い点：provider の更新には、人が `make infra-lock` を実行する必要がある。そのため、この更新がひとりでにマージされることはない。
 
 ### 確認の方法
@@ -97,4 +97,4 @@ date: 2026-11-19
 - [Renovate のドキュメント](https://docs.renovatebot.com/)
 - 固定については TPL-0022 に、3日の待ちについては TPL-0024 に書いてある。
 
-<!-- i18n-source: TPL-0025-dependency-updates-with-renovate.md sha256:d0d5ddb8966ee038081c8463ac9a14387dedeaf9c6dedc436a59c190d7b23fea -->
+<!-- i18n-source: TPL-0025-dependency-updates-with-renovate.md sha256:536384425b54ec510cc079934246faa60c3a0cccf57ab932d5a03b941a337eb0 -->
