@@ -1,6 +1,6 @@
 module github.com/ma-chisuke/go-nextjs-ddd-monorepo/tools
 
-go 1.27.4
+go 1.27.5
 
 tool (
 	github.com/gomutants/gomutants
