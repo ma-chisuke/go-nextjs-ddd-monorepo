@@ -196,18 +196,33 @@ func TestRunRunsAgainAfterALostUpdate(t *testing.T) {
 // plus one. Serializable makes PostgreSQL refuse one of them with a
 // serialization failure (40001), and Run runs it again: it counts the item of
 // the other, so the numbers differ. Under read committed, both store 1.
+//
+// A new try waits until the function of the other has ended. PostgreSQL
+// refuses one function while the other commits, before that commit is
+// written and visible; a new try that reads before then meets the same
+// conflict, and on a busy machine writing the commit can take longer than
+// the pauses of Run.
 func TestRunRunsAgainAfterASerializationFailure(t *testing.T) {
 	t.Parallel()
 	count := func(db *postgres.DB, opts ...postgres.TxOption) (calls int32, err error) {
 		ctx := withTimeout(t)
 		ready := map[int32]chan struct{}{1: make(chan struct{}), 2: make(chan struct{})}
+		ended := map[int32]chan struct{}{1: make(chan struct{}), 2: make(chan struct{})}
 		var all atomic.Int32
 		add := func(id, other int32) func() error {
 			var n int32
 			return func() error {
+				defer close(ended[id])
 				return postgres.Run(ctx, db, tx, func(tx pgx.Tx) error {
 					n++
 					all.Add(1)
+					if n > 1 {
+						select {
+						case <-ended[other]:
+						case <-ctx.Done():
+							return fmt.Errorf("the other function did not end: %w", ctx.Err())
+						}
+					}
 					var items int32
 					if err := tx.QueryRow(ctx, "SELECT count(*) FROM items").Scan(&items); err != nil {
 						return err
