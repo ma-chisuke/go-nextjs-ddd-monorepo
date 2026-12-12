@@ -48,6 +48,19 @@ func URL(role string) string {
 // schema or role of its own (TPL-0009).
 func Scratch(t *testing.T) *pgxpool.Pool {
 	t.Helper()
+	pool, err := postgres.Open(t.Context(), ScratchURL(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	return pool
+}
+
+// ScratchURL makes a scratch schema as Scratch does, and returns the URL of
+// the superuser with that schema as its search path, for a test that opens
+// its pools itself.
+func ScratchURL(t *testing.T) string {
+	t.Helper()
 	superuser := url(env("POSTGRES_USER", "postgres"), env("POSTGRES_PASSWORD", "postgres"))
 	admin, err := postgres.Open(t.Context(), superuser)
 	if err != nil {
@@ -69,12 +82,7 @@ func Scratch(t *testing.T) *pgxpool.Pool {
 			t.Errorf("postgrestest: cannot drop the scratch schema %s: %v", schema, err)
 		}
 	})
-	pool, err := postgres.Open(t.Context(), superuser+"&search_path="+schema)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(pool.Close)
-	return pool
+	return superuser + "&search_path=" + schema
 }
 
 func url(user, password string) string {

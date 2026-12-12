@@ -312,14 +312,21 @@ func TestRunRunsAgainAfterADeadlock(t *testing.T) {
 }
 
 // After a failover, the pool of the writer can reach an instance that takes
-// no writes (25006). The function runs again, on a new transaction.
+// no writes (25006). The function runs again, on a new transaction over a
+// new connection: Run closes the connections that the pool had.
 func TestRunRunsAgainOnAWriterThatTakesNoWrites(t *testing.T) {
 	t.Parallel()
 	db, pool := newDB(t)
 	ctx := t.Context()
 	var n int32
+	var backends []int32
 	err := postgres.Run(ctx, db, tx, func(tx pgx.Tx) error {
 		n++
+		var backend int32
+		if err := tx.QueryRow(ctx, "SELECT pg_backend_pid()").Scan(&backend); err != nil {
+			return err
+		}
+		backends = append(backends, backend)
 		if n == 1 {
 			if _, err := tx.Exec(ctx, "SET TRANSACTION READ ONLY"); err != nil {
 				return err
@@ -329,6 +336,9 @@ func TestRunRunsAgainOnAWriterThatTakesNoWrites(t *testing.T) {
 	})
 	if err != nil || n != 2 {
 		t.Errorf("got %v after %d runs, want the second run to succeed", err, n)
+	}
+	if len(backends) == 2 && backends[0] == backends[1] {
+		t.Errorf("both runs used the connection of the backend %d, want a new connection after 25006", backends[0])
 	}
 	if got := storedTries(t, pool); !slices.Equal(got, []string{"write@2"}) {
 		t.Errorf("the database holds the tries %v, want the second one alone", got)
