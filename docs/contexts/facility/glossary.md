@@ -18,3 +18,4 @@ Facility has no domain layer (TPL-0003), so the identifiers belong to its `app` 
 | `RegisterRoomInput` | room registration | What the registration of a room needs. |
 | `Error` | business error | The error of a request that Facility understood, but that a rule of Facility rejects. |
 | `Kind` | kind of business error | The rule that rejected a request. The API answers each kind with a problem of its own. |
+| `Transactions` | transactions | What runs the work of a use case on the database as one transaction, and runs it again when another request changed the same data at the same moment. A list of rooms may lack a room that was registered a moment ago. |

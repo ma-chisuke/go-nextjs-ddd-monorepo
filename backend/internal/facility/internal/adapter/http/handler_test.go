@@ -20,7 +20,13 @@ var registeredAt = time.Date(2026, 11, 18, 9, 0, 0, 0, time.UTC)
 // store. Every response it receives is checked against the API document.
 func newClient(t *testing.T) *apitest.Client {
 	t.Helper()
-	rooms := app.NewRooms(&postgrestest.Fake{}, func() time.Time { return registeredAt })
+	return newClientOver(t, &postgrestest.Fake{})
+}
+
+// newClientOver returns a client of the Facility API over fake.
+func newClientOver(t *testing.T, fake *postgrestest.Fake) *apitest.Client {
+	t.Helper()
+	rooms := app.NewRooms(fake, func() time.Time { return registeredAt })
 	handler, err := facilityhttp.NewHandler(rooms, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
@@ -168,6 +174,14 @@ func TestRegisterRoomWithATakenName(t *testing.T) {
 	client.Do(http.MethodPost, "/rooms", newRoom("Aoba"))
 	res := client.Do(http.MethodPost, "/rooms", newRoom("Aoba"))
 	wantProblem(t, res, "room-name-taken", http.StatusConflict)
+}
+
+// A conflict that outlasts every try of the transaction is answered with
+// 409, which tells the client to send the request again (TPL-0032).
+func TestRegisterRoomAfterTooManyConflicts(t *testing.T) {
+	t.Parallel()
+	res := newClientOver(t, &postgrestest.Fake{TooManyConflicts: true}).Do(http.MethodPost, "/rooms", newRoom("Aoba"))
+	wantProblem(t, res, "too-many-conflicts", http.StatusConflict)
 }
 
 func TestGetRoomRejections(t *testing.T) {

@@ -13,6 +13,7 @@ import (
 
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/facility/internal/adapter/postgres"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/facility/internal/app"
+	platformpostgres "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/postgres"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/postgres/postgrestest"
 )
 
@@ -29,7 +30,7 @@ func newRooms(t *testing.T) (rooms *app.Rooms, prefix string, pool *pgxpool.Pool
 		}
 	})
 	now := func() time.Time { return time.Date(2026, 11, 18, 9, 0, 0, 0, time.UTC) }
-	return app.NewRooms(postgres.New(pool), now), prefix, pool
+	return app.NewRooms(postgres.NewTransactions(platformpostgres.NewDB(pool)), now), prefix, pool
 }
 
 func input(name string) app.RegisterRoomInput {

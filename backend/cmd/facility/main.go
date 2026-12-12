@@ -2,9 +2,11 @@
 //
 // Configuration, from the environment:
 //
-//	DATABASE_URL  the PostgreSQL URL of the runtime role of Facility (required)
-//	HTTP_ADDR     the address to listen on (default ":8080")
-//	LOG_LEVEL     debug, info, warn, or error (default "info")
+//	DATABASE_URL       the PostgreSQL URL of the runtime role of Facility (required)
+//	DATABASE_READ_URL  the same on the reader endpoint of the cluster, for the
+//	                   reads that may be stale (optional; without it, they go to DATABASE_URL)
+//	HTTP_ADDR          the address to listen on (default ":8080")
+//	LOG_LEVEL          debug, info, warn, or error (default "info")
 //
 // With the argument healthcheck, it asks the service that runs on this host
 // for its health (GET /healthz on HTTP_ADDR) and exits with 0 when the service
@@ -35,6 +37,7 @@ func main() {
 func run(ctx context.Context, getenv func(string) string, stdout io.Writer) error {
 	env := config.NewReader(getenv)
 	databaseURL := env.Required("DATABASE_URL")
+	databaseReadURL := env.Default("DATABASE_READ_URL", "")
 	addr := env.Default(httpserver.AddrVariable, httpserver.DefaultAddr)
 	logLevel := env.Default("LOG_LEVEL", "info")
 	if err := env.Err(); err != nil {
@@ -44,13 +47,13 @@ func run(ctx context.Context, getenv func(string) string, stdout io.Writer) erro
 	if err != nil {
 		return err
 	}
-	pool, err := postgres.Open(ctx, databaseURL)
+	db, err := postgres.OpenDB(ctx, databaseURL, databaseReadURL)
 	if err != nil {
 		return err
 	}
-	defer pool.Close()
+	defer db.Close()
 
-	handler, err := facility.NewHandler(facility.Deps{Pool: pool, Logger: logger, Now: time.Now})
+	handler, err := facility.NewHandler(facility.Deps{DB: db, Logger: logger, Now: time.Now})
 	if err != nil {
 		return err
 	}
