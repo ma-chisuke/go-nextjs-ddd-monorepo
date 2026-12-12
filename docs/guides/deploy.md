@@ -83,6 +83,11 @@ A pull request from a fork gets no plan: GitHub gives it no token.
 | The version of a provider | `infra/live/providers.hcl` | `make infra-lock` |
 | What the tasks may reach outside AWS | `nat_gateways` of the unit `network`, and a rule in the security group of the context | See the README of `infra/modules/network` |
 
+A change of `database_instance_count` between 1 and more also renews the passwords of the runtime roles.
+The secret of a runtime role holds `read_url`, the URL of the reader endpoint, only while the cluster has a reader, and Terraform writes that secret only together with a new password ([README of the module](../../infra/modules/database/README.md#passwords)).
+The deployment sets the new passwords on the roles in step 3, and starts every context again in step 4, with `DATABASE_READ_URL` or without it.
+Between the two steps, the running tasks cannot open a new connection to the database.
+
 ## Without an AWS account
 
 Three checks run the environments without an account, and CI runs them on every pull request that touches the infrastructure.
@@ -101,4 +106,5 @@ The rehearsal is not a deployment. The emulator keeps what Terraform creates and
 - **The subjects of the tokens.** Whether AWS accepts the subject of a pull request and of an Environment in the form that the roles expect ([README of the module](../../infra/modules/github-oidc/README.md)).
 - **The plan with the read-only role.** Whether `ReadOnlyAccess` is enough to refresh every resource, the versions of the secrets in particular.
 - **Aurora.** The engine version, the pause at 0 ACU, and the time that the task that prepares the database waits while the cluster resumes.
+- **The reader and a failover.** That the services of prd start with `DATABASE_READ_URL`, and that the services get over a failover without a restart. No test fails over a cluster (TPL-0032), so do the first failover by hand in stg. Set `database_instance_count = 2` in `infra/live/stg/env.hcl` and deploy, and run `aws rds failover-db-cluster --db-cluster-identifier stg` while requests reach the APIs. Check that the services answer again without a restart, and that writes reach the new writer. Then set it back to 1 and deploy again. Each of the two deployments renews the passwords of the runtime roles.
 - **The certificate.** The validation through the hosted zone, which no check runs.
