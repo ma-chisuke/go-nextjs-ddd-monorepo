@@ -16,7 +16,7 @@
 # tests of the adapters (`make test-integration`) and `make smoke` then show
 # whether the new version still does what the template relies on.
 
-FROM public.ecr.aws/amazonlinux/amazonlinux:2023-minimal@sha256:9cddb4769c6ef84fc913e64b14bc1986b92e9bf2854d9bdcd18b6015b2cdf8fb
+FROM public.ecr.aws/amazonlinux/amazonlinux:2023-minimal@sha256:61651abb4788ccd16a5b9425e6f0827798b9750ec9d038b2e8c23181972edcfa
 
 ARG EMULATOR_VERSION=1.0.498
 ARG EMULATOR_SHA256_ARM64=05d4cb0b37dc19d6580ad22fc472c92845e1ef36633b3a4a8eba987926fc4d69
