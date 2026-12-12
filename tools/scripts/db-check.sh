@@ -269,9 +269,9 @@ write_docs() {
     apply_schema "$context" "$(dir_of "$context")/schema.sql" || return 1
     TBLS_DSN="$(owner_dsn "$context")" TBLS_NAME="$context" TBLS_DOC_PATH="$out/$context" \
       tbls doc --config .tbls.yml > "$tmp/tbls.log" 2>&1 || {
-      cat "$tmp/tbls.log"
-      return 1
-    }
+        cat "$tmp/tbls.log"
+        return 1
+      }
   done
 }
 
@@ -343,10 +343,10 @@ docs_lint() {
     fi
     TBLS_DSN="$(owner_dsn "$context")" TBLS_NAME="$context" TBLS_DOC_PATH="$tmp/docs/$context" \
       tbls doc --config .tbls.yml > "$tmp/tbls.log" 2>&1 || {
-      cat "$tmp/tbls.log"
-      status=1
-      continue
-    }
+        cat "$tmp/tbls.log"
+        status=1
+        continue
+      }
     # Every file that tbls writes now, and every file in the repository.
     for file in $({ (cd "$tmp/docs/$context" && find . -type f) && { [ ! -d "$docs_root/$context" ] || (cd "$docs_root/$context" && find . -type f); }; } | sort -u); do
       file=${file#./}
