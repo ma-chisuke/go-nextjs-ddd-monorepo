@@ -40,7 +40,7 @@ Serverless v2 は 0 ACU まで縮み、接続が1本もないときは一時停�
 
 決まりは次のとおりである。
 
-- `database` のモジュールは変数 `capacity` を受け取り、キャパシティの種類をちょうど1つ選ぶ。Serverless v2（最小と最大のキャパシティと、一時停止までの時間を指定する）か、1つのクラスの provisioned のインスタンスである。`instance_count` はライターにリーダーを足し、ライターが故障するとリーダーの1つが引き継ぐ。
+- `database` のモジュールは変数 `capacity` を受け取り、キャパシティの種類をちょうど1つ選ぶ。Serverless v2（最小と最大のキャパシティと、一時停止までの時間を指定する）か、1つのクラスの provisioned のインスタンスである。`instance_count` はライターにリーダーを足し、ライターが故障するとリーダーの1つが引き継ぐ。リーダーは、ユースケースが古くてよいとした読み取りも受け持つ（TPL-0032）。
 - stg は 0〜2 ACU の Serverless v2 をインスタンス1つで使い、使われていないときは一時停止させる。
 - prd は必要に応じて選ぶ。テンプレートは、安定した負荷を見込んで、クラス `db.r8g.large` の provisioned のインスタンスを2つ（ライターとリーダー）与えている。
 - 開いた接続が1本でもあると、クラスターは止まらない。そのため、どのサービスの接続プールも最小の接続数を 0 にし、3分使われなかった接続を閉じる（`platform/postgres`）。
@@ -54,7 +54,7 @@ Serverless v2 は 0 ACU まで縮み、接続が1本もないときは一時停�
 - ストレージ、バックアップ、スナップショットは、モジュールが作るカスタマーマネージドキーで暗号化する。このキーはローテーションする。クラスターは、環境がそう指定すれば削除から保護され、削除のときには最終スナップショットを残す。
 - マスターユーザーのパスワードは、RDS が作り、Secrets Manager のシークレットに保管し、ローテーションする。マスターユーザーとしてサインインするのは、データベースを準備するタスクだけである。
 - 文脈はそれぞれ2つのシークレットを持つ。所有者のロールのものと、実行時のロールのものである（TPL-0009）。どちらも、キー `username`・`password`・`url` を持つ JSON である。パスワードはエフェメラルな値であり、書き込み専用の引数で書くので、Terraform の state には入らない。
-- サービスは、実行時のロールのシークレットのキー `url` から `DATABASE_URL` を受け取り、TLS で接続する（`sslmode=require`）。
+- サービスは、実行時のロールのシークレットのキー `url` から `DATABASE_URL` を受け取り、TLS で接続する（`sslmode=require`）。クラスターにリーダーがある間は、リーダーエンドポイントへの同じ URL である `DATABASE_READ_URL` もキー `read_url` から受け取る（TPL-0032）。
 - デプロイの前に、1つの ECS のタスクが `db/Dockerfile` のイメージを動かす。そのスクリプト `db/prepare.sh` は、再開の途中かもしれないクラスターを待ち、マスターユーザーとして `db/bootstrap.sql` を実行し、ロールのパスワードをシークレットから設定する。そして、すべての文脈の `schema.sql` を pgschema で適用する（TPL-0009、TPL-0010）。最初の接続は5回まで試し、1回の接続は30秒待つ。
 
 ### 結果
@@ -109,4 +109,4 @@ Serverless v2 は 0 ACU まで縮み、接続が1本もないときは一時停�
 - AWS ではまだ確かめていないこと：何も適用していないので、次のことは確かめていない。エンジンのバージョン、0 ACU での一時停止、クラスターの再開のあいだにデータベースを準備するタスクが待つ時間である。Aurora PostgreSQL 18 のマスターユーザーにできることも確かめていない（[AWS にデプロイする](../../guides/deploy.ja.md#最初の適用で確かめること)と、モジュールの README）。
 - Aurora のドキュメントの [Scaling to zero ACUs with automatic pause and resume](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora-serverless-v2-auto-pause.html)
 
-<!-- i18n-source: TPL-0016-aurora-serverless-v2-by-default.md sha256:26f25da5732a12438445807b0a8eacfdf93fe77c03684263fad17a320bf641a3 -->
+<!-- i18n-source: TPL-0016-aurora-serverless-v2-by-default.md sha256:5c6b1b8f66445525a67ea1fdc6ad7721d9eb1e7fa57cdf426de3be1b338631d2 -->
