@@ -1,6 +1,7 @@
 // Command arch checks that the Go backend keeps the boundaries of the bounded
 // contexts and of their layers (TPL-0003, TPL-0004, TPL-0005, TPL-0007,
-// TPL-0009). The rules are in package tools/internal/arch.
+// TPL-0009), and that the functions of its transactions touch the database
+// alone (TPL-0032). The rules are in package tools/internal/arch.
 //
 // Usage:
 //
