@@ -5,7 +5,7 @@
   "description": "The Next.js frontend. Run everything through make; see AGENTS.md.",
   "license": "MIT-0",
   "dependencies": {
-    "next": "16.4.6",
+    "next": "16.5.1",
     "openapi-fetch": "0.17.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
