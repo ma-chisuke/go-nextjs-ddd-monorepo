@@ -20,7 +20,9 @@
   ],
   "schedule": ["* * * * 1"],
   "prHourlyLimit": 0,
-  "dependencyDashboard": true,
+  "dependencyDashboard": {
+    "enabled": true
+  },
   "semanticCommits": "enabled",
   "labels": ["dependencies"],
   "minimumReleaseAge": "3 days",
