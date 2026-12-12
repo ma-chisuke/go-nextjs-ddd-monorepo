@@ -278,6 +278,8 @@ run "a_process_gets_time_to_stop" {
   }
 }
 
+# Without database.has_reader, the secret has no key read_url, so no task
+# may name it: ECS would not start the task.
 run "the_database_url_comes_from_the_secret" {
   command = plan
 
@@ -290,7 +292,37 @@ run "the_database_url_comes_from_the_secret" {
       }]
       && !contains([for variable in jsondecode(definition.container_definitions)[0].environment : variable.name], "DATABASE_URL")
     ])
-    error_message = "DATABASE_URL comes from the key url of the secret, and never as a plain variable."
+    error_message = "DATABASE_URL comes from the key url of the secret, and never as a plain variable; without a reader, no process gets DATABASE_READ_URL."
+  }
+}
+
+run "the_read_url_comes_from_the_secret_with_a_reader" {
+  command = plan
+
+  variables {
+    database = {
+      security_group_id = "sg-0database"
+      secret_arn        = "arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:test/reservation-AbCdEf"
+      has_reader        = true
+    }
+  }
+
+  assert {
+    condition = alltrue([
+      for definition in aws_ecs_task_definition.this : {
+        for secret in jsondecode(definition.container_definitions)[0].secrets : secret.name => secret.valueFrom
+        } == {
+        DATABASE_URL      = "arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:test/reservation-AbCdEf:url::"
+        DATABASE_READ_URL = "arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:test/reservation-AbCdEf:read_url::"
+      }
+      && !contains([for variable in jsondecode(definition.container_definitions)[0].environment : variable.name], "DATABASE_READ_URL")
+    ])
+    error_message = "With a reader, every process, the API and the relay alike, gets DATABASE_READ_URL from the key read_url of the same secret, next to DATABASE_URL, and never as a plain variable."
+  }
+
+  assert {
+    condition     = toset(one([for statement in local.execution_statements : statement.resources if statement.sid == "ReadTheSecrets"])) == toset(["arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:test/reservation-AbCdEf"])
+    error_message = "The reader needs no other secret: the execution role reads the one secret of the database."
   }
 }
 
@@ -471,6 +503,18 @@ run "a_plain_database_url_is_rejected" {
   variables {
     environment_variables = {
       DATABASE_URL = "postgres://reservation_runtime:secret@db:5432/app"
+    }
+  }
+
+  expect_failures = [var.environment_variables]
+}
+
+run "a_plain_database_read_url_is_rejected" {
+  command = plan
+
+  variables {
+    environment_variables = {
+      DATABASE_READ_URL = "postgres://reservation_runtime:secret@db-ro:5432/app"
     }
   }
 

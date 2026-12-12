@@ -76,11 +76,13 @@ variable "database" {
     `security_group_id` is the security group of the database: the module allows PostgreSQL (5432) from the tasks of the context into it.
     `secret_arn` is the ARN of a secret of Secrets Manager whose value is JSON with the key `url`, the URL of the runtime role of the context, which the processes get as DATABASE_URL.
     `kms_key_arn` is the ARN of the customer managed key of AWS KMS that encrypts the secret, if one does; null for the key that AWS manages for Secrets Manager.
+    `has_reader` says whether the secret also holds the key `read_url`, the URL of the reader endpoint of the database, which the processes then get as DATABASE_READ_URL, for the reads that a use case lets go stale (TPL-0032): `has_reader` of the module database. False by default, for a database without a reader; ECS does not start a task whose secret lacks a key that the task definition names.
   EOT
   type = object({
     security_group_id = string
     secret_arn        = string
     kms_key_arn       = optional(string)
+    has_reader        = optional(bool, false)
   })
 }
 
@@ -152,13 +154,13 @@ variable "workers" {
 }
 
 variable "environment_variables" {
-  description = "Environment variables of every process of the context, such as `{ FACILITY_API_URL = \"http://facility:8080\" }`. The module sets AWS_REGION, DATABASE_URL (from the secret), EVENT_BUS_NAME (when the context publishes events), and EVENTS_QUEUE_URL (with a subscription) itself. A secret belongs in Secrets Manager, not here: the values are plain in the task definition."
+  description = "Environment variables of every process of the context, such as `{ FACILITY_API_URL = \"http://facility:8080\" }`. The module sets AWS_REGION, DATABASE_URL and DATABASE_READ_URL (from the secret), EVENT_BUS_NAME (when the context publishes events), and EVENTS_QUEUE_URL (with a subscription) itself. A secret belongs in Secrets Manager, not here: the values are plain in the task definition."
   type        = map(string)
   default     = {}
 
   validation {
-    condition     = length(setintersection(keys(var.environment_variables), ["AWS_REGION", "DATABASE_URL", "EVENT_BUS_NAME", "EVENTS_QUEUE_URL"])) == 0
-    error_message = "The module sets AWS_REGION, DATABASE_URL, EVENT_BUS_NAME, and EVENTS_QUEUE_URL itself; DATABASE_URL comes from the secret of the database."
+    condition     = length(setintersection(keys(var.environment_variables), ["AWS_REGION", "DATABASE_URL", "DATABASE_READ_URL", "EVENT_BUS_NAME", "EVENTS_QUEUE_URL"])) == 0
+    error_message = "The module sets AWS_REGION, DATABASE_URL, DATABASE_READ_URL, EVENT_BUS_NAME, and EVENTS_QUEUE_URL itself; DATABASE_URL and DATABASE_READ_URL come from the secret of the database."
   }
 }
 
