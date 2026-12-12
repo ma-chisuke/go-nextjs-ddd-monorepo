@@ -26,7 +26,7 @@ golangci-lint = "2.15.0"
 
 # Shell and Dockerfile
 shellcheck = "0.11.0"
-shfmt = "3.14.1"
+shfmt = "3.15.0"
 hadolint = "2.15.1"
 
 # GitHub Actions
