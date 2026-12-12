@@ -129,6 +129,25 @@ func Run[T any](ctx context.Context, db *DB, bind func(pgx.Tx) T, fn func(T) err
 	})
 }
 
+// Once runs fn in one transaction on the writer, at the isolation level read
+// committed, and only once: after a conflict it rolls back and returns the
+// conflict, and fn does not run again. It is the form for work that has an
+// effect outside the database while its transaction is open, and that comes
+// again by itself when it fails, such as the relay of an outbox, which
+// publishes the events that it locked and marks them before it commits
+// (TPL-0031): a new try would repeat the effect. Like Run, it closes the
+// connections of the pool after a writer that takes no writes, so that the
+// next call reaches the new writer.
+func Once[T any](ctx context.Context, db *DB, bind func(pgx.Tx) T, fn func(T) error) error {
+	err := pgx.BeginTxFunc(ctx, db.writer, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+		return fn(bind(tx))
+	})
+	if sqlState(err) == readOnlyTransaction {
+		db.writer.Reset()
+	}
+	return err
+}
+
 // ReadStale runs fn in one read-only transaction, on the reader of the
 // service, or on the writer when the service has no reader. A reader lags
 // behind the writer, so what fn reads may lack the changes of the last

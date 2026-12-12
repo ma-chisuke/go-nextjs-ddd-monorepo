@@ -7,11 +7,11 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/event"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/outbox"
+	platformpostgres "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/postgres"
 )
 
 // Outbox implements outbox.Source over the table outbox, connected as the
@@ -19,7 +19,7 @@ import (
 // transaction of its change, through the store of events, and the relay of
 // the platform reads it from here (TPL-0013).
 type Outbox struct {
-	pool    *pgxpool.Pool
+	db      *platformpostgres.DB
 	queries *Queries
 	now     func() time.Time
 	logger  *slog.Logger
@@ -31,7 +31,7 @@ var _ outbox.Source = (*Outbox)(nil)
 // Drain marks an event as published, and logger receives the events that
 // cannot be read.
 func NewOutbox(pool *pgxpool.Pool, now func() time.Time, logger *slog.Logger) *Outbox {
-	return &Outbox{pool: pool, queries: New(pool), now: now, logger: logger}
+	return &Outbox{db: platformpostgres.NewDB(pool), queries: New(pool), now: now, logger: logger}
 }
 
 // Drain implements outbox.Source. It locks up to limit events that wait, the
@@ -61,8 +61,9 @@ func (o *Outbox) Drain(ctx context.Context, limit int, publish func(context.Cont
 		return 0, err
 	}
 	var published []uuid.UUID
-	err = pgx.BeginFunc(ctx, o.pool, func(tx pgx.Tx) error {
-		q := o.queries.WithTx(tx)
+	// Once, and not Run: Drain publishes before it commits, and a new try
+	// would publish the events again. When it fails, the relay drains again.
+	err = platformpostgres.Once(ctx, o.db, o.queries.WithTx, func(q *Queries) error {
 		rows, err := q.LockUnpublishedEvents(ctx, batch)
 		if err != nil {
 			return err
