@@ -76,7 +76,7 @@ selected() {
     esac
   done
   for context in $(contexts); do
-    if [ "$all" = true ] || printf '%s' "$wanted" | grep -Fxq "$context"; then
+    if [ "$all" = true ] || grep -Fxq "$context" <<< "$wanted"; then
       printf '%s\n' "$context"
     fi
   done
@@ -360,7 +360,7 @@ docs_lint() {
   for dir in "$docs_root"/*/; do
     [ -d "$dir" ] || continue
     name=$(basename "$dir")
-    if ! contexts | grep -Fxq "$name"; then
+    if ! grep -Fxq "$name" < <(contexts); then
       echo "$docs_root/$name:1: [gen/stale] there is no context $name. Fix: run make gen-db-docs. See TPL-0023."
       status=1
     fi
