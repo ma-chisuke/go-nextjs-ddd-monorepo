@@ -67,6 +67,9 @@ func TestMessages(t *testing.T) {
 		bookingDomain + "/now.go":          "package domain\n\nimport \"time\"\n\nvar now = time.Now()\n",
 		bookingPostgres + "/queries/x.sql": "SELECT id FROM catalog.rooms;\n",
 		catalogPostgres + "/queries/x.sql": "SELECT id FROM catalog.rooms;\n",
+		bookingApp + "/tx.go":              bookingTx,
+		bookingApp + "/holds.go": holds("\treturn h.tx.Run(ctx, func(st Stores) error {\n" +
+			"\t\t_ = h.mapping.Messages()\n\t\treturn h.tx.Run(ctx, save)\n\t})\n"),
 	} {
 		writeFile(t, dir, name, content)
 	}
@@ -104,6 +107,16 @@ func TestMessages(t *testing.T) {
 		RuleGlossary: bookingGlossary + ":5: [arch/glossary] the exported type `Status` (booking.go:17) is not in the " +
 			"glossary. Fix: add a row for `Status` to glossary.md and to its translation: the identifier, the term of the " +
 			"business, and what it means. See TPL-0003.",
+		RuleTransactionPort: bookingApp + "/holds.go:21: [arch/transaction-port] a function that Holds.Hold runs in a " +
+			"transaction uses h.mapping, whose type Mapping is a port and not one of the stores of the transaction. Fix: " +
+			"the function runs again after each conflict and holds its transaction open while it runs, so it touches the " +
+			"database alone: call the port before Run or ReadStale, hand the answer to the function, and read again " +
+			"inside the function, through its stores, what the decision rests on. See TPL-0032.",
+		RuleTransactionNested: bookingApp + "/holds.go:22: [arch/transaction-nested] a function that Holds.Hold runs in " +
+			"a transaction uses h.tx, whose type Transactions is the port of the transactions, and so starts a second " +
+			"transaction. Fix: do the work of the transaction inside its function, through the stores that it receives; " +
+			"a use case that needs two transactions runs them one after the other, not one inside the other. " +
+			"See TPL-0032.",
 	}
 	for rule, text := range want {
 		if got[rule] != text {
