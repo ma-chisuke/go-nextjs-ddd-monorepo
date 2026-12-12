@@ -1,5 +1,64 @@
 # Changelog
 
+## [0.2.0](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/compare/v0.1.0...v0.2.0) (2026-12-12)
+
+
+### Features
+
+* **event:** give each envelope a sequence and a fact id ([#196](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/196)) ([7b17538](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/7b1753820b982f5ba044dc0cbeb5baf0f2feb087))
+* **events:** keep the order of a subject, and add an inbox ([#198](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/198)) ([7d2a526](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/7d2a5268c5d8543a4fb9715447622c32030d6f50))
+* **events:** map events behind a port, and publish a reschedule ([#199](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/199)) ([b15fdd5](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/b15fdd5fe0791751f1e05d5fc4d4c7243c1c339e))
+* **postgres:** run a use case as a function in one transaction ([#197](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/197)) ([91c5517](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/91c5517ba5e615ade54e90795c261a0b16449e3d))
+
+
+### Bug Fixes
+
+* **checks:** accept the glibc findings of the web image for a week ([#188](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/188)) ([97aa031](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/97aa0311616c45ae7fefc7c9e304d6f42bb0ffe6))
+* **checks:** try again when a schema of a publisher does not come ([#148](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/148)) ([fa6b519](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/fa6b519d86142fdb6b14fe70e3922c5c4c63adbe))
+* **db:** set a lock timeout when pgschema applies a schema ([#161](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/161)) ([739a0e0](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/739a0e0582efc751dd19c8f48475714ff3b3b86e))
+* **infra:** give a task time to stop before ECS kills it ([#163](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/163)) ([dd59c10](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/dd59c10cbc1fa8f96c7f9a6321dc0db969d6ea1e))
+* **reservation:** answer a repeated booking that races its first try ([#162](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/162)) ([f49da5f](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/f49da5f277535eb6dc9c5a18b2975347365ac78c))
+
+
+### Build and Tooling
+
+* **deps:** update aws-actions/configure-aws-credentials action to v6.3.2 ([#164](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/164)) ([8dfc189](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/8dfc189345399af0e2e29d8bf56e69f3500e23be))
+* **deps:** update axllent/mailpit docker tag to v1.34.1 ([#165](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/165)) ([95d468e](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/95d468e449c017014bd5ccbe53cbbe11f76910a8))
+* **deps:** update base images ([#190](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/190)) ([96627b1](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/96627b1980127dcfcf0cc026398ce508dc4af9ae))
+* **deps:** update dependency @redocly/cli to v2.87.0 ([#171](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/171)) ([f83bc8a](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/f83bc8ac68cf6d560e6ae8f10e6e4bcaac50f58a))
+* **deps:** update dependency aws-cli to v2.43.2 ([#172](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/172)) ([dfa4806](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/dfa4806d8e67a33a638d83678d044d44319a7e89))
+* **deps:** update dependency check-jsonschema to v0.40.0 ([#173](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/173)) ([e59bae6](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/e59bae643873c5f37619245c77d165c79858919f))
+* **deps:** update dependency eslint-config-next to v16.5.0 ([#174](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/174)) ([6214f78](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/6214f78706480ba444a99667ae59f787d9e5f559))
+* **deps:** update dependency jdx/mise to v2026.12.2 ([#175](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/175)) ([e9e0418](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/e9e041861224cd33a74b8aa49eb0907318212a59))
+* **deps:** update dependency jdx/mise to v2026.12.3 ([#181](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/181)) ([c310252](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/c310252322fedba73bcb2685b9cb04756fa54e83))
+* **deps:** update dependency knip to v6.51.1 ([#176](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/176)) ([edbfc7e](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/edbfc7e8f692cf9ea8477a8441b2f574e312b59a))
+* **deps:** update dependency schemathesis to v4.35.0 ([#183](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/183)) ([bc1a917](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/bc1a91756df25c96f42aabfce8a70e106f18a0b3))
+* **deps:** update dependency shellcheck to v0.12.0 ([#178](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/178)) ([3c201a9](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/3c201a9c42fc9198cabbe350328414d97a57356f))
+* **deps:** update dependency shfmt to v3.15.0 ([#179](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/179)) ([35d0806](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/35d080614a5ac58fc319c01cdff65bb282b4aba2))
+* **deps:** update dependency trivy to v0.77.0 ([#180](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/180)) ([4786ce0](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/4786ce05609b0e2bebf9fa79eec6629469a87284))
+* **deps:** update dependency typos to v1.53.0 ([#184](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/184)) ([2006875](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/2006875bd34f9b5f688edac8d944cdfef0b35726))
+* **deps:** update dependency uv to v0.13.13 ([#182](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/182)) ([99152b7](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/99152b71ddd7a981c15f5f90b4b0e610116143b5))
+* **deps:** update Go to 1.27.5 ([#201](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/201)) ([7dddcd7](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/7dddcd771e26a36bdb379ce06c6f3296ba5189a7))
+* **deps:** update jdx/mise-action action to v5.5.0 ([#185](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/185)) ([b5c8aff](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/b5c8aff7de53c079912bde110f3921b948a81c9c))
+* **deps:** update mise tools (patch) ([#166](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/166)) ([1ee5ed0](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/1ee5ed0b7c8baf40883840ecfcb0cb6d398c5536))
+* **deps:** update module github.com/aws/smithy-go to v1.28.13 ([#167](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/167)) ([b2cf47f](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/b2cf47f632f0b6c37f3e25f89819e9eea015ef8d))
+* **deps:** update module github.com/gomutants/gomutants to v0.7.4 ([#168](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/168)) ([d5a934a](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/d5a934aeff1e469a2abf3e23e41693f2a2c8e2ad))
+* **deps:** update npm packages (patch) ([#169](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/169)) ([f13d934](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/f13d934daf579566e53f3f402890a4e51ec0a2d8))
+* **deps:** update public.ecr.aws/amazonlinux/amazonlinux:2023-minimal docker digest to 8593714 ([#200](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/200)) ([1d3aba0](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/1d3aba04b6b2f40c45b667033003b2d977c8f439))
+
+
+### Documentation
+
+* **adr:** decide how a project takes a later version of the template ([#187](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/187)) ([71663f5](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/71663f5dc9d0bf23012ecf3e05296a1f89c67d80))
+* **adr:** decide how an API learns who acts ([#189](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/189)) ([c444c2f](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/c444c2fa4f08dd984597f2f3c0244dc63ad86b0f))
+* **adr:** decide how the system is observed ([#195](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/195)) ([6d2edc7](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/6d2edc7fa202d677b97613fd2afe8f5f7dd8fdbd)), closes [#155](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/155)
+* **adr:** decide that stg stops its tasks outside working hours ([#194](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/194)) ([a0a9123](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/a0a912330b8eac4be94fee7fba426049a4b44c15)), closes [#159](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/159)
+* **adr:** decide the envelope and the rules of an event ([#191](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/191)) ([c5af6cb](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/c5af6cb499428886c4c244023b1a990e2ee7cdf4)), closes [#156](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/156)
+* **adr:** decide transactions, new tries, and stale reads ([#192](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/192)) ([6001d3b](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/6001d3b8430aebb79c33582dfbb0c4bd4038ec0e))
+* **adr:** decide who may call an API and how deep a call goes ([#193](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/193)) ([7f69033](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/7f69033aeff49b7a6aaad26898833cb48e3c2fad)), closes [#157](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/157)
+* draw the database and the events inside the repository ([#147](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/147)) ([583ee28](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/583ee28443e6f8478e2b77eda82c008c11d1f650))
+* stop saying in the README that the template has no release ([#145](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/145)) ([feffc53](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/feffc5341152ca5194c875270bc146ddb947cb87))
+
 ## 0.1.0 (2026-12-06)
 
 
