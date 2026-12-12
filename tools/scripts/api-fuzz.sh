@@ -327,7 +327,7 @@ for context in "${contexts[@]}"; do
   doc="contracts/http/$context.openapi.yaml"
   dir="$cache/$context"
   url=$(url_of "$context")
-  rm -rf "$dir/run" "$dir/events.ndjson"
+  rm -rf "${dir:?}/run" "${dir:?}/events.ndjson"
   mkdir -p "$dir/run"
   code=0
   (cd "$dir/run" && schemathesis --config-file "$root/tools/schemathesis/schemathesis.toml" --no-color \
