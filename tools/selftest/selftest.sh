@@ -659,6 +659,30 @@ EOF
   passes
 }
 
+case_lint_arch__transaction_begin() {
+  # An adapter that opens a transaction of its own, outside platform/postgres.
+  put backend/internal/facility/internal/adapter/postgres/begin.go << 'EOF'
+package postgres
+
+import (
+    "context"
+
+    "github.com/jackc/pgx/v5/pgxpool"
+)
+
+func begin(ctx context.Context, pool *pgxpool.Pool) error {
+    tx, err := pool.Begin(ctx)
+    if err != nil {
+        return err
+    }
+    return tx.Commit(ctx)
+}
+EOF
+  fails 'arch/transaction-begin'
+  drop backend/internal/facility/internal/adapter/postgres/begin.go
+  passes
+}
+
 case_test_commit_msg() {
   # A script that accepts every subject must fail its tests.
   put tools/scripts/commit-msg.sh << 'EOF'
