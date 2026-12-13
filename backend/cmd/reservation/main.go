@@ -4,12 +4,14 @@
 //
 // Configuration of the API, from the environment:
 //
-//	DATABASE_URL      the PostgreSQL URL of the runtime role of Reservation (required)
-//	FACILITY_API_URL  the base URL of the Facility API, such as http://facility:8080 (required)
-//	HTTP_ADDR         the address to listen on (default ":8080")
-//	LOG_LEVEL         debug, info, warn, or error (default "info")
+//	DATABASE_URL       the PostgreSQL URL of the runtime role of Reservation (required)
+//	DATABASE_READ_URL  the same on the reader endpoint of the cluster, for the
+//	                   reads that may be stale (optional; without it, they go to DATABASE_URL)
+//	FACILITY_API_URL   the base URL of the Facility API, such as http://facility:8080 (required)
+//	HTTP_ADDR          the address to listen on (default ":8080")
+//	LOG_LEVEL          debug, info, warn, or error (default "info")
 //
-// Configuration of the relay:
+// Configuration of the relay, which uses the writer alone:
 //
 //	DATABASE_URL    the PostgreSQL URL of the runtime role of Reservation (required)
 //	EVENT_BUS_NAME  the name of the EventBridge event bus to publish to (required)
@@ -51,6 +53,7 @@ func main() {
 func run(ctx context.Context, getenv func(string) string, stdout io.Writer) error {
 	env := config.NewReader(getenv)
 	databaseURL := env.Required("DATABASE_URL")
+	databaseReadURL := env.Default("DATABASE_READ_URL", "")
 	facilityAPIURL := env.Required("FACILITY_API_URL")
 	addr := env.Default(httpserver.AddrVariable, httpserver.DefaultAddr)
 	logLevel := env.Default("LOG_LEVEL", "info")
@@ -61,14 +64,14 @@ func run(ctx context.Context, getenv func(string) string, stdout io.Writer) erro
 	if err != nil {
 		return err
 	}
-	pool, err := postgres.Open(ctx, databaseURL)
+	db, err := postgres.OpenDB(ctx, databaseURL, databaseReadURL)
 	if err != nil {
 		return err
 	}
-	defer pool.Close()
+	defer db.Close()
 
 	handler, err := reservation.NewHandler(reservation.Deps{
-		DB:             postgres.NewDB(pool),
+		DB:             db,
 		Logger:         logger,
 		Now:            time.Now,
 		FacilityAPIURL: facilityAPIURL,

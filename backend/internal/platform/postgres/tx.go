@@ -61,13 +61,22 @@ type DB struct {
 }
 
 // NewDB returns the database of a service whose pool of the writer is
-// writer. Without a reader, ReadStale runs on that pool too.
+// writer, without a reader: ReadStale runs on that pool too. OpenDB opens a
+// database with a reader.
 func NewDB(writer *pgxpool.Pool) *DB {
 	return &DB{
 		writer: writer,
 		reader: writer,
 		retry:  retry{tries: maxTries, pause: pauses(rand.Reader), wait: wait},
 	}
+}
+
+// Close closes the pools of the database.
+func (db *DB) Close() {
+	if db.reader != db.writer {
+		db.reader.Close()
+	}
+	db.writer.Close()
 }
 
 // TxOption changes the transaction in which Run runs a function.
@@ -96,6 +105,10 @@ func Serializable() TxOption {
 // ErrTooManyConflicts. Any other error ends Run at once: an error of the
 // business, a constraint that refuses a row, or a context that ended.
 //
+// A writer that takes no writes means a failover: every connection of the
+// pool reaches the old writer, which is a reader now. Run closes them all
+// before the next try, so that the pool connects anew, to the new writer.
+//
 // So fn touches the database alone, through what it receives: a call of
 // another service, or a mail, would repeat with each try. It gives its result
 // back through variables that each try sets anew, and changes nothing else
@@ -106,9 +119,13 @@ func Run[T any](ctx context.Context, db *DB, bind func(pgx.Tx) T, fn func(T) err
 		o(&options)
 	}
 	return db.retry.do(ctx, conflict, func(ctx context.Context) error {
-		return pgx.BeginTxFunc(ctx, db.writer, options, func(tx pgx.Tx) error {
+		err := pgx.BeginTxFunc(ctx, db.writer, options, func(tx pgx.Tx) error {
 			return fn(bind(tx))
 		})
+		if sqlState(err) == readOnlyTransaction {
+			db.writer.Reset()
+		}
+		return err
 	})
 }
 
