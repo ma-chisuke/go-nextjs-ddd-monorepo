@@ -4,7 +4,8 @@
 // I/O (TPL-0004), HTTP routes that come only from generated code (TPL-0007),
 // SQL that stays in the schema of its own context (TPL-0009), a glossary
 // that ties each context to the words of its business (TPL-0003), and
-// functions of a transaction that touch the database alone (TPL-0032).
+// transactions that platform/postgres alone opens, whose functions touch the
+// database alone (TPL-0032).
 //
 // Every rule derives from the directory layout, so a new context needs no
 // configuration:
@@ -49,6 +50,7 @@ const (
 	RuleGlossary          = "arch/glossary"
 	RuleTransactionPort   = "arch/transaction-port"
 	RuleTransactionNested = "arch/transaction-nested"
+	RuleTransactionBegin  = "arch/transaction-begin"
 )
 
 // The decision records that explain the rules.
@@ -114,6 +116,7 @@ func Check(ctx context.Context, dir string) ([]finding.Finding, error) {
 	c.checkImports()
 	c.checkSyntax()
 	c.checkTransactions()
+	c.checkBegin()
 	if err := c.checkSQL(); err != nil {
 		return nil, err
 	}
