@@ -69,8 +69,9 @@ locals {
   # calls no AWS API to read them (TPL-0014), and the task definition holds
   # their ARNs, not their values. The secret of the database is JSON; ECS
   # takes the key `url` from it, and `read_url`, the reader endpoint, while
-  # the cluster has a reader (TPL-0032). ECS does not start a task whose
-  # secret lacks a key that it names, so the key is named only then.
+  # the cluster has a reader (TPL-0032). Without a reader, the reader
+  # endpoint reaches the writer, and a second pool would only add
+  # connections to it.
   secrets = merge(
     { DATABASE_URL = "${var.database.secret_arn}:url::" },
     var.database.has_reader ? { DATABASE_READ_URL = "${var.database.secret_arn}:read_url::" } : {},

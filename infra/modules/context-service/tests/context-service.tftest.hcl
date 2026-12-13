@@ -278,8 +278,9 @@ run "a_process_gets_time_to_stop" {
   }
 }
 
-# Without database.has_reader, the secret has no key read_url, so no task
-# may name it: ECS would not start the task.
+# Without database.has_reader, no task names the key read_url of the
+# secret: the reader endpoint reaches the writer, and a second pool would
+# only add connections to it.
 run "the_database_url_comes_from_the_secret" {
   command = plan
 

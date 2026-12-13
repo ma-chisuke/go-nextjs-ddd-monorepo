@@ -76,7 +76,7 @@ variable "database" {
     `security_group_id` is the security group of the database: the module allows PostgreSQL (5432) from the tasks of the context into it.
     `secret_arn` is the ARN of a secret of Secrets Manager whose value is JSON with the key `url`, the URL of the runtime role of the context, which the processes get as DATABASE_URL.
     `kms_key_arn` is the ARN of the customer managed key of AWS KMS that encrypts the secret, if one does; null for the key that AWS manages for Secrets Manager.
-    `has_reader` says whether the secret also holds the key `read_url`, the URL of the reader endpoint of the database, which the processes then get as DATABASE_READ_URL, for the reads that a use case lets go stale (TPL-0032): `has_reader` of the module database. False by default, for a database without a reader; ECS does not start a task whose secret lacks a key that the task definition names.
+    `has_reader` says whether the database has a reader: `has_reader` of the module database. Then the processes also get the key `read_url` of the secret, the URL of the reader endpoint, as DATABASE_READ_URL, for the reads that a use case lets go stale (TPL-0032). False by default: without a reader, the processes read from the writer through DATABASE_URL alone.
   EOT
   type = object({
     security_group_id = string

@@ -45,28 +45,15 @@ locals {
 
   # The URLs in the secret of each role, by their key in the JSON, as the
   # host that each reaches. url reaches the writer. read_url, in the secret
-  # of a runtime role while the cluster has a reader, reaches the reader
-  # endpoint, for the reads that a use case lets go stale (TPL-0032); without
-  # a reader the key is absent, and the service reads from the writer. The
-  # owner role changes the schema, which only the writer takes.
+  # of every runtime role, reaches the reader endpoint, for the reads that a
+  # use case lets go stale (TPL-0032). The key is there with one instance as
+  # well, where the reader endpoint reaches the writer, so the keys of a
+  # secret never change with instance_count. The owner role changes the
+  # schema, which only the writer takes.
   url_hosts = {
     for key, role in local.roles : key => merge(
       { url = aws_rds_cluster.this.endpoint },
-      role.kind == "runtime" && local.has_reader ? { read_url = aws_rds_cluster.this.reader_endpoint } : {},
-    )
-  }
-
-  # Secrets Manager gets secret_string_wo only when its version changes. The
-  # version of a runtime secret therefore follows read_url as well as the
-  # passwords: 2 * password_version - 1 without a reader, and
-  # 2 * password_version with one. Each pair of the two has a version of its
-  # own, so a change of instance_count across 1 writes the runtime secrets
-  # anew, and a service never names a key that its secret lacks, nor misses
-  # one that it holds. The old passwords are kept nowhere to be sent again,
-  # so such a change gives the runtime roles new passwords too.
-  secret_versions = {
-    for key, role in local.roles : key => (
-      role.kind == "runtime" ? 2 * var.password_version - (local.has_reader ? 0 : 1) : var.password_version
+      role.kind == "runtime" ? { read_url = aws_rds_cluster.this.reader_endpoint } : {},
     )
   }
 
@@ -192,22 +179,22 @@ resource "aws_rds_cluster_instance" "this" {
 # Secrets of the roles --------------------------------------------------------
 
 # One secret for each role of each context, as JSON with the keys username,
-# password, and url, and read_url in the secret of a runtime role while the
-# cluster has a reader. The service of a context reads the url of its runtime
-# role as DATABASE_URL, and read_url as DATABASE_READ_URL; the task that
+# password, and url, and read_url in the secret of a runtime role. The
+# service of a context reads the url of its runtime role as DATABASE_URL, and
+# read_url as DATABASE_READ_URL while the cluster has a reader; the task that
 # prepares the database reads the password of each role and sets it on the
 # role.
 resource "aws_secretsmanager_secret" "role" {
   for_each = local.roles
 
   name        = "${var.environment}/database/${each.value.context}/${each.value.kind}"
-  description = "The role ${each.value.name} in the database ${var.database_name} of ${var.environment}: JSON with username, password, and url${each.value.kind == "runtime" ? ", and read_url while the cluster has a reader" : ""}."
+  description = "The role ${each.value.name} in the database ${var.database_name} of ${var.environment}: JSON with username, password, and url${each.value.kind == "runtime" ? ", and read_url" : ""}."
 }
 
 # A password that never enters the state of Terraform: the ephemeral resource
 # makes it at each run, and the write-only argument sends it to Secrets
-# Manager only when the version of the secret changes (local.secret_versions).
-# Letters and digits only, so it can stand in a URL as it is.
+# Manager only when password_version changes. Letters and digits only, so it
+# can stand in a URL as it is.
 ephemeral "random_password" "role" {
   for_each = local.roles
 
@@ -229,7 +216,7 @@ resource "aws_secretsmanager_secret_version" "role" {
       key => "postgres://${each.value.name}:${ephemeral.random_password.role[each.key].result}@${host}:${local.port}/${var.database_name}?sslmode=require"
     },
   ))
-  secret_string_wo_version = local.secret_versions[each.key]
+  secret_string_wo_version = var.password_version
 }
 
 # The task that prepares the database -----------------------------------------
