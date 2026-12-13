@@ -60,8 +60,8 @@ da25268c398bc3df20d6331a675e63dcf101da20572ac7ef66cc088902e7690e  TPL-0029-take-
 c4847f9ef2e1f3309fa9cff85a8fa42ab1c7a0bbb22f5123781d8ea337a0dbea  TPL-0030-who-acts-reaches-an-api-as-a-signed-token.md
 250b9997e5d1e1c23575ef38532d2de02fdaef142b2f31afb291ff31964a106c  TPL-0031-events-carry-a-sequence-and-a-fact-id.ja.md
 da1c6d6753202acff348ca8a2af0a68f4af600fce88f975ddc222a4dee9bf02a  TPL-0031-events-carry-a-sequence-and-a-fact-id.md
-c196bc4a0e507411a553c8a52165b2e546846d7e41ed7bdf9b03cf0ddf42efef  TPL-0032-a-use-case-runs-a-function-in-one-transaction.ja.md
-fdb7fc09662290fa7373417ad580d65bdaaf905257bb0727de78cd28ff851b77  TPL-0032-a-use-case-runs-a-function-in-one-transaction.md
+841e954f571f3d26aca5aa1f1ee0300d746afbf1e8298fd8f805b10750b3a5bd  TPL-0032-a-use-case-runs-a-function-in-one-transaction.ja.md
+195c825762b1afde499e5956fbc71bf5b93c8ec8816490967d303a0fc3a7e94b  TPL-0032-a-use-case-runs-a-function-in-one-transaction.md
 212b360504beaf11e8b424d080f4fc5d5ab0869f2d53f41a1c4fed599e76083a  TPL-0033-an-api-names-its-callers.ja.md
 43aae36133a0b5abfddbf16171767864c94152e0f55e41bdeb7406122521f2e1  TPL-0033-an-api-names-its-callers.md
 edfa2d8c01942bce0878ac99aaa04340d2bc16b457574aee6d1c1c9ced00ef32  TPL-0034-stg-stops-its-tasks-outside-working-hours.ja.md
