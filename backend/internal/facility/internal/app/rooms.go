@@ -3,6 +3,8 @@
 // Facility is a supporting subdomain: its rules are few and simple. So each
 // use case is a transaction script that checks its input and calls the
 // generated queries directly, and the context has no domain layer (TPL-0003).
+// It calls them in a function that it hands to Transactions, which runs the
+// function in one transaction (TPL-0032).
 package app
 
 import (
@@ -38,14 +40,15 @@ type Room struct {
 
 // Rooms holds the use cases about rooms.
 type Rooms struct {
-	queries postgres.Querier
-	now     func() time.Time
-	newID   func() (uuid.UUID, error)
+	tx    Transactions
+	now   func() time.Time
+	newID func() (uuid.UUID, error)
 }
 
-// NewRooms returns the use cases over queries. now gives the current time.
-func NewRooms(queries postgres.Querier, now func() time.Time) *Rooms {
-	return &Rooms{queries: queries, now: now, newID: uuid.NewV7}
+// NewRooms returns the use cases, which run their database work through tx.
+// now gives the current time.
+func NewRooms(tx Transactions, now func() time.Time) *Rooms {
+	return &Rooms{tx: tx, now: now, newID: uuid.NewV7}
 }
 
 // RegisterRoomInput is what RegisterRoom needs.
@@ -70,7 +73,7 @@ func (r *Rooms) RegisterRoom(ctx context.Context, in RegisterRoomInput) (Room, e
 	if err != nil {
 		return Room{}, fmt.Errorf("register room: new id: %w", err)
 	}
-	row, err := r.queries.InsertRoom(ctx, postgres.InsertRoomParams{
+	params := postgres.InsertRoomParams{
 		ID:        id,
 		Name:      in.Name,
 		Capacity:  in.Capacity,
@@ -78,24 +81,37 @@ func (r *Rooms) RegisterRoom(ctx context.Context, in RegisterRoomInput) (Room, e
 		OpenUntil: in.OpenUntil.pg(),
 		TimeZone:  in.TimeZone,
 		CreatedAt: r.now(),
+	}
+	var row postgres.Room
+	err = r.tx.Run(ctx, func(q postgres.Querier) error {
+		var err error
+		row, err = q.InsertRoom(ctx, params)
+		return err
 	})
 	if postgres.IsUniqueViolation(err, "rooms_name_key") {
 		return Room{}, newError(KindRoomNameTaken, fmt.Sprintf("a room named %q exists", in.Name))
 	}
 	if err != nil {
-		return Room{}, fmt.Errorf("register room: %w", err)
+		return Room{}, fmt.Errorf("register room: %w", conflicts(err))
 	}
 	return roomFrom(row), nil
 }
 
-// GetRoom returns the room with the given id.
+// GetRoom returns the room with the given id. It reads on the writer: the
+// room may have been registered a moment ago, and Reservation asks for it to
+// book it.
 func (r *Rooms) GetRoom(ctx context.Context, id uuid.UUID) (Room, error) {
-	row, err := r.queries.GetRoom(ctx, id)
+	var row postgres.Room
+	err := r.tx.Run(ctx, func(q postgres.Querier) error {
+		var err error
+		row, err = q.GetRoom(ctx, id)
+		return err
+	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Room{}, newError(KindRoomNotFound, fmt.Sprintf("no room has the id %s", id))
 	}
 	if err != nil {
-		return Room{}, fmt.Errorf("get room: %w", err)
+		return Room{}, fmt.Errorf("get room: %w", conflicts(err))
 	}
 	return roomFrom(row), nil
 }
@@ -110,6 +126,9 @@ type cursor struct {
 // ListRooms returns at most limit rooms after cursor, in the order of their
 // names, and the cursor of the next page. The next cursor is empty on the
 // last page. An empty cursor asks for the first page.
+//
+// It reads through ReadStale, on a reader when the service has one: the list
+// may lack a room that was registered a moment ago (TPL-0032).
 func (r *Rooms) ListRooms(ctx context.Context, limit int32, after string) (rooms []Room, next string, err error) {
 	var c cursor
 	if after != "" {
@@ -119,13 +138,19 @@ func (r *Rooms) ListRooms(ctx context.Context, limit int32, after string) (rooms
 		}
 	}
 	// One row more than the page, to learn whether another page follows.
-	rows, err := r.queries.ListRooms(ctx, postgres.ListRoomsParams{
+	params := postgres.ListRoomsParams{
 		AfterName: c.Name,
 		AfterID:   c.ID,
 		PageSize:  limit + 1,
+	}
+	var rows []postgres.Room
+	err = r.tx.ReadStale(ctx, func(q postgres.Reads) error {
+		var err error
+		rows, err = q.ListRooms(ctx, params)
+		return err
 	})
 	if err != nil {
-		return nil, "", fmt.Errorf("list rooms: %w", err)
+		return nil, "", fmt.Errorf("list rooms: %w", conflicts(err))
 	}
 	if len(rows) > int(limit) {
 		rows = rows[:limit]

@@ -20,7 +20,7 @@ diff --git a/backend/internal/facility/internal/adapter/http/handler.go b/backen
 diff --git a/backend/internal/facility/internal/adapter/http/handler_test.go b/backend/internal/facility/internal/adapter/http/handler_test.go
 --- a/backend/internal/facility/internal/adapter/http/handler_test.go
 +++ b/backend/internal/facility/internal/adapter/http/handler_test.go
-@@ -177,6 +177,111 @@
+@@ -191,6 +191,111 @@
  	wantProblem(t, client.Do(http.MethodGet, "/rooms/not-a-uuid", nil), "validation-error", http.StatusUnprocessableEntity)
  }
  
@@ -135,7 +135,7 @@ diff --git a/backend/internal/facility/internal/adapter/http/handler_test.go b/b
 diff --git a/backend/internal/facility/internal/adapter/postgres/postgrestest/fake.go b/backend/internal/facility/internal/adapter/postgres/postgrestest/fake.go
 --- a/backend/internal/facility/internal/adapter/postgres/postgrestest/fake.go
 +++ b/backend/internal/facility/internal/adapter/postgres/postgrestest/fake.go
-@@ -52,6 +52,25 @@
+@@ -76,6 +76,25 @@
  	return postgres.Room{}, pgx.ErrNoRows
  }
  
@@ -179,7 +179,7 @@ diff --git a/backend/internal/facility/internal/adapter/postgres/queries/rooms.s
 diff --git a/backend/internal/facility/internal/app/rooms.go b/backend/internal/facility/internal/app/rooms.go
 --- a/backend/internal/facility/internal/app/rooms.go
 +++ b/backend/internal/facility/internal/app/rooms.go
-@@ -100,6 +100,24 @@
+@@ -116,6 +116,29 @@
  	return roomFrom(row), nil
  }
  
@@ -188,7 +188,12 @@ diff --git a/backend/internal/facility/internal/app/rooms.go b/backend/internal/
 +// that it has. It takes no version: of two renames at the same time, the
 +// last one wins.
 +func (r *Rooms) RenameRoom(ctx context.Context, id uuid.UUID, name string) (Room, error) {
-+	row, err := r.queries.UpdateRoomName(ctx, postgres.UpdateRoomNameParams{ID: id, Name: name})
++	var row postgres.Room
++	err := r.tx.Run(ctx, func(q postgres.Querier) error {
++		var err error
++		row, err = q.UpdateRoomName(ctx, postgres.UpdateRoomNameParams{ID: id, Name: name})
++		return err
++	})
 +	if errors.Is(err, pgx.ErrNoRows) {
 +		return Room{}, newError(KindRoomNotFound, fmt.Sprintf("no room has the id %s", id))
 +	}
@@ -196,7 +201,7 @@ diff --git a/backend/internal/facility/internal/app/rooms.go b/backend/internal/
 +		return Room{}, newError(KindRoomNameTaken, fmt.Sprintf("a room named %q exists", name))
 +	}
 +	if err != nil {
-+		return Room{}, fmt.Errorf("rename room: %w", err)
++		return Room{}, fmt.Errorf("rename room: %w", conflicts(err))
 +	}
 +	return roomFrom(row), nil
 +}
@@ -215,7 +220,7 @@ diff --git a/backend/internal/facility/internal/app/rooms_integration_test.go b/
  	"github.com/jackc/pgx/v5/pgxpool"
  
  	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/facility/internal/adapter/postgres"
-@@ -69,6 +70,44 @@
+@@ -70,6 +71,44 @@
  	wantKind(t, err, app.KindRoomNameTaken)
  }
  
@@ -328,7 +333,7 @@ diff --git a/contracts/http/facility.openapi.yaml b/contracts/http/facility.open
 diff --git a/docs/contexts/facility/README.ja.md b/docs/contexts/facility/README.ja.md
 --- a/docs/contexts/facility/README.ja.md
 +++ b/docs/contexts/facility/README.ja.md
-@@ -19,6 +19,7 @@
+@@ -20,6 +20,7 @@
  | `POST /rooms`（`registerRoom`） | 会議室を登録し、201 と、`Location` に入れたその URL で答える | [room-name-taken](../../problems/room-name-taken.ja.md)、[invalid-opening-hours](../../problems/invalid-opening-hours.ja.md)、[unknown-time-zone](../../problems/unknown-time-zone.ja.md) |
  | `GET /rooms`（`listRooms`） | 会議室を名前の順に、1ページずつ一覧する | [invalid-cursor](../../problems/invalid-cursor.ja.md) |
  | `GET /rooms/{roomId}`（`getRoom`） | 1つの会議室を返す | [room-not-found](../../problems/room-not-found.ja.md) |
@@ -336,16 +341,16 @@ diff --git a/docs/contexts/facility/README.ja.md b/docs/contexts/facility/README
  
  どの操作も、すべての API に共通する problem で答えることもある。[malformed-request](../../problems/malformed-request.ja.md)・[validation-error](../../problems/validation-error.ja.md)・[unsupported-media-type](../../problems/unsupported-media-type.ja.md)・[not-found](../../problems/not-found.ja.md)・[method-not-allowed](../../problems/method-not-allowed.ja.md)・[internal-error](../../problems/internal-error.ja.md) である。
  この API は独自の認証を持たない。この API に届くのはプライベートなネットワークからだけだからである（TPL-0014）。
-@@ -53,4 +54,4 @@
+@@ -54,4 +55,4 @@
  - フォームは、room-name-taken を名前についてのメッセージとして表示する。invalid-opening-hours は閉まる時刻の項目に、unknown-time-zone はタイムゾーンの項目に表示する（`registration.ts`）。ほかの problem は、title と detail をそのまま表示する。
  - 存在しない会議室では、`frontend/src/app/rooms/[roomId]/not-found.tsx` のページを表示する。
  
--<!-- i18n-source: README.md sha256:4b60719d4c6d5c6758eec208a43dd8c978e1cb585adedbd661900d7d90c58d19 -->
-+<!-- i18n-source: README.md sha256:f9f28557e2fccde1f92a3a72cfc5499501fff9bab7e943853da8e799ed25b344 -->
+-<!-- i18n-source: README.md sha256:ad87efacfc9f384790eb47766c22fe1b39a4b009e1d71fc0baea96e41eb7e8c4 -->
++<!-- i18n-source: README.md sha256:c07b2b61732c85c611881dff822ff5e4a9c8005356970583e22b3715cfa6c019 -->
 diff --git a/docs/contexts/facility/README.md b/docs/contexts/facility/README.md
 --- a/docs/contexts/facility/README.md
 +++ b/docs/contexts/facility/README.md
-@@ -19,6 +19,7 @@
+@@ -20,6 +20,7 @@
  | `POST /rooms` (`registerRoom`) | Registers a room, and answers 201 with its URL in `Location` | [room-name-taken](../../problems/room-name-taken.md), [invalid-opening-hours](../../problems/invalid-opening-hours.md), [unknown-time-zone](../../problems/unknown-time-zone.md) |
  | `GET /rooms` (`listRooms`) | Lists the rooms in the order of their names, a page at a time | [invalid-cursor](../../problems/invalid-cursor.md) |
  | `GET /rooms/{roomId}` (`getRoom`) | Returns one room | [room-not-found](../../problems/room-not-found.md) |
@@ -356,7 +361,7 @@ diff --git a/docs/contexts/facility/README.md b/docs/contexts/facility/README.md
 diff --git a/docs/contexts/facility/glossary.ja.md b/docs/contexts/facility/glossary.ja.md
 --- a/docs/contexts/facility/glossary.ja.md
 +++ b/docs/contexts/facility/glossary.ja.md
-@@ -13,10 +13,11 @@
+@@ -13,11 +13,12 @@
  | `Room.OpenUntil` | 閉まる時刻 | 会議室を使える終わりの時刻。開く時刻より遅いので、日付をまたいで開いている会議室はない。 |
  | `Room.TimeZone` | タイムゾーン | 会議室の開く時刻と閉まる時刻を読むときの、IANA のタイムゾーン（`Asia/Tokyo` など）。 |
  | `TimeOfDay` | 時刻 | 24 時間制の時と分で表す、日付を持たない時刻。 |
@@ -367,13 +372,14 @@ diff --git a/docs/contexts/facility/glossary.ja.md b/docs/contexts/facility/glos
 +| `Rooms.RenameRoom` | 会議室の名前を変える | ほかのどの会議室も持たない新しい名前を会議室に付け、ほかは何も変えない。2つの変更が同時に来たら、後の変更が残る。 |
  | `Error` | 業務エラー | Facility が理解したが、Facility の規則が拒んだリクエストのエラー。 |
  | `Kind` | 業務エラーの種類 | リクエストを拒んだ規則。API は種類ごとに別の problem を返す。 |
+ | `Transactions` | トランザクション | ユースケースのデータベースへの作業を1つのトランザクションとして実行するもの。同じ時に別のリクエストが同じデータを変えていれば、作業をやり直す。会議室の一覧には、登録した直後の会議室が載らないことがある。 |
  
--<!-- i18n-source: glossary.md sha256:6a9c78f5869884b060a0c6f0292ea66c40fb93a58c409f328220d626a5f57ee4 -->
-+<!-- i18n-source: glossary.md sha256:8716debffc473d2ba04e5d66a6a285dbd1f769e1a63703e92b86ee836aaccdc2 -->
+-<!-- i18n-source: glossary.md sha256:eeb315ba3df894cc21b38e804a6f481619bc2e2cb073180973f5bd97c96841a1 -->
++<!-- i18n-source: glossary.md sha256:c6e32b4141087c533c476c4fc581e29cd3f68947172d737f1aef48cf0131f4b2 -->
 diff --git a/docs/contexts/facility/glossary.md b/docs/contexts/facility/glossary.md
 --- a/docs/contexts/facility/glossary.md
 +++ b/docs/contexts/facility/glossary.md
-@@ -13,8 +13,9 @@
+@@ -13,9 +13,10 @@
  | `Room.OpenUntil` | closing time | The time of day until which a room can be used. It is later than the opening time, so no room is open across midnight. |
  | `Room.TimeZone` | time zone | The IANA time zone, such as `Asia/Tokyo`, in which the opening time and the closing time of a room are read. |
  | `TimeOfDay` | time of day | A time on a 24-hour clock, in hours and minutes, without a date. |
@@ -384,3 +390,4 @@ diff --git a/docs/contexts/facility/glossary.md b/docs/contexts/facility/glossar
 +| `Rooms.RenameRoom` | rename a room | Give a room a new name, which no other room has, and change nothing else about it. Of two renames at the same time, the last one wins. |
  | `Error` | business error | The error of a request that Facility understood, but that a rule of Facility rejects. |
  | `Kind` | kind of business error | The rule that rejected a request. The API answers each kind with a problem of its own. |
+ | `Transactions` | transactions | What runs the work of a use case on the database as one transaction, and runs it again when another request changed the same data at the same moment. A list of rooms may lack a room that was registered a moment ago. |

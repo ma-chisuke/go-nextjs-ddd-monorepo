@@ -44,7 +44,7 @@
 
 3. コマンド `backend/cmd/<context>/main.go` を書く。`module.go` のパッケージを import してよいのは、このコマンドだけである。
 
-   - API なら、`cmd/facility/main.go` をもとにする。コマンドは `DATABASE_URL`・`HTTP_ADDR`・`LOG_LEVEL` を読み、`time/tzdata` を import し、`<context>.NewHandler` を `httpserver.Run` で動かす。
+   - API なら、`cmd/facility/main.go` をもとにする。コマンドは `DATABASE_URL`・省いてよい `DATABASE_READ_URL`・`HTTP_ADDR`・`LOG_LEVEL` を読み、`postgres.OpenDB` でデータベースを開く。`time/tzdata` を import し、`<context>.NewHandler` を `httpserver.Run` で動かす。
    - ワーカーなら、`cmd/notification/main.go` をもとにする。コマンドはさらにキュー（`EVENTS_QUEUE_URL`）とリージョン（`AWS_REGION`）を読み、`awsconfig.Load` で AWS SDK の設定を読み込む。そして、`platform/awsevents` の受け取る側を、文脈のハンドラーとともに `httpserver.RunWorker` の中で動かす。`httpserver.RunWorker` は、その隣でヘルスチェックに答える。
    - API の隣のワーカーは、Reservation の `relay` のように、同じコマンドのモードにする。`httpserver.Main` に `httpserver.Mode{Name: "<mode>", Run: ...}` を渡す。イベントを発行する文脈は、中継をこのモードとして持つ。`cmd/reservation/main.go` の `runRelay` をもとにする。`runRelay` はさらにバス（`EVENT_BUS_NAME`）とリージョン（`AWS_REGION`）を読み、中継を動かす前にバスがあることを確かめる。
 
@@ -139,4 +139,4 @@
 | 受け取る側の AsyncAPI 文書、または `infra/local/main.tf` かそのユニットの購読 | まだチェックはなく、レビューで見つける（TPL-0013）。購読がないことに `make smoke` が気づくのは、ワーカーの結果を待つときだけである |
 | 文脈の README | まだチェックはなく、レビューで見つける（TPL-0003） |
 
-<!-- i18n-source: add-a-context.md sha256:f526f5461185e1047f4f586ef2c6092eea982bbd1efd8acee2131905237d2e82 -->
+<!-- i18n-source: add-a-context.md sha256:503172d58bd7f4c8315d1d91f121950121e20d5cb1c41af862001f872cdbec0d -->

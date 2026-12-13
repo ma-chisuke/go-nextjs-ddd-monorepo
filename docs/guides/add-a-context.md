@@ -44,7 +44,7 @@ The models named here belong to the sample contexts of the template, Facility, R
 
 3. Write the command `backend/cmd/<context>/main.go`. Only this command may import the package of `module.go`.
 
-   - For an API, start from `cmd/facility/main.go`. It reads `DATABASE_URL`, `HTTP_ADDR`, and `LOG_LEVEL`, imports `time/tzdata`, and serves `<context>.NewHandler` with `httpserver.Run`.
+   - For an API, start from `cmd/facility/main.go`. It reads `DATABASE_URL`, the optional `DATABASE_READ_URL`, `HTTP_ADDR`, and `LOG_LEVEL`, opens the database with `postgres.OpenDB`, imports `time/tzdata`, and serves `<context>.NewHandler` with `httpserver.Run`.
    - For a worker, start from `cmd/notification/main.go`. It also reads the queue (`EVENTS_QUEUE_URL`) and the region (`AWS_REGION`), loads the configuration of the AWS SDK with `awsconfig.Load`, and runs the consumer of `platform/awsevents` with the handler of the context inside `httpserver.RunWorker`, which serves the health check next to it.
    - A worker next to an API is a mode of the same command, as `relay` is for Reservation: pass `httpserver.Mode{Name: "<mode>", Run: ...}` to `httpserver.Main`. A context that publishes events has the relay as such a mode: start from `runRelay` in `cmd/reservation/main.go`, which also reads the bus (`EVENT_BUS_NAME`) and the region (`AWS_REGION`), and checks that the bus exists before it starts the relay.
 

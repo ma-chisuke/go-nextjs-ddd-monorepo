@@ -7,7 +7,8 @@ The words below are those of the [glossary](glossary.md).
 ## Kind of subdomain
 
 Supporting. A room is data that someone enters once and others read, under two rules, and nothing here sets the product apart from others.
-So Facility is a transaction script (TPL-0003): it has no `domain` package, and its use cases in `internal/app/` check their input and call the queries that sqlc generates.
+So Facility is a transaction script (TPL-0003): it has no `domain` package, and its use cases in `internal/app/` check their input and call the queries that sqlc generates, in a function that runs in one transaction (TPL-0032).
+The list of rooms reads on a reader of the database when the service has one, so it may lack a room that was registered a moment ago.
 If its rules grow, for example opening hours that differ by weekday, the context moves to a domain model like Reservation's.
 
 ## Public API

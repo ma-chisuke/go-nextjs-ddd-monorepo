@@ -28,7 +28,7 @@ diff --git a/backend/internal/facility/internal/adapter/http/handler_test.go b/b
  	"log/slog"
  	"net/http"
  	"strings"
-@@ -69,6 +70,10 @@
+@@ -75,6 +76,10 @@
  	if created.Name != "Aoba" || created.Capacity != 8 || created.OpenFrom != "09:00" || created.OpenUntil != "18:00" || created.TimeZone != "Asia/Tokyo" {
  		t.Errorf("the registered room is not the one that was sent: %+v", created)
  	}
@@ -39,7 +39,7 @@ diff --git a/backend/internal/facility/internal/adapter/http/handler_test.go b/b
  	if !created.CreatedAt.Equal(registeredAt) {
  		t.Errorf("got createdAt %s, want %s", created.CreatedAt, registeredAt)
  	}
-@@ -88,6 +93,45 @@
+@@ -94,6 +99,45 @@
  	}
  }
  
@@ -85,7 +85,7 @@ diff --git a/backend/internal/facility/internal/adapter/http/handler_test.go b/b
  func TestRegisterRoomRejections(t *testing.T) {
  	t.Parallel()
  	with := func(key string, value any) map[string]any {
-@@ -116,8 +160,11 @@
+@@ -122,8 +166,11 @@
  		// before the store fails with 500.
  		{"name holds U+0000", with("name", "Aoba\x00"), "validation-error", http.StatusUnprocessableEntity, "/name"},
  		{"openFrom is not a time of day", with("openFrom", "9am"), "validation-error", http.StatusUnprocessableEntity, "/openFrom"},
@@ -151,7 +151,7 @@ diff --git a/backend/internal/facility/internal/adapter/postgres/schema.sql b/ba
 diff --git a/backend/internal/facility/internal/app/rooms.go b/backend/internal/facility/internal/app/rooms.go
 --- a/backend/internal/facility/internal/app/rooms.go
 +++ b/backend/internal/facility/internal/app/rooms.go
-@@ -32,6 +32,10 @@
+@@ -36,6 +36,10 @@
  	// TimeZone is the name of an IANA time zone.
  	TimeZone  string
  	CreatedAt time.Time
@@ -162,7 +162,7 @@ diff --git a/backend/internal/facility/internal/app/rooms.go b/backend/internal/
  }
  
  // Rooms holds the use cases about rooms.
-@@ -53,6 +57,8 @@
+@@ -58,6 +62,8 @@
  	OpenFrom  TimeOfDay
  	OpenUntil TimeOfDay
  	TimeZone  string
@@ -171,15 +171,15 @@ diff --git a/backend/internal/facility/internal/app/rooms.go b/backend/internal/
  }
  
  // RegisterRoom registers a room. The room must open before it closes, its
-@@ -76,6 +82,7 @@
+@@ -81,6 +87,7 @@
  		OpenUntil: in.OpenUntil.pg(),
  		TimeZone:  in.TimeZone,
  		CreatedAt: r.now(),
 +		Floor:     floorPg(in.Floor),
- 	})
- 	if postgres.IsUniqueViolation(err, "rooms_name_key") {
- 		return Room{}, newError(KindRoomNameTaken, fmt.Sprintf("a room named %q exists", in.Name))
-@@ -150,9 +157,24 @@
+ 	}
+ 	var row postgres.Room
+ 	err = r.tx.Run(ctx, func(q postgres.Querier) error {
+@@ -177,9 +184,24 @@
  		OpenUntil: timeOfDayFrom(row.OpenUntil),
  		TimeZone:  row.TimeZone,
  		CreatedAt: row.CreatedAt.UTC(),
@@ -207,7 +207,7 @@ diff --git a/backend/internal/facility/internal/app/rooms.go b/backend/internal/
 diff --git a/backend/internal/facility/internal/app/rooms_integration_test.go b/backend/internal/facility/internal/app/rooms_integration_test.go
 --- a/backend/internal/facility/internal/app/rooms_integration_test.go
 +++ b/backend/internal/facility/internal/app/rooms_integration_test.go
-@@ -69,6 +69,37 @@
+@@ -70,6 +70,37 @@
  	wantKind(t, err, app.KindRoomNameTaken)
  }
  
@@ -245,7 +245,7 @@ diff --git a/backend/internal/facility/internal/app/rooms_integration_test.go b/
  func TestListRoomsInTheDatabase(t *testing.T) {
  	t.Parallel()
  	rooms, prefix, _ := newRooms(t)
-@@ -107,20 +138,23 @@
+@@ -108,20 +139,23 @@
  func TestRoomConstraints(t *testing.T) {
  	t.Parallel()
  	_, prefix, pool := newRooms(t)
@@ -330,7 +330,7 @@ diff --git a/docs/contexts/facility/README.ja.md b/docs/contexts/facility/README
  ある時刻に会議室が空いているかや、誰が予約したかは受け持たない。それは Reservation が受け持つ。
  以下の言葉は[用語集](glossary.ja.md)の言葉である。
  
-@@ -33,8 +33,9 @@
+@@ -34,8 +34,9 @@
  - 定員は 1 から 1000 までの整数である。
  - 開く時刻は閉まる時刻より早い。そのため、日付をまたいで開いている会議室はない。
  - タイムゾーンは IANA のタイムゾーンであり、開く時刻と閉まる時刻はこのタイムゾーンで読む。
@@ -341,12 +341,12 @@ diff --git a/docs/contexts/facility/README.ja.md b/docs/contexts/facility/README
  
  ## ほかの文脈から必要とするもの
  
-@@ -53,4 +54,4 @@
+@@ -54,4 +55,4 @@
  - フォームは、room-name-taken を名前についてのメッセージとして表示する。invalid-opening-hours は閉まる時刻の項目に、unknown-time-zone はタイムゾーンの項目に表示する（`registration.ts`）。ほかの problem は、title と detail をそのまま表示する。
  - 存在しない会議室では、`frontend/src/app/rooms/[roomId]/not-found.tsx` のページを表示する。
  
--<!-- i18n-source: README.md sha256:4b60719d4c6d5c6758eec208a43dd8c978e1cb585adedbd661900d7d90c58d19 -->
-+<!-- i18n-source: README.md sha256:7b6464cce672d9a904d06d9bd93c28d564c3f2b5262b9a3317f386ec0571a501 -->
+-<!-- i18n-source: README.md sha256:ad87efacfc9f384790eb47766c22fe1b39a4b009e1d71fc0baea96e41eb7e8c4 -->
++<!-- i18n-source: README.md sha256:4132b8d79d415d49b01bda69e987d3b28755f27ad4abe04dea66776d09ac3edf -->
 diff --git a/docs/contexts/facility/README.md b/docs/contexts/facility/README.md
 --- a/docs/contexts/facility/README.md
 +++ b/docs/contexts/facility/README.md
@@ -358,7 +358,7 @@ diff --git a/docs/contexts/facility/README.md b/docs/contexts/facility/README.md
  It is not responsible for whether a room is free at a given time, or for who booked it: Reservation is.
  The words below are those of the [glossary](glossary.md).
  
-@@ -33,8 +33,9 @@
+@@ -34,8 +34,9 @@
  - Its capacity is a whole number from 1 to 1000.
  - Its opening time is earlier than its closing time, so no room is open across midnight.
  - Its time zone is an IANA time zone, in which its opening and closing times are read.
@@ -372,7 +372,7 @@ diff --git a/docs/contexts/facility/README.md b/docs/contexts/facility/README.md
 diff --git a/docs/contexts/facility/glossary.ja.md b/docs/contexts/facility/glossary.ja.md
 --- a/docs/contexts/facility/glossary.ja.md
 +++ b/docs/contexts/facility/glossary.ja.md
-@@ -12,11 +12,12 @@
+@@ -12,12 +12,13 @@
  | `Room.OpenFrom` | 開く時刻 | 会議室を使い始められる時刻。 |
  | `Room.OpenUntil` | 閉まる時刻 | 会議室を使える終わりの時刻。開く時刻より遅いので、日付をまたいで開いている会議室はない。 |
  | `Room.TimeZone` | タイムゾーン | 会議室の開く時刻と閉まる時刻を読むときの、IANA のタイムゾーン（`Asia/Tokyo` など）。 |
@@ -384,9 +384,10 @@ diff --git a/docs/contexts/facility/glossary.ja.md b/docs/contexts/facility/glos
  | `RegisterRoomInput` | 会議室の登録内容 | 会議室を登録するのに要るもの。 |
  | `Error` | 業務エラー | Facility が理解したが、Facility の規則が拒んだリクエストのエラー。 |
  | `Kind` | 業務エラーの種類 | リクエストを拒んだ規則。API は種類ごとに別の problem を返す。 |
+ | `Transactions` | トランザクション | ユースケースのデータベースへの作業を1つのトランザクションとして実行するもの。同じ時に別のリクエストが同じデータを変えていれば、作業をやり直す。会議室の一覧には、登録した直後の会議室が載らないことがある。 |
  
--<!-- i18n-source: glossary.md sha256:6a9c78f5869884b060a0c6f0292ea66c40fb93a58c409f328220d626a5f57ee4 -->
-+<!-- i18n-source: glossary.md sha256:3178b0cbfd891e96ffb6ce2814d9feed511ae9bf048b124e4987253fe861f5fe -->
+-<!-- i18n-source: glossary.md sha256:eeb315ba3df894cc21b38e804a6f481619bc2e2cb073180973f5bd97c96841a1 -->
++<!-- i18n-source: glossary.md sha256:62f30b2c4002eebfc789451b617159fe61b2cdb68a07b75ef4289c7f9fd7e4b0 -->
 diff --git a/docs/contexts/facility/glossary.md b/docs/contexts/facility/glossary.md
 --- a/docs/contexts/facility/glossary.md
 +++ b/docs/contexts/facility/glossary.md

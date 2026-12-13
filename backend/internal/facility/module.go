@@ -11,17 +11,17 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
-
 	facilityhttp "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/facility/internal/adapter/http"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/facility/internal/adapter/postgres"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/facility/internal/app"
+	platformpostgres "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/postgres"
 )
 
 // Deps is what the context needs from the process that runs it.
 type Deps struct {
-	// Pool connects to the database as the runtime role of Facility.
-	Pool *pgxpool.Pool
+	// DB connects to the database as the runtime role of Facility: to the
+	// writer, and to a reader when the service has one.
+	DB *platformpostgres.DB
 	// Logger receives the access log and the errors of the context.
 	Logger *slog.Logger
 	// Now gives the current time.
@@ -30,6 +30,6 @@ type Deps struct {
 
 // NewHandler returns the HTTP handler of the Facility API.
 func NewHandler(deps Deps) (http.Handler, error) {
-	rooms := app.NewRooms(postgres.New(deps.Pool), deps.Now)
+	rooms := app.NewRooms(postgres.NewTransactions(deps.DB), deps.Now)
 	return facilityhttp.NewHandler(rooms, deps.Logger)
 }

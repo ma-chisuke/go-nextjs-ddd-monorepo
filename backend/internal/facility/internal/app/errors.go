@@ -17,11 +17,17 @@ const (
 	KindUnknownTimeZone
 	// KindInvalidCursor: the cursor did not come from this API.
 	KindInvalidCursor
+	// KindTooManyConflicts: each run of the function of the use case met a
+	// conflict with another transaction, and the runs are used up.
+	KindTooManyConflicts
 )
 
 // Kinds lists every Kind, for tests that must cover all of them.
 func Kinds() []Kind {
-	return []Kind{KindRoomNotFound, KindRoomNameTaken, KindInvalidOpeningHours, KindUnknownTimeZone, KindInvalidCursor}
+	return []Kind{
+		KindRoomNotFound, KindRoomNameTaken, KindInvalidOpeningHours, KindUnknownTimeZone, KindInvalidCursor,
+		KindTooManyConflicts,
+	}
 }
 
 // Error is a business error: the request was understood and a rule of the

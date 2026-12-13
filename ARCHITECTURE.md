@@ -112,6 +112,7 @@ A context that publishes events hands the domain events of a change, in the func
 
 A supporting context is a set of transaction scripts (TPL-0003).
 It has few rules of its own, and a domain layer, with the mapping between it and the rows, would cost more than they do, so the use cases call the `Querier` that sqlc generates and map rows to the types of `app` directly.
+They call it in a function that they hand to the port `Transactions` of `app`, which gives the function the queries of one transaction, or the queries that only read to `ReadStale` (TPL-0032).
 
 The use case of a worker is not called by an operation of an API but by the consumer of its queue, through the `event.Handler` that `NewHandler` in `module.go` returns: the handler in `adapter/event/`, which reads the data of each event and calls the use case in the words of its context (TPL-0031).
 

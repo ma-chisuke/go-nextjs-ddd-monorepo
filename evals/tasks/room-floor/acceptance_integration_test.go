@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/facility/internal/adapter/postgres"
+	platformpostgres "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/postgres"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/postgres/postgrestest"
 )
 
@@ -28,5 +29,5 @@ func TestEvalRoomFloorInTheDatabase(t *testing.T) {
 			t.Errorf("cannot delete the rooms of the test: %v", err)
 		}
 	})
-	evalScenario(t, evalClientOver(t, postgres.New(pool)), prefix)
+	evalScenario(t, evalClientOver(t, postgres.NewTransactions(platformpostgres.NewDB(pool))), prefix)
 }

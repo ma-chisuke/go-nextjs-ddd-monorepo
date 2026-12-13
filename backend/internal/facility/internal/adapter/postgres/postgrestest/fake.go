@@ -1,13 +1,15 @@
 // Package postgrestest provides an in-memory stand-in for the generated
-// queries of the Facility context, for tests that must run without a
-// database. It keeps the rules of the schema that the use cases rely on: the
-// unique name, and the order of a listing. The tests against a real database
-// (build tag integration) check the queries themselves.
+// queries of the Facility context and for the transactions that run them,
+// for tests that must run without a database. It keeps the rules of the
+// schema that the use cases rely on: the unique name, and the order of a
+// listing. The tests against a real database (build tag integration) check
+// the queries and the transactions themselves.
 package postgrestest
 
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"slices"
 	"sync"
 
@@ -18,13 +20,35 @@ import (
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/facility/internal/adapter/postgres"
 )
 
-// Fake implements postgres.Querier in memory.
+// Fake implements postgres.Querier in memory, and runs the functions of the
+// use cases on itself as postgres.Transactions does.
 type Fake struct {
+	// TooManyConflicts makes Run and ReadStale answer as after a conflict on
+	// every try, without running the function.
+	TooManyConflicts bool
+
 	mu    sync.Mutex
 	rooms []postgres.Room
 }
 
 var _ postgres.Querier = (*Fake)(nil)
+
+// Run runs fn on the fake. No use case of Facility writes twice in one
+// function, so the fake keeps no copy to roll back to.
+func (f *Fake) Run(_ context.Context, fn func(postgres.Querier) error) error {
+	if f.TooManyConflicts {
+		return fmt.Errorf("fake: 3 tries: %w", postgres.ErrTooManyConflicts)
+	}
+	return fn(f)
+}
+
+// ReadStale runs fn on the fake, which only reads through postgres.Reads.
+func (f *Fake) ReadStale(_ context.Context, fn func(postgres.Reads) error) error {
+	if f.TooManyConflicts {
+		return fmt.Errorf("fake: 3 tries: %w", postgres.ErrTooManyConflicts)
+	}
+	return fn(f)
+}
 
 // InsertRoom stores a room, and fails like the database when the name is taken.
 func (f *Fake) InsertRoom(_ context.Context, arg postgres.InsertRoomParams) (postgres.Room, error) {
