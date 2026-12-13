@@ -433,3 +433,69 @@ func TestReadStaleOnlyReads(t *testing.T) {
 		t.Errorf("the database holds the tries %v, want none", got)
 	}
 }
+
+// Once commits what its function stored, and rolls back when the function
+// returns an error. It runs the function once, also after a conflict, and
+// returns the conflict as it came. After a writer that takes no writes, the
+// next call runs on a new connection.
+func TestOnceRunsTheFunctionOnce(t *testing.T) {
+	t.Parallel()
+	db, pool := newDB(t)
+	ctx := t.Context()
+	if err := postgres.Once(ctx, db, tx, func(tx pgx.Tx) error { return try(ctx, tx, "commit", 1) }); err != nil {
+		t.Fatal(err)
+	}
+
+	var n int32
+	err := postgres.Once(ctx, db, tx, func(tx pgx.Tx) error {
+		n++
+		if err := try(ctx, tx, "conflict", n); err != nil {
+			return err
+		}
+		return fmt.Errorf("counter 1: %w", postgres.ErrConflict)
+	})
+	if !errors.Is(err, postgres.ErrConflict) || errors.Is(err, postgres.ErrTooManyConflicts) || n != 1 {
+		t.Errorf("got %v after %d runs, want the conflict after 1 run", err, n)
+	}
+
+	var backends []int32
+	backend := func(tx pgx.Tx) error {
+		var b int32
+		if err := tx.QueryRow(ctx, "SELECT pg_backend_pid()").Scan(&b); err != nil {
+			return err
+		}
+		backends = append(backends, b)
+		return nil
+	}
+	err = postgres.Once(ctx, db, tx, func(tx pgx.Tx) error {
+		if err := backend(tx); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "SET TRANSACTION READ ONLY"); err != nil {
+			return err
+		}
+		return try(ctx, tx, "read-only", 1)
+	})
+	if sqlState := pgErrCode(err); sqlState != "25006" {
+		t.Errorf("got %v, want the error 25006 of the database", err)
+	}
+	if err := postgres.Once(ctx, db, tx, backend); err != nil {
+		t.Fatal(err)
+	}
+	if len(backends) == 2 && backends[0] == backends[1] {
+		t.Errorf("both calls used the connection of the backend %d, want a new connection after 25006", backends[0])
+	}
+
+	if got := storedTries(t, pool); !slices.Equal(got, []string{"commit@1"}) {
+		t.Errorf("the database holds the tries %v, want the committed one alone", got)
+	}
+}
+
+// pgErrCode returns the SQLSTATE of the error of PostgreSQL in err, or "".
+func pgErrCode(err error) string {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		return pgErr.Code
+	}
+	return ""
+}

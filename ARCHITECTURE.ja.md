@@ -510,6 +510,7 @@ flowchart LR
 | イベントは、その変更がコミットされたときに限り保存される（TPL-0013） | 変更のトランザクションの中で送信箱に書くこと。発行側のストアの結合テスト | `make check-all` |
 | ユースケースは、データベースの処理を1つのトランザクションで実行し、競合のあとはやり直す。クライアントが古いバージョンを読んだ変更は、決してやり直さない（TPL-0032） | `platform/postgres.Run` と、その単体テスト、各競合を起こす結合テスト。`app/apptest` の偽物を使うユースケースのテスト。2つの変更がぶつかる、ストアの結合テスト | `make check`、`make check-all` |
 | トランザクションの関数は、受け取ったストアを通してデータベースだけに触れ、2つ目のトランザクションを始めない（TPL-0032） | `lint-arch` のルール `arch/transaction-port` と `arch/transaction-nested`。関数そのものが使うポートを見つけ、関数が呼ぶ補助関数の中のポートは見ない | `make check` |
+| トランザクションを開始し終了するのは `platform/postgres` だけである（TPL-0032） | `lint-arch` のルール `arch/transaction-begin`（pgx か `database/sql` を import するすべてのパッケージについて。テストは除く） | `make check` |
 | 2つの中継が、同じイベントを同時に発行することはない（TPL-0013） | 送信箱のクエリの `FOR UPDATE SKIP LOCKED`。重なって送信箱を読む、送信箱の結合テスト | `make check-all` |
 | 中継は、1つの subject のイベントを `sequence` の順に発行する。待っているイベントが止めるのは、自分の subject のイベントだけである（TPL-0031） | 送信箱のクエリで、列 `subject` と `sequence` を見る `NOT EXISTS`。送信箱の結合テスト。これは、ブローカーが拒んだイベントと読めない行とほかの中継が押さえているイベントを試す | `make check-all` |
 | 受け取る側は、各事実を1回だけ処理する。その事実のイベントが何回、どのバージョンで配信されても変わらない（TPL-0013、TPL-0031） | `platform/postgres` の受信箱。受け取る側のテーブルの上で働き、そのテーブルの中で、処理した事実の ID は一意である。受信箱のテスト。受け取る側の結合テスト。これは、繰り返しの配信と同時の配信と1つの事実の2つの封筒を試す | 実行時・`make check-all` |
@@ -562,4 +563,4 @@ flowchart LR
 - `.trivyignore.yaml` の項目を人が承認していること（TPL-0024）
 - `equivalent-mutants.allow` の行が示す証明を、人が認めていること（TPL-0023）
 
-<!-- i18n-source: ARCHITECTURE.md sha256:48795304fb0a4412b58f367c84c35b5ea70ea2a8b79ef0f5d2fb28a0bf107446 -->
+<!-- i18n-source: ARCHITECTURE.md sha256:fbce2c9ce3385e08932c786942aaf0b62578a498a65399ac3773d984bd35be85 -->
