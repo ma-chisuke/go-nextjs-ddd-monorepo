@@ -45,6 +45,7 @@
 - `arch/route-registration`：生成コードと `platform/httpserver` の外で `Handle` や `HandleFunc` を呼ばない。代わりに API の文書に操作を足す。（TPL-0007）
 - `arch/schema-reference`：SQL には、自分のスキーマの名前も、ほかの文脈のスキーマの名前も書かない。（TPL-0005、TPL-0009）
 - `arch/glossary`：`domain`（`domain` のない文脈では `app`）がエクスポートする型には、文脈の両方の用語集に行がある。（TPL-0003）
+- `arch/transaction-port`・`arch/transaction-nested`：ユースケースが `Run` や `ReadStale` に渡す関数は、受け取ったストアのほかにポートを使わず、`Run` も `ReadStale` も使わない。ほかのポートは、トランザクションの前に呼ぶ。ルールが見るのは関数そのものが使うものであり、関数が呼ぶ補助関数の中は見ない。（TPL-0032）
 - `gen-check-api`・`gen-check-sqlc`：生成コードは `make gen` が書く内容と同じである。（TPL-0007）
 - exhaustive と `problems_test.go`：業務エラーの種類にはそれぞれ problem があり、problem にはそれぞれ `docs/problems/` のページがある。（TPL-0008）
 - `platform/apitest`：API のテストはこのクライアントを通す。クライアントは、すべての応答を API の文書に照らして検証する。（TPL-0007）
@@ -52,4 +53,4 @@
 - `eventtest.AssertMatchesContract`：発行側の詰め替えのテストは、各統合イベントをこれに通す。詰め替えに case のないドメインイベントがあると、その変更は失敗し、詰め替えのテストも失敗する。（TPL-0013、TPL-0031）
 - `make check-all` の `lint-sql-plan`・`lint-sqlc`・`lint-db-docs`：スキーマの変更ごとの安全な DDL、prepare できるクエリ、すべてのテーブルと列のコメント。（TPL-0010、TPL-0011、TPL-0023）
 
-<!-- i18n-source: AGENTS.md sha256:d8b16ef12d4c6be078587204f2adfe011e2afd9bf7a916b5a79ae0f30e029252 -->
+<!-- i18n-source: AGENTS.md sha256:24331db64f06eceb973a868aa9aa929921755269f3ce2b56dccb2f7cc7889b83 -->

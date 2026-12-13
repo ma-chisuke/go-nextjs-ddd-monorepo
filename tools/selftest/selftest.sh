@@ -598,6 +598,67 @@ EOF
   passes
 }
 
+case_lint_arch__transaction_port() {
+  # A use case that reads the clock inside the function of its transaction,
+  # which runs again after a conflict.
+  put backend/internal/reservation/internal/app/stamp.go << 'EOF'
+package app
+
+import "context"
+
+func (s *Reservations) stamp(ctx context.Context) error {
+    return s.tx.Run(ctx, func(st Stores) error {
+        _ = s.clock.Now()
+        return nil
+    })
+}
+EOF
+  fails 'arch/transaction-port'
+  put backend/internal/reservation/internal/app/stamp.go << 'EOF'
+package app
+
+import "context"
+
+func (s *Reservations) stamp(ctx context.Context) error {
+    now := s.clock.Now()
+    return s.tx.Run(ctx, func(st Stores) error {
+        _ = now
+        return nil
+    })
+}
+EOF
+  passes
+}
+
+case_lint_arch__transaction_nested() {
+  # A use case that starts a transaction inside the function of another one.
+  put backend/internal/reservation/internal/app/twice.go << 'EOF'
+package app
+
+import "context"
+
+func (s *Reservations) twice(ctx context.Context) error {
+    return s.tx.Run(ctx, func(st Stores) error {
+        return s.tx.ReadStale(ctx, func(ReadStores) error { return nil })
+    })
+}
+EOF
+  fails 'arch/transaction-nested'
+  put backend/internal/reservation/internal/app/twice.go << 'EOF'
+package app
+
+import "context"
+
+func (s *Reservations) twice(ctx context.Context) error {
+    if err := s.tx.Run(ctx, func(st Stores) error { return nil }); err != nil {
+        return err
+    }
+    return s.tx.ReadStale(ctx, func(ReadStores) error { return nil })
+}
+EOF
+  passes
+}
+
 case_test_commit_msg() {
   # A script that accepts every subject must fail its tests.
   put tools/scripts/commit-msg.sh << 'EOF'

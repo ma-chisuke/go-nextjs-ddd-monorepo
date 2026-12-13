@@ -2,8 +2,9 @@
 // decision records define: bounded contexts that do not depend on each other
 // (TPL-0005), layers whose dependencies point inward around a domain without
 // I/O (TPL-0004), HTTP routes that come only from generated code (TPL-0007),
-// SQL that stays in the schema of its own context (TPL-0009), and a glossary
-// that ties each context to the words of its business (TPL-0003).
+// SQL that stays in the schema of its own context (TPL-0009), a glossary
+// that ties each context to the words of its business (TPL-0003), and
+// functions of a transaction that touch the database alone (TPL-0032).
 //
 // Every rule derives from the directory layout, so a new context needs no
 // configuration:
@@ -46,15 +47,18 @@ const (
 	RuleRouteRegistration = "arch/route-registration"
 	RuleSchemaReference   = "arch/schema-reference"
 	RuleGlossary          = "arch/glossary"
+	RuleTransactionPort   = "arch/transaction-port"
+	RuleTransactionNested = "arch/transaction-nested"
 )
 
 // The decision records that explain the rules.
 const (
-	seeSplit       = "TPL-0003"
-	seeLayers      = "TPL-0004"
-	seeContexts    = "TPL-0005"
-	seeConformance = "TPL-0007"
-	seeSchemas     = "TPL-0009"
+	seeSplit        = "TPL-0003"
+	seeLayers       = "TPL-0004"
+	seeContexts     = "TPL-0005"
+	seeConformance  = "TPL-0007"
+	seeSchemas      = "TPL-0009"
+	seeTransactions = "TPL-0032"
 )
 
 const (
@@ -109,6 +113,7 @@ func Check(ctx context.Context, dir string) ([]finding.Finding, error) {
 	}
 	c.checkImports()
 	c.checkSyntax()
+	c.checkTransactions()
 	if err := c.checkSQL(); err != nil {
 		return nil, err
 	}
