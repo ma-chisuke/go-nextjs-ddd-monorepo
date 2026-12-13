@@ -46,6 +46,7 @@ Code that every context uses and no context owns goes in `internal/platform/`, s
 - `arch/schema-reference`: SQL names no schema, neither its own nor that of another context. (TPL-0005, TPL-0009)
 - `arch/glossary`: each type that `domain` exports, or `app` in a context without `domain`, has a row in both glossaries of the context. (TPL-0003)
 - `arch/transaction-port`, `arch/transaction-nested`: a function that a use case hands to `Run` or `ReadStale` uses no port but the stores that it receives, and no `Run` or `ReadStale`; call another port before the transaction. The rules see what the function itself uses, not what a helper that it calls uses. (TPL-0032)
+- `arch/transaction-begin`: no code outside `platform/postgres` opens a transaction, with `Begin`, `BeginTx`, `BeginFunc`, `BeginTxFunc`, or the statement `BEGIN`; tests may, to play another transaction. A form of transaction that the platform lacks belongs in `platform/postgres`, as `ActOnFact` does. (TPL-0032)
 - `gen-check-api`, `gen-check-sqlc`: generated code is what `make gen` writes. (TPL-0007)
 - exhaustive and `problems_test.go`: each kind of business error has a problem, and each problem a page in `docs/problems/`. (TPL-0008)
 - `platform/apitest`: API tests go through its client, which validates every response against the API document. (TPL-0007)

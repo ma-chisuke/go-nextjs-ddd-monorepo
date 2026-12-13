@@ -68,6 +68,7 @@ func TestMessages(t *testing.T) {
 		bookingPostgres + "/queries/x.sql": "SELECT id FROM catalog.rooms;\n",
 		catalogPostgres + "/queries/x.sql": "SELECT id FROM catalog.rooms;\n",
 		bookingApp + "/tx.go":              bookingTx,
+		bookingPostgres + "/drain.go":      opener("postgres", "_ = pgx.BeginFunc(ctx, db, nil)"),
 		bookingApp + "/holds.go": holds("\treturn h.tx.Run(ctx, func(st Stores) error {\n" +
 			"\t\t_ = h.mapping.Messages()\n\t\treturn h.tx.Run(ctx, save)\n\t})\n"),
 	} {
@@ -116,6 +117,12 @@ func TestMessages(t *testing.T) {
 			"a transaction uses h.tx, whose type Transactions is the port of the transactions, and so starts a second " +
 			"transaction. Fix: do the work of the transaction inside its function, through the stores that it receives; " +
 			"a use case that needs two transactions runs them one after the other, not one inside the other. " +
+			"See TPL-0032.",
+		RuleTransactionBegin: bookingPostgres + "/drain.go:10: [arch/transaction-begin] this file opens a transaction " +
+			"with pgx.BeginFunc, outside backend/internal/platform/postgres. Fix: hand the work to Run or ReadStale of " +
+			"the port of the transactions of the context, which adapter/postgres implements with platform/postgres; a " +
+			"form of transaction that platform/postgres lacks belongs there, as ActOnFact does, so that one package " +
+			"begins and ends every transaction; if the call opens no transaction, give the method another name. " +
 			"See TPL-0032.",
 	}
 	for rule, text := range want {
