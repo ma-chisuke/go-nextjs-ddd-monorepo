@@ -6,7 +6,7 @@ The database of one environment: an Aurora PostgreSQL cluster with one database 
 |---|---|
 | Cluster | Aurora PostgreSQL in the database subnets, encrypted with a key of the account, protected from deletion, with automated backups |
 | Security group of the cluster | Accepts PostgreSQL only from the security groups that a rule names; each context adds the rule for its own tasks |
-| Secrets of the roles | `<environment>/database/<context>/owner` and `<environment>/database/<context>/runtime` for each context, as JSON with the keys `username`, `password`, and `url` |
+| Secrets of the roles | `<environment>/database/<context>/owner` and `<environment>/database/<context>/runtime` for each context, as JSON with the keys `username`, `password`, and `url`, and `read_url` in the secret of a runtime role |
 | Task that prepares the database | Runs the image of `db/Dockerfile` once at each deploy, before the services start |
 
 ## Capacity
@@ -17,7 +17,7 @@ The database of one environment: an Aurora PostgreSQL cluster with one database 
 - `provisioned = { instance_class }`: instances of a fixed class, such as `db.r8g.large`, which cost less than Serverless v2 under a steady load. prd chooses by its load.
 
 The validation of the variable rejects both kinds or neither, a minimum above the maximum, a capacity off the steps of 0.5 ACU, and a time to pause outside 300 to 86400 seconds.
-`instance_count` adds readers; one of them takes over when the writer fails.
+`instance_count` adds readers; one of them takes over when the writer fails, and the services send them the reads that a use case lets go stale ([How a context uses the database](#how-a-context-uses-the-database)).
 
 A cluster pauses only while no connection is open, so what connects to it follows the rules of TPL-0016.
 
@@ -28,9 +28,10 @@ A cluster pauses only while no connection is open, so what connects to it follow
 
 ## How a context uses the database
 
-The unit of a context gives its service two things from the outputs of this module.
+The unit of a context gives its service these from the outputs of this module.
 
-- The environment variable `DATABASE_URL`, from the key `url` of the secret of its runtime role: `valueFrom = "<runtime_secret_arns[context]>:url::"` in the task definition, and `secretsmanager:GetSecretValue` on that ARN in the execution role. The URL connects with TLS (`sslmode=require`).
+- The environment variable `DATABASE_URL`, from the key `url` of the secret of its runtime role: `valueFrom = "<runtime_secret_arns[context]>:url::"` in the task definition, and `secretsmanager:GetSecretValue` on that ARN in the execution role. The URL reaches the writer, and connects with TLS (`sslmode=require`).
+- The environment variable `DATABASE_READ_URL`, from the key `read_url` of the same secret, while `has_reader` is true: with more than one instance. The URL is that of `url`, with the reader endpoint as its host. The service sends there only the reads that a use case lets go stale (TPL-0032). The secret holds the key with one instance as well, where the reader endpoint reaches the writer: the service then gets no `DATABASE_READ_URL`, and reads from the writer through `DATABASE_URL` alone. The unit passes `has_reader` on as `database.has_reader` of the module [context-service](../context-service/README.md).
 - An ingress rule in the security group of the cluster (`security_group_id`), from the security group of its tasks, on port 5432.
 
 The secrets use the key that Secrets Manager manages for the account, so a role that may read a secret needs no permission on a key.
@@ -42,6 +43,7 @@ The roles sign in with passwords, which ECS reads from Secrets Manager into the 
 - The password of each role never enters the state of Terraform. The ephemeral resource `random_password` makes it at each run, and the write-only argument `secret_string_wo` sends it to Secrets Manager only when `password_version` changes. A password has letters and digits only, so it stands in the URL as it is.
 - RDS makes the password of the master user, keeps it in a secret of its own, and rotates it (`manage_master_user_password`). Only the task that prepares the database signs in as the master user.
 - To rotate the passwords of the roles, raise `password_version` and apply, run the task that prepares the database, then start the services again. Between the task and the new start, a service still holds the old password, and its new connections fail.
+- The keys of a secret do not depend on `instance_count`, so a change of it writes no secret and keeps the passwords. A secret written before the module put `read_url` in it gets the key at the next change of `password_version`: raise it before a cluster with such a secret gets a reader, or ECS does not start the tasks that name the key.
 
 ## The task that prepares the database
 
@@ -67,9 +69,11 @@ These facts about AWS are assumed, and checked when the module is first applied.
 - Aurora PostgreSQL offers 18.6, and its Serverless v2 accepts a minimum of 0 ACU from 18.3. The documentation of AWS says so (TPL-0016); no cluster of this template has shown it yet.
 - The master user of Aurora PostgreSQL 18 has CREATEROLE and CREATEDB, owns the database that the cluster creates, holds the ADMIN OPTION on a role that it creates, as PostgreSQL 16 and later give the creator, and may install the extension `btree_gist`.
 - The secret of the master user holds the keys `username` and `password`, and a role reads it, and the secrets of this module, without a permission on a KMS key.
-- ECS fills one variable from one key of a JSON secret with `"<ARN>:<key>::"`, for the secret that RDS manages too.
+- ECS fills one variable from one key of a JSON secret with `"<ARN>:<key>::"`, for the secret that RDS manages too, and does not start a task whose secret lacks such a key.
+- The reader endpoint reaches a reader while the cluster has one, and may reach the new writer for a short time after a failover, which a read that may be stale bears (TPL-0032).
 
 The tests in `tests/` plan the module against a mock of the AWS provider, and apply to that mock where an assertion needs a value that AWS computes, so `make check-all` runs them without an AWS account (`validate-terraform`).
+No test reads the value of a secret, which goes through a write-only argument: they assert on what the module builds it from, the host of each URL (`local.url_hosts`) and the version of the secret.
 
 <!-- BEGIN_TF_DOCS -->
 ## Requirements
@@ -130,7 +134,7 @@ No modules.
 | endpoints\_security\_group\_id | The ID of the security group of the interface endpoints (`endpoints_security_group_id` of the module network). The task reaches Amazon ECR, CloudWatch Logs, and Secrets Manager through them. | `string` | n/a | yes |
 | engine\_version | The version of Aurora PostgreSQL, such as `18.6`. A version below 18 does not run the schemas of the template: they call `uuidv7()`, which PostgreSQL 18 brought (TPL-0009). | `string` | `"18.6"` | no |
 | environment | The name of the environment, such as `stg`. Every resource is named after it. | `string` | n/a | yes |
-| instance\_count | How many instances the cluster has: the writer, and readers after it. A reader takes over when the writer fails. | `number` | `1` | no |
+| instance\_count | How many instances the cluster has: the writer, and readers after it. A reader takes over when the writer fails, and with more than one instance the services read through the reader endpoint what a use case lets go stale (TPL-0032). | `number` | `1` | no |
 | log\_retention\_days | How many days CloudWatch Logs keeps what the task that prepares the database printed. | `number` | `30` | no |
 | password\_version | The version of the passwords of the roles of the contexts. Raising it writes a new password to each secret; the task that prepares the database then sets them on the roles, and the services read them when they start again. | `number` | `1` | no |
 | s3\_prefix\_list\_id | The ID of the prefix list of Amazon S3 (`s3_prefix_list_id` of the module network). The task pulls the layers of its image from there. | `string` | n/a | yes |
@@ -146,7 +150,8 @@ No modules.
 | database\_name | The name of the database that every context shares. |
 | db\_task | What `aws ecs run-task` needs to run the task that prepares the database, once at each deploy, before the services start: the task definition, the private subnets and the security group of its network configuration (awsvpc, without a public address), and the name of its container. |
 | endpoint | The address of the writer of the cluster. |
+| has\_reader | Whether the cluster has a reader, which it has with more than one instance. Then the service of each context reads the key `read_url` of the secret of its runtime role, the URL of the reader endpoint, as `DATABASE_READ_URL` (TPL-0032), with `valueFrom = "<ARN>:read_url::"`. The secret holds the key in any case; without a reader, the reader endpoint reaches the writer, and the service reads from the writer through `DATABASE_URL` alone. Pass it on as `database.has_reader` of the module context-service. |
 | port | The port of PostgreSQL. |
-| runtime\_secret\_arns | The ARN of the secret of the runtime role of each context, by context. The key `url` of the secret is the `DATABASE_URL` of the service of that context: its task definition reads it with `valueFrom = "<ARN>:url::"`, and its execution role needs `secretsmanager:GetSecretValue` on the ARN. |
+| runtime\_secret\_arns | The ARN of the secret of the runtime role of each context, by context. The key `url` of the secret is the `DATABASE_URL` of the service of that context: its task definition reads it with `valueFrom = "<ARN>:url::"`, and its execution role needs `secretsmanager:GetSecretValue` on the ARN. The key `read_url`, the same URL on the reader endpoint, is its `DATABASE_READ_URL` while `has_reader` is true. |
 | security\_group\_id | The ID of the security group of the cluster. A context lets its tasks connect with an ingress rule in this group, from the security group of its tasks, on the port of PostgreSQL. |
 <!-- END_TF_DOCS -->

@@ -433,7 +433,7 @@ flowchart LR
 - `compose.yaml` の各プロセスは、同じイメージと同じコマンドで、ECS のサービスとして動く。文脈の API はサービス `<context>` であり、各ワーカーはサービス `<context>-<worker>` である（[プロセス](#プロセス)）。1つの文脈のサービスは、タスク実行ロールとタスクロールを1つずつ共有する。タスクロールが許すのは、その文脈が呼ぶものだけである（TPL-0014）。
 - インターネットから届くのは、モジュール `web` のロードバランサーだけである。API にはロードバランサーもパブリックアドレスもない。サービスは、ECS Service Connect を通して `http://<context>:8080` で API を呼ぶ。Docker Compose の中と同じアドレスである（TPL-0014）。
 - 非公開サブネットには、インターネットへの経路がない。タスクは VPC エンドポイントを通して AWS のサービスに届き、VPC の外のアドレス範囲を名指しするセキュリティグループはない（TPL-0014）。
-- 各サービスは、Secrets Manager にある実行時のロールのシークレットから `DATABASE_URL` を受け取る。クラスターは、stg では 0 ACU からの Aurora Serverless v2、prd では provisioned のインスタンス2つである（TPL-0016）。
+- 各サービスは、Secrets Manager にある実行時のロールのシークレットから `DATABASE_URL` を受け取る。クラスターにリーダーがある間は、リーダーエンドポイントの `DATABASE_READ_URL` も受け取る（TPL-0032）。クラスターは、stg では 0 ACU からの Aurora Serverless v2、prd では provisioned のインスタンス2つである（TPL-0016）。
 - イベントバスはユニット `platform` が作る。受け取る文脈のキュー、デッドレターキュー、ルールは、その文脈のユニットが作る。どちらも、手元の環境が適用するのと同じモジュールを使う（TPL-0013）。
 
 ### ユニット
@@ -563,4 +563,4 @@ flowchart LR
 - `.trivyignore.yaml` の項目を人が承認していること（TPL-0024）
 - `equivalent-mutants.allow` の行が示す証明を、人が認めていること（TPL-0023）
 
-<!-- i18n-source: ARCHITECTURE.md sha256:fbce2c9ce3385e08932c786942aaf0b62578a498a65399ac3773d984bd35be85 -->
+<!-- i18n-source: ARCHITECTURE.md sha256:4ce8562dabb350763cba7d196fbee1e5e8c58bcd707eb6743e5708e0f7f63fb9 -->

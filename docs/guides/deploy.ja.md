@@ -101,6 +101,7 @@ stg の最初のデプロイは、手元のマシンから実行してもよい�
 - **トークンのサブジェクト。** プルリクエストと GitHub の環境のサブジェクトを、ロールが期待する形で AWS が受け入れるか（[モジュールの README](../../infra/modules/github-oidc/README.ja.md)）。
 - **読み取り専用のロールでの plan。** `ReadOnlyAccess` だけで、すべてのリソース、とくにシークレットのバージョンを読み直せるか。
 - **Aurora。** エンジンのバージョン、0 ACU での一時停止、クラスターの再開のあいだにデータベースを準備するタスクが待つ時間。
+- **リーダーとフェイルオーバー。** prd のサービスが `DATABASE_READ_URL` を持って起動すること、サービスが起動し直さずにフェイルオーバーを乗り越えること。クラスターをフェイルオーバーさせるテストはない（TPL-0032）。そこで、最初のフェイルオーバーは stg で手で行う。`infra/live/stg/env.hcl` の `database_instance_count` を 2 にして、デプロイする。API にリクエストが届いているあいだに、`aws rds failover-db-cluster --db-cluster-identifier stg` を実行する。サービスが起動し直さずにまた応答すること、書き込みが新しいライターに届くことを確かめる。そのあと 1 に戻して、もう一度デプロイする。
 - **証明書。** ホストゾーンを通した検証。これを実行するチェックはない。
 
-<!-- i18n-source: deploy.md sha256:a261ccac5d96c493d9e2f88fb962135041e9dcd2ef87de37b24cb18ea1b95732 -->
+<!-- i18n-source: deploy.md sha256:d51f25968d661dfc691401a839d0b67407cc018159e3ff6283c8f6846aeee480 -->

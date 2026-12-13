@@ -40,7 +40,7 @@ Chosen option: "Aurora with a variable that selects Serverless v2 or provisioned
 
 The rules are as follows.
 
-- The `database` module takes a variable, `capacity`, that selects exactly one kind: Serverless v2, with a minimum and a maximum capacity and the time until it pauses, or provisioned instances of one class. `instance_count` adds readers to the writer, and one of them takes over when the writer fails.
+- The `database` module takes a variable, `capacity`, that selects exactly one kind: Serverless v2, with a minimum and a maximum capacity and the time until it pauses, or provisioned instances of one class. `instance_count` adds readers to the writer, and one of them takes over when the writer fails. The readers also carry the reads that a use case lets go stale (TPL-0032).
 - stg uses Serverless v2 from 0 to 2 ACU with one instance, so it pauses when idle.
 - prd chooses by its needs. The template gives it two provisioned instances of the class `db.r8g.large`, a writer and a reader, for a steady load.
 - One open connection keeps the cluster awake. The connection pool of every service therefore keeps a minimum of zero connections, and closes a connection that has been idle for three minutes (`platform/postgres`).
@@ -54,7 +54,7 @@ The module `infra/modules/database` builds the cluster under these rules as well
 - The storage, the backups, and the snapshots are encrypted with a customer managed key of the module, which rotates. The cluster is protected from deletion where the environment says so, and a destroy leaves a final snapshot.
 - RDS makes the password of the master user, keeps it in a secret of Secrets Manager, and rotates it. Only the task that prepares the database signs in as the master user.
 - Each context gets two secrets, one for its owner role and one for its runtime role (TPL-0009), each a JSON object with the keys `username`, `password`, and `url`. The password is an ephemeral value, written through a write-only argument, so it never enters the state of Terraform.
-- A service gets `DATABASE_URL` from the key `url` of the secret of its runtime role, and connects with TLS (`sslmode=require`).
+- A service gets `DATABASE_URL` from the key `url` of the secret of its runtime role, and connects with TLS (`sslmode=require`). While the cluster has a reader, it also gets `DATABASE_READ_URL`, the same on the reader endpoint, from the key `read_url` (TPL-0032).
 - Before a deployment, one ECS task runs the image of `db/Dockerfile`, whose script `db/prepare.sh` waits for a cluster that may be resuming, runs `db/bootstrap.sql` as the master user, sets the passwords of the roles from their secrets, and applies the `schema.sql` of every context with pgschema (TPL-0009, TPL-0010). It tries the first connection five times, and each connection waits 30 seconds.
 
 ### Consequences

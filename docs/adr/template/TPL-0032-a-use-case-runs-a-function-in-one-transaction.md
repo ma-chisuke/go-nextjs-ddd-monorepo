@@ -94,7 +94,7 @@ The rules are as follows.
 **Configuration.**
 
 - A service reads a second variable, `DATABASE_READ_URL`, which is optional. Without it, `ReadStale` uses the pool of the writer.
-- The module `database` puts the reader endpoint into the secret of each runtime role when the cluster has more than one instance, and the unit of a context passes it on.
+- The module `database` puts the reader endpoint into the secret of each runtime role, and the unit of a context passes it on to the service as `DATABASE_READ_URL` when the cluster has more than one instance. The keys of the secret do not depend on the count, so a change of the count leaves the secrets and their passwords as they are.
 - The pool of the writer accepts a connection to an instance that takes writes alone (`target_session_attrs=read-write`). After a failover, a name that still points to the old writer therefore yields no connection.
 - A reader endpoint reaches the writer while the cluster has no reader, and may do so for a short time after a failover. Both are harmless, because `ReadStale` only reads.
 
@@ -119,7 +119,7 @@ The rules are as follows.
 - The fakes of `app/apptest/` run the function as the adapter does, and a test tells one to answer the first try with a conflict.
 - A rule of `lint-arch` fails for a call of a port other than the stores inside a function of `Run` or `ReadStale`, for a second `Run` inside one, and for a transaction that an adapter opens outside `platform/postgres`.
 - The integration tests run a query that writes through `ReadStale` and expect the error of the database.
-- The tests of the module `database` assert that the secret holds the reader endpoint for two instances and not for one.
+- The tests of the module `database` assert that the secret of each runtime role holds the reader endpoint, and that a change of the count of instances does not write the secrets again. The tests of the module `context-service` assert that a service gets `DATABASE_READ_URL` with a reader and not without one.
 - No test fails over a cluster. The first failover in stg is done by hand, with the guide for deployment.
 
 ## Pros and Cons of the Options

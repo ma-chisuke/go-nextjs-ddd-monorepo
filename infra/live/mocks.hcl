@@ -30,6 +30,8 @@ locals {
       for context in local.system.contexts :
       context => "arn:aws:secretsmanager:ap-northeast-1:000000000000:secret:mock/database/${context}/runtime-000000"
     }
+    # The mocks are the same in every environment: a cluster with one instance.
+    has_reader = false
   }
 
   platform = {

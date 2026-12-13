@@ -40,6 +40,23 @@ locals {
     }
   ]...)
 
+  # The instances after the first are readers.
+  has_reader = var.instance_count > 1
+
+  # The URLs in the secret of each role, by their key in the JSON, as the
+  # host that each reaches. url reaches the writer. read_url, in the secret
+  # of every runtime role, reaches the reader endpoint, for the reads that a
+  # use case lets go stale (TPL-0032). The key is there with one instance as
+  # well, where the reader endpoint reaches the writer, so the keys of a
+  # secret never change with instance_count. The owner role changes the
+  # schema, which only the writer takes.
+  url_hosts = {
+    for key, role in local.roles : key => merge(
+      { url = aws_rds_cluster.this.endpoint },
+      role.kind == "runtime" ? { read_url = aws_rds_cluster.this.reader_endpoint } : {},
+    )
+  }
+
   # An image in Amazon ECR: account, Region, repository, then a tag, a digest,
   # or both. The execution role may pull from that repository only.
   ecr_image_pattern = "^([0-9]{12})\\.dkr\\.ecr\\.([a-z0-9-]+)\\.amazonaws\\.com(?:\\.cn)?/([a-z0-9][a-z0-9._/-]*)(?::[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?(?:@sha256:[0-9a-f]{64})?$"
@@ -162,14 +179,16 @@ resource "aws_rds_cluster_instance" "this" {
 # Secrets of the roles --------------------------------------------------------
 
 # One secret for each role of each context, as JSON with the keys username,
-# password, and url. The service of a context reads the url of its runtime
-# role as DATABASE_URL; the task that prepares the database reads the
-# password of each role and sets it on the role.
+# password, and url, and read_url in the secret of a runtime role. The
+# service of a context reads the url of its runtime role as DATABASE_URL, and
+# read_url as DATABASE_READ_URL while the cluster has a reader; the task that
+# prepares the database reads the password of each role and sets it on the
+# role.
 resource "aws_secretsmanager_secret" "role" {
   for_each = local.roles
 
   name        = "${var.environment}/database/${each.value.context}/${each.value.kind}"
-  description = "The role ${each.value.name} in the database ${var.database_name} of ${var.environment}: JSON with username, password, and url."
+  description = "The role ${each.value.name} in the database ${var.database_name} of ${var.environment}: JSON with username, password, and url${each.value.kind == "runtime" ? ", and read_url" : ""}."
 }
 
 # A password that never enters the state of Terraform: the ephemeral resource
@@ -187,11 +206,16 @@ resource "aws_secretsmanager_secret_version" "role" {
   for_each = local.roles
 
   secret_id = aws_secretsmanager_secret.role[each.key].id
-  secret_string_wo = jsonencode({
-    username = each.value.name
-    password = ephemeral.random_password.role[each.key].result
-    url      = "postgres://${each.value.name}:${ephemeral.random_password.role[each.key].result}@${aws_rds_cluster.this.endpoint}:${local.port}/${var.database_name}?sslmode=require"
-  })
+  secret_string_wo = jsonencode(merge(
+    {
+      username = each.value.name
+      password = ephemeral.random_password.role[each.key].result
+    },
+    {
+      for key, host in local.url_hosts[each.key] :
+      key => "postgres://${each.value.name}:${ephemeral.random_password.role[each.key].result}@${host}:${local.port}/${var.database_name}?sslmode=require"
+    },
+  ))
   secret_string_wo_version = var.password_version
 }
 

@@ -117,7 +117,7 @@ variable "capacity" {
 }
 
 variable "instance_count" {
-  description = "How many instances the cluster has: the writer, and readers after it. A reader takes over when the writer fails."
+  description = "How many instances the cluster has: the writer, and readers after it. A reader takes over when the writer fails, and with more than one instance the services read through the reader endpoint what a use case lets go stale (TPL-0032)."
   type        = number
   default     = 1
 

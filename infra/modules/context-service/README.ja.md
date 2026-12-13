@@ -32,6 +32,7 @@
 - `environment_variables`。たとえば `FACILITY_API_URL = "http://facility:8080"`。
 - `AWS_REGION`。provider のリージョンである。
 - `DATABASE_URL`。シークレット `database.secret_arn` のキー `url` から取る。ECS はタスクの起動時に Secrets Manager からこれを読む。そのため、コードはこれを読むために AWS の API を呼ばず、タスク定義が持つのも値ではなくシークレットの ARN である。モジュールは、`environment_variables` に `DATABASE_URL` があると拒否する。
+- `DATABASE_READ_URL`。`database.has_reader` が true のときに、同じシークレットのキー `read_url` から取る。値はデータベースのリーダーエンドポイントで、ユースケースが古くてもよいとした読み取りに使う（TPL-0032）。false なら、タスク定義はこのキーを名指さず、サービスは `DATABASE_URL` だけでライターから読む。リーダーがなければリーダーエンドポイントはライターにつながり、2 つ目のプールはライターへの接続を増やすだけだからである。文脈のユニットは、モジュール [database](../database/README.md) の `has_reader` を渡す。これは、インスタンスが 2 つ以上なら true である。モジュールは、`environment_variables` に `DATABASE_READ_URL` があるときも拒否する。
 - `EVENT_BUS_NAME`。`publishes_events` が true のときに渡す。
 - `EVENTS_QUEUE_URL`。`subscription` があるときに渡す。モジュールが [event-subscription](../event-subscription/README.md) で作るキューの URL である。
 
@@ -57,4 +58,4 @@ AWS にはまだ適用していない。AWS Emulator は、モジュール netwo
 
 入力、出力、リソースの一覧は、terraform-docs がコードから[英語版](README.md)に書き出す。コードの中の説明は英語なので、一覧は英語版だけにある。
 
-<!-- i18n-source: README.md sha256:696bd9c9ea4e1367a0082da43d6b3ba52f222874a0bcbe140b0847da687a33fc -->
+<!-- i18n-source: README.md sha256:8780c6e86c818f3c0ba200f7150a64726aea57bfa0e7e53c5af4549863314fa6 -->

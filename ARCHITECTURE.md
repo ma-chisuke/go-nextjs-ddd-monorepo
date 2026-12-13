@@ -427,7 +427,7 @@ The diagram leaves out the task that prepares the database before each deploymen
 - Each process of `compose.yaml` runs as an ECS service, from the same image and with the same command: the API of a context is the service `<context>`, and each worker the service `<context>-<worker>` ([Processes](#processes)). The services of a context share one task execution role and one task role, and the task role allows only what the context calls (TPL-0014).
 - Only the load balancer of the module `web` can be reached from the internet. The APIs have no load balancer and no public address: a service calls an API through ECS Service Connect at `http://<context>:8080`, the address that it has in Docker Compose (TPL-0014).
 - The private subnets have no route to the internet. The tasks reach the AWS services through VPC endpoints, and no security group names an address range outside the VPC (TPL-0014).
-- Each service gets `DATABASE_URL` from the secret of its runtime role in Secrets Manager. The cluster is Aurora Serverless v2 from 0 ACU in stg, and two provisioned instances in prd (TPL-0016).
+- Each service gets `DATABASE_URL` from the secret of its runtime role in Secrets Manager, and `DATABASE_READ_URL`, the reader endpoint, while the cluster has a reader (TPL-0032). The cluster is Aurora Serverless v2 from 0 ACU in stg, and two provisioned instances in prd (TPL-0016).
 - The unit `platform` creates the event bus, and the unit of each consuming context its queue, its dead-letter queue, and its rule, with the modules that the local environment applies too (TPL-0013).
 
 ### The units

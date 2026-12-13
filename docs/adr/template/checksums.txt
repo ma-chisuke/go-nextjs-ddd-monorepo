@@ -28,8 +28,8 @@ a294f8431bee11306035b6de5e457131eb4cd69632a6799b430175a3cbffe602  TPL-0013-event
 43684a42136bf663f8636ce47621968f440a09fd975fe66e7caf5077649aca0d  TPL-0014-deploy-each-context-to-ecs.md
 ee0506a0ee47ebdd8dec39152b2ee31c419307870e974e9733d60c3dbd15c426  TPL-0015-terraform-and-terragrunt.ja.md
 d5b7e6b59a19c65c535508b64a599850bcef9ac1560f3e3c364efb1741f84ecd  TPL-0015-terraform-and-terragrunt.md
-bb1e44e9731b800591fe46c8260ae7f4867cf1a8f1dd747510caab00eb47fe96  TPL-0016-aurora-serverless-v2-by-default.ja.md
-26f25da5732a12438445807b0a8eacfdf93fe77c03684263fad17a320bf641a3  TPL-0016-aurora-serverless-v2-by-default.md
+3d8bed2fcc1c57224ea099dbac8d1fc77e1ac65942c232b5dc243cea88e3b459  TPL-0016-aurora-serverless-v2-by-default.ja.md
+5c6b1b8f66445525a67ea1fdc6ad7721d9eb1e7fa57cdf426de3be1b338631d2  TPL-0016-aurora-serverless-v2-by-default.md
 a6af1c5bb9f5c0cc537b9d530783f102546bed4d7a48d0e276830f5b7620a4e1  TPL-0017-aws-emulator-for-local-development.ja.md
 434d3a7d0b97f7fd0b06e95aede6dbd925fe7c138fe08095d622a0c9d7d7c64f  TPL-0017-aws-emulator-for-local-development.md
 bbd7155eee5f672da08a9fa2589f1ea2ae1cf4846a1da636e9917875db821bdb  TPL-0018-github-actions-with-oidc.ja.md
@@ -60,8 +60,8 @@ da25268c398bc3df20d6331a675e63dcf101da20572ac7ef66cc088902e7690e  TPL-0029-take-
 c4847f9ef2e1f3309fa9cff85a8fa42ab1c7a0bbb22f5123781d8ea337a0dbea  TPL-0030-who-acts-reaches-an-api-as-a-signed-token.md
 250b9997e5d1e1c23575ef38532d2de02fdaef142b2f31afb291ff31964a106c  TPL-0031-events-carry-a-sequence-and-a-fact-id.ja.md
 da1c6d6753202acff348ca8a2af0a68f4af600fce88f975ddc222a4dee9bf02a  TPL-0031-events-carry-a-sequence-and-a-fact-id.md
-c196bc4a0e507411a553c8a52165b2e546846d7e41ed7bdf9b03cf0ddf42efef  TPL-0032-a-use-case-runs-a-function-in-one-transaction.ja.md
-fdb7fc09662290fa7373417ad580d65bdaaf905257bb0727de78cd28ff851b77  TPL-0032-a-use-case-runs-a-function-in-one-transaction.md
+841e954f571f3d26aca5aa1f1ee0300d746afbf1e8298fd8f805b10750b3a5bd  TPL-0032-a-use-case-runs-a-function-in-one-transaction.ja.md
+195c825762b1afde499e5956fbc71bf5b93c8ec8816490967d303a0fc3a7e94b  TPL-0032-a-use-case-runs-a-function-in-one-transaction.md
 212b360504beaf11e8b424d080f4fc5d5ab0869f2d53f41a1c4fed599e76083a  TPL-0033-an-api-names-its-callers.ja.md
 43aae36133a0b5abfddbf16171767864c94152e0f55e41bdeb7406122521f2e1  TPL-0033-an-api-names-its-callers.md
 edfa2d8c01942bce0878ac99aaa04340d2bc16b457574aee6d1c1c9ced00ef32  TPL-0034-stg-stops-its-tasks-outside-working-hours.ja.md

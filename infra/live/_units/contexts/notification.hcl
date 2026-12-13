@@ -60,9 +60,11 @@ inputs = {
   vpc_id     = dependency.network.outputs.vpc_id
   subnet_ids = dependency.network.outputs.private_subnet_ids
 
+  # With a reader, the processes also get DATABASE_READ_URL (TPL-0032).
   database = {
     security_group_id = dependency.database.outputs.security_group_id
     secret_arn        = dependency.database.outputs.runtime_secret_arns[local.name]
+    has_reader        = dependency.database.outputs.has_reader
   }
 
   # The command of the image is the worker.

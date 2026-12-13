@@ -36,7 +36,8 @@ mock_provider "aws" {
     }
   }
 
-  # RDS returns the secret of the master user once it has made it.
+  # RDS returns the secret of the master user once it has made it, and the
+  # two endpoints of the cluster: the writer and the readers.
   mock_resource "aws_rds_cluster" {
     defaults = {
       master_user_secret = [{
@@ -44,6 +45,8 @@ mock_provider "aws" {
         kms_key_id    = ""
         secret_status = "active"
       }]
+      endpoint        = "test.cluster-c0abcdefghij.ap-northeast-1.rds.amazonaws.com"
+      reader_endpoint = "test.cluster-ro-c0abcdefghij.ap-northeast-1.rds.amazonaws.com"
     }
   }
 }
@@ -288,6 +291,82 @@ run "each_context_gets_a_secret_for_each_role" {
   assert {
     condition     = toset(keys(output.runtime_secret_arns)) == toset(["facility", "reservation"]) && output.runtime_secret_arns["facility"] == aws_secretsmanager_secret.role["facility/runtime"].arn
     error_message = "The output runtime_secret_arns names the secret of the runtime role of each context."
+  }
+}
+
+# The value of a secret goes through a write-only argument, which no test can
+# read. The runs below assert on what the module builds it from: the host of
+# each URL by its key in the JSON (local.url_hosts), and the version that
+# makes Terraform send the value again.
+run "each_runtime_secret_reaches_the_reader_endpoint" {
+  command = apply
+
+  assert {
+    condition = !output.has_reader && local.url_hosts == {
+      "facility/owner" = {
+        url = "test.cluster-c0abcdefghij.ap-northeast-1.rds.amazonaws.com"
+      }
+      "facility/runtime" = {
+        url      = "test.cluster-c0abcdefghij.ap-northeast-1.rds.amazonaws.com"
+        read_url = "test.cluster-ro-c0abcdefghij.ap-northeast-1.rds.amazonaws.com"
+      }
+      "reservation/owner" = {
+        url = "test.cluster-c0abcdefghij.ap-northeast-1.rds.amazonaws.com"
+      }
+      "reservation/runtime" = {
+        url      = "test.cluster-c0abcdefghij.ap-northeast-1.rds.amazonaws.com"
+        read_url = "test.cluster-ro-c0abcdefghij.ap-northeast-1.rds.amazonaws.com"
+      }
+    }
+    error_message = "Each secret holds url, which reaches the writer, and the secret of each runtime role also holds read_url, which reaches the reader endpoint, with one instance too; the secret of an owner role does not."
+  }
+
+  assert {
+    condition     = alltrue([for version in aws_secretsmanager_secret_version.role : version.secret_string_wo_version == 1])
+    error_message = "With the first passwords, every secret is at version 1."
+  }
+}
+
+# A reader changes what the services read, not the secrets: the run before
+# applied one instance, and the secrets stay at their version, so Terraform
+# does not send them again.
+run "a_reader_leaves_the_secrets_as_they_are" {
+  command = apply
+
+  variables {
+    instance_count = 2
+  }
+
+  assert {
+    condition     = output.has_reader
+    error_message = "With two instances, the cluster has a reader."
+  }
+
+  assert {
+    condition = alltrue([
+      for key, hosts in local.url_hosts :
+      hosts.url == "test.cluster-c0abcdefghij.ap-northeast-1.rds.amazonaws.com"
+      && try(hosts.read_url, null) == (endswith(key, "/runtime") ? "test.cluster-ro-c0abcdefghij.ap-northeast-1.rds.amazonaws.com" : null)
+    ])
+    error_message = "The URLs of the secrets do not depend on instance_count."
+  }
+
+  assert {
+    condition     = alltrue([for version in aws_secretsmanager_secret_version.role : version.secret_string_wo_version == 1])
+    error_message = "A change of instance_count leaves every secret at its version, so the passwords stay."
+  }
+}
+
+run "new_passwords_move_every_secret_to_their_version" {
+  command = plan
+
+  variables {
+    password_version = 2
+  }
+
+  assert {
+    condition     = alltrue([for version in aws_secretsmanager_secret_version.role : version.secret_string_wo_version == 2])
+    error_message = "A new password_version moves every secret to that version, so Terraform sends each again."
   }
 }
 
