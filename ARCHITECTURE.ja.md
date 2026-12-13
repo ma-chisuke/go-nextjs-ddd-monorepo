@@ -111,6 +111,7 @@ backend/internal/<context>/
 
 補完の文脈は、トランザクションスクリプトで書く（TPL-0003）。
 補完の文脈は固有の決まりが少なく、ドメイン層と、ドメイン層と行の間の詰め替えは、その決まりより高くつく。そこでユースケースは sqlc が生成した `Querier` を呼び、行を `app` の型へ直接詰め替える。
+ユースケースは `Querier` を、`app` のポート `Transactions` に渡す関数の中で呼ぶ。ポートは関数に1つのトランザクションのクエリを渡し、`ReadStale` には読むだけのクエリを渡す（TPL-0032）。
 
 ワーカーのユースケースを呼ぶのは API の操作ではなく、キューからイベントを受け取る側であり、`module.go` の `NewHandler` が返す `event.Handler` を通して呼ぶ。この `event.Handler` は `adapter/event/` のハンドラーである。ハンドラーは各イベントのデータを読み、その文脈の言葉でユースケースを呼ぶ（TPL-0031）。
 
@@ -562,4 +563,4 @@ flowchart LR
 - `.trivyignore.yaml` の項目を人が承認していること（TPL-0024）
 - `equivalent-mutants.allow` の行が示す証明を、人が認めていること（TPL-0023）
 
-<!-- i18n-source: ARCHITECTURE.md sha256:49c38ff78ea68e845a7c93893b49a60ea1d6d64c1e834e252229e99ffb32eeb3 -->
+<!-- i18n-source: ARCHITECTURE.md sha256:4ce8562dabb350763cba7d196fbee1e5e8c58bcd707eb6743e5708e0f7f63fb9 -->

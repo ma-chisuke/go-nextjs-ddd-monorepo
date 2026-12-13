@@ -7,7 +7,8 @@ Facility は、人が予約できる会議室を受け持つ。会議室の名�
 ## 業務領域の種類
 
 補完の業務領域である。会議室は、誰かが一度登録してほかの人が読むデータであり、決まりは2つしかない。製品をほかと分ける要素はここにない。
-そこで Facility はトランザクションスクリプトで書く（TPL-0003）。`domain` パッケージを持たず、`internal/app/` のユースケースが入力を確かめて、sqlc が生成したクエリを呼ぶ。
+そこで Facility はトランザクションスクリプトで書く（TPL-0003）。`domain` パッケージを持たず、`internal/app/` のユースケースが入力を確かめて、sqlc が生成したクエリを1つのトランザクションで動く関数の中で呼ぶ（TPL-0032）。
+サービスにデータベースのリーダーがあれば、会議室の一覧はリーダーで読む。そのため、登録した直後の会議室は一覧に載らないことがある。
 曜日ごとに違う利用時間のように決まりが増えたら、そのときこの文脈は Reservation と同じようなドメインモデルに移す。
 
 ## 公開する API
@@ -53,4 +54,4 @@ Facility はイベントを発行せず、購読もしない。
 - フォームは、room-name-taken を名前についてのメッセージとして表示する。invalid-opening-hours は閉まる時刻の項目に、unknown-time-zone はタイムゾーンの項目に表示する（`registration.ts`）。ほかの problem は、title と detail をそのまま表示する。
 - 存在しない会議室では、`frontend/src/app/rooms/[roomId]/not-found.tsx` のページを表示する。
 
-<!-- i18n-source: README.md sha256:4b60719d4c6d5c6758eec208a43dd8c978e1cb585adedbd661900d7d90c58d19 -->
+<!-- i18n-source: README.md sha256:ad87efacfc9f384790eb47766c22fe1b39a4b009e1d71fc0baea96e41eb7e8c4 -->

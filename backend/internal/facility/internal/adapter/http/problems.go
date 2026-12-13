@@ -33,6 +33,8 @@ func problemType(kind app.Kind) problem.Type {
 		return unknownTimeZone
 	case app.KindInvalidCursor:
 		return invalidCursor
+	case app.KindTooManyConflicts:
+		return problem.TooManyConflicts
 	}
 	return problem.InternalError
 }
