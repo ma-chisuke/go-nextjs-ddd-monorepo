@@ -10,6 +10,14 @@ set -uo pipefail
 # The scope of the run that started this test is not the scope of its cases.
 unset CHECK_FILES CHECK_SCOPE CHECK_BASE CHECK_STATE_DIR
 
+# Under a Git hook (lefthook runs `make check` before a push), Git exports
+# GIT_DIR and others. Left in place, they point the git init of the case
+# no-file at the real repository: from a worktree, where GIT_DIR is an
+# absolute path, it marks the shared repository as bare.
+while IFS= read -r variable; do
+  unset "$variable"
+done < <(git rev-parse --local-env-vars)
+
 root=$(cd "$(dirname "$0")/../.." && pwd)
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/check-test.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
