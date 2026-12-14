@@ -22,7 +22,7 @@ pnpm = "12.26.0"
 uv = "0.13.13"
 
 # Go
-golangci-lint = "2.15.0"
+golangci-lint = "2.16.0"
 
 # Shell and Dockerfile
 shellcheck = "0.12.0"
