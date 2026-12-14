@@ -191,8 +191,8 @@ importers:
   .:
     devDependencies:
       '@redocly/cli':
-        specifier: 2.87.0
-        version: 2.87.0
+        specifier: 2.90.0
+        version: 2.90.0
       '@textlint-ja/textlint-rule-preset-ai-writing':
         specifier: 1.7.2
         version: 1.7.2
@@ -1363,9 +1363,9 @@ packages:
   '@redocly/ajv@8.11.2':
     resolution: {integrity: sha512-io1JpnwtIcvojV7QKDUSIuMN/ikdOUd1ReEnUnMKGfDVridQZ31J0MmIuqwuRjWDZfmvr+Q0MqCcfHM2gTivOg==}
 
-  '@redocly/cli@2.87.0':
-    resolution: {integrity: sha512-A9JrwT846WC6ONTtkvxzxE1TXJjMqZQrDRcSTA9VOq9IZyt7oi/W5R+fgLc/aD7MdaQAe8V4s6ogBslAxtiSyQ==}
-    engines: {node: '>=22.12.0 || >=20.19.0 <21.0.0', npm: '>=10'}
+  '@redocly/cli@2.90.0':
+    resolution: {integrity: sha512-tBvV44avuJZ2ozM2L0Re2pUvSGwwAEcZ74bLYM7kzYiBXn1ejUFNgI2M94HHt+36PjNptiJgbnBo+UvQIfJ8eA==}
+    engines: {node: '>=22.13.0', npm: '>=10'}
     hasBin: true
 
   '@redocly/config@0.22.0':
@@ -5118,7 +5118,7 @@ snapshots:
       require-from-string: 2.0.2
       uri-js-replace: 1.0.2
 
-  '@redocly/cli@2.87.0': {}
+  '@redocly/cli@2.90.0': {}
 
   '@redocly/config@0.22.0': {}
 
