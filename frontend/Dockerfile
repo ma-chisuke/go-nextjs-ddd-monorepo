@@ -71,7 +71,7 @@ COPY frontend/ frontend/
 # sit next to it.
 WORKDIR /src/frontend
 RUN node_modules/.bin/next build \
-    && cp -r .next/static .next/standalone/frontend/.next/static
+    && cp -R .next/static .next/standalone/frontend/.next/static
 
 # distroless Node: the runtime, CA certificates, time zone data, and a user
 # "nonroot"; no shell and no package manager.
