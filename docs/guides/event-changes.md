@@ -71,7 +71,7 @@ A context that stops publishing altogether deletes all of its schemas and its As
 - `events/required`: in every schema in the file, each name in `required` is a key of `properties` of the same schema.
 - `events/examples`: `examples` has at least one entry, and each entry matches the schema, formats included.
 - `events/asyncapi`: the AsyncAPI document of the context, `contracts/events/<context>.asyncapi.yaml`, has a message whose `name` is `<context>.<Name>.v<N>` and whose `payload` refers to the file with a `$ref`, directly or through a reference inside the document (`#/...`). A message is any mapping in the document that has a `name` and a `payload`.
-- `events/envelope`: the payload of that message is an envelope that defines `sequence` and `factid` in its `properties` and names them in its `required` (TPL-0031). The envelope is the payload itself, the schemas of its `allOf`, and the schemas that these refer to inside the document. A property of `data` does not count, and neither does a schema of `anyOf` or `oneOf`.
+- `events/envelope`: the payload of that message is an envelope that defines `sequence`, `factid`, and `traceparent` in its `properties`, and names the first two in its `required` (TPL-0031). The envelope is the payload itself, the schemas of its `allOf`, and the schemas that these refer to inside the document. A property of `data` does not count, and neither does a schema of `anyOf` or `oneOf`.
 - `events/subscription`: each operation with `action: receive` leads to a channel of a publisher and to messages of that channel, through a `$ref` inside the document or to another document of `contracts/events/`. The `address` of the channel is `/contexts/<publisher>`, the `source` of its events, and the `name` of each message is the `type` of an event of that publisher (TPL-0031). An operation without `messages` receives every message of its channel.
 
 "At every depth" and "in the file" mean every schema inside the schema, which these keywords hold:
@@ -113,7 +113,7 @@ Each finding names the JSON pointer of the place, what it was, and what it is. T
 
 2. Add the event to the AsyncAPI document of the context, `contracts/events/<context>.asyncapi.yaml`, or write the document in the form of `contracts/events/reservation.asyncapi.yaml`:
 
-   - a message named `<context>.<Name>.v1` whose payload is the CloudEvents envelope of the context, which requires `sequence` and `factid`, with `data: {$ref: ./<context>/<Name>.v1.json}`;
+   - a message named `<context>.<Name>.v1` whose payload is the CloudEvents envelope of the context, which defines `sequence`, `factid`, and `traceparent`, and requires the first two, with `data: {$ref: ./<context>/<Name>.v1.json}`;
    - the message in the channel of the context;
    - an operation that sends it.
 

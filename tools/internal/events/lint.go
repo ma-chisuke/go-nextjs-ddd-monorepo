@@ -377,11 +377,27 @@ func (l *linter) checkEnvelope(docPath string, m message) {
 	if len(m.lacks) == 0 {
 		return
 	}
+	var required, optional []string
+	for _, attribute := range m.lacks {
+		if slices.Contains(requiredAttributes, attribute) {
+			required = append(required, attribute)
+		} else {
+			optional = append(optional, attribute)
+		}
+	}
+	var faults []string
+	if len(required) > 0 {
+		faults = append(faults, "does not define and require "+strings.Join(required, " and "))
+	}
+	if len(optional) > 0 {
+		faults = append(faults, "does not define "+strings.Join(optional, " and "))
+	}
 	f := newFinding(docPath, m.line, RuleEnvelope,
-		fmt.Sprintf("the envelope of the message %s does not define and require %s", m.name, strings.Join(m.lacks, " and ")),
-		"define each in the properties of the envelope and name it in required, as the schema cloudEvent of "+
-			"contracts/events/reservation.asyncapi.yaml does: sequence, the version of the aggregate after the change, "+
-			"orders the events of an aggregate, and factid identifies the fact that several envelopes report")
+		fmt.Sprintf("the envelope of the message %s %s", m.name, strings.Join(faults, ", and ")),
+		"define each in the properties of the envelope, as the schema cloudEvent of "+
+			"contracts/events/reservation.asyncapi.yaml does, and name sequence and factid in required: sequence, the version of "+
+			"the aggregate after the change, orders the events of an aggregate, factid identifies the fact that several "+
+			"envelopes report, and traceparent, which may be absent, is the trace of the request that caused the change")
 	f.See = seeEnvelope
 	l.findings = append(l.findings, f)
 }
