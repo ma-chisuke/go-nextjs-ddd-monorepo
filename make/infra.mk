@@ -72,7 +72,7 @@ INFRA := tools/scripts/infra.sh
 
 # What an environment is made of: a change to it starts the checks that run
 # every unit.
-LIVE_SOURCES := "infra/live/*" "infra/modules/*" "tools/scripts/infra.sh" "tools/scripts/infra-findings.sh"
+LIVE_SOURCES := "infra/live/*" "infra/modules/*" "contracts/events/*" "tools/scripts/infra.sh" "tools/scripts/infra-findings.sh"
 
 .PHONY: infra-lock infra-bootstrap infra-plan deploy
 

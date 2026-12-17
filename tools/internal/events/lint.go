@@ -15,23 +15,38 @@ import (
 )
 
 // Lint checks the event schemas at paths, relative to the root of fsys. The
-// AsyncAPI document of the context of each schema is read from fsys too.
+// AsyncAPI document of the context of each schema is read from fsys too. It
+// also checks what every AsyncAPI document of fsys receives.
 func Lint(fsys fs.FS, paths []string) ([]finding.Finding, error) {
-	l := &linter{fsys: fsys, documents: map[string]*asyncAPI{}}
+	l := &linter{fsys: fsys, library: newLibrary(fsys)}
 	for _, p := range paths {
 		if err := l.lint(p); err != nil {
 			return nil, err
 		}
+	}
+	_, broken, err := subscriptions(l.library)
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range broken {
+		l.once(f)
 	}
 	return l.findings, nil
 }
 
 // linter holds what the rules read, and collects their findings.
 type linter struct {
-	fsys fs.FS
-	// documents holds the AsyncAPI documents read so far, by path.
-	documents map[string]*asyncAPI
-	findings  []finding.Finding
+	fsys     fs.FS
+	library  *library
+	findings []finding.Finding
+}
+
+// once adds a finding on an AsyncAPI document, which several schemas and the
+// subscriptions may come to, unless it is there already.
+func (l *linter) once(f finding.Finding) {
+	if !slices.Contains(l.findings, f) {
+		l.findings = append(l.findings, f)
+	}
 }
 
 // schemaFile is one schema that the linter checks.
@@ -309,20 +324,12 @@ func (l fsLoader) Load(location string) (any, error) {
 // envelope with the attributes that every event carries.
 func (l *linter) checkAsyncAPI(f *schemaFile, ev event) error {
 	docPath := ev.asyncAPIPath()
-	doc, ok := l.documents[docPath]
-	if !ok {
-		var err error
-		doc, err = loadAsyncAPI(l.fsys, docPath)
-		if err != nil {
-			return err
-		}
-		l.documents[docPath] = doc
-		if doc.parseError != "" {
-			l.add(docPath, doc.parseLine, RuleAsyncAPI, "the AsyncAPI document does not parse: "+doc.parseError,
-				"correct the YAML; `make lint-contracts` names the problem too")
-		}
+	doc, err := l.library.load(docPath)
+	if err != nil {
+		return err
 	}
 	if doc.parseError != "" {
+		l.once(parseFinding(doc))
 		return nil
 	}
 	ref := "./" + ev.context + "/" + ev.file()
@@ -354,6 +361,12 @@ func (l *linter) checkAsyncAPI(f *schemaFile, ev event) error {
 			fmt.Sprintf("refer to the schema of the event in the payload, as in data: {$ref: %s}", ref))
 	}
 	return nil
+}
+
+// parseFinding is the finding for an AsyncAPI document that does not parse.
+func parseFinding(doc *asyncAPI) finding.Finding {
+	return newFinding(doc.path, doc.parseLine, RuleAsyncAPI, "the AsyncAPI document does not parse: "+doc.parseError,
+		"correct the YAML; `make lint-contracts` names the problem too")
 }
 
 // checkEnvelope checks that the payload of the message of an event defines

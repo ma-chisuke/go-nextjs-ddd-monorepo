@@ -16,7 +16,7 @@
 
    API を持つ文脈では、API の文書 `contracts/http/<context>.openapi.yaml` を書く。`facility.openapi.yaml` から、すべての API に共通する部分をコピーする。`info`・`servers`・コメント付きの `security: []`（API に届くのはプライベートなネットワークからだけである。TPL-0014）・応答 `Problem`・スキーマ `Problem` と `InvalidParam` である。そのうえで操作を書く。
 
-   イベントを受け取る文脈では、`notification.asyncapi.yaml` の形で `contracts/events/<context>.asyncapi.yaml` を書く。受け取るイベントごとに `receive` の操作を置き、発行側の文書のチャネルとメッセージを参照する。ワーカーには API の文書がない。購読に要るほかのものは、[イベントを変更する](event-changes.ja.md#イベントを購読する)にある。
+   イベントを受け取る文脈では、`notification.asyncapi.yaml` の形で `contracts/events/<context>.asyncapi.yaml` を書く。受け取るイベントごとに `receive` の操作を置き、発行側の文書のチャネルとメッセージを参照する。ワーカーには API の文書がない。文脈の購読は、`make gen` がこの文書から、インフラとハンドラーのそれぞれに向けて書く。ほかに要るものは、[イベントを変更する](event-changes.ja.md#イベントを購読する)にある。
 
    イベントを発行する文脈では、`reservation.asyncapi.yaml` の形で AsyncAPI 文書を書き、各イベントの JSON Schema を `contracts/events/<context>/` に書く。書き方は[イベントを足す](event-changes.ja.md#イベントを足す)にある。
 
@@ -65,14 +65,14 @@
 
    - API は、`reservation` の形のサービス `<context>` である。そのポートをループバックアドレスで公開する。書き方は `127.0.0.1:${<CONTEXT>_PORT:-<port>}:8080` で、変数名には文脈の名前を大文字で入れる。ポートは、見本の 18081 と 18082 のように、20000 より小さく、ほかのサービスが公開していないものを選ぶ。`make test-api-fuzz` は 20000 以上のポートで API を起動し、32768 以上のポートはシステムが自分で割り当てるからである。ほかの API を呼ぶなら、サービスはその API ごとに `FACILITY_API_URL: http://facility:8080` のようなベース URL と、そのサービスへの依存を持つ。[サービスを手元で動かす](run-locally.ja.md#システムを起動する)のポートの表には、この API の行を足す。
    - イベントを発行する文脈の中継は、`reservation-relay` の形のサービス `<context>-relay` である。同じイメージを `command: [relay]` で動かす。`DATABASE_URL` に加えて、`x-aws-emulator` の環境変数（`<<: *aws-emulator`）と `EVENT_BUS_NAME: contexts` を持つ。CA のためにボリューム `aws-emulator` を `/aws-emulator` にマウントし、`aws` にも依存する。ポートは公開しない。
-   - API を持たない文脈のワーカーは、`notification` の形のサービス `<context>` である。`x-aws-emulator` の環境変数、ボリューム `aws-emulator`、`EVENTS_QUEUE_URL` に書く自分のキューの URL、`aws` への依存を持つ。`infra/local/main.tf` では、[イベントを変更する](event-changes.ja.md#イベントを購読する)のとおりに、受け取るイベントを文脈に購読させる。
+   - API を持たない文脈のワーカーは、`notification` の形のサービス `<context>` である。`x-aws-emulator` の環境変数、ボリューム `aws-emulator`、`EVENTS_QUEUE_URL` に書く自分のキューの URL、`aws` への依存を持つ。`infra/local/main.tf` では、[イベントを変更する](event-changes.ja.md#イベントを購読する)のとおりに、`infra/subscriptions/<context>.gen.json` で文脈に購読させる。
 
    確認：`make up` がすべてのサービスを起動し、どれも正常になるまで待つ。API には、`curl -i http://127.0.0.1:<port>/healthz` が `204 No Content` を返す。
 
 6. AWS での文脈のユニットを用意する（TPL-0014、TPL-0015）。どの環境も同じユニットを持つので、次の変更はどれも1回だけ行い、stg と prd の両方に効かせる。
 
    - `infra/live/system.hcl` の `contexts` に文脈の名前を足す。この一覧から、ユニット `registry` がその文脈のイメージのリポジトリを作り、ユニット `database` が2つのロールのシークレットを作る。そのパスワードは、データベースを準備するタスクが設定する。
-   - `infra/live/_units/contexts/<context>.hcl` を書く。手本の文脈のユニットをコピーし、`name` を変える。そして、その文脈が動かすものと呼ぶものを残す。API なら `api` である。ワーカーなら `workers` で、`command` にそのモード（`["relay"]` など。API のない文脈では `[]`）を書く。発行側なら `publishes_events = true` である。受け取る側なら `subscription` で、AsyncAPI 文書が受け取るイベントの source と type を、`infra/local/main.tf` と同じく書く。これら以外に要る権限は、Notification の `ses:SendEmail` のように `iam_statements` に書く。
+   - `infra/live/_units/contexts/<context>.hcl` を書く。手本の文脈のユニットをコピーし、`name` を変える。そして、その文脈が動かすものと呼ぶものを残す。API なら `api` である。ワーカーなら `workers` で、`command` にそのモード（`["relay"]` など。API のない文脈では `[]`）を書く。発行側なら `publishes_events = true` である。受け取る側なら `subscription` で、`infra/subscriptions/<context>.gen.json` を読み込む。これら以外に要る権限は、Notification の `ses:SendEmail` のように `iam_statements` に書く。
    - ツリーのどれか1つの `terragrunt.hcl` を、すべての環境の `infra/live/<environment>/contexts/<context>/terragrunt.hcl` にコピーする。`terragrunt.hcl` はどれも同じファイルである。
    - ほかの文脈の API を呼ぶなら、その文脈のユニットへの `dependency` を足し、その `api_url` を `environment_variables` に入れる。Reservation のユニットが Facility についてそうしている。フロントエンドが新しい API を呼ぶなら、`infra/live/_units/web.hcl` にも同じことをする。
    - 手順4のロールは、AWS では、データベースを準備するタスクが Aurora のマスターユーザーとして作る。このユーザーはスーパーユーザーではない。`db/bootstrap.sql` の Facility の部分は、このユーザーを所有者のロールのメンバーにする。コピーするときは、その部分も残す。
@@ -122,7 +122,7 @@
 |---|---|
 | API を持つ文脈の API の文書 | `make gen` と `gen-check-api`（`gen/no-document`） |
 | `handler.go` の操作 | コンパイラー（`lint-go` と `test-go`） |
-| 最新の生成コード | `gen-check-api`、`gen-check-sqlc`、`gen-check-api-ts`（新しい API の文書の TypeScript の型がないときは `gen/missing`） |
+| 最新の生成コード | `gen-check-api`、`gen-check-sqlc`、`gen-check-api-ts`（新しい API の文書の TypeScript の型がないときは `gen/missing`）、`gen-check-events`（新しい受け取る側の購読がないときは `gen/missing`） |
 | 用語集、またはその行 | `lint-arch`（`arch/glossary`） |
 | 対訳 | `lint-i18n` |
 | 業務エラーの種類に対する problem、またはそのページ | `lint-go`（exhaustive）と、`problems_test.go` のテスト |
@@ -136,7 +136,8 @@
 | あるユニットが読むのにほかのユニットにない出力、またはモジュールが拒む入力 | `validate-live`、`rehearse-infra` |
 | `tools/schemathesis/schemathesis.toml` にある API のブロック | `test-api-fuzz`。ブロックがあれば許される拒否を、それぞれ指摘する。`title` が文書の `info.title` と違うブロックは無視され、それに気づくチェックはない |
 | `compose.yaml` にある文脈のプロセスのサービス、または `run-locally.md` にあるそのポートの行 | まだチェックはなく、レビューで見つける。`make up`・`make smoke`・`make e2e` が起動するのは、`compose.yaml` にあるサービスだけである |
-| 受け取る側の AsyncAPI 文書、または `infra/local/main.tf` かそのユニットの購読 | まだチェックはなく、レビューで見つける（TPL-0013）。購読がないことに `make smoke` が気づくのは、ワーカーの結果を待つときだけである |
+| 受け取る側の AsyncAPI 文書が受け取るイベントに対する、ハンドラーの case | `lint-go`（exhaustive） |
+| 受け取る側の AsyncAPI 文書、または `infra/local/main.tf` の `event-subscription` の呼び出しか、ユニットの `subscription` | まだチェックはなく、レビューで見つける（TPL-0013）。購読がないことに `make smoke` が気づくのは、ワーカーの結果を待つときだけである |
 | 文脈の README | まだチェックはなく、レビューで見つける（TPL-0003） |
 
-<!-- i18n-source: add-a-context.md sha256:503172d58bd7f4c8315d1d91f121950121e20d5cb1c41af862001f872cdbec0d -->
+<!-- i18n-source: add-a-context.md sha256:13feca7c49be3df5ea0faff719e0907ec5e6b102e2ee2d1b051cbbc04c887f04 -->

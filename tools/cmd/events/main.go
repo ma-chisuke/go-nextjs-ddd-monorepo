@@ -1,19 +1,26 @@
 // Command events checks the contracts of the integration events (TPL-0013):
-// the JSON Schema of each event in contracts/events/<context>/<Name>.v<N>.json.
-// The rules are in package tools/internal/events, and
-// docs/guides/event-changes.md describes them.
+// the JSON Schema of each event in contracts/events/<context>/<Name>.v<N>.json,
+// and the AsyncAPI documents next to them. It also writes what follows from
+// the document of a consumer (TPL-0031). The rules are in package
+// tools/internal/events, and docs/guides/event-changes.md describes them.
 //
 // Usage:
 //
 //	events [-root dir] lint
 //	events [-root dir] -base dir [-base-name name] breaking
+//	events [-root dir] gen
+//	events [-root dir] gen-check
 //
-// Both commands read paths relative to <root>, one per line, on stdin, and
-// keep the JSON files in contracts/events. lint checks each schema. breaking
-// compares each schema with the same file in the -base directory, which holds
-// the files of the base commit at their paths, and reports each schema of the
-// base that is gone from <root>; tools/scripts/events-breaking.sh fills that
-// directory from Git.
+// lint and breaking read paths relative to <root>, one per line, on stdin,
+// and keep the JSON files in contracts/events. lint checks each schema, and
+// what each AsyncAPI document receives. breaking compares each schema with
+// the same file in the -base directory, which holds the files of the base
+// commit at their paths, and reports each schema of the base that is gone
+// from <root>; tools/scripts/events-breaking.sh fills that directory from Git.
+//
+// gen writes the subscription of each consuming context, for the
+// infrastructure and for its code. gen-check writes nothing, and reports each
+// file that differs from what gen would write.
 //
 // Findings go to stdout. The exit status is 0 without findings, 1 with
 // findings, and 2 on a usage or I/O error.
@@ -36,7 +43,9 @@ const usage = "usage: events [-root dir] [-base dir] [-base-name name] <command>
 	"commands:\n" +
 	"  lint       check the event schemas listed on stdin\n" +
 	"  breaking   compare the event schemas listed on stdin with the same files in -base,\n" +
-	"             and report the schemas of -base that are gone\n"
+	"             and report the schemas of -base that are gone\n" +
+	"  gen        write the subscription of each consumer from its AsyncAPI document\n" +
+	"  gen-check  report the files that differ from what gen writes\n"
 
 // Exit statuses.
 const (
@@ -64,12 +73,15 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return exitError
 	}
 	command := strings.Join(flags.Args(), " ")
-	switch {
-	case command != "lint" && command != "breaking":
+	switch command {
+	case "lint", "gen", "gen-check":
+	case "breaking":
+		if *baseDir == "" {
+			_, _ = fmt.Fprintf(stderr, "events: breaking needs -base\n%s", usage)
+			return exitError
+		}
+	default:
 		_, _ = fmt.Fprintf(stderr, "events: unknown command %q\n%s", command, usage)
-		return exitError
-	case command == "breaking" && *baseDir == "":
-		_, _ = fmt.Fprintf(stderr, "events: breaking needs -base\n%s", usage)
 		return exitError
 	}
 
@@ -93,8 +105,15 @@ func execute(command, rootDir, baseDir, baseName string, stdin io.Reader) ([]fin
 	if err != nil {
 		return nil, err
 	}
-	// Closing a directory that was only read through cannot lose data.
+	// Closing a directory that was only read and written through cannot lose
+	// data.
 	defer func() { _ = root.Close() }()
+	switch command {
+	case "gen":
+		return events.Generate(root)
+	case "gen-check":
+		return events.Stale(root.FS())
+	}
 	paths, err := events.ReadPaths(stdin)
 	if err != nil {
 		return nil, err

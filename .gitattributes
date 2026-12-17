@@ -7,6 +7,7 @@ pnpm-lock.yaml linguist-generated
 uv.lock linguist-generated
 go.sum linguist-generated
 *.gen.go linguist-generated
+*.gen.json linguist-generated
 *.gen.ts linguist-generated
 docs/generated/** linguist-generated
 docs/adr/README.md linguist-generated

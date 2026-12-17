@@ -29,20 +29,19 @@ module "event_bus" {
 # init:remove:begin
 
 # Notification sends mail to the organizer when a reservation is confirmed,
-# rescheduled, or cancelled (contracts/events/notification.asyncapi.yaml).
-# The types here, the unit infra/live/_units/contexts/notification.hcl, and
-# the handler in backend/internal/notification/internal/adapter/event/ name
-# the same events.
+# rescheduled, or cancelled. `make gen` writes what it subscribes to from
+# contracts/events/notification.asyncapi.yaml (TPL-0031), and its unit
+# infra/live/_units/contexts/notification.hcl reads the same file.
+locals {
+  notification = jsondecode(file("${path.module}/../subscriptions/notification.gen.json"))
+}
+
 module "notification_events" {
   source = "../modules/event-subscription"
 
   name           = "notification"
   event_bus_name = module.event_bus.name
-  sources        = ["/contexts/reservation"]
-  event_types = [
-    "reservation.ReservationConfirmed.v1",
-    "reservation.ReservationRescheduled.v1",
-    "reservation.ReservationCancelled.v1",
-  ]
+  sources        = local.notification.sources
+  event_types    = local.notification.event_types
 }
 # init:remove:end

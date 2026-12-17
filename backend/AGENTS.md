@@ -6,7 +6,7 @@ Instructions for coding agents in `backend/`, in addition to the root [AGENTS.md
 
 | Command | Use |
 |---|---|
-| `make gen` | Regenerate the servers and clients from `contracts/http/` (oapi-codegen), and the typed queries from `schema.sql` and `queries/` (sqlc). |
+| `make gen` | Regenerate the servers and clients from `contracts/http/` (oapi-codegen), the typed queries from `schema.sql` and `queries/` (sqlc), and the subscription of each consumer from its AsyncAPI document (`tools/cmd/events`). |
 | `make db-up` | Start the local PostgreSQL in Docker, and apply every `schema.sql`. |
 | `make db-server` | Start the local PostgreSQL only if it does not run, and change nothing. Use it in a Git worktree: `make db-up` recreates a container that another checkout started. |
 | `make db-plan`, `make db-apply` | Print, then run, the DDL that brings the local database to each `schema.sql`. |
@@ -47,7 +47,8 @@ Code that every context uses and no context owns goes in `internal/platform/`, s
 - `arch/glossary`: each type that `domain` exports, or `app` in a context without `domain`, has a row in both glossaries of the context. (TPL-0003)
 - `arch/transaction-port`, `arch/transaction-nested`: a function that a use case hands to `Run` or `ReadStale` uses no port but the stores that it receives, and no `Run` or `ReadStale`; call another port before the transaction. The rules see what the function itself uses, not what a helper that it calls uses. (TPL-0032)
 - `arch/transaction-begin`: no code outside `platform/postgres` opens a transaction, with `Begin`, `BeginTx`, `BeginFunc`, `BeginTxFunc`, or the statement `BEGIN`; tests may, to play another transaction. A form of transaction that the platform lacks belongs in `platform/postgres`, as `ActOnFact` does. (TPL-0032)
-- `gen-check-api`, `gen-check-sqlc`: generated code is what `make gen` writes. (TPL-0007)
+- `gen-check-api`, `gen-check-sqlc`, `gen-check-events`: generated code is what `make gen` writes. (TPL-0007, TPL-0031)
+- exhaustive: the handler of a consumer has a case for each event that its AsyncAPI document receives. (TPL-0031)
 - exhaustive and `problems_test.go`: each kind of business error has a problem, and each problem a page in `docs/problems/`. (TPL-0008)
 - `platform/apitest`: API tests go through its client, which validates every response against the API document. (TPL-0007)
 - `lint-events`, `lint-events-breaking`: the JSON Schema of each event is well formed, has its message in the AsyncAPI document of its context, and changes only in ways that the consumers of its version can read; any other change is a new version. The envelope of a publisher's AsyncAPI document requires `sequence` and `factid`. (TPL-0013, TPL-0031)

@@ -27,7 +27,7 @@ The reason for a rule is in the decision record that the rule cites ([docs/adr/]
 | `frontend/` | Next.js. `src/features/<context>/` per bounded context. Read [frontend/AGENTS.md](frontend/AGENTS.md) before you change it. |
 | `contracts/` | OpenAPI documents in `http/`; AsyncAPI documents and the JSON Schema of each event in `events/`. The source of generated code and of the contract tests. |
 | `db/` | Database bootstrap. |
-| `infra/` | Terraform: `modules/`; `live/`, the units of stg and prd that Terragrunt runs ([guide](docs/guides/deploy.md)); and `local/`, which applies modules to AWS Emulator for the local system. |
+| `infra/` | Terraform: `modules/`; `live/`, the units of stg and prd that Terragrunt runs ([guide](docs/guides/deploy.md)); `local/`, which applies modules to AWS Emulator for the local system; and `subscriptions/`, the events that each context consumes, generated from `contracts/events/`. |
 | `tools/` | Checks and generators of this repository (Go module, scripts). |
 | `make/` | One file of make targets per area. |
 | `docs/adr/` | Decision records. `template/` belongs to the template. |

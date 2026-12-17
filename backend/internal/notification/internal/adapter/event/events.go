@@ -23,15 +23,6 @@ import (
 	platformevent "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/event"
 )
 
-// The types of the events that Notification reads. The JSON Schema of the
-// data of each is in contracts/events/reservation/, and
-// contracts/events/notification.asyncapi.yaml receives them.
-var (
-	typeReservationConfirmed   = platformevent.Type("reservation", "ReservationConfirmed", 1)
-	typeReservationRescheduled = platformevent.Type("reservation", "ReservationRescheduled", 1)
-	typeReservationCancelled   = platformevent.Type("reservation", "ReservationCancelled", 1)
-)
-
 // ErrUnknownType is what the handler returns for an event of a type that
 // Notification does not read. Such an event means that the subscription of
 // Notification and its code disagree, so it is not dropped: it comes again,
@@ -61,21 +52,24 @@ func NewHandler(notifier Notifier) platformevent.Handler {
 	}
 }
 
+// handle has a case for each type of event that the AsyncAPI document of
+// Notification receives (subscription.gen.go). The JSON Schema of the data of
+// each is in contracts/events/reservation/.
 func handle(ctx context.Context, notifier Notifier, e platformevent.Envelope) error {
-	switch e.Type {
-	case typeReservationConfirmed:
+	switch receivedType(e.Type) {
+	case reservationReservationConfirmedV1:
 		var c confirmation
 		if err := read(e.Data, &c); err != nil {
 			return err
 		}
 		return notifier.NotifyConfirmation(ctx, e.Fact(), app.Confirmation{Booking: c.translate(), Attendees: c.Attendees})
-	case typeReservationRescheduled:
+	case reservationReservationRescheduledV1:
 		var r rescheduling
 		if err := read(e.Data, &r); err != nil {
 			return err
 		}
 		return notifier.NotifyRescheduling(ctx, e.Fact(), app.Rescheduling{Booking: r.translate(), Attendees: r.Attendees})
-	case typeReservationCancelled:
+	case reservationReservationCancelledV1:
 		var c cancellation
 		if err := read(e.Data, &c); err != nil {
 			return err

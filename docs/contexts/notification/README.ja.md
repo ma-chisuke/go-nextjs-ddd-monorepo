@@ -25,7 +25,7 @@ Notification はイベントを発行しない。受け取るのは、[`contract
 | `reservation.ReservationRescheduled.v1` | [`ReservationRescheduled.v1.json`](../../../contracts/events/reservation/ReservationRescheduled.v1.json) | 予約が変更されたことを、新しい時間帯と参加人数を添えて、メールで主催者に知らせる。新しい値は、それまでの値に代わるものである。 |
 | `reservation.ReservationCancelled.v1` | [`ReservationCancelled.v1.json`](../../../contracts/events/reservation/ReservationCancelled.v1.json) | 予約が取り消されたことを、メールで主催者に知らせる。 |
 
-ワーカーは、コマンド `notification` である（TPL-0014）。ワーカーは、`EVENTS_QUEUE_URL` が指す SQS のキュー `notification-events` からイベントを読む。このキューには、Notification のルールが、この3種類のイベントをイベントバスから選んで送る。キューと、そのデッドレターキュー `notification-events-dlq` と、ルールは、モジュール `infra/modules/event-subscription` が作る。手元では `infra/local/main.tf` がこのモジュールを呼び、AWS ではユニット `infra/live/_units/contexts/notification.hcl` が呼ぶ。AsyncAPI 文書と、これら2つの種類の一覧と、`internal/adapter/event/` のハンドラーは、同じイベントを挙げる。この4か所は手で揃える。
+ワーカーは、コマンド `notification` である（TPL-0014）。ワーカーは、`EVENTS_QUEUE_URL` が指す SQS のキュー `notification-events` からイベントを読む。このキューには、Notification のルールが、この3種類のイベントをイベントバスから選んで送る。キューと、そのデッドレターキュー `notification-events-dlq` と、ルールは、モジュール `infra/modules/event-subscription` が作る。手元では `infra/local/main.tf` がこのモジュールを呼び、AWS ではユニット `infra/live/_units/contexts/notification.hcl` が呼ぶ。どちらも、発行元と種類を `infra/subscriptions/notification.gen.json` から読む。このファイルは、`internal/adapter/event/` のハンドラーが分岐に使う定数とともに、`make gen` が AsyncAPI 文書から書く（TPL-0031）。
 
 ほかの種類のイベントの処理は失敗する。この3種類のイベントでも、データが契約を破っているもの（主催者のアドレスがないものなど）の処理は失敗する。そうしたイベントはもう一度届き、最後の試行のあと、ブローカーが Notification のデッドレターキューに移す。人はそこでそのイベントを見つける（TPL-0031）。そこにあるほかの種類のイベントは、Notification のルールとコードが食い違っていることを示す。
 
@@ -69,4 +69,4 @@ AWS では、SDK は既定のエンドポイントで SES に接続する。タ�
 - Facility からは何も必要としない。
 - メールサーバーが要る。[メールの送り方](#メールの送り方)が説明するとおり、手元の環境では SMTP サーバー、AWS では Amazon SES である。
 
-<!-- i18n-source: README.md sha256:96a1be462136f61c7a7cb35cb6983939487aa191ab44b773b92bec614a6e04de -->
+<!-- i18n-source: README.md sha256:4eada3fd7c0f39bdda2982126321127db19d5b595b7e50e096452d4f7892e142 -->

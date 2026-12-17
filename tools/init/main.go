@@ -133,6 +133,7 @@ var sampleDirectories = []string{
 	"infra/live/stg/contexts/facility",
 	"infra/live/stg/contexts/notification",
 	"infra/live/stg/contexts/reservation",
+	"infra/subscriptions/notification.gen.json",
 }
 
 // sampleProblems lists the problems that only a sample context answers with.

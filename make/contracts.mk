@@ -39,20 +39,32 @@ test-api-fuzz:
 	@$(TASK) $@ 'if [ -n "$$($(FILES) "contracts/http/*" $(GO_GLOBS) "*.sql" "tools/schemathesis/*" "tools/scripts/api-fuzz.sh")" ]; then tools/scripts/api-fuzz.sh; fi'
 
 # The JSON Schema of each event, contracts/events/<context>/<Name>.v<N>.json
-# (TPL-0013), with the Go tool in tools/cmd/events. The rules are in
-# docs/guides/event-changes.md.
+# (TPL-0013), and the AsyncAPI documents next to them, with the Go tool in
+# tools/cmd/events. The rules are in docs/guides/event-changes.md.
 
-CHECK_TARGETS += lint-events lint-events-breaking
+GEN_TARGETS += gen-events
+CHECK_TARGETS += gen-check-events lint-events lint-events-breaking
 
+EVENTS := cd tools && go run ./cmd/events -root "$(CURDIR)"
 # The files that the checks read, and the checks themselves.
 EVENT_SOURCES := "contracts/events/*" "tools/cmd/events/*" "tools/internal/events/*"
 
-# Each schema is well formed, and a message of the AsyncAPI document of its
-# context refers to it. A schema depends on that document, so any file in
-# scope starts a run over every schema, whatever the scope.
+# What each context that consumes events subscribes to, from its AsyncAPI
+# document (TPL-0031): infra/subscriptions/<context>.gen.json for the
+# infrastructure, and the types that the handler in its adapter/event/ reads.
+gen-events:
+	@$(EVENTS) gen
+
+gen-check-events:
+	@$(TASK) $@ 'if [ -n "$$($(FILES) $(EVENT_SOURCES))" ]; then $(EVENTS) gen-check; fi'
+
+# Each schema is well formed, a message of the AsyncAPI document of its
+# context refers to it, and each operation that receives leads to an event. A
+# schema depends on those documents, so any file in scope starts a run over
+# every schema, whatever the scope.
 lint-events:
 	@$(TASK) $@ 'if [ -n "$$($(FILES) $(EVENT_SOURCES))" ]; then \
-		env -u CHECK_SCOPE -u CHECK_FILES $(FILES) "contracts/events/*.json" | (cd tools && go run ./cmd/events -root "$(CURDIR)" lint); fi'
+		env -u CHECK_SCOPE -u CHECK_FILES $(FILES) "contracts/events/*.json" | ($(EVENTS) lint); fi'
 
 # Each schema in scope against the same file at the base commit, as
 # lint-contracts-breaking does, and every schema of the base must still exist.

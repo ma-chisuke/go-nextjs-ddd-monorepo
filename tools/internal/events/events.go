@@ -5,9 +5,12 @@
 // Lint checks that each schema is well formed: its file name, its dialect,
 // its descriptions, an open shape, and examples that match it. It also checks
 // that a message of the AsyncAPI document refers to the schema, in an
-// envelope with the attributes that every event carries (TPL-0031). Breaking
+// envelope with the attributes that every event carries (TPL-0031), and that
+// each operation of a consumer leads to an event of a publisher. Breaking
 // compares each schema with its version at a base commit, and fails on a
-// change that a consumer of that version could not read.
+// change that a consumer of that version could not read. Generate writes what
+// follows from the documents of the consumers: the subscription that the
+// infrastructure reads, and the types that the code of a consumer handles.
 // docs/guides/event-changes.md describes the rules for the people who meet
 // a finding.
 package events
@@ -42,6 +45,16 @@ const (
 	RuleEnvelope    = "events/envelope"
 )
 
+// RuleSubscription identifies the rule of Lint on the documents of consumers.
+const RuleSubscription = "events/subscription"
+
+// Rule identifiers of Stale.
+const (
+	RuleMissing    = "gen/missing"
+	RuleStale      = "gen/stale"
+	RuleNoDocument = "gen/no-document"
+)
+
 // Rule identifiers of Breaking.
 const (
 	RulePropertyRemoved = "events/property-removed"
@@ -55,6 +68,9 @@ const (
 	see = "TPL-0013"
 	// seeEnvelope names the decision record that explains RuleEnvelope.
 	seeEnvelope = "TPL-0031"
+	// seeSubscription names the decision record that explains what follows
+	// from the document of a consumer.
+	seeSubscription = "TPL-0031"
 	// guide describes the rules for the people who meet a finding.
 	guide = "docs/guides/event-changes.md"
 	// contractsDir holds the event contracts.

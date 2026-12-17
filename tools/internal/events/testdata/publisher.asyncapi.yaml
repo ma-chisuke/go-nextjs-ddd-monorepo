@@ -1,0 +1,20 @@
+asyncapi: 3.0.0
+channels:
+  roomEvents:
+    address: /contexts/facility
+    messages:
+      roomOpened:
+        $ref: "#/components/messages/roomOpened"
+      roomCleaned:
+        $ref: "#/components/messages/roomCleaned"
+operations:
+  publishRoomOpened:
+    action: send
+    channel:
+      $ref: "#/channels/roomEvents"
+components:
+  messages:
+    roomOpened:
+      name: facility.RoomOpened.v1
+    roomCleaned:
+      name: facility.RoomCleaned.v2

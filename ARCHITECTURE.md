@@ -465,6 +465,7 @@ On a pull request, the workflow `Plan` runs `make infra-plan` for stg and for pr
 | `infra/modules/event-bus` | The EventBridge bus that carries the integration events of every context |
 | `infra/modules/event-subscription` | The subscription of one consuming context: its queue, its dead-letter queue, and the rule that selects its events into the queue |
 | `infra/local/` | The root that applies both modules to AWS Emulator: the bus `contexts`, and the subscription of each consuming context. It accepts only an endpoint on this machine |
+| `infra/subscriptions/` | What each consuming context subscribes to, which `make gen` writes from its AsyncAPI document (TPL-0031). `infra/local/` and the unit of the context read the same file |
 | `infra/local/aws-emulator/` | The Dockerfile of the image of AWS Emulator, with the public key that checks its package |
 
 `make up`, `make smoke`, and `make e2e` apply `infra/local/` with `tools/scripts/aws.sh apply` (`make aws-apply`), in the Region `us-east-1` of the emulator. `make rehearse-infra` applies the units of stg to the same emulator, in `ap-northeast-1`, and leaves the local system alone (TPL-0017).
@@ -495,6 +496,7 @@ Each rule below holds because a check fails when a change breaks it.
 | Each business error has a problem of its own, and each problem a page in `docs/problems/` (TPL-0008) | The linter exhaustive on the switches of `problems.go`, and the test in `problems_test.go` | `make check` |
 | Error responses in the API documents are `application/problem+json` (TPL-0008) | Redocly CLI, rule `rule/problem-details-only` (`lint-contracts`) | `make check` |
 | An API document breaks no client unless its version says so (TPL-0007, layer 6) | oasdiff (`lint-contracts-breaking`) | `make check` |
+| A context subscribes to the events that its AsyncAPI document receives, and its handler has a case for each (TPL-0031) | `lint-events`, for an operation that leads to no event; `gen-check-events`, for the generated subscription and types; the linter exhaustive, on the switch of the handler (`lint-go`) | `make check` |
 | The JSON Schema of each event is well formed, stays open, has examples that match it, and a message of the AsyncAPI document of its context refers to it (TPL-0013) | `lint-events`; Redocly CLI on the AsyncAPI documents (`lint-contracts`) | `make check` |
 | A change to the JSON Schema of an event breaks no consumer of its version, and no schema file is deleted (TPL-0013) | `lint-events-breaking` | `make check` |
 | Each integration event that a publisher makes matches the JSON Schema of its type (TPL-0013) | `eventtest.AssertMatchesContract` in the tests of the mapping of the publisher (`adapter/event/events_test.go`) | `make check` |

@@ -34,6 +34,15 @@ const asyncAPI = "asyncapi: 3.0.0\ncomponents:\n  messages:\n    roomCleaned:\n"
 	"        properties:\n          sequence: {type: string}\n          factid: {type: string}\n" +
 	"          data: {$ref: ./facility/RoomCleaned.v1.json}\n"
 
+// consumerAsyncAPI receives every event of a channel of its own.
+const (
+	consumerPath     = "contracts/events/cleaning.asyncapi.yaml"
+	subscriptionPath = "infra/subscriptions/cleaning.gen.json"
+	consumerAsyncAPI = "asyncapi: 3.0.0\nchannels:\n  rooms:\n    address: /contexts/facility\n" +
+		"    messages:\n      roomCleaned:\n        $ref: ./facility.asyncapi.yaml#/components/messages/roomCleaned\n" +
+		"operations:\n  receive:\n    action: receive\n    channel:\n      $ref: \"#/channels/rooms\"\n"
+)
+
 // repository writes the event of the fixtures, whose floor has the given
 // type, into a new directory.
 func repository(t *testing.T, floorType string) string {
@@ -157,6 +166,32 @@ func TestRun(t *testing.T) {
 					code, stdout.String(), stderr.String(), tt.wantCode, tt.wantStdout, tt.wantStderr)
 			}
 		})
+	}
+}
+
+func TestGenWritesWhatGenCheckWants(t *testing.T) {
+	dir := repository(t, "integer")
+	write(t, dir, consumerPath, consumerAsyncAPI)
+	steps := []struct {
+		command    string
+		wantCode   int
+		wantStdout string // the start of stdout
+	}{
+		{command: "gen-check", wantCode: exitFindings, wantStdout: consumerPath + ":1: [gen/missing] "},
+		{command: "gen"},
+		{command: "gen-check"},
+	}
+	for _, step := range steps {
+		var stdout, stderr bytes.Buffer
+		code := run([]string{"-root", dir, step.command}, strings.NewReader(""), &stdout, &stderr)
+		if code != step.wantCode || !strings.HasPrefix(stdout.String(), step.wantStdout) ||
+			(step.wantStdout == "" && stdout.Len() > 0) || stderr.Len() > 0 {
+			t.Fatalf("%s: exit %d, stdout %q, stderr %q; want exit %d, stdout from %q",
+				step.command, code, stdout.String(), stderr.String(), step.wantCode, step.wantStdout)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(subscriptionPath))); err != nil {
+		t.Errorf("gen did not write the subscription: %v", err)
 	}
 }
 
