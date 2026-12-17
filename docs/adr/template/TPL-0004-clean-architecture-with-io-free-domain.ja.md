@@ -49,7 +49,7 @@ backend/internal/<context>/
     └── adapter/
         ├── http/     生成した strict server の実装（TPL-0006）
         ├── postgres/ スキーマ・クエリ・リポジトリ（TPL-0010、TPL-0011）
-        └── event/    送信箱への書き込みと、他の文脈のイベントの受信（TPL-0013）
+        └── event/    ドメインイベントから統合イベントへの詰め替えと、他の文脈のイベントの処理（TPL-0013、TPL-0031）
 ```
 
 - 依存は内側を向く。`adapter` は `app` と `domain` を import し、`app` は `domain` を import する。`domain` はどちらも import しない。
@@ -116,4 +116,4 @@ depguard や go-arch-lint ではなくこのコマンドを選んだのは、こ
 - Vlad Khononov『ドメイン駆動設計をはじめよう』（オライリー・ジャパン）の8章：レイヤードアーキテクチャ、ポートとアダプター。原書の "Architectural Patterns" の章である。
 - `internal` ディレクトリを導入した Go 1.4 のリリースノートの [Internal packages](https://go.dev/doc/go1.4#internalpackages)
 
-<!-- i18n-source: TPL-0004-clean-architecture-with-io-free-domain.md sha256:39f132d55ea5bc7ceb3ae5abfaa0416217f9e3b833d00ed7415182beeb30e340 -->
+<!-- i18n-source: TPL-0004-clean-architecture-with-io-free-domain.md sha256:2e5899eaa5ac4829621fd1baf5aff67f51f2825e870a38bfc40644aa58f45b9a -->

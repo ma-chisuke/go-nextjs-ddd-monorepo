@@ -49,7 +49,7 @@ backend/internal/<context>/
     └── adapter/
         ├── http/     implementation of the generated strict server (TPL-0006)
         ├── postgres/ schema, queries, and repositories (TPL-0010, TPL-0011)
-        └── event/    writes to the outbox, and receives other contexts' events (TPL-0013)
+        └── event/    maps domain events to integration events, and handles other contexts' events (TPL-0013, TPL-0031)
 ```
 
 - Dependencies point inward: `adapter` imports `app` and `domain`, `app` imports `domain`, and `domain` imports neither.

@@ -48,13 +48,13 @@ The rules are as follows.
 - A relay reads new rows from the outbox, publishes them to a dedicated EventBridge event bus, and then marks them as published. If the relay fails between the two steps, it publishes the row again, so delivery is at least once.
 - The relay is code of this repository, `backend/internal/platform/outbox`, and runs as a process of its own, from the image of its context (TPL-0014).
 - On the bus, an event is an EventBridge entry whose `source` and `detail-type` are the `source` and the `type` of its envelope, and whose `detail` is the envelope itself.
-- Each consuming context has its own SQS queue, with a dead-letter queue. An EventBridge rule selects the events that the context needs by `source` and `detail-type`, and sends the `detail` alone to the queue (the input path `$.detail`), so the queue receives the envelope as the publisher wrote it. The rule lives in the consumer's infrastructure unit (TPL-0015), so the publisher does not know its consumers: in AWS, the unit `contexts/<context>` of the consumer creates its queue and its rule through the module `context-service`, and the unit `platform` creates the bus.
+- Each consuming context has its own SQS queue, with a dead-letter queue. An EventBridge rule selects the events that the context needs by `source` and `detail-type`, and sends the `detail` alone to the queue (the input path `$.detail`), so the queue receives the envelope as the publisher wrote it. `make gen` writes both from the AsyncAPI document of the consumer (TPL-0031). The rule lives in the consumer's infrastructure unit (TPL-0015), so the publisher does not know its consumers: in AWS, the unit `contexts/<context>` of the consumer creates its queue and its rule through the module `context-service`, and the unit `platform` creates the bus.
 - The task role of a publishing context may call `events:PutEvents` and `events:DescribeEventBus` on the bus alone, and the task role of a consuming context may call `sqs:ReceiveMessage` and `sqs:DeleteMessage` on its own queue alone (TPL-0014).
 - Every event uses the CloudEvents 1.0 envelope. The payload of each type of event is defined by a JSON Schema in `contracts/events/<context>/<Event>.v1.json`. A change that would break consumers is a new version of the event, in a new file.
 - An AsyncAPI 3.0 document describes the channels: which context publishes which events, and which contexts consume them.
-- Consumers are idempotent: handling the same event twice has the effect of handling it once, for example because the consumer records the `id` of each event that it has handled.
+- Consumers are idempotent: handling the same event twice has the effect of handling it once, because the consumer records the `factid` of each event that it has handled in its inbox (TPL-0031).
 - The domain and the use cases do not know EventBridge or SQS. They reach the outbox and the queues through ports and adapters (TPL-0004).
-- The sample has two events, `ReservationConfirmed` and `ReservationCancelled`, which Reservation publishes and Notification consumes.
+- The sample has three events, `ReservationConfirmed`, `ReservationRescheduled`, and `ReservationCancelled`, which Reservation publishes and Notification consumes.
 
 The relay is code of our own, not a library, because what it does is small and the libraries bring more than that.
 
@@ -62,7 +62,7 @@ The relay is code of our own, not a library, because what it does is small and t
 - Watermill offers an outbox for SQL, with a table layout and a message abstraction of its own, and has no publisher for EventBridge, so an adapter would be needed anyway.
 - The relay reads the waiting rows in order, publishes each, and marks it. About 170 lines do that, behind two ports: `Source`, which a context implements over its outbox, and `Publisher`, which `platform/awsevents` implements over EventBridge. The outbox is a table of the `schema.sql` of its context, its queries go through sqlc (TPL-0011), and the tests of the relay are plain Go tests with fakes of the two ports (`outbox/outboxtest`).
 
-The relay looks at the outbox once a second. It takes up to 20 waiting rows in the order of their ids with `FOR UPDATE SKIP LOCKED`, so several relays can run at once and each event goes to one of them. It publishes each event with a call of its own to `PutEvents`, and marks the published rows in the same transaction. It deletes a published row after seven days (`outbox.Config`).
+The relay looks at the outbox once a second. It takes up to 20 waiting rows in the order of their ids with `FOR UPDATE SKIP LOCKED`, so several relays can run at once and each event goes to one of them. It leaves an event while an earlier event of the same `subject` waits (TPL-0031). It publishes each event with a call of its own to `PutEvents`, and marks the published rows in the same transaction. It deletes a published row after seven days (`outbox.Config`).
 
 Two parts of this decision differ from the first plan.
 
@@ -87,11 +87,11 @@ Two parts of this decision differ from the first plan.
 
 These checks enforce the decision.
 
-- `lint-events`, in `make check`, checks the JSON Schema of each event: its file name, its form, an object that stays open, examples that match it, and a message of the AsyncAPI document of its context that refers to it. [Change an event](../../guides/event-changes.md) lists the rules.
-- `lint-events-breaking`, in `make check`, compares each JSON Schema with its version at the merge base with `origin/main`, and fails on a change that a consumer of that version could not read, and on a deleted schema file. A context that publishes nothing any more is the exception: its schemas may go when its AsyncAPI document goes with them and no AsyncAPI document that is left refers to it, so that no context of the repository receives its events.
+- `lint-events`, in `make check`, checks the JSON Schema of each event: its file name, its form, an object that stays open, examples that match it, and a message of the AsyncAPI document of its context that refers to it. It also checks that each operation that receives leads to an event of a publisher. [Change an event](../../guides/event-changes.md) lists the rules.
+- `lint-events-breaking`, in `make check`, compares each JSON Schema with its version at the merge base with `origin/main`, and fails on a change that a consumer of that version could not read, and on a deleted schema file. A schema whose event no AsyncAPI document of the repository receives is the exception, and may go (TPL-0031).
 - `lint-contracts` lints the AsyncAPI documents with Redocly CLI.
-- The tests of the publisher pass every integration event that Reservation makes through `eventtest.AssertMatchesContract`, which validates it against the JSON Schema of its type (`adapter/postgres/events_test.go`). They also fail when the domain gains a type of event that has no integration event.
-- The tests of the consumer turn every example of the JSON Schemas that Notification reads into a mail (`internal/app/events_test.go` of Notification), so an example that it cannot read fails them.
+- The tests of the publisher pass every integration event that Reservation makes through `eventtest.AssertMatchesContract`, which validates it against the JSON Schema of its type (`adapter/event/events_test.go`). They also fail when the domain gains a type of event without a case in the mapping.
+- The tests of the consumer turn every example of the JSON Schemas that Notification reads into a call of a use case (`internal/adapter/event/events_test.go` of Notification), so an example that it cannot read fails them.
 - The integration tests of Reservation check that the store writes the events of a change with the change and none with a refused change, that two relays never take the same event, and that a row that cannot be read does not hold up the others.
 - The integration tests of Notification deliver one event twice, also twice at the same moment, and expect one mail.
 - The integration tests of `platform/awsevents` run the publisher and the consumer against AWS Emulator: an event reaches the handler of a subscriber through a rule and a queue, and an event whose handler keeps failing moves to the dead-letter queue. They run in `make test-integration`, part of `make check-all` and of CI.
@@ -131,7 +131,7 @@ These checks enforce the decision.
 
 ## More Information
 
-- Not decided yet: how a single version of an event that no consumer reads any more is retired. `lint-events-breaking` fails when a schema file is deleted while its context still publishes, so every version of such a context stays for now. A context that stops publishing altogether takes its schemas with it.
+- TPL-0031 adds the rules of the event itself: its order, the id of its fact, what a consumer subscribes to, and how a version that no consumer reads any more goes.
 - [Change an event](../../guides/event-changes.md) describes how to change or add an event, and how a new consumer subscribes.
 - [CloudEvents 1.0](https://github.com/cloudevents/spec)
 - [AsyncAPI 3.0](https://www.asyncapi.com/docs/reference/specification/v3.0.0)
