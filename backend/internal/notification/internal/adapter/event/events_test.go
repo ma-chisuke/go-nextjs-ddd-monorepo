@@ -304,6 +304,10 @@ func TestDataThatBreaksTheContractIsAnError(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Errorf("the handler = %v, want an error that contains %q", err, tt.want)
 			}
+			// The consumer logs the error.
+			if err != nil && (strings.Contains(err.Error(), "example.com") || strings.Contains(err.Error(), "the organizer")) {
+				t.Errorf("the handler = %v, which tells the log who the organizer is", err)
+			}
 			if len(calls) != 0 {
 				t.Errorf("the handler called %+v, want no use case", calls)
 			}

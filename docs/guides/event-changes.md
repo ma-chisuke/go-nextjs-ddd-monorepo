@@ -73,8 +73,8 @@ x-personal-data-retention-days: 14
 
 A consumer that stores personal data deletes it in the form of Notification: a query that deletes the rows from before an instant, a function of `app` that calls it, and `NewPruner` in `module.go`, which hands both the function and the constant to `platform/retention`. `cmd/<context>` runs that job next to the consumer, and it deletes what is too old at its start and then once an hour.
 
-When the rows are also the inbox of the consumer, the number has a second effect: an event that comes again after its row is gone takes effect again. The queues and the rows follow one number, so a row stays for as long as the queues can deliver its event. SQS counts anew only for a message that a person moves back from the dead-letter queue.
-The automated backups of the database hold a deleted row until they expire (`backup_retention_days` of the module `database`).
+When the rows are also the inbox of the consumer, the number has a second effect: an event whose fact is no longer there takes effect again. The queues and the rows follow one number, so a row outlives the message that brought it. Another message of the same fact can outlive the row if it was sent later: the relay published the event again, a person moved the message back from the dead-letter queue, or the second version of the event came later. It must then wait in the queue until the row is gone, which a number of few days makes more likely.
+Two copies of the data follow numbers of their own: the automated backups of the database hold a deleted row until they expire (`backup_retention_days` of the module `database`), and the logs hold what the code writes to them (`log_retention_days` of the module `context-service`). So do not write personal data to the log, in an error either.
 
 ## What lint-events checks
 
@@ -98,7 +98,7 @@ The automated backups of the database hold a deleted row until they expire (`bac
 
 "At every depth" and "in the file" mean every schema inside the schema, which these keywords hold:
 
-- the members of `properties`, `patternProperties`, `dependentSchemas`, and `$defs`;
+- the members of `properties`, `patternProperties`, `dependentSchemas`, `$defs`, and `definitions`;
 - the entries of `allOf`, `anyOf`, `oneOf`, and `prefixItems`;
 - the values of `items`, `additionalProperties`, `unevaluatedProperties`, `unevaluatedItems`, `contains`, and `propertyNames`, which apply to arrays and objects;
 - the values of `not`, `if`, `then`, `else`, and `contentSchema`.
@@ -117,7 +117,7 @@ The two versions are compared from the root, keyword by keyword, and every schem
   - `items`, `additionalProperties`, `unevaluatedProperties`, `unevaluatedItems`, `contains`, and `propertyNames`: the schema in both versions.
   - `not`, `if`, `then`, `else`, and `contentSchema`: the schema in both versions.
   - `allOf`, `anyOf`, `oneOf`, and `prefixItems`: as many schemas in both versions, in the same order.
-  - `patternProperties` and `dependentSchemas`: the same keys in both versions. `$defs` may gain a key.
+  - `patternProperties` and `dependentSchemas`: the same keys in both versions. `$defs` and `definitions` may gain a key.
 - `events/schema-deleted`: every schema file of the base still exists at its path, unless no AsyncAPI document receives its event (TPL-0031). No schema can go while a document has a finding of `events/subscription`, because nobody can tell what that operation reads. A deleted file is never in scope, so a change that only deletes a schema fails in a run over every file, such as `make check` without a scope, which CI runs.
 
 Each finding names the JSON pointer of the place, what it was, and what it is. The fix is a new version: publish the change as `<Name>.v<N+1>.json`, and keep the file of the old version as it was at the base.

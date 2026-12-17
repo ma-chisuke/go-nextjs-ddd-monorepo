@@ -53,8 +53,9 @@ Most refusals end when a person fixes the account or the identity. The events ca
 - Each fact sends its mail once, although delivery is at least once (TPL-0013), and a publisher may report a fact in two versions of its event, as two envelopes with the same `factid` and different ids (TPL-0031). In one transaction, Notification records the mail in `notifications`, its inbox, whose unique index on the fact id refuses a second record, then sends the mail, and commits. When the record is there already, it sends nothing. The inbox of `platform/postgres` runs these steps (`ActOnFact`), once and never again: a new try could send the mail twice.
 - Two deliveries of one fact at the same moment send one mail, as one envelope or as two: the second record waits for the transaction of the first, and finds the record after its commit.
 - When the mail fails, the record rolls back, and the event comes again later.
-- One case sends a mail twice: the mail is sent, and the commit of its record then fails. The event comes again and finds no record. Delivery at least once cannot avoid this without the help of the mail server, which would have to recognize the mail when it comes again. Notification keeps the window short: once the mail is sent, the commit no longer stops at the deadline of the delivery.
-- Notification keeps the address of the organizer for 14 days, as `x-personal-data-retention-days` of its AsyncAPI document declares (TPL-0031). Its queue and its dead-letter queue drop a message after that time, and the worker deletes the rows of `notifications` whose mail is older, at its start and then once an hour. So nobody can look up a mail that was sent longer ago.
+- A mail is sent twice when the commit of its record fails after the mail went out. The event comes again and finds no record. Delivery at least once cannot avoid this without the help of the mail server, which would have to recognize the mail when it comes again. Notification keeps the window short: once the mail is sent, the commit no longer stops at the deadline of the delivery.
+- Notification keeps the address of the organizer for 14 days in each place, as `x-personal-data-retention-days` of its AsyncAPI document declares (TPL-0031). Its queue and its dead-letter queue drop a message 14 days after it was sent. The worker deletes a row of `notifications` 14 days after its mail was sent; it looks at its start and then once an hour. An event that waited in a queue gets its row late, so an address can stay for 28 days in all.
+- A fact whose row is gone sends its mail again if its event still comes. The row outlives the message that brought it. Another message of the same fact outlives the row only if it was sent later, such as one that a person moved back from the dead-letter queue, and then waited until the row was gone.
 - Events can arrive out of order, for example the cancellation of a reservation before its confirmation. Notification sends each mail as it comes and does not compare the events of one reservation, so the organizer can get the mails in the order in which they arrived.
 
 ## Known limits of the sample
@@ -63,6 +64,8 @@ Most refusals end when a person fixes the account or the identity. The events ca
 - The mail of a rescheduling shows the period and the attendees after the change, and not those before, which the event does not carry.
 - The adapter `smtp` speaks plain SMTP, without authentication or TLS, which suits Mailpit in the local environment only. In AWS, the mail goes through Amazon SES.
 - Notification does not learn which mail bounced, or which mail a recipient marked as spam. It would need a configuration set of SES that publishes these events, and a consumer of them.
+- Nobody can look up a mail that was sent more than 14 days ago, because its row is gone.
+- A log line about a refused mail can hold the address of the organizer, because the answer of the mail server can. The logs of the worker expire after `log_retention_days` of the module `context-service`, 30 days by default.
 
 ## What Notification needs from other contexts
 

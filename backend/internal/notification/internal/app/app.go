@@ -104,8 +104,8 @@ func (n *Notifier) notify(ctx context.Context, fact event.Fact, m Message) error
 
 // DeleteMails deletes the records of the mails that were sent before the
 // instant, with the addresses that they went to, and returns their number. An
-// event of a fact whose record is gone would send its mail again, so a record
-// stays for as long as the queues can deliver the event.
+// event of a fact whose record is gone sends its mail again, so a record must
+// stay for at least as long as the queues keep a message.
 func DeleteMails(ctx context.Context, db *platformpostgres.DB, before time.Time) (int64, error) {
 	var deleted int64
 	err := platformpostgres.Run(ctx, db, queries, func(q *postgres.Queries) error {

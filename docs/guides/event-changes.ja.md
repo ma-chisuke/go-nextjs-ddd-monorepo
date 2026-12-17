@@ -73,8 +73,8 @@ x-personal-data-retention-days: 14
 
 個人データを保存する受け取る側は、Notification と同じ形で削除する。用意するのは、ある時点より前の行を削除するクエリ、それを呼ぶ `app` の関数、そして `module.go` の `NewPruner` である。`NewPruner` は、その関数と定数を `platform/retention` に渡す。`cmd/<context>` は、このジョブを、キューを読む処理と並べて動かす。ジョブは、起動したときと、その後の1時間ごとに、古くなった行を削除する。
 
-その行が受信箱を兼ねるときは、この日数にもう1つの意味がある。行を削除したあとに同じイベントがもう一度届くと、効果も2回起こる。キューと行は同じ日数に従うので、キューがイベントを配信しうる間は行が残る。SQS が日数を数え直すのは、人がデッドレターキューから戻したメッセージだけである。
-削除した行は、データベースの自動バックアップには、その期限まで残る（モジュール `database` の `backup_retention_days`）。
+その行が受信箱を兼ねるときは、この日数にもう1つの意味がある。行を削除した事実のイベントが届くと、効果がもう一度起こる。キューと行は同じ日数に従うので、行は、それを作ったメッセージよりも長く残る。同じ事実の別のメッセージがあとから送られたときは、そのメッセージのほうが長く残りうる。たとえば、中継によるイベントの再発行、デッドレターキューからの手作業での戻し、イベントの2つ目のバージョンの遅れである。効果がもう一度起こるのは、そのメッセージを読む前に行が消えた場合に限る。日数が短いほど、これは起こりやすい。
+データの写しのうち2つは、別の日数に従う。削除した行は、データベースの自動バックアップに、その期限まで残る（モジュール `database` の `backup_retention_days`）。コードがログに書いたものは、ログの期限まで残る（モジュール `context-service` の `log_retention_days`）。そのため、個人データは、エラーの文を含めてログに書かない。
 
 ## lint-events が調べること
 
@@ -98,7 +98,7 @@ x-personal-data-retention-days: 14
 
 「どの深さの」と「ファイルのどの」は、スキーマの中にあるすべてのスキーマを指す。それらを持つのは、次のキーワードである。
 
-- `properties`・`patternProperties`・`dependentSchemas`・`$defs` の各メンバー
+- `properties`・`patternProperties`・`dependentSchemas`・`$defs`・`definitions` の各メンバー
 - `allOf`・`anyOf`・`oneOf`・`prefixItems` の要素
 - 配列とオブジェクトに当てはまる `items`・`additionalProperties`・`unevaluatedProperties`・`unevaluatedItems`・`contains`・`propertyNames` の値
 - `not`・`if`・`then`・`else`・`contentSchema` の値
@@ -117,7 +117,7 @@ x-personal-data-retention-days: 14
   - `items`・`additionalProperties`・`unevaluatedProperties`・`unevaluatedItems`・`contains`・`propertyNames`：両方のバージョンのスキーマを比べる。
   - `not`・`if`・`then`・`else`・`contentSchema`：両方のバージョンのスキーマを比べる。
   - `allOf`・`anyOf`・`oneOf`・`prefixItems`：両方のバージョンでスキーマの数が同じであり、それらを同じ順に比べる。
-  - `patternProperties`・`dependentSchemas`：両方のバージョンでキーが同じである。`$defs` だけは、キーが増えてよい。
+  - `patternProperties`・`dependentSchemas`：両方のバージョンでキーが同じである。`$defs` と `definitions` だけは、キーが増えてよい。
 - `events/schema-deleted`：ベースのスキーマのファイルが、すべて同じパスに残っている。例外は、そのイベントを受け取る AsyncAPI 文書がない場合である（TPL-0031）。ただし、`events/subscription` の指摘を直すまでは、どのスキーマも削除できない。指摘された操作が何を読むのかわからないからである。削除したファイルは範囲に入らないので、スキーマを削除するだけの変更が失敗するのは、すべてのファイルを対象にした実行である。範囲を絞らない `make check` がそれにあたり、CI もそれを実行する。
 
 各指摘は、その場所の JSON Pointer と、変更前と変更後の値を示す。直し方は、新しいバージョンを作ることである。変更を `<Name>.v<N+1>.json` として発行し、古いバージョンのファイルは、ベースの内容のまま残す。
@@ -165,4 +165,4 @@ x-personal-data-retention-days: 14
 
 確認：`make up` がワーカーを起動し、`make test-integration` がその結合テストを実行する。`make smoke` が購読まで確かめるのは、そのシナリオがワーカーの結果を待つときだけである。見本のスモークテストは、Notification のメールを待つ。
 
-<!-- i18n-source: event-changes.md sha256:97ebbdf3a57e0fcaa0479c63dfb3db23af4032bd4cfd28601b1ff69ab0dfdb2f -->
+<!-- i18n-source: event-changes.md sha256:f7789ea82f4f71f16c47719fbdbb0f2b758c2e0407d82a52e7f1aaadd6a464b6 -->

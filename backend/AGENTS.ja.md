@@ -52,8 +52,8 @@
 - exhaustive：受け取る側のハンドラーは、その AsyncAPI 文書が受け取る各イベントに case を持つ。（TPL-0031）
 - exhaustive と `problems_test.go`：業務エラーの種類にはそれぞれ problem があり、problem にはそれぞれ `docs/problems/` のページがある。（TPL-0008）
 - `platform/apitest`：API のテストはこのクライアントを通す。クライアントは、すべての応答を API の文書に照らして検証する。（TPL-0007）
-- `lint-events`・`lint-events-breaking`：各イベントの JSON Schema は正しい形をしており、その文脈の AsyncAPI 文書にメッセージがあり、そのバージョンを受け取る側が読める形でしか変わらない。それ以外の変更は新しいバージョンにする。発行側の AsyncAPI 文書の封筒は、`sequence` と `factid` を必須とし、`traceparent` を定める。印 `x-personal-data` の付いたプロパティを受け取る文脈は、データを何日間保存するかを宣言する。そのワーカーは、保存したものを `PersonalDataRetention` のあとで削除する。（TPL-0013、TPL-0031）
+- `lint-events`・`lint-events-breaking`：各イベントの JSON Schema は正しい形をしており、その文脈の AsyncAPI 文書にメッセージがあり、そのバージョンを受け取る側が読める形でしか変わらない。それ以外の変更は新しいバージョンにする。発行側の AsyncAPI 文書の封筒は、`sequence` と `factid` を必須とし、`traceparent` を定める。印 `x-personal-data` の付いたプロパティを受け取る文脈は、データを何日間保存するかを宣言する。そのワーカーが保存したものを `PersonalDataRetention` のあとで削除することは、レビューで確かめる。（TPL-0013、TPL-0031）
 - `eventtest.AssertMatchesContract`：発行側の詰め替えのテストは、各統合イベントをこれに通す。詰め替えに case のないドメインイベントがあると、その変更は失敗し、詰め替えのテストも失敗する。（TPL-0013、TPL-0031）
 - `make check-all` の `lint-sql-plan`・`lint-sqlc`・`lint-db-docs`：スキーマの変更ごとの安全な DDL、prepare できるクエリ、すべてのテーブルと列のコメント。（TPL-0010、TPL-0011、TPL-0023）
 
-<!-- i18n-source: AGENTS.md sha256:71816591b4787da5d96321eefbd878a692ce5c1f0372c9669c5123d07b7a94c0 -->
+<!-- i18n-source: AGENTS.md sha256:2da3caa6643da62713383f1cb8730d07a09d212e7be39be4f918f5d1a105cc5f -->

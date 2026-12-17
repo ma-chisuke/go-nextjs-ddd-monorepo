@@ -47,6 +47,10 @@ func TestBreaking(t *testing.T) {
 			now:  edit(t, goodSchema, `"type": "object",`, `"type": "object", "$defs": {"level": {"type": "integer"}},`),
 		},
 		{
+			name: "new definitions pass, in the form of an earlier draft too",
+			now:  edit(t, goodSchema, `"type": "object",`, `"type": "object", "definitions": {"level": {"type": "integer"}},`),
+		},
+		{
 			name: "a removed property",
 			now: edit(t, goodSchema, `,
 		"floor": {

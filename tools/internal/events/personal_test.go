@@ -60,6 +60,12 @@ func TestAConsumerOfPersonalDataDeclaresItsRetention(t *testing.T) {
 			want: []string{missing},
 		},
 		{
+			name: "personal data in a definition of an earlier draft",
+			schemas: map[string]string{cleanedSchema: edit(t, edit(t, goodSchema, `"minimum": 0`, `"$ref": "#/definitions/floor"`),
+				`"type": "object",`, `"type": "object", "definitions": {"floor": {"x-personal-data": true}},`)},
+			want: []string{missing},
+		},
+		{
 			name: "personal data in a file that the schema refers to",
 			schemas: map[string]string{
 				cleanedSchema: edit(t, goodSchema, `"minimum": 0`, `"$ref": "Cleaner.json#/$defs/name"`),
