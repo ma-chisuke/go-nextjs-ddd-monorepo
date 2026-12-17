@@ -32,6 +32,7 @@ func schema(floorType string) string {
 const asyncAPI = "asyncapi: 3.0.0\ncomponents:\n  messages:\n    roomCleaned:\n" +
 	"      name: facility.RoomCleaned.v1\n      payload:\n        required: [sequence, factid, data]\n" +
 	"        properties:\n          sequence: {type: string}\n          factid: {type: string}\n" +
+	"          traceparent: {type: string}\n" +
 	"          data: {$ref: ./facility/RoomCleaned.v1.json}\n"
 
 // consumerAsyncAPI receives every event of a channel of its own.

@@ -25,13 +25,13 @@ func TestLoadAsyncAPIFindsMessagesAndTheirFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The payloads of the fixture have no envelope.
-	both := []string{"sequence", "factid"}
+	all := []string{"sequence", "factid", "traceparent"}
 	want := []message{
-		{name: "facility.RoomOpened.v1", line: 6, refs: []string{"contracts/events/facility/RoomOpened.v1.json"}, lacks: both},
-		{name: "facility.RoomCleaned.v1", line: 14, refs: []string{"contracts/events/facility/RoomCleaned.v1.json"}, lacks: both},
-		{name: "facility.RoomLooped.v1", line: 18, refs: []string{"contracts/events/facility/RoomLooped.v1.json"}, lacks: both},
-		{name: "facility.RoomEscaped.v1", line: 22, refs: []string{"contracts/events/facility/RoomEscaped.v1.json"}, lacks: both},
-		{name: "facility.RoomRemote.v1", line: 26, lacks: both},
+		{name: "facility.RoomOpened.v1", line: 6, refs: []string{"contracts/events/facility/RoomOpened.v1.json"}, lacks: all},
+		{name: "facility.RoomCleaned.v1", line: 14, refs: []string{"contracts/events/facility/RoomCleaned.v1.json"}, lacks: all},
+		{name: "facility.RoomLooped.v1", line: 18, refs: []string{"contracts/events/facility/RoomLooped.v1.json"}, lacks: all},
+		{name: "facility.RoomEscaped.v1", line: 22, refs: []string{"contracts/events/facility/RoomEscaped.v1.json"}, lacks: all},
+		{name: "facility.RoomRemote.v1", line: 26, lacks: all},
 	}
 	if !reflect.DeepEqual(doc.messages, want) {
 		t.Errorf("messages = %+v\nwant %+v", doc.messages, want)
@@ -40,57 +40,62 @@ func TestLoadAsyncAPIFindsMessagesAndTheirFiles(t *testing.T) {
 
 func TestEnvelopeLacks(t *testing.T) {
 	// The documents are YAML in the flow style, each with the payload under
-	// the key payload. both defines and requires the two attributes.
-	const both = `required: [sequence, factid], properties: {sequence: {type: string}, factid: {type: string}}`
+	// the key payload. all declares the three attributes as it should.
+	const all = `required: [sequence, factid], properties: {sequence: {type: string}, factid: {type: string}, traceparent: {type: string}}`
 	tests := []struct {
 		name     string
 		document string
 		want     []string
 	}{
 		{
-			name:     "an envelope that defines and requires both",
-			document: `{payload: {` + both + `}}`,
+			name:     "an envelope that declares all of them",
+			document: `{payload: {` + all + `}}`,
 		},
 		{
-			name: "both through allOf and references inside the document",
+			name: "all through allOf and references inside the document",
 			document: `{payload: {allOf: [{$ref: "#/schemas/envelope"}, {properties: {data: {type: object}}}]}, ` +
 				`schemas: {envelope: {allOf: [{$ref: "#/schemas/ordered"}, {required: [factid], properties: {factid: {type: string}}}]}, ` +
-				`ordered: {required: [sequence], properties: {sequence: {type: string}}}}}`,
+				`ordered: {required: [sequence], properties: {sequence: {type: string}, traceparent: {type: string}}}}}`,
 		},
 		{
-			name:     "both through an alias",
-			document: `{envelope: &envelope {` + both + `}, payload: {allOf: [*envelope]}}`,
+			name:     "all through an alias",
+			document: `{envelope: &envelope {` + all + `}, payload: {allOf: [*envelope]}}`,
 		},
 		{
 			name:     "an attribute that is defined and not required",
-			document: `{payload: {required: [factid], properties: {sequence: {type: string}, factid: {type: string}}}}`,
+			document: `{payload: {required: [factid], properties: {sequence: {}, factid: {}, traceparent: {}}}}`,
 			want:     []string{"sequence"},
 		},
 		{
 			name:     "an attribute that is required and not defined",
-			document: `{payload: {required: [sequence, factid], properties: {sequence: {type: string}}}}`,
+			document: `{payload: {required: [sequence, factid], properties: {sequence: {}, traceparent: {}}}}`,
 			want:     []string{"factid"},
 		},
 		{
+			name:     "no definition of the optional attribute",
+			document: `{payload: {required: [sequence, factid], properties: {sequence: {}, factid: {}}}}`,
+			want:     []string{"traceparent"},
+		},
+		{
 			name:     "attributes of the data do not count",
-			document: `{payload: {properties: {data: {` + both + `}}}}`,
-			want:     []string{"sequence", "factid"},
+			document: `{payload: {properties: {data: {` + all + `}}}}`,
+			want:     []string{"sequence", "factid", "traceparent"},
 		},
 		{
 			name:     "attributes of one alternative do not count",
-			document: `{payload: {anyOf: [{` + both + `}]}}`,
-			want:     []string{"sequence", "factid"},
+			document: `{payload: {anyOf: [{` + all + `}]}}`,
+			want:     []string{"sequence", "factid", "traceparent"},
 		},
 		{
 			name: "a cycle of references, and a reference that names nothing",
 			document: `{payload: {$ref: "#/schemas/loop"}, schemas: {loop: {allOf: [{$ref: "#/schemas/loop"}, ` +
 				`{$ref: "#/schemas/missing"}, {required: [sequence], properties: {sequence: {}}}]}}}`,
-			want: []string{"factid"},
+			want: []string{"factid", "traceparent"},
 		},
 		{
 			name:     "a payload that is not a mapping",
 			document: `{payload: [sequence, factid]}`,
-			want:     []string{"sequence", "factid"},
+			want:     []string{"sequence", "factid", "traceparent"},
 		},
 	}
 	for _, tt := range tests {

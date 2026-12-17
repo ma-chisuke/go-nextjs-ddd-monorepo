@@ -206,7 +206,7 @@ func TestLint(t *testing.T) {
 		{
 			name:     "an AsyncAPI document that does not parse",
 			asyncAPI: goodAsyncAPI + "  - broken\n",
-			want:     []string{fixtureAsyncAPI + ":26: [events/asyncapi]"},
+			want:     []string{fixtureAsyncAPI + ":28: [events/asyncapi]"},
 		},
 		{
 			name:     "an envelope that does not require sequence",
@@ -216,6 +216,11 @@ func TestLint(t *testing.T) {
 		{
 			name:     "an envelope that does not define factid",
 			asyncAPI: edit(t, goodAsyncAPI, "        factid:\n          type: string\n          format: uuid\n", ""),
+			want:     []string{fixtureAsyncAPI + ":8: [events/envelope]"},
+		},
+		{
+			name:     "an envelope that does not define traceparent",
+			asyncAPI: edit(t, goodAsyncAPI, "        traceparent:\n          type: string\n", ""),
 			want:     []string{fixtureAsyncAPI + ":8: [events/envelope]"},
 		},
 		{
@@ -295,13 +300,15 @@ func TestLintMessages(t *testing.T) {
 }
 
 func TestLintNamesTheAttributesThatAnEnvelopeLacks(t *testing.T) {
-	asyncAPI := edit(t, goodAsyncAPI, "required: [sequence, factid]", "required: []")
+	asyncAPI := edit(t, edit(t, goodAsyncAPI, "required: [sequence, factid]", "required: []"),
+		"        traceparent:\n          type: string\n", "")
 	findings, err := Lint(repository(map[string]string{fixtureSchema: goodSchema, fixtureAsyncAPI: asyncAPI}), []string{fixtureSchema})
 	if err != nil {
 		t.Fatal(err)
 	}
 	const want = fixtureAsyncAPI + ":8: [events/envelope] the envelope of the message facility.RoomCleaned.v1 " +
-		"does not define and require sequence and factid. Fix: define each in the properties of the envelope and name it in required"
+		"does not define and require sequence and factid, and does not define traceparent. " +
+		"Fix: define each in the properties of the envelope, "
 	if len(findings) != 1 || !strings.HasPrefix(findings[0].String(), want) || !strings.HasSuffix(findings[0].String(), "See TPL-0031.") {
 		t.Errorf("Lint() found%s\nwant one finding that starts with\n\t%s\nand names TPL-0031", lines(findings), want)
 	}

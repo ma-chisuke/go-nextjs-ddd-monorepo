@@ -23,3 +23,5 @@ components:
         factid:
           type: string
           format: uuid
+        traceparent:
+          type: string

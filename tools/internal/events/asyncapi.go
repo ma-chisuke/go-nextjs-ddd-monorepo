@@ -34,15 +34,19 @@ type message struct {
 	// refs holds the files that the payload refers to, directly or through a
 	// reference inside the document, as paths from the root of the repository.
 	refs []string
-	// lacks holds the attributes of envelopeAttributes that the payload does
-	// not both define and require (envelopeLacks).
+	// lacks holds the attributes of the envelope that the payload does not
+	// declare as every event carries them (envelopeLacks).
 	lacks []string
 }
 
-// envelopeAttributes are the extension attributes of CloudEvents that the
-// envelope of every event of a publisher defines and requires (TPL-0031).
-// The third one, traceparent, is optional until the services fill it.
-var envelopeAttributes = []string{"sequence", "factid"}
+// The extension attributes of CloudEvents that the envelope of every event of
+// a publisher defines (TPL-0031). It requires the ones in requiredAttributes
+// too, and an event may come without the ones in optionalAttributes: nothing
+// fills traceparent yet.
+var (
+	requiredAttributes = []string{"sequence", "factid"}
+	optionalAttributes = []string{"traceparent"}
+)
 
 // errorLine finds the line in an error of the YAML parser.
 var errorLine = regexp.MustCompile(`line (\d+)`)
@@ -89,9 +93,10 @@ func loadAsyncAPI(fsys fs.FS, p string) (*asyncAPI, error) {
 	return doc, nil
 }
 
-// envelopeLacks returns the attributes of envelopeAttributes that a payload
-// does not both define in properties and name in required. It reads the
-// payload as an envelope: the schema itself, the schemas of its allOf, and
+// envelopeLacks returns the attributes of requiredAttributes that a payload
+// does not both define in properties and name in required, and those of
+// optionalAttributes that it does not define. It reads the payload as an
+// envelope: the schema itself, the schemas of its allOf, and
 // the schemas that these refer to inside the document, at any depth. It does
 // not look into a property, so an attribute of the data does not count.
 func envelopeLacks(payload, document *yaml.Node) []string {
@@ -126,8 +131,13 @@ func envelopeLacks(payload, document *yaml.Node) []string {
 	}
 	visit(payload)
 	var lacks []string
-	for _, attribute := range envelopeAttributes {
+	for _, attribute := range requiredAttributes {
 		if !defined[attribute] || !required[attribute] {
+			lacks = append(lacks, attribute)
+		}
+	}
+	for _, attribute := range optionalAttributes {
+		if !defined[attribute] {
 			lacks = append(lacks, attribute)
 		}
 	}

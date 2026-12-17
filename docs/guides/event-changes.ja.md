@@ -71,7 +71,7 @@
 - `events/required`：ファイルのどのスキーマでも、`required` の各名前が、同じスキーマの `properties` のキーである。
 - `events/examples`：`examples` に1つ以上の要素があり、どの要素も、形式（`format`）まで含めてスキーマに合う。
 - `events/asyncapi`：文脈の AsyncAPI 文書 `contracts/events/<context>.asyncapi.yaml` に、次のメッセージがある。`name` が `<context>.<Name>.v<N>` であり、`payload` が `$ref` でこのファイルを参照するメッセージである。参照は直接でも、文書の中の参照（`#/...`）を経由してもよい。ここでメッセージとは、文書の中で `name` と `payload` を持つマッピングのすべてを指す。
-- `events/envelope`：そのメッセージの `payload` が封筒であり、`sequence` と `factid` を `properties` で定め、`required` で名指す（TPL-0031）。ここで封筒とは、`payload` そのもの、その `allOf` のスキーマ、そしてそれらが文書の中で参照するスキーマを合わせたものである。`data` のプロパティは数えない。`anyOf` や `oneOf` のスキーマも数えない。
+- `events/envelope`：そのメッセージの `payload` が封筒であり、`sequence`・`factid`・`traceparent` を `properties` で定め、はじめの2つを `required` で名指す（TPL-0031）。ここで封筒とは、`payload` そのもの、その `allOf` のスキーマ、そしてそれらが文書の中で参照するスキーマを合わせたものである。`data` のプロパティは数えない。`anyOf` や `oneOf` のスキーマも数えない。
 - `events/subscription`：`action: receive` の各操作が、発行側のチャネルと、そのチャネルのメッセージに行き着く。たどるのは、文書の中か、`contracts/events/` のほかの文書を指す `$ref` である。チャネルの `address` は、そのイベントの `source` である `/contexts/<publisher>` であり、各メッセージの `name` は、その発行側のイベントの `type` である（TPL-0031）。`messages` のない操作は、チャネルのすべてのメッセージを受け取る。
 
 「どの深さの」と「ファイルのどの」は、スキーマの中にあるすべてのスキーマを指す。それらを持つのは、次のキーワードである。
@@ -113,7 +113,7 @@
 
 2. 文脈の AsyncAPI 文書 `contracts/events/<context>.asyncapi.yaml` にイベントを足す。文書がなければ、`contracts/events/reservation.asyncapi.yaml` の形で書く。足すのは次の3つである。
 
-   - `<context>.<Name>.v1` という名前のメッセージ。そのペイロードは文脈の CloudEvents の封筒であり、`data: {$ref: ./<context>/<Name>.v1.json}` を持つ。この封筒は、`sequence` と `factid` を必須にする。
+   - `<context>.<Name>.v1` という名前のメッセージ。そのペイロードは文脈の CloudEvents の封筒であり、`data: {$ref: ./<context>/<Name>.v1.json}` を持つ。この封筒は、`sequence`・`factid`・`traceparent` を定め、はじめの2つを必須にする。
    - 文脈のチャネルに置く、そのメッセージ
    - そのメッセージを送る操作
 
@@ -142,4 +142,4 @@
 
 確認：`make up` がワーカーを起動し、`make test-integration` がその結合テストを実行する。`make smoke` が購読まで確かめるのは、そのシナリオがワーカーの結果を待つときだけである。見本のスモークテストは、Notification のメールを待つ。
 
-<!-- i18n-source: event-changes.md sha256:bceb6945f59febffeb753b64535ee1c37f6cfe0b618dfaa324af2eb1e10cb247 -->
+<!-- i18n-source: event-changes.md sha256:223647ffd68672ce0a2008c4c4a2cf54be994be7c9505de5eb082c737e338e4b -->
