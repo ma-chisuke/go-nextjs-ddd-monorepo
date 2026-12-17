@@ -25,6 +25,11 @@ info:
     name: MIT No Attribution
     url: https://spdx.org/licenses/MIT-0.html
 defaultContentType: application/cloudevents+json
+# For how many days Notification keeps the personal data of these events, the
+# address of the organizer: in its queue and its dead-letter queue, and in its
+# table notifications, from which the worker deletes older rows. `make gen`
+# hands the number to both (TPL-0031).
+x-personal-data-retention-days: 14
 channels:
   reservationEvents:
     $ref: ./reservation.asyncapi.yaml#/channels/reservationEvents

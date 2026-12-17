@@ -6,5 +6,6 @@
   "event_types": [
     "facility.RoomCleaned.v2",
     "facility.RoomOpened.v1"
-  ]
+  ],
+  "retention_days": null
 }

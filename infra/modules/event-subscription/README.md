@@ -5,6 +5,9 @@ Everything here belongs to the consumer, so adding a consumer changes nothing in
 
 The queue receives the CloudEvents envelope alone, as the publisher wrote it (the input path `$.detail`).
 A message that the consumer could not handle `max_receive_count` times moves to the dead-letter queue, so it does not hold up the rest and is not lost.
+Both queues keep a message for `retention_days`, counted from when it was first sent, and for 14 days at most, the longest that SQS allows. SQS counts anew for a message that a person moves back from the dead-letter queue.
+
+The tests in `tests/` plan the module against a mock of the AWS provider, so `make check-all` runs them without an AWS account (`validate-terraform`).
 
 The local environment applies this module to AWS Emulator (`infra/local/`). The environments in AWS use the same module: the module [context-service](../context-service/README.md) calls it for a context that consumes events (TPL-0015).
 
@@ -45,11 +48,11 @@ No modules.
 
 | Name | Description | Type | Default | Required |
 | ---- | ----------- | ---- | ------- | :------: |
-| dead\_letter\_retention\_seconds | How long the dead-letter queue keeps a message for someone to look at. The default is 14 days, the longest that SQS allows. | `number` | `1209600` | no |
 | event\_bus\_name | The name of the event bus that carries the events. | `string` | n/a | yes |
 | event\_types | The types of the events to receive: the CloudEvents `type` of each event, such as `reservation.ReservationConfirmed.v1`. | `list(string)` | n/a | yes |
 | max\_receive\_count | How often the queue shows a message to the consumer before it moves the message to the dead-letter queue. | `number` | `5` | no |
 | name | The name of the consuming context, such as `notification`. The queue is named after it with the suffix `-events`, and its dead-letter queue with the suffix `-events-dlq`. | `string` | n/a | yes |
+| retention\_days | For how many days the consumer keeps what it receives, such as the number that its AsyncAPI document declares for personal data (TPL-0031). The queue and its dead-letter queue keep a message for that long, and for 14 days at most, the longest that SQS allows. | `number` | `14` | no |
 | sources | The sources of the events to receive: the CloudEvents `source` of each publishing context, such as `/contexts/reservation`. | `list(string)` | n/a | yes |
 | visibility\_timeout\_seconds | How long a received message stays hidden from other receives. It must exceed the time that the consumer gives the handling of one event (25 seconds by default, in `backend/internal/platform/awsevents`), or the event comes again while it is still being handled. | `number` | `60` | no |
 

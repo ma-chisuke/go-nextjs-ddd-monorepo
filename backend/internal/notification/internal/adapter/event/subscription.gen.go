@@ -2,6 +2,13 @@
 
 package event
 
+import "time"
+
+// PersonalDataRetention is how long the context keeps the personal data of
+// the events that it receives, as its AsyncAPI document declares. Its queues
+// follow the same number, and what it stores goes after that time (TPL-0031).
+const PersonalDataRetention = 14 * 24 * time.Hour
+
 // receivedType is the type of an event that the context receives: its
 // subscription selects these events and no other (TPL-0031).
 type receivedType string

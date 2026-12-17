@@ -11,3 +11,9 @@ VALUES (
     sqlc.arg(recipient_email), sqlc.arg(subject), sqlc.arg(sent_at)
 )
 ON CONFLICT DO NOTHING;
+
+-- name: DeleteNotifications :execrows
+-- Delete the mails that were sent before the instant, with the addresses
+-- that they went to (TPL-0031).
+DELETE FROM notifications
+WHERE sent_at < sqlc.arg(before)::timestamptz;

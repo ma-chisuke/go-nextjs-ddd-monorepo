@@ -58,4 +58,4 @@ AWS にはまだ適用していない。AWS Emulator は、モジュール netwo
 
 入力、出力、リソースの一覧は、terraform-docs がコードから[英語版](README.md)に書き出す。コードの中の説明は英語なので、一覧は英語版だけにある。
 
-<!-- i18n-source: README.md sha256:8780c6e86c818f3c0ba200f7150a64726aea57bfa0e7e53c5af4549863314fa6 -->
+<!-- i18n-source: README.md sha256:32263d5c1ac7b3fb69ac0783938e70a32b0e4da08c59da41ec2a611924770757 -->

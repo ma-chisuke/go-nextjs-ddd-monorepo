@@ -16,7 +16,8 @@ import (
 
 // Lint checks the event schemas at paths, relative to the root of fsys. The
 // AsyncAPI document of the context of each schema is read from fsys too. It
-// also checks what every AsyncAPI document of fsys receives.
+// also checks what every AsyncAPI document of fsys receives, and for how long
+// its context keeps the personal data in it.
 func Lint(fsys fs.FS, paths []string) ([]finding.Finding, error) {
 	l := &linter{fsys: fsys, library: newLibrary(fsys)}
 	for _, p := range paths {
@@ -24,11 +25,15 @@ func Lint(fsys fs.FS, paths []string) ([]finding.Finding, error) {
 			return nil, err
 		}
 	}
-	_, broken, err := subscriptions(l.library)
+	subs, broken, err := subscriptions(l.library)
 	if err != nil {
 		return nil, err
 	}
-	for _, f := range broken {
+	undeclared, err := retentions(l.library, subs)
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range append(broken, undeclared...) {
 		l.once(f)
 	}
 	return l.findings, nil
@@ -169,6 +174,14 @@ func (l *linter) checkSubschema(f *schemaFile, ptr string, s map[string]any) {
 				fmt.Sprintf("%s names %s, which %s does not define", pointer(ptr+"/required"), compact(item), pointer(ptr+"/properties")),
 				"define the property in properties next to required, or remove the name from required")
 		}
+	}
+	if mark, ok := s[personalDataKeyword]; ok && mark != true {
+		place := ptr + "/" + personalDataKeyword
+		wrong := newFinding(f.path, f.doc.line(place), RulePersonal,
+			fmt.Sprintf("%s is %s, not true", pointer(place), compact(mark)),
+			"set it to true when the value is personal data, and remove it when it is not")
+		wrong.See = seePersonal
+		l.findings = append(l.findings, wrong)
 	}
 }
 

@@ -22,6 +22,7 @@ func TestBreaking(t *testing.T) {
 			name: "changed annotations pass",
 			now: strings.NewReplacer(
 				`"title": "RoomCleaned"`, `"title": "RoomCleaned", "$comment": "Reviewed.", "deprecated": true`,
+				`"type": "integer"`, `"type": "integer", "x-personal-data": true`,
 				`A room was cleaned.`, `A room was cleaned by the staff.`,
 				`"The floor of the room."`, `"The floor of the room, 0 for the ground floor."`,
 				`"floor": 2}`, `"floor": 3}`,
@@ -254,6 +255,12 @@ func TestBreakingFiles(t *testing.T) {
 			files: documents(edit(t, publisher,
 				"      roomCleaned:\n        $ref: \"#/components/messages/roomCleaned\"\n", ""), consumerAsyncAPI),
 			want: []string{fixtureSchema + ":1: [events/schema-deleted]"},
+		},
+		{
+			name: "a deleted version while a consumer does not say how long it keeps personal data",
+			files: map[string]string{
+				fixtureAsyncAPI: publisherAsyncAPI, consumerPath: consumerAsyncAPI, cleanedSchema: markedSchema(t),
+			},
 		},
 		{
 			name: "a context that publishes nothing any more takes its schemas with it",

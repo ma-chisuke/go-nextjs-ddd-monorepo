@@ -33,7 +33,7 @@ Instructions for coding agents in `backend/`, in addition to the root [AGENTS.md
 | The generated client of another context, and the translation into this context's words | `internal/adapter/<other>/` |
 | The adapter of a port to a service outside, such as a mail server | `internal/adapter/<name>/`, such as `adapter/smtp/` |
 
-Code that every context uses and no context owns goes in `internal/platform/`, such as the connection pools, the transactions that run a function again after a conflict, and the inbox of a consumer of events (`postgres`), the envelope of events (`event`), the relay (`outbox`), and the adapters for AWS (`awsconfig`, `awsevents`).
+Code that every context uses and no context owns goes in `internal/platform/`, such as the connection pools, the transactions that run a function again after a conflict, and the inbox of a consumer of events (`postgres`), the envelope of events (`event`), the relay (`outbox`), the job that deletes what is older than a context may keep it (`retention`), and the adapters for AWS (`awsconfig`, `awsevents`).
 
 ## Rules that the checks enforce
 
@@ -52,6 +52,6 @@ Code that every context uses and no context owns goes in `internal/platform/`, s
 - exhaustive: the handler of a consumer has a case for each event that its AsyncAPI document receives. (TPL-0031)
 - exhaustive and `problems_test.go`: each kind of business error has a problem, and each problem a page in `docs/problems/`. (TPL-0008)
 - `platform/apitest`: API tests go through its client, which validates every response against the API document. (TPL-0007)
-- `lint-events`, `lint-events-breaking`: the JSON Schema of each event is well formed, has its message in the AsyncAPI document of its context, and changes only in ways that the consumers of its version can read; any other change is a new version. The envelope of a publisher's AsyncAPI document requires `sequence` and `factid`, and defines `traceparent`. (TPL-0013, TPL-0031)
+- `lint-events`, `lint-events-breaking`: the JSON Schema of each event is well formed, has its message in the AsyncAPI document of its context, and changes only in ways that the consumers of its version can read; any other change is a new version. The envelope of a publisher's AsyncAPI document requires `sequence` and `factid`, and defines `traceparent`. A context that receives a property with the mark `x-personal-data` declares for how many days it keeps the data; its worker deletes what it stored after `PersonalDataRetention`. (TPL-0013, TPL-0031)
 - `eventtest.AssertMatchesContract`: the tests of the mapping of a publisher pass each integration event through it. A domain event without a case in the mapping fails the change, and the test of the mapping. (TPL-0013, TPL-0031)
 - `lint-sql-plan`, `lint-sqlc`, `lint-db-docs`, in `make check-all`: safe DDL for each schema change, queries that prepare, and comments on every table and column. (TPL-0010, TPL-0011, TPL-0023)

@@ -25,7 +25,7 @@
 
 - 新しいプロパティ。必須かどうかは問わない。受け取る側は、知らないものを無視する。
 - 必須に変わったプロパティ。
-- `description`・`title`・`examples`・`$comment`・`deprecated` の変更。
+- `description`・`title`・`examples`・`$comment`・`deprecated`・`x-personal-data` の変更。
 
 それ以外の変更は、イベントの新しいバージョンにする。
 
@@ -56,6 +56,26 @@
 
 イベントの発行をすべてやめる文脈も、同じようにする。受け取る側がすべて受け取るのをやめたあとで、すべてのスキーマと AsyncAPI 文書を削除する。
 
+## 個人データを保存する期間を決める
+
+イベントの JSON Schema は、名前やメールアドレスのような個人データを持つ各プロパティに、`"x-personal-data": true` という印を付ける（TPL-0031）。印は値を制約しないので、発行済みのバージョンにも足せる。印の付け忘れに気づくチェックはなく、レビューで見つける。
+
+そのようなイベントを受け取る側は、データを何日間保存するかを、自分の AsyncAPI 文書の最上位で宣言する。
+
+```yaml
+x-personal-data-retention-days: 14
+```
+
+`make gen` は、この数を購読の2つのファイルに書く。
+
+- `infra/subscriptions/<context>.gen.json` の `retention_days`。受け取る側のキューとデッドレターキューは、メッセージをこの日数だけ保存する。ただし、SQS の上限である14日を超えない。
+- `subscription.gen.go` の定数 `PersonalDataRetention`。ワーカーは、イベントから保存したものを、この期間のあとで削除する。それより長く保存するテーブルに気づくチェックはなく、レビューで見つける。
+
+個人データを保存する受け取る側は、Notification と同じ形で削除する。用意するのは、ある時点より前の行を削除するクエリ、それを呼ぶ `app` の関数、そして `module.go` の `NewPruner` である。`NewPruner` は、その関数と定数を `platform/retention` に渡す。`cmd/<context>` は、このジョブを、キューを読む処理と並べて動かす。ジョブは、起動したときと、その後の1時間ごとに、古くなった行を削除する。
+
+その行が受信箱を兼ねるときは、この日数にもう1つの意味がある。行を削除したあとに同じイベントがもう一度届くと、効果も2回起こる。キューと行は同じ日数に従うので、キューがイベントを配信しうる間は行が残る。SQS が日数を数え直すのは、人がデッドレターキューから戻したメッセージだけである。
+削除した行は、データベースの自動バックアップには、その期限まで残る（モジュール `database` の `backup_retention_days`）。
+
 ## lint-events が調べること
 
 `lint-events` は、`contracts/events/` の中で名前が `.json` で終わるファイルを、すべて調べる。各 AsyncAPI 文書が何を受け取るかも調べる。スキーマと文書は互いに依存するので、イベントの契約のどれかを変えると、`CHECK_SCOPE` や `CHECK_FILES` の値にかかわらず、すべてを調べる。
@@ -73,6 +93,8 @@
 - `events/asyncapi`：文脈の AsyncAPI 文書 `contracts/events/<context>.asyncapi.yaml` に、次のメッセージがある。`name` が `<context>.<Name>.v<N>` であり、`payload` が `$ref` でこのファイルを参照するメッセージである。参照は直接でも、文書の中の参照（`#/...`）を経由してもよい。ここでメッセージとは、文書の中で `name` と `payload` を持つマッピングのすべてを指す。
 - `events/envelope`：そのメッセージの `payload` が封筒であり、`sequence`・`factid`・`traceparent` を `properties` で定め、はじめの2つを `required` で名指す（TPL-0031）。ここで封筒とは、`payload` そのもの、その `allOf` のスキーマ、そしてそれらが文書の中で参照するスキーマを合わせたものである。`data` のプロパティは数えない。`anyOf` や `oneOf` のスキーマも数えない。
 - `events/subscription`：`action: receive` の各操作が、発行側のチャネルと、そのチャネルのメッセージに行き着く。たどるのは、文書の中か、`contracts/events/` のほかの文書を指す `$ref` である。チャネルの `address` は、そのイベントの `source` である `/contexts/<publisher>` であり、各メッセージの `name` は、その発行側のイベントの `type` である（TPL-0031）。`messages` のない操作は、チャネルのすべてのメッセージを受け取る。
+- `events/personal-data`：`x-personal-data` の値が、ファイルのどこにあっても `true` である。個人データではない値には、印を付けない。
+- `events/retention`：印のあるイベントを受け取る AsyncAPI 文書の最上位に、`x-personal-data-retention-days` がある。値は1以上の整数である。印は、スキーマそのものと、スキーマが参照するファイルの両方で探す（TPL-0031）。
 
 「どの深さの」と「ファイルのどの」は、スキーマの中にあるすべてのスキーマを指す。それらを持つのは、次のキーワードである。
 
@@ -88,7 +110,7 @@
 
 2つのバージョンは、ルートからキーワードごとに比べる。中にあるスキーマも、すべて同じ規則で比べる。
 
-- `description`・`title`・`examples`・`$comment`・`deprecated` は変えてよい。
+- `description`・`title`・`examples`・`$comment`・`deprecated`・`x-personal-data` は変えてよい。
 - `events/property-removed`：ベースの `properties` のキーが、すべて残っている。新しいキーは通る。
 - `events/required-removed`：ベースの `required` の名前が、すべて残っている。新しい名前は通る。
 - `events/keyword-changed`：それ以外のキーワードは、どれもベースと同じ値を持つ。ベースになかったキーワードの追加と、ベースにあったキーワードの削除も、この指摘になる。値の取りうる範囲を狭めるだけの変更でも同じである。スキーマを値に持つキーワードは、値全体ではなく、スキーマごとに比べる。
@@ -107,6 +129,7 @@
    - `$schema`・`title`・`"type": "object"`・`required`
    - 何が起きたのかと、文脈がいつ発行するのかを述べる `description`
    - 各プロパティの `description`
+   - [個人データを持つ](#個人データを保存する期間を決める)各プロパティの `"x-personal-data": true`
    - 実際のデータの例を入れた `examples`
 
    確認：`lint-events`。
@@ -134,12 +157,12 @@
 新しい受け取る側は、発行側を変えずに購読できる（TPL-0013）。Notification と同じ形で、次のものを用意する。
 
 1. 受け取る側の AsyncAPI 文書 `contracts/events/<context>.asyncapi.yaml`。受け取るイベントごとに、`receive` の操作を書く。チャネルは発行側のチャネルを参照し（たとえば `$ref: ./reservation.asyncapi.yaml#/channels/reservationEvents`）、各操作はそのチャネルのメッセージを参照する。形は `contracts/events/notification.asyncapi.yaml` にならう。`lint-contracts` がこれを lint し、`lint-events` は発行側のイベントに行き着かない操作があると失敗する。この文書のない受け取る側を報告するチェックはない。
-   文脈が何を購読するかは、この文書だけに書く（TPL-0031）。`make gen` は、この文書から2つのファイルを書く。1つは、インフラのための `infra/subscriptions/<context>.gen.json` で、各発行側の `source` と各イベントの `type` を持つ。もう1つは、ハンドラーのための、文脈の `internal/adapter/event/subscription.gen.go` で、型ごとに定数を持つ。どちらかが古いと、`gen-check-events` が失敗する。
-2. `infra/local/main.tf` の購読。モジュール `infra/modules/event-subscription` を呼ぶ。渡すのは、文脈の名前、バス `module.event_bus.name`、`infra/subscriptions/<context>.gen.json` の `sources` と `event_types` である。モジュールが作るのは、キュー `<context>-events` とそのデッドレターキュー `<context>-events-dlq`、そしてルールである。ルールは、選んだイベントの封筒をキューへ送る。`make aws-apply` が、これを AWS Emulator に適用する。AWS では、受け取る側のユニット `infra/live/_units/contexts/<context>.hcl` が、同じファイルを `subscription` に読み込む。`make validate-live` がこれを組み立てる。あとから受け取るイベントを足すときは、どちらも変えなくてよい。
+   文脈が何を購読するかは、この文書だけに書く（TPL-0031）。`make gen` は、この文書から2つのファイルを書く。1つは、インフラのための `infra/subscriptions/<context>.gen.json` で、各発行側の `source` と各イベントの `type` を持つ。もう1つは、ハンドラーのための、文脈の `internal/adapter/event/subscription.gen.go` で、型ごとに定数を持つ。どちらかが古いと、`gen-check-events` が失敗する。個人データを持つイベントを受け取るときは、[データを保存する日数](#個人データを保存する期間を決める)もこの文書で宣言する。宣言するまで、`lint-events` は失敗する。
+2. `infra/local/main.tf` の購読。モジュール `infra/modules/event-subscription` を呼ぶ。渡すのは、文脈の名前、バス `module.event_bus.name`、`infra/subscriptions/<context>.gen.json` の `sources`・`event_types`・`retention_days` である。モジュールが作るのは、キュー `<context>-events` とそのデッドレターキュー `<context>-events-dlq`、そしてルールである。ルールは、選んだイベントの封筒をキューへ送る。`make aws-apply` が、これを AWS Emulator に適用する。AWS では、受け取る側のユニット `infra/live/_units/contexts/<context>.hcl` が、同じファイルを `subscription` に読み込む。`make validate-live` がこれを組み立てる。あとから受け取るイベントを足すときは、どちらも変えなくてよい。
 3. ハンドラーとコマンド。`module.go` の `NewHandler` は `event.Handler` を返し、`cmd/<context>` はそれを使って `platform/awsevents` の受け取る側を動かす（[文脈を足す](add-a-context.ja.md)の手順3）。ハンドラーは `internal/adapter/event/` に置く。ハンドラーは各イベントのデータを読み、文脈の言葉に詰め替えて、ユースケースを呼ぶ（TPL-0031）。ハンドラーは、`subscription.gen.go` の型に変換した `receivedType(e.Type)` で分岐し、定数ごとに case を持つ。case のないイベントは、リンター exhaustive が報告する。文書が受け取らなくなったイベントの case は、コンパイルできない。それ以外の型のイベントにはエラーを返す。そのイベントは受け取る側のデッドレターキューに行き着き、人がそこで見つける。
    ユースケースは、`platform/postgres` の受信箱によって冪等にする。文脈の `schema.sql` のテーブルが、処理した各イベントの `factid` を一意に持つ。クエリは事実を記録し、それが新しいかどうかを返す。たとえば、`:execrows` の `INSERT ... ON CONFLICT DO NOTHING` である。データベースの中の効果には `postgres.HandleFact` を使う。これは、事実の記録と仕事を `Run` の1つの関数で実行し、すでにある事実を飛ばす。Notification のメールのようなデータベースの外の効果には `postgres.ActOnFact` を使う。これは、事実を記録し、効果を起こし、コミットするまでを1回だけ実行する。やり直さないので、エラーはハンドラーに戻り、イベントはもう一度届く。記録をコミットした事実は、2回目には何も起こさない。同じ封筒で届いても、イベントの別のバージョンで届いても変わらない。
 4. `compose.yaml` のサービス。形は `notification` にならい、`EVENTS_QUEUE_URL` を `https://sqs.us-east-1.amazonaws.com/000000000000/<context>-events` にする。エミュレーターはキューに AWS と同じ形の名前を付け、その URL に自分のエンドポイントで答える。
 
 確認：`make up` がワーカーを起動し、`make test-integration` がその結合テストを実行する。`make smoke` が購読まで確かめるのは、そのシナリオがワーカーの結果を待つときだけである。見本のスモークテストは、Notification のメールを待つ。
 
-<!-- i18n-source: event-changes.md sha256:223647ffd68672ce0a2008c4c4a2cf54be994be7c9505de5eb082c737e338e4b -->
+<!-- i18n-source: event-changes.md sha256:97ebbdf3a57e0fcaa0479c63dfb3db23af4032bd4cfd28601b1ff69ab0dfdb2f -->

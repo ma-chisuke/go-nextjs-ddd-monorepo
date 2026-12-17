@@ -25,7 +25,7 @@ A change that every consumer of the version can still read goes into the file of
 
 - a new property, required or not; a consumer ignores what it does not know;
 - a property that becomes required;
-- a changed `description`, `title`, `examples`, `$comment`, or `deprecated`.
+- a changed `description`, `title`, `examples`, `$comment`, `deprecated`, or `x-personal-data`.
 
 Any other change is a new version of the event:
 
@@ -56,6 +56,26 @@ Delete these in one change:
 
 A context that stops publishing altogether deletes all of its schemas and its AsyncAPI document in the same way, after every consumer has stopped receiving its events.
 
+## Keep personal data for a limited time
+
+The JSON Schema of an event marks each property that holds personal data, such as a name or a mail address, with `"x-personal-data": true` (TPL-0031). A mark constrains no value, so a published version can gain one. No check finds a property that lacks its mark; review does.
+
+A consumer that receives such an event declares for how many days it keeps the data, at the top of its AsyncAPI document:
+
+```yaml
+x-personal-data-retention-days: 14
+```
+
+`make gen` writes the number into the two files of the subscription:
+
+- `retention_days` in `infra/subscriptions/<context>.gen.json`. The queue and the dead-letter queue of the consumer keep a message for that long, and for 14 days at most, the longest that SQS allows.
+- The constant `PersonalDataRetention` in `subscription.gen.go`. The worker deletes what it stored from the events after that time. No check sees a table that keeps the data for longer; review does.
+
+A consumer that stores personal data deletes it in the form of Notification: a query that deletes the rows from before an instant, a function of `app` that calls it, and `NewPruner` in `module.go`, which hands both the function and the constant to `platform/retention`. `cmd/<context>` runs that job next to the consumer, and it deletes what is too old at its start and then once an hour.
+
+When the rows are also the inbox of the consumer, the number has a second effect: an event that comes again after its row is gone takes effect again. The queues and the rows follow one number, so a row stays for as long as the queues can deliver its event. SQS counts anew only for a message that a person moves back from the dead-letter queue.
+The automated backups of the database hold a deleted row until they expire (`backup_retention_days` of the module `database`).
+
 ## What lint-events checks
 
 `lint-events` checks every file in `contracts/events/` whose name ends in `.json`. It also checks what each AsyncAPI document receives. The schemas and the documents depend on each other, so a change to any event contract checks all of them, whatever `CHECK_SCOPE` or `CHECK_FILES` says.
@@ -73,6 +93,8 @@ A context that stops publishing altogether deletes all of its schemas and its As
 - `events/asyncapi`: the AsyncAPI document of the context, `contracts/events/<context>.asyncapi.yaml`, has a message whose `name` is `<context>.<Name>.v<N>` and whose `payload` refers to the file with a `$ref`, directly or through a reference inside the document (`#/...`). A message is any mapping in the document that has a `name` and a `payload`.
 - `events/envelope`: the payload of that message is an envelope that defines `sequence`, `factid`, and `traceparent` in its `properties`, and names the first two in its `required` (TPL-0031). The envelope is the payload itself, the schemas of its `allOf`, and the schemas that these refer to inside the document. A property of `data` does not count, and neither does a schema of `anyOf` or `oneOf`.
 - `events/subscription`: each operation with `action: receive` leads to a channel of a publisher and to messages of that channel, through a `$ref` inside the document or to another document of `contracts/events/`. The `address` of the channel is `/contexts/<publisher>`, the `source` of its events, and the `name` of each message is the `type` of an event of that publisher (TPL-0031). An operation without `messages` receives every message of its channel.
+- `events/personal-data`: the value of `x-personal-data` is `true`, wherever it is in the file. A value that is no personal data has no mark.
+- `events/retention`: an AsyncAPI document that receives an event with a mark, in its schema or in a file that the schema refers to, has `x-personal-data-retention-days` at its top, a whole number from 1 up (TPL-0031).
 
 "At every depth" and "in the file" mean every schema inside the schema, which these keywords hold:
 
@@ -88,7 +110,7 @@ A schema that does not exist at the base is new, and passes. Without a base, not
 
 The two versions are compared from the root, keyword by keyword, and every schema inside them by the same rules:
 
-- `description`, `title`, `examples`, `$comment`, and `deprecated` may change.
+- `description`, `title`, `examples`, `$comment`, `deprecated`, and `x-personal-data` may change.
 - `events/property-removed`: every key of `properties` at the base is still there. A new key passes.
 - `events/required-removed`: every name in `required` at the base is still there. A new name passes.
 - `events/keyword-changed`: every other keyword has the same value as at the base, and none is added or removed, even when the change only narrows what a value may be. Keywords that hold schemas are compared schema by schema instead of as a whole:
@@ -107,6 +129,7 @@ Each finding names the JSON pointer of the place, what it was, and what it is. T
    - `$schema`, `title`, `"type": "object"`, and `required`;
    - a `description` that says what happened and when the context publishes it;
    - a `description` for each property;
+   - `"x-personal-data": true` on each property that [holds personal data](#keep-personal-data-for-a-limited-time);
    - an example of real data in `examples`.
 
    Check: `lint-events`.
@@ -134,8 +157,8 @@ Each finding names the JSON pointer of the place, what it was, and what it is. T
 A new consumer subscribes without a change to the publisher (TPL-0013). It needs the following, in the form of Notification:
 
 1. Its AsyncAPI document, `contracts/events/<context>.asyncapi.yaml`, with a `receive` operation for each event that it consumes. Its channel refers to the channel of the publisher, such as `$ref: ./reservation.asyncapi.yaml#/channels/reservationEvents`, and each operation to a message of that channel, as in `contracts/events/notification.asyncapi.yaml`. `lint-contracts` lints it, and `lint-events` fails for an operation that leads to no event of a publisher; no check reports a consumer without a document.
-   The document is the one source of what the context subscribes to (TPL-0031). `make gen` writes two files from it: `infra/subscriptions/<context>.gen.json`, with the `source` of each publisher and the `type` of each event, for the infrastructure; and `internal/adapter/event/subscription.gen.go` of the context, with a constant for each type, for its handler. `gen-check-events` fails while one of them is stale.
-2. Its subscription in `infra/local/main.tf`: a call of the module `infra/modules/event-subscription` with the name of the context, the bus `module.event_bus.name`, and the `sources` and the `event_types` of `infra/subscriptions/<context>.gen.json`. The module creates the queue `<context>-events`, its dead-letter queue `<context>-events-dlq`, and the rule that sends the envelope of each selected event to the queue. `make aws-apply` applies it to AWS Emulator. In AWS, the unit of the consumer, `infra/live/_units/contexts/<context>.hcl`, reads the same file into its `subscription`; `make validate-live` builds it. An event that the context receives later needs no change to either.
+   The document is the one source of what the context subscribes to (TPL-0031). `make gen` writes two files from it: `infra/subscriptions/<context>.gen.json`, with the `source` of each publisher and the `type` of each event, for the infrastructure; and `internal/adapter/event/subscription.gen.go` of the context, with a constant for each type, for its handler. `gen-check-events` fails while one of them is stale. For an event with personal data, the document also declares [for how many days the context keeps the data](#keep-personal-data-for-a-limited-time), and `lint-events` fails until it does.
+2. Its subscription in `infra/local/main.tf`: a call of the module `infra/modules/event-subscription` with the name of the context, the bus `module.event_bus.name`, and the `sources`, the `event_types`, and the `retention_days` of `infra/subscriptions/<context>.gen.json`. The module creates the queue `<context>-events`, its dead-letter queue `<context>-events-dlq`, and the rule that sends the envelope of each selected event to the queue. `make aws-apply` applies it to AWS Emulator. In AWS, the unit of the consumer, `infra/live/_units/contexts/<context>.hcl`, reads the same file into its `subscription`; `make validate-live` builds it. An event that the context receives later needs no change to either.
 3. Its handler and its command: `NewHandler` in `module.go` returns an `event.Handler`, and `cmd/<context>` runs the consumer of `platform/awsevents` with it ([Add a context](add-a-context.md), step 3). The handler lives in `internal/adapter/event/`: it reads the data of each event, translates it into the words of the context, and calls a use case (TPL-0031). It switches on `receivedType(e.Type)`, the type of `subscription.gen.go`, with a case for each constant: the linter exhaustive reports an event without a case, and a case for an event that the document no longer receives does not compile. It answers an event of any other type with an error, so that the event ends in the dead-letter queue of the consumer, where a person finds it.
    The use case is idempotent through the inbox of `platform/postgres`. A table in `schema.sql` of the context holds the `factid` of each event that it handled, unique, and a query records a fact and says whether it is new, such as `INSERT ... ON CONFLICT DO NOTHING` with `:execrows`. For an effect inside the database, `postgres.HandleFact` records the fact and runs the work in one function of `Run`, and skips a fact that is there. For an effect outside the database, such as the mail of Notification, `postgres.ActOnFact` records the fact, acts, and commits, once: it never runs again, so the error goes back to the handler and the event comes again. A fact recorded and committed sends nothing a second time, whether it comes as the same envelope or as another version of its event.
 4. Its service in `compose.yaml`, in the form of `notification`, with `EVENTS_QUEUE_URL` set to `https://sqs.us-east-1.amazonaws.com/000000000000/<context>-events`: the emulator names its queues as AWS does, and answers for that URL on its own endpoint.

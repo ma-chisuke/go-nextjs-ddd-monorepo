@@ -19,7 +19,7 @@ var (
 
 // freeKeywords annotate a schema and constrain no value, so a published
 // schema may change them.
-var freeKeywords = []string{"description", "title", "examples", "$comment", "deprecated"}
+var freeKeywords = []string{"description", "title", "examples", "$comment", "deprecated", personalDataKeyword}
 
 // walkSchemas calls visit for the schema at ptr and for every schema inside
 // it, depth first. A schema that is not an object, such as true, is skipped.

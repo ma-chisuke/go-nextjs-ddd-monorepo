@@ -6,9 +6,13 @@ package postgres
 
 import (
 	"context"
+	"time"
 )
 
 type Querier interface {
+	// Delete the mails that were sent before the instant, with the addresses
+	// that they went to (TPL-0031).
+	DeleteNotifications(ctx context.Context, before time.Time) (int64, error)
 	// Record the mail of a fact in the inbox of Notification (TPL-0031), unless
 	// the mail of the fact is recorded already: then no row is inserted. When
 	// another transaction has recorded the fact and not ended yet, this waits

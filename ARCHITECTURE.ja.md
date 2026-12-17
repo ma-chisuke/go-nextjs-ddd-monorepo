@@ -347,6 +347,7 @@ Notification のルールは3つの型をキュー `notification-events` に送�
 4. 受け取る各文脈のルールは、`infra/modules/event-subscription` が作る。このルールは受け取る型を `source` と `detail-type` で選び、`detail` だけを受け取る側のキュー `<context>-events` に送る。`detail` は封筒である。
 5. 受け取る側のワーカーは `platform/awsevents.Consumer` を動かす。これはロングポーリングでメッセージを待ち、各メッセージの本文を封筒として読み、自分の文脈の `event.Handler` を呼ぶ。メッセージを消すのは、ハンドラーが nil を返したあとだけである。そうでなければ、SQS は可視性タイムアウトのあとでメッセージをもう一度見せ、5回受け取られたあとで `<context>-events-dlq` に移す。
 6. 受け取る側のハンドラーは `internal/adapter/event/` にあり、その文脈のモデル変換装置である。ハンドラーはイベントのデータを読み、文脈の言葉に詰め替えて、ユースケースを呼ぶ（TPL-0031）。読まない型のイベントにはエラーを返すので、そのイベントはデッドレターキューに行き着く。ユースケースは、自分の仕事と同じトランザクションの中で、イベントの `factid` を文脈の受信箱に記録する。受信箱は文脈のスキーマにあるテーブルであり、その中で事実の ID は一意である。ユースケースは、受信箱にすでにある事実を飛ばす。`platform/postgres` は2つの形を用意する。データベースの中の効果には `HandleFact` を使う。これは `Run` の関数として動き、衝突のあとでやり直す。メールのようなデータベースの外の効果には `ActOnFact` を使う。これは、事実を記録し、効果を起こし、コミットするまでを1回だけ実行する。同じ事実が2回目に届くと、同じ封筒でもイベントの別のバージョンでも、記録が見つかるので何もしない。
+7. ワーカーは、キューを読む処理と並べて `platform/retention.Pruner` を動かす。これは `module.go` の `NewPruner` が組み立てる。起動したときと、その後の1時間ごとに、文脈がイベントから保存したもののうち、個人データの保存期間を過ぎたものを削除する。期間は文脈の AsyncAPI 文書が宣言し、キューとデッドレターキューも同じ日数に従う（TPL-0031）。
 
 配信は少なくとも1回であり、イベントは順序が入れ替わって届くこともある。そのため、受け取る側はどれも冪等である（TPL-0013）。状態を保つ受け取る側は、1つの `subject` のイベントの `sequence` を比べる。封筒の `time` は、読む人のためのものである（TPL-0031）。
 AWS では、バスとキューは手元と同じモジュールから、ユニット `platform` と、受け取る各文脈のユニット `contexts/<context>` が作る（[インフラ](#インフラ)）。手元の環境では、Terraform がそれらを AWS Emulator に適用する（`infra/local/`、TPL-0015、TPL-0017）。
@@ -503,6 +504,7 @@ flowchart LR
 | API の文書のエラーの応答は `application/problem+json` である（TPL-0008） | Redocly CLI のルール `rule/problem-details-only`（`lint-contracts`） | `make check` |
 | API の文書は、バージョンでそう示さない限り、クライアントとの互換性を壊さない（TPL-0007 の層6） | oasdiff（`lint-contracts-breaking`） | `make check` |
 | 文脈は、その AsyncAPI 文書が受け取るイベントを購読し、ハンドラーはそれぞれに case を持つ（TPL-0031） | イベントに行き着かない操作には `lint-events`。生成された購読と型には `gen-check-events`。ハンドラーの分岐には、リンター exhaustive（`lint-go`） | `make check` |
+| イベントの個人データを受け取る文脈は、それを何日間保存するかを宣言する。キューとワーカーは、その日数に従う（TPL-0031） | 日数の宣言漏れには `lint-events`。生成された日数には `gen-check-events`。文脈のテーブルと、印のないプロパティは、レビュー | `make check` |
 | 各イベントの JSON Schema は正しい形をしており、閉じておらず、スキーマに合う例を持ち、その文脈の AsyncAPI 文書のメッセージから参照される（TPL-0013） | `lint-events`。AsyncAPI 文書には Redocly CLI（`lint-contracts`） | `make check` |
 | イベントの JSON Schema の変更は、そのバージョンを受け取る側を壊さない。AsyncAPI 文書が受け取っているイベントのスキーマのファイルは、削除されない（TPL-0013、TPL-0031） | `lint-events-breaking` | `make check` |
 | 発行側が作る各統合イベントは、その型の JSON Schema に合う（TPL-0013） | 発行側の詰め替えのテスト（`adapter/event/events_test.go`）の `eventtest.AssertMatchesContract` | `make check` |
@@ -566,4 +568,4 @@ flowchart LR
 - `.trivyignore.yaml` の項目を人が承認していること（TPL-0024）
 - `equivalent-mutants.allow` の行が示す証明を、人が認めていること（TPL-0023）
 
-<!-- i18n-source: ARCHITECTURE.md sha256:c0276b63c0667d31e511bf0f4b77333bef76e14487c2ca5fc9ce7ff960b77e88 -->
+<!-- i18n-source: ARCHITECTURE.md sha256:c27e834be4b75a3b59d428fa06310ca8d7b2c87ca20640335440200c3da2d037 -->

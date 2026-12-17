@@ -54,6 +54,7 @@ Most refusals end when a person fixes the account or the identity. The events ca
 - Two deliveries of one fact at the same moment send one mail, as one envelope or as two: the second record waits for the transaction of the first, and finds the record after its commit.
 - When the mail fails, the record rolls back, and the event comes again later.
 - One case sends a mail twice: the mail is sent, and the commit of its record then fails. The event comes again and finds no record. Delivery at least once cannot avoid this without the help of the mail server, which would have to recognize the mail when it comes again. Notification keeps the window short: once the mail is sent, the commit no longer stops at the deadline of the delivery.
+- Notification keeps the address of the organizer for 14 days, as `x-personal-data-retention-days` of its AsyncAPI document declares (TPL-0031). Its queue and its dead-letter queue drop a message after that time, and the worker deletes the rows of `notifications` whose mail is older, at its start and then once an hour. So nobody can look up a mail that was sent longer ago.
 - Events can arrive out of order, for example the cancellation of a reservation before its confirmation. Notification sends each mail as it comes and does not compare the events of one reservation, so the organizer can get the mails in the order in which they arrived.
 
 ## Known limits of the sample

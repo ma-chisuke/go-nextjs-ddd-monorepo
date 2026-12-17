@@ -25,6 +25,9 @@ type Subscription struct {
 	Sources []string
 	// Types holds the CloudEvents type of each event, in order and each once.
 	Types []string
+	// RetentionDays is for how many days the context keeps the personal data
+	// of these events, and 0 when its document does not say (retentions).
+	RetentionDays int
 }
 
 // typeName is the type of an event in its CloudEvents envelope, as
