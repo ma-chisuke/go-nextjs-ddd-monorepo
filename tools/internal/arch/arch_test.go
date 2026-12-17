@@ -71,6 +71,8 @@ func TestMessages(t *testing.T) {
 		bookingPostgres + "/drain.go":      opener("postgres", "_ = pgx.BeginFunc(ctx, db, nil)"),
 		bookingApp + "/holds.go": holds("\treturn h.tx.Run(ctx, func(st Stores) error {\n" +
 			"\t\t_ = h.mapping.Messages()\n\t\treturn h.tx.Run(ctx, save)\n\t})\n"),
+		platformEvent + "/event.go": envelopeFile,
+		bookingApp + "/notify.go":   reader("func size(e event.Envelope) int { return len(e.Data) }"),
 	} {
 		writeFile(t, dir, name, content)
 	}
@@ -124,6 +126,10 @@ func TestMessages(t *testing.T) {
 			"form of transaction that platform/postgres lacks belongs there, as ActOnFact does, so that one package " +
 			"begins and ends every transaction; if the call opens no transaction, give the method another name. " +
 			"See TPL-0032.",
+		RuleEventData: bookingApp + "/notify.go:" + readerLine + ": [arch/event-data] app reads e.Data, the data of an " +
+			"integration event. Fix: read the data in adapter/event/, the one place of a context that knows the shape of an " +
+			"event: the handler of a consumer translates it into an input of the use case in the words of the context, and " +
+			"the mapping of a publisher writes it. See TPL-0031.",
 	}
 	for rule, text := range want {
 		if got[rule] != text {

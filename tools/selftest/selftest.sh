@@ -683,6 +683,28 @@ EOF
   passes
 }
 
+case_lint_arch__event_data() {
+  # A use case that decodes the data of an event itself.
+  put backend/internal/notification/internal/app/decode.go << EOF
+package app
+
+import (
+    "encoding/json"
+
+    "$(backend_module)/internal/platform/event"
+)
+
+func organizer(e event.Envelope) (string, error) {
+    var data struct{ OrganizerEmail string }
+    err := json.Unmarshal(e.Data, &data)
+    return data.OrganizerEmail, err
+}
+EOF
+  fails 'backend/internal/notification/internal/app/decode.go:11: [arch/event-data]'
+  drop backend/internal/notification/internal/app/decode.go
+  passes
+}
+
 case_test_commit_msg() {
   # A script that accepts every subject must fail its tests.
   put tools/scripts/commit-msg.sh << 'EOF'

@@ -7,8 +7,9 @@ import (
 	"strconv"
 )
 
-// The rules on transactions need the types of some expressions: that s.rooms
-// is a field whose type is the port RoomDirectory, for instance. The rules
+// The rules on transactions, and the one on the data of events, need the types
+// of some expressions: that s.rooms is a field whose type is the port
+// RoomDirectory, for instance. The rules
 // read the code without compiling it, so this file types only what the
 // declarations of the module say outright: a name that a function declares
 // with a type or with a value of a known type, a field of a struct of the

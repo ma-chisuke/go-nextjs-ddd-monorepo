@@ -509,6 +509,7 @@ flowchart LR
 | ドメインイベントにはどれも詰め替えの case がある。case はそれを発行するか、文脈の中にとどめる。黙って捨てられるものはない（TPL-0013、TPL-0031） | 詰め替えのテスト。ドメインに加わった種類のイベントに見本がなければ失敗し、見本があっても case と契約がなければ失敗する。実行時には、詰め替えが変更を失敗させる | `make check`・実行時 |
 | 受け取る側は、受け取るイベントのすべての例を読める（TPL-0013） | JSON Schema のすべての例をハンドラーに渡す、受け取る側のハンドラーのテスト（`internal/adapter/event/events_test.go`） | `make check` |
 | 受け取る側は、読まない型のイベントにエラーを返す。そのイベントはデッドレターキューに行き着く（TPL-0031） | 受け取る側のハンドラーのテスト | `make check` |
+| `app` は封筒を受け渡すだけで、イベントのデータを読まない。データの形を知るのは `adapter/event/` だけである（TPL-0031） | `lint-arch` のルール `arch/event-data`（封筒を import する `app` のすべてのパッケージについて。テストは除く） | `make check` |
 | イベントは、その変更がコミットされたときに限り保存される（TPL-0013） | 変更のトランザクションの中で送信箱に書くこと。発行側のストアの結合テスト | `make check-all` |
 | ユースケースは、データベースの処理を1つのトランザクションで実行し、競合のあとはやり直す。クライアントが古いバージョンを読んだ変更は、決してやり直さない（TPL-0032） | `platform/postgres.Run` と、その単体テスト、各競合を起こす結合テスト。`app/apptest` の偽物を使うユースケースのテスト。2つの変更がぶつかる、ストアの結合テスト | `make check`、`make check-all` |
 | トランザクションの関数は、受け取ったストアを通してデータベースだけに触れ、2つ目のトランザクションを始めない（TPL-0032） | `lint-arch` のルール `arch/transaction-port` と `arch/transaction-nested`。関数そのものが使うポートを見つけ、関数が呼ぶ補助関数の中のポートは見ない | `make check` |
@@ -565,4 +566,4 @@ flowchart LR
 - `.trivyignore.yaml` の項目を人が承認していること（TPL-0024）
 - `equivalent-mutants.allow` の行が示す証明を、人が認めていること（TPL-0023）
 
-<!-- i18n-source: ARCHITECTURE.md sha256:7f8fb5e1b11942b55d9d000a13417d44db5dce51b118fd48c00b757c205d8d79 -->
+<!-- i18n-source: ARCHITECTURE.md sha256:c0276b63c0667d31e511bf0f4b77333bef76e14487c2ca5fc9ce7ff960b77e88 -->

@@ -135,8 +135,7 @@ type txCheck struct {
 
 // checkTransactions applies the rules on transactions: transaction-port and
 // transaction-nested to each context that has a port of transactions.
-func (c *checker) checkTransactions() {
-	d := newDeclarations(c.module)
+func (c *checker) checkTransactions(d *declarations) {
 	for _, context := range c.contexts {
 		shape := findTxShape(c.module, d, context)
 		if len(shape.ports) == 0 {
