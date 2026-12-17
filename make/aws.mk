@@ -7,7 +7,7 @@ AWS := tools/scripts/aws.sh
 
 # What the emulator is built from and filled with: a change to it starts the
 # checks that run against the emulator.
-AWS_SOURCES := "infra/local/*" "infra/modules/*" "tools/scripts/aws.sh"
+AWS_SOURCES := "infra/local/*" "infra/modules/*" "contracts/events/*" "tools/scripts/aws.sh"
 
 .PHONY: aws-server aws-apply
 

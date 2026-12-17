@@ -471,6 +471,7 @@ flowchart LR
 | `infra/modules/event-bus` | すべての文脈の統合イベントが通る、EventBridge のバス |
 | `infra/modules/event-subscription` | 受け取る文脈1つの購読。そのキュー、デッドレターキュー、イベントを選んでキューに送るルール |
 | `infra/local/` | 2つのモジュールを AWS Emulator に適用するルート。バス `contexts` と、受け取る各文脈の購読を作る。このマシンの上のエンドポイントしか受け付けない |
+| `infra/subscriptions/` | 受け取る各文脈が何を購読するか。`make gen` が、文脈の AsyncAPI 文書から書く（TPL-0031）。`infra/local/` と文脈のユニットは、同じファイルを読む |
 | `infra/local/aws-emulator/` | AWS Emulator のイメージの Dockerfile と、そのパッケージを確かめる公開鍵 |
 
 `make up`・`make smoke`・`make e2e` は、`tools/scripts/aws.sh apply`（`make aws-apply`）で `infra/local/` を、エミュレーターのリージョン `us-east-1` に適用する。`make rehearse-infra` は、stg のユニットを同じエミュレーターの `ap-northeast-1` に適用し、手元のシステムには手を付けない（TPL-0017）。
@@ -501,6 +502,7 @@ flowchart LR
 | 業務エラーにはそれぞれ専用の problem があり、problem にはそれぞれ `docs/problems/` のページがある（TPL-0008） | `problems.go` の switch に対するリンター exhaustive と、`problems_test.go` のテスト | `make check` |
 | API の文書のエラーの応答は `application/problem+json` である（TPL-0008） | Redocly CLI のルール `rule/problem-details-only`（`lint-contracts`） | `make check` |
 | API の文書は、バージョンでそう示さない限り、クライアントとの互換性を壊さない（TPL-0007 の層6） | oasdiff（`lint-contracts-breaking`） | `make check` |
+| 文脈は、その AsyncAPI 文書が受け取るイベントを購読し、ハンドラーはそれぞれに case を持つ（TPL-0031） | イベントに行き着かない操作には `lint-events`。生成された購読と型には `gen-check-events`。ハンドラーの分岐には、リンター exhaustive（`lint-go`） | `make check` |
 | 各イベントの JSON Schema は正しい形をしており、閉じておらず、スキーマに合う例を持ち、その文脈の AsyncAPI 文書のメッセージから参照される（TPL-0013） | `lint-events`。AsyncAPI 文書には Redocly CLI（`lint-contracts`） | `make check` |
 | イベントの JSON Schema の変更は、そのバージョンを受け取る側を壊さず、スキーマのファイルも削除されない（TPL-0013） | `lint-events-breaking` | `make check` |
 | 発行側が作る各統合イベントは、その型の JSON Schema に合う（TPL-0013） | 発行側の詰め替えのテスト（`adapter/event/events_test.go`）の `eventtest.AssertMatchesContract` | `make check` |
@@ -563,4 +565,4 @@ flowchart LR
 - `.trivyignore.yaml` の項目を人が承認していること（TPL-0024）
 - `equivalent-mutants.allow` の行が示す証明を、人が認めていること（TPL-0023）
 
-<!-- i18n-source: ARCHITECTURE.md sha256:4ce8562dabb350763cba7d196fbee1e5e8c58bcd707eb6743e5708e0f7f63fb9 -->
+<!-- i18n-source: ARCHITECTURE.md sha256:dde9a00d6df1f5805d442233c89c0bec4229c737d0ca83190001d1800f011066 -->

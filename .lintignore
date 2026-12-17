@@ -21,4 +21,5 @@ CHANGELOG.md
 .github/release-please-manifest.json
 docs/generated
 *.gen.go
+*.gen.json
 *.gen.ts

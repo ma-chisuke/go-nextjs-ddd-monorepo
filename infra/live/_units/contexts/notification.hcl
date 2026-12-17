@@ -75,16 +75,10 @@ inputs = {
     }
   }
 
-  # The events of contracts/events/notification.asyncapi.yaml, as in the
-  # local system (infra/local/main.tf).
-  subscription = {
-    sources = ["/contexts/reservation"]
-    event_types = [
-      "reservation.ReservationConfirmed.v1",
-      "reservation.ReservationRescheduled.v1",
-      "reservation.ReservationCancelled.v1",
-    ]
-  }
+  # The events that contracts/events/notification.asyncapi.yaml receives.
+  # `make gen` writes the file from that document, and the local system reads
+  # it too (infra/local/main.tf).
+  subscription = jsondecode(file("${get_repo_root()}/infra/subscriptions/${local.name}.gen.json"))
 
   # Without SMTP_ADDR the worker sends through Amazon SES, from an address
   # that the verified identity of the environment covers.

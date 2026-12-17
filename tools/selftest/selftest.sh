@@ -1632,6 +1632,33 @@ case_lint_events__asyncapi() {
   passes
 }
 
+# An operation that receives a message that the channel of the publisher does
+# not have.
+case_lint_events__subscription() {
+  run sed -i.orig -e 's|/messages/reservationCancelled"|/messages/reservationMoved"|' contracts/events/notification.asyncapi.yaml
+  fails '[events/subscription] the operation receiveReservationCancelled receives no event of a publisher'
+  run git checkout -- contracts/events/notification.asyncapi.yaml
+  drop contracts/events/notification.asyncapi.yaml.orig
+  passes
+}
+
+# A subscription that somebody edited by hand, then one that does not exist,
+# then one whose context receives nothing.
+case_gen_check_events() {
+  local generated=infra/subscriptions/notification.gen.json
+  local unwanted=infra/subscriptions/reservation.gen.json
+  run sed -i.orig -e 's/ReservationCancelled.v1/ReservationCancelled.v2/' "$generated"
+  fails "$generated:1: [gen/stale]"
+  drop "$generated.orig"
+  drop "$generated"
+  fails 'contracts/events/notification.asyncapi.yaml:1: [gen/missing]'
+  run git checkout -q -- "$generated"
+  run cp "$generated" "$unwanted"
+  fails "$unwanted:1: [gen/no-document]"
+  drop "$unwanted"
+  passes
+}
+
 case_lint_events__envelope() {
   # An envelope that does not require sequence, then one without factid.
   run sed -i.orig -e 's/, sequence, factid, data]/, factid, data]/' contracts/events/reservation.asyncapi.yaml

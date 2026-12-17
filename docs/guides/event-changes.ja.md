@@ -38,7 +38,7 @@
 
 ## lint-events が調べること
 
-`lint-events` は、`contracts/events/` の中で名前が `.json` で終わるファイルを、すべて調べる。スキーマは文脈の AsyncAPI 文書に依存するので、イベントの契約のどれかを変えると、`CHECK_SCOPE` や `CHECK_FILES` の値にかかわらず、すべてのスキーマを調べる。
+`lint-events` は、`contracts/events/` の中で名前が `.json` で終わるファイルを、すべて調べる。各 AsyncAPI 文書が何を受け取るかも調べる。スキーマと文書は互いに依存するので、イベントの契約のどれかを変えると、`CHECK_SCOPE` や `CHECK_FILES` の値にかかわらず、すべてを調べる。
 
 - `events/file-name`：パスが `contracts/events/<context>/<Name>.v<N>.json` である。文脈は英小文字、名前は UpperCamelCase、バージョンは先頭に 0 を付けない正の整数で書く。
 - `events/json`：ファイルが1つの JSON の値であり、どのオブジェクトにも同じキーが2回現れない。
@@ -52,6 +52,7 @@
 - `events/examples`：`examples` に1つ以上の要素があり、どの要素も、形式（`format`）まで含めてスキーマに合う。
 - `events/asyncapi`：文脈の AsyncAPI 文書 `contracts/events/<context>.asyncapi.yaml` に、次のメッセージがある。`name` が `<context>.<Name>.v<N>` であり、`payload` が `$ref` でこのファイルを参照するメッセージである。参照は直接でも、文書の中の参照（`#/...`）を経由してもよい。ここでメッセージとは、文書の中で `name` と `payload` を持つマッピングのすべてを指す。
 - `events/envelope`：そのメッセージの `payload` が封筒であり、`sequence` と `factid` を `properties` で定め、`required` で名指す（TPL-0031）。ここで封筒とは、`payload` そのもの、その `allOf` のスキーマ、そしてそれらが文書の中で参照するスキーマを合わせたものである。`data` のプロパティは数えない。`anyOf` や `oneOf` のスキーマも数えない。
+- `events/subscription`：`action: receive` の各操作が、発行側のチャネルと、そのチャネルのメッセージに行き着く。たどるのは、文書の中か、`contracts/events/` のほかの文書を指す `$ref` である。チャネルの `address` は、そのイベントの `source` である `/contexts/<publisher>` であり、各メッセージの `name` は、その発行側のイベントの `type` である（TPL-0031）。`messages` のない操作は、チャネルのすべてのメッセージを受け取る。
 
 「どの深さの」と「ファイルのどの」は、スキーマの中にあるすべてのスキーマを指す。それらを持つのは、次のキーワードである。
 
@@ -104,20 +105,21 @@
 
    確認：`test-go` と `make test-integration`。後者は Docker が必要で、1分ほどかかる。ストアのテストは、各イベントが自分の変更のバージョンを `sequence` に持つことを確かめる。リレーのテストの1つが、発行したイベントのデータ全体を、期待する値と比べる。
 
-4. そのイベントを処理する各受け取る側で、`internal/adapter/event/` のハンドラーでデータを読む。このハンドラーは受け取る側のモデル変換装置であり、受け取る側の言葉でユースケースを呼ぶ（TPL-0031）。ハンドラーのテストでは、スキーマのすべての例をハンドラーに渡す。手本は `backend/internal/notification/internal/adapter/event/events_test.go` である。このテストはスキーマをファイルとして読むので、新しい例もそのまま試される。そのうえで、[イベントを購読する](#イベントを購読する)のとおりに、受け取る側の購読にそのイベントを足す。
+4. そのイベントを処理する各受け取る側で、`internal/adapter/event/` のハンドラーでデータを読む。このハンドラーは受け取る側のモデル変換装置であり、受け取る側の言葉でユースケースを呼ぶ（TPL-0031）。ハンドラーのテストでは、スキーマのすべての例をハンドラーに渡す。手本は `backend/internal/notification/internal/adapter/event/events_test.go` である。このテストはスキーマをファイルとして読むので、新しい例もそのまま試される。ハンドラーを書く前に、受け取る側にそのイベントを購読させる。受け取る側の AsyncAPI 文書に `receive` の操作を足し、`make gen` を実行すると、購読の残りが生成される（[イベントを購読する](#イベントを購読する)）。
 
-   確認：`test-go`。
+   確認：`lint-go` と `test-go`。`lint-go` は、文書が受け取るイベントの case がハンドラーにないと失敗する。
 
 ## イベントを購読する
 
 新しい受け取る側は、発行側を変えずに購読できる（TPL-0013）。Notification と同じ形で、次のものを用意する。
 
-1. 受け取る側の AsyncAPI 文書 `contracts/events/<context>.asyncapi.yaml`。受け取るイベントごとに、`receive` の操作を書く。チャネルは発行側のチャネルを参照し（たとえば `$ref: ./reservation.asyncapi.yaml#/channels/reservationEvents`）、各操作はそのチャネルのメッセージを参照する。形は `contracts/events/notification.asyncapi.yaml` にならう。`lint-contracts` がこれを lint する。この文書のない受け取る側を報告するチェックはない。
-2. `infra/local/main.tf` の購読。モジュール `infra/modules/event-subscription` を呼ぶ。渡すのは、文脈の名前、バス `module.event_bus.name`、各発行側の `source`（`/contexts/<publisher>`）、各イベントの `type` である。モジュールが作るのは、キュー `<context>-events` とそのデッドレターキュー `<context>-events-dlq`、そしてルールである。ルールは、選んだイベントの封筒をキューへ送る。`make aws-apply` が、これを AWS Emulator に適用する。AWS では、受け取る側のユニット `infra/live/_units/contexts/<context>.hcl` が、その `subscription` に同じ発行元と型を並べる。`make validate-live` がこれを組み立てる。この2つの一覧を、AsyncAPI 文書やハンドラーが読む型と比べるチェックはない。そのため、新しいイベントは4か所すべてに手で足す。
-3. ハンドラーとコマンド。`module.go` の `NewHandler` は `event.Handler` を返し、`cmd/<context>` はそれを使って `platform/awsevents` の受け取る側を動かす（[文脈を足す](add-a-context.ja.md)の手順3）。ハンドラーは `internal/adapter/event/` に置く。ハンドラーは各イベントのデータを読み、文脈の言葉に詰め替えて、ユースケースを呼ぶ（TPL-0031）。読まない型のイベントにはエラーを返す。そのイベントは受け取る側のデッドレターキューに行き着き、人がそこで見つける。
+1. 受け取る側の AsyncAPI 文書 `contracts/events/<context>.asyncapi.yaml`。受け取るイベントごとに、`receive` の操作を書く。チャネルは発行側のチャネルを参照し（たとえば `$ref: ./reservation.asyncapi.yaml#/channels/reservationEvents`）、各操作はそのチャネルのメッセージを参照する。形は `contracts/events/notification.asyncapi.yaml` にならう。`lint-contracts` がこれを lint し、`lint-events` は発行側のイベントに行き着かない操作があると失敗する。この文書のない受け取る側を報告するチェックはない。
+   文脈が何を購読するかは、この文書だけに書く（TPL-0031）。`make gen` は、この文書から2つのファイルを書く。1つは、インフラのための `infra/subscriptions/<context>.gen.json` で、各発行側の `source` と各イベントの `type` を持つ。もう1つは、ハンドラーのための、文脈の `internal/adapter/event/subscription.gen.go` で、型ごとに定数を持つ。どちらかが古いと、`gen-check-events` が失敗する。
+2. `infra/local/main.tf` の購読。モジュール `infra/modules/event-subscription` を呼ぶ。渡すのは、文脈の名前、バス `module.event_bus.name`、`infra/subscriptions/<context>.gen.json` の `sources` と `event_types` である。モジュールが作るのは、キュー `<context>-events` とそのデッドレターキュー `<context>-events-dlq`、そしてルールである。ルールは、選んだイベントの封筒をキューへ送る。`make aws-apply` が、これを AWS Emulator に適用する。AWS では、受け取る側のユニット `infra/live/_units/contexts/<context>.hcl` が、同じファイルを `subscription` に読み込む。`make validate-live` がこれを組み立てる。あとから受け取るイベントを足すときは、どちらも変えなくてよい。
+3. ハンドラーとコマンド。`module.go` の `NewHandler` は `event.Handler` を返し、`cmd/<context>` はそれを使って `platform/awsevents` の受け取る側を動かす（[文脈を足す](add-a-context.ja.md)の手順3）。ハンドラーは `internal/adapter/event/` に置く。ハンドラーは各イベントのデータを読み、文脈の言葉に詰め替えて、ユースケースを呼ぶ（TPL-0031）。ハンドラーは、`subscription.gen.go` の型に変換した `receivedType(e.Type)` で分岐し、定数ごとに case を持つ。case のないイベントは、リンター exhaustive が報告する。文書が受け取らなくなったイベントの case は、コンパイルできない。それ以外の型のイベントにはエラーを返す。そのイベントは受け取る側のデッドレターキューに行き着き、人がそこで見つける。
    ユースケースは、`platform/postgres` の受信箱によって冪等にする。文脈の `schema.sql` のテーブルが、処理した各イベントの `factid` を一意に持つ。クエリは事実を記録し、それが新しいかどうかを返す。たとえば、`:execrows` の `INSERT ... ON CONFLICT DO NOTHING` である。データベースの中の効果には `postgres.HandleFact` を使う。これは、事実の記録と仕事を `Run` の1つの関数で実行し、すでにある事実を飛ばす。Notification のメールのようなデータベースの外の効果には `postgres.ActOnFact` を使う。これは、事実を記録し、効果を起こし、コミットするまでを1回だけ実行する。やり直さないので、エラーはハンドラーに戻り、イベントはもう一度届く。記録をコミットした事実は、2回目には何も起こさない。同じ封筒で届いても、イベントの別のバージョンで届いても変わらない。
 4. `compose.yaml` のサービス。形は `notification` にならい、`EVENTS_QUEUE_URL` を `https://sqs.us-east-1.amazonaws.com/000000000000/<context>-events` にする。エミュレーターはキューに AWS と同じ形の名前を付け、その URL に自分のエンドポイントで答える。
 
 確認：`make up` がワーカーを起動し、`make test-integration` がその結合テストを実行する。`make smoke` が購読まで確かめるのは、そのシナリオがワーカーの結果を待つときだけである。見本のスモークテストは、Notification のメールを待つ。
 
-<!-- i18n-source: event-changes.md sha256:b94dfbd298ac1e9f7508a9306b2b8948fc38b11f2426ca7d662da21836fc8089 -->
+<!-- i18n-source: event-changes.md sha256:e1772066b324e2b438fd406908e5242dc17b47f7d89cee8f269875fe5b0db59e -->

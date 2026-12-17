@@ -112,7 +112,7 @@ The local system and `make check-all` need Docker. After `make up`, open <http:/
 | Every file | Spelling, EditorConfig rules, secrets |
 | Go | Formatting, golangci-lint (including go vet), tests with the race detector; in `make check-all`, known vulnerabilities, the integration tests against PostgreSQL and AWS Emulator, a smoke test of the whole local system, and mutation tests of the domain and the use cases of the core context (`test-mutation`) |
 | Architecture of the backend | `lint-arch`: imports between contexts and layers, a domain without I/O, routes only from the API documents, schemas named in SQL, and the glossary of each context |
-| Generated code | The Go code generated from the API documents and from the SQL of each context, and the TypeScript types generated from the API documents (`gen-check-api-ts`), are what the generators write now |
+| Generated code | The Go code generated from the API documents and from the SQL of each context, the TypeScript types generated from the API documents (`gen-check-api-ts`), and the subscriptions generated from the AsyncAPI documents (`gen-check-events`) are what the generators write now |
 | TypeScript and Next.js | Prettier, ESLint with import boundaries, type check, unused code, unit tests on the test runner of Node (`test-frontend`), a scenario in a browser with each new page (`lint-new-pages`); in `make check-all`, the end-to-end test in a browser with Playwright (`e2e`) and mutation tests of the pure logic (`test-mutation-frontend`) |
 | Shell and Dockerfiles | shfmt, shellcheck, hadolint |
 | GitHub Actions | actionlint, zizmor, ghalint, pinact |

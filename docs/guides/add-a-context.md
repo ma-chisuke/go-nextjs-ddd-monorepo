@@ -16,11 +16,11 @@ The models named here belong to the sample contexts of the template, Facility, R
 
    For an API, write the API document `contracts/http/<context>.openapi.yaml`. Copy the parts of `facility.openapi.yaml` that every API shares: `info`, `servers`, `security: []` with its comment (only the private network reaches the API, TPL-0014), the response `Problem`, and the schemas `Problem` and `InvalidParam`. Then describe the operations.
 
-   For a context that consumes events, write `contracts/events/<context>.asyncapi.yaml` in the form of `notification.asyncapi.yaml`: a `receive` operation for each event that it consumes, which refers to the channel and the message in the document of the publisher. A worker has no API document. [Change an event](event-changes.md#subscribe-to-events) describes the rest of a subscription.
+   For a context that consumes events, write `contracts/events/<context>.asyncapi.yaml` in the form of `notification.asyncapi.yaml`: a `receive` operation for each event that it consumes, which refers to the channel and the message in the document of the publisher. A worker has no API document. `make gen` writes the subscription of the context from this document, for the infrastructure and for its handler; [Change an event](event-changes.md#subscribe-to-events) describes the rest.
 
    For a context that publishes events, write its AsyncAPI document in the form of `reservation.asyncapi.yaml`, and the JSON Schema of each event in `contracts/events/<context>/`, as [Add an event](event-changes.md#add-an-event) describes.
 
-   Check: `make check` runs `lint-contracts` on both kinds of document, and `lint-events` on the schemas of the events.
+   Check: `make check` runs `lint-contracts` on both kinds of document, and `lint-events` on the schemas of the events and on what each AsyncAPI document receives.
 
 2. Copy the code of the model context to `backend/internal/<context>/`, and rename what carries the old name:
 
@@ -65,14 +65,14 @@ The models named here belong to the sample contexts of the template, Facility, R
 
    - The API, the service `<context>`, in the form of `reservation`, publishes its port on the loopback address: `127.0.0.1:${<CONTEXT>_PORT:-<port>}:8080`, whose variable carries the name of the context in upper case. Choose a port below 20000 that no other service publishes, as the samples did with 18081 and 18082: `make test-api-fuzz` starts APIs on ports from 20000 up, and the system hands out ports from 32768 up. For each API that it calls, the service gets its base URL, such as `FACILITY_API_URL: http://facility:8080`, and a dependency on its service. Add a row for the API to the table of ports in [Run the services locally](run-locally.md#start-the-system).
    - The relay of a context that publishes events, the service `<context>-relay`, in the form of `reservation-relay`, runs the same image with `command: [relay]`. It takes the environment of `x-aws-emulator` (`<<: *aws-emulator`) and `EVENT_BUS_NAME: contexts` next to `DATABASE_URL`, mounts the volume `aws-emulator` at `/aws-emulator` for the CA, depends on `aws` too, and publishes no port.
-   - The worker of a context without an API, the service `<context>`, in the form of `notification`, takes the environment of `x-aws-emulator`, the volume `aws-emulator`, the URL of its queue in `EVENTS_QUEUE_URL`, and a dependency on `aws`. In `infra/local/main.tf`, subscribe the context to the events that it consumes, as [Change an event](event-changes.md#subscribe-to-events) describes.
+   - The worker of a context without an API, the service `<context>`, in the form of `notification`, takes the environment of `x-aws-emulator`, the volume `aws-emulator`, the URL of its queue in `EVENTS_QUEUE_URL`, and a dependency on `aws`. In `infra/local/main.tf`, subscribe the context with `infra/subscriptions/<context>.gen.json`, as [Change an event](event-changes.md#subscribe-to-events) describes.
 
    Check: `make up` starts every service and waits until each is healthy, and `curl -i http://127.0.0.1:<port>/healthz` answers `204 No Content` for the API.
 
 6. Give the context its units in AWS (TPL-0014, TPL-0015). Every environment has the same units, so each change below is made once, for stg and prd together.
 
    - Add the name of the context to `contexts` in `infra/live/system.hcl`. From that list, the unit `registry` creates the repository of its image, and the unit `database` the secrets of its two roles, whose passwords the task that prepares the database sets.
-   - Write `infra/live/_units/contexts/<context>.hcl`: copy the unit of the model context, and change `name`. Keep what the context runs and calls: `api` for an API; `workers` for each worker, with its mode as `command`, such as `["relay"]`, or `[]` for a context without an API; `publishes_events = true` for a publisher; and `subscription`, with the sources and the types of the events that its AsyncAPI document receives, as in `infra/local/main.tf`. A permission beyond these goes into `iam_statements`, such as `ses:SendEmail` for Notification.
+   - Write `infra/live/_units/contexts/<context>.hcl`: copy the unit of the model context, and change `name`. Keep what the context runs and calls: `api` for an API; `workers` for each worker, with its mode as `command`, such as `["relay"]`, or `[]` for a context without an API; `publishes_events = true` for a publisher; and `subscription`, which reads `infra/subscriptions/<context>.gen.json`, for a context that consumes events. A permission beyond these goes into `iam_statements`, such as `ses:SendEmail` for Notification.
    - Copy a `terragrunt.hcl` of the tree to `infra/live/<environment>/contexts/<context>/terragrunt.hcl`, for every environment. Every `terragrunt.hcl` is the same file.
    - To call the API of another context, add a `dependency` on its unit and put its `api_url` in `environment_variables`, as the unit of Reservation does for Facility. If the frontend calls the new API, do the same in `infra/live/_units/web.hcl`.
    - The roles of step 4 are what the task that prepares the database creates in AWS, as the master user of Aurora, which is not a superuser. The block of Facility in `db/bootstrap.sql` makes that user a member of the owner role; keep that part when you copy it.
@@ -122,7 +122,7 @@ The models named here belong to the sample contexts of the template, Facility, R
 |---|---|
 | The API document of a context with an API | `make gen` and `gen-check-api` (`gen/no-document`) |
 | An operation in `handler.go` | The compiler, in `lint-go` and `test-go` |
-| Generated code that is current | `gen-check-api`, `gen-check-sqlc`, `gen-check-api-ts` (`gen/missing` for the TypeScript types of a new API document) |
+| Generated code that is current | `gen-check-api`, `gen-check-sqlc`, `gen-check-api-ts` (`gen/missing` for the TypeScript types of a new API document), `gen-check-events` (`gen/missing` for the subscription of a new consumer) |
 | A row of the glossary, or a glossary | `lint-arch` (`arch/glossary`) |
 | A translation | `lint-i18n` |
 | A problem for a kind of business error, or its page | `lint-go` (exhaustive), and the test in `problems_test.go` |
@@ -136,5 +136,6 @@ The models named here belong to the sample contexts of the template, Facility, R
 | An output that a unit reads and another unit does not have, or an input that a module rejects | `validate-live`, `rehearse-infra` |
 | The block of an API in `tools/schemathesis/schemathesis.toml` | `test-api-fuzz`, which reports each refusal that the block would allow. A block whose `title` is not the `info.title` of the document is ignored, and no check notices it |
 | The service of a process of the context in `compose.yaml`, or the row of its port in `run-locally.md` | No check yet; review. `make up`, `make smoke`, and `make e2e` start only the services that `compose.yaml` lists |
-| The AsyncAPI document of a consumer, or its subscription in `infra/local/main.tf` or in its unit | No check yet; review (TPL-0013). `make smoke` notices a missing subscription only if it waits for what the worker does |
+| A case in the handler of a consumer for an event that its AsyncAPI document receives | `lint-go` (exhaustive) |
+| The AsyncAPI document of a consumer, or the call of `event-subscription` in `infra/local/main.tf` or the `subscription` in its unit | No check yet; review (TPL-0013). `make smoke` notices a missing subscription only if it waits for what the worker does |
 | The README of the context | No check yet; review (TPL-0003) |

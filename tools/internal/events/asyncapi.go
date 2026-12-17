@@ -21,7 +21,9 @@ type asyncAPI struct {
 	// parseError says why the document does not parse, at parseLine.
 	parseError string
 	parseLine  int
-	messages   []message
+	// top is the top node of a document that parses.
+	top      *yaml.Node
+	messages []message
 }
 
 // message is a message of an AsyncAPI document: a mapping with a name and a
@@ -65,6 +67,7 @@ func loadAsyncAPI(fsys fs.FS, p string) (*asyncAPI, error) {
 		}
 		return doc, nil
 	}
+	doc.top = top
 	dir := path.Dir(p)
 	visitNodes(top, map[*yaml.Node]bool{}, func(n *yaml.Node) {
 		name, payload := member(n, "name"), member(n, "payload")
@@ -181,32 +184,49 @@ func member(n *yaml.Node, key string) *yaml.Node {
 // lookup returns the node at a JSON pointer (RFC 6901) in the fragment of a
 // URI, or nil when there is none.
 func lookup(document *yaml.Node, fragment string) *yaml.Node {
-	ptr, err := url.PathUnescape(fragment)
-	if err != nil || (ptr != "" && !strings.HasPrefix(ptr, "/")) {
+	tokens, ok := pointerTokens(fragment)
+	if !ok {
 		return nil
 	}
 	n := document
-	for _, token := range strings.Split(ptr, "/")[1:] {
-		token = strings.ReplaceAll(strings.ReplaceAll(token, "~1", "/"), "~0", "~")
-		if n != nil && n.Kind == yaml.AliasNode {
-			n = n.Alias
-		}
-		switch {
-		case n == nil:
-			return nil
-		case n.Kind == yaml.MappingNode:
-			n = member(n, token)
-		case n.Kind == yaml.SequenceNode:
-			i, err := strconv.Atoi(token)
-			if err != nil || i < 0 || i >= len(n.Content) {
-				return nil
-			}
-			n = n.Content[i]
-		default:
-			return nil
-		}
+	for _, token := range tokens {
+		n = step(n, token)
 	}
 	return n
+}
+
+// pointerTokens returns the tokens of a JSON pointer (RFC 6901) in the
+// fragment of a URI, and false when the fragment is no pointer.
+func pointerTokens(fragment string) ([]string, bool) {
+	ptr, err := url.PathUnescape(fragment)
+	if err != nil || (ptr != "" && !strings.HasPrefix(ptr, "/")) {
+		return nil, false
+	}
+	tokens := strings.Split(ptr, "/")[1:]
+	for i, token := range tokens {
+		tokens[i] = strings.ReplaceAll(strings.ReplaceAll(token, "~1", "/"), "~0", "~")
+	}
+	return tokens, true
+}
+
+// step returns the node that a token of a JSON pointer names inside n, or nil.
+func step(n *yaml.Node, token string) *yaml.Node {
+	if n != nil && n.Kind == yaml.AliasNode {
+		n = n.Alias
+	}
+	switch {
+	case n == nil:
+		return nil
+	case n.Kind == yaml.MappingNode:
+		return member(n, token)
+	case n.Kind == yaml.SequenceNode:
+		i, err := strconv.Atoi(token)
+		if err != nil || i < 0 || i >= len(n.Content) {
+			return nil
+		}
+		return n.Content[i]
+	}
+	return nil
 }
 
 // refFile returns the file that a reference names, as a path from the root
