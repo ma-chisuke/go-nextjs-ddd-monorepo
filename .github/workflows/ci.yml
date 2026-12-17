@@ -88,10 +88,12 @@ jobs:
   # Compose of the runner, for the smoke test and the image scan. Their layers
   # are not cached between runs: a cache would need another action to trust,
   # and a cold build of both images takes one to two minutes.
+  # On main it takes 18 to 29 minutes, by the runner that it gets. The limit
+  # leaves room for a slow one.
   full:
     name: full
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     permissions:
       contents: read
     steps:
