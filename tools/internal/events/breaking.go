@@ -1,14 +1,11 @@
 package events
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
-	"path"
 	"reflect"
 	"slices"
-	"strings"
 
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/tools/internal/finding"
 )
@@ -54,10 +51,10 @@ func ReadBase(fsys fs.FS, name string) (*Base, error) {
 // with their version at base, and checks that no schema of base is gone from
 // fsys. A schema that base does not have is new, and passes.
 //
-// A schema of base may be gone when its context no longer publishes at all:
-// the AsyncAPI document of the context is gone too, and no AsyncAPI document
-// that is left refers to it, so no context of the repository receives its
-// events (retired). A single version of an event cannot be retired that way.
+// A schema of base may be gone when no AsyncAPI document of fsys receives its
+// event (TPL-0031), whether its context dropped this version alone or
+// publishes nothing any more. While an operation that receives leads to no
+// event, nobody can tell what it reads, so no schema may go.
 //
 // A consumer that reads a version of an event was written against its schema
 // at base, so the schema must still promise what it promised then: every
@@ -92,7 +89,18 @@ func Breaking(fsys fs.FS, base *Base, paths []string) ([]finding.Finding, error)
 			findings = append(findings, newFinding(p, now.line(ch.ptr), ch.rule, ch.message, fix))
 		}
 	}
-	gone := map[string]bool{}
+	gone, err := deleted(fsys, base)
+	return append(findings, gone...), err
+}
+
+// deleted returns a finding for each schema of base that is gone from fsys
+// and that a consumer may still read.
+func deleted(fsys fs.FS, base *Base) ([]finding.Finding, error) {
+	subs, broken, err := Subscriptions(fsys)
+	if err != nil {
+		return nil, err
+	}
+	var findings []finding.Finding
 	for _, p := range sortedKeys(base.Files) {
 		if _, err := fs.Stat(fsys, p); !errors.Is(err, fs.ErrNotExist) {
 			if err != nil {
@@ -100,62 +108,27 @@ func Breaking(fsys fs.FS, base *Base, paths []string) ([]finding.Finding, error)
 			}
 			continue
 		}
-		subject := "the schema"
+		subject, reader := "the schema", "consumers of that version may still read it"
 		if ev, ok := parsePath(p); ok {
 			subject = "the schema of " + ev.eventType()
-			done, known := gone[ev.context]
-			if !known {
-				var err error
-				if done, err = retired(fsys, ev); err != nil {
-					return nil, err
-				}
-				gone[ev.context] = done
-			}
-			if done {
+			i := slices.IndexFunc(subs, func(sub Subscription) bool { return slices.Contains(sub.Types, ev.eventType()) })
+			switch {
+			case i >= 0:
+				reader = subs[i].Document + " still receives the event"
+			case len(broken) > 0:
+				reader = "nobody can tell whether " + broken[0].Path + " receives the event, because that document has a finding of lint-events"
+			default:
 				continue
 			}
 		}
-		findings = append(findings, newFinding(p, 1, RuleSchemaDeleted,
-			fmt.Sprintf("%s existed at %s and is gone, but consumers of that version may still read it", subject, base.Name),
-			fmt.Sprintf("restore the file (git checkout %s -- %s); publish a change as a new version in a new file next to it, "+
-				"and keep this one, as %s describes. Only a context that stops publishing altogether takes its schemas with it: "+
-				"its AsyncAPI document goes too, and no other document refers to it", base.Name, p, guide)))
+		f := newFinding(p, 1, RuleSchemaDeleted,
+			fmt.Sprintf("%s existed at %s and is gone, but %s", subject, base.Name, reader),
+			fmt.Sprintf("restore the file (git checkout %s -- %s), and publish a change as a new version in a new file next to it. "+
+				"A version can go when no AsyncAPI document receives it any more, as %s describes", base.Name, p, guide))
+		f.See = seeSubscription
+		findings = append(findings, f)
 	}
 	return findings, nil
-}
-
-// retired tells whether the context of ev no longer publishes: fsys has no
-// AsyncAPI document of the context, and no AsyncAPI document in fsys names
-// that document, as a consumer does when it refers to the channel and the
-// messages of its publisher.
-func retired(fsys fs.FS, ev event) (bool, error) {
-	doc := ev.asyncAPIPath()
-	if _, err := fs.Stat(fsys, doc); err == nil {
-		return false, nil
-	} else if !errors.Is(err, fs.ErrNotExist) {
-		return false, err
-	}
-	entries, err := fs.ReadDir(fsys, contractsDir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return true, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	name := path.Base(doc)
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), asyncAPISuffix) {
-			continue
-		}
-		data, err := fs.ReadFile(fsys, contractsDir+"/"+entry.Name())
-		if err != nil {
-			return false, err
-		}
-		if bytes.Contains(data, []byte(name)) {
-			return false, nil
-		}
-	}
-	return true, nil
 }
 
 // newVersionFix is the fix of a breaking change to the schema at p.

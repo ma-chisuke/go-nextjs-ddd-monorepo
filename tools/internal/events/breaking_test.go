@@ -211,6 +211,8 @@ func TestBreakingMessages(t *testing.T) {
 
 func TestBreakingFiles(t *testing.T) {
 	renamed := "contracts/events/facility/RoomTidied.v1.json"
+	// Facility publishes version 1 of RoomCleaned, the one at the base.
+	publisher := edit(t, publisherAsyncAPI, "facility.RoomCleaned.v2", "facility.RoomCleaned.v1")
 	tests := []struct {
 		name  string
 		files map[string]string
@@ -227,15 +229,31 @@ func TestBreakingFiles(t *testing.T) {
 			files: map[string]string{fixtureSchema: "{}"},
 		},
 		{
-			name:  "a deleted schema of a context that still publishes",
-			files: map[string]string{fixtureAsyncAPI: goodAsyncAPI},
+			name:  "a deleted schema whose event a consumer receives",
+			files: documents(publisher, consumerAsyncAPI),
 			want:  []string{fixtureSchema + ":1: [events/schema-deleted]"},
 		},
 		{
-			name:  "a renamed schema",
-			files: map[string]string{fixtureAsyncAPI: goodAsyncAPI, renamed: goodSchema},
+			name: "a renamed schema whose event a consumer receives",
+			files: map[string]string{
+				fixtureAsyncAPI: publisher, consumerPath: consumerAsyncAPI, renamed: goodSchema,
+			},
 			paths: []string{renamed},
 			want:  []string{fixtureSchema + ":1: [events/schema-deleted]"},
+		},
+		{
+			name:  "a deleted schema whose event nobody receives, of a context that still publishes",
+			files: map[string]string{fixtureAsyncAPI: publisher},
+		},
+		{
+			name:  "a deleted version while a consumer receives another one",
+			files: documents(publisherAsyncAPI, consumerAsyncAPI),
+		},
+		{
+			name: "a deleted version that a consumer still names, after its message went",
+			files: documents(edit(t, publisher,
+				"      roomCleaned:\n        $ref: \"#/components/messages/roomCleaned\"\n", ""), consumerAsyncAPI),
+			want: []string{fixtureSchema + ":1: [events/schema-deleted]"},
 		},
 		{
 			name: "a context that publishes nothing any more takes its schemas with it",
@@ -245,10 +263,9 @@ func TestBreakingFiles(t *testing.T) {
 			files: map[string]string{"contracts/events/billing.asyncapi.yaml": "asyncapi: 3.0.0\n"},
 		},
 		{
-			name: "a consumer still refers to the document of the retired context",
-			files: map[string]string{"contracts/events/cleaning.asyncapi.yaml": "channels:\n  facilityEvents:\n" +
-				"    $ref: ./facility.asyncapi.yaml#/channels/facilityEvents\n"},
-			want: []string{fixtureSchema + ":1: [events/schema-deleted]"},
+			name:  "a consumer still refers to the document of the retired context",
+			files: map[string]string{consumerPath: consumerAsyncAPI},
+			want:  []string{fixtureSchema + ":1: [events/schema-deleted]"},
 		},
 	}
 	for _, tt := range tests {
@@ -265,19 +282,40 @@ func TestBreakingFiles(t *testing.T) {
 	}
 }
 
-func TestBreakingNamesTheEventOfADeletedSchema(t *testing.T) {
-	base := &Base{Name: "abc1234", Files: map[string][]byte{fixtureSchema: []byte(goodSchema)}}
-	findings, err := Breaking(repository(map[string]string{fixtureAsyncAPI: goodAsyncAPI}), base, nil)
-	if err != nil {
-		t.Fatal(err)
+func TestBreakingNamesWhoMayReadADeletedSchema(t *testing.T) {
+	publisher := edit(t, publisherAsyncAPI, "facility.RoomCleaned.v2", "facility.RoomCleaned.v1")
+	tests := []struct {
+		name  string
+		files map[string]string
+		want  string
+	}{
+		{
+			name:  "the consumer that receives it",
+			files: documents(publisher, consumerAsyncAPI),
+			want:  consumerPath + " still receives the event",
+		},
+		{
+			name:  "a document that leads to no event",
+			files: map[string]string{consumerPath: consumerAsyncAPI},
+			want: "nobody can tell whether " + consumerPath + " receives the event, " +
+				"because that document has a finding of lint-events",
+		},
 	}
-	want := fixtureSchema + ":1: [events/schema-deleted] the schema of facility.RoomCleaned.v1 existed at abc1234 and is gone, " +
-		"but consumers of that version may still read it. Fix: restore the file (git checkout abc1234 -- " + fixtureSchema +
-		"); publish a change as a new version in a new file next to it, and keep this one, as docs/guides/event-changes.md describes. " +
-		"Only a context that stops publishing altogether takes its schemas with it: its AsyncAPI document goes too, " +
-		"and no other document refers to it. See TPL-0013."
-	if len(findings) != 1 || findings[0].String() != want {
-		t.Errorf("Breaking() found%s\nwant\n\t%s", lines(findings), want)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			base := &Base{Name: "abc1234", Files: map[string][]byte{fixtureSchema: []byte(goodSchema)}}
+			findings, err := Breaking(repository(tt.files), base, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := fixtureSchema + ":1: [events/schema-deleted] the schema of facility.RoomCleaned.v1 existed at abc1234 and is gone, but " +
+				tt.want + ". Fix: restore the file (git checkout abc1234 -- " + fixtureSchema +
+				"), and publish a change as a new version in a new file next to it. A version can go when no AsyncAPI document " +
+				"receives it any more, as docs/guides/event-changes.md describes. See TPL-0031."
+			if len(findings) != 1 || findings[0].String() != want {
+				t.Errorf("Breaking() found%s\nwant\n\t%s", lines(findings), want)
+			}
+		})
 	}
 }
 
