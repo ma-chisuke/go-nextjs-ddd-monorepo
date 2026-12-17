@@ -504,7 +504,7 @@ flowchart LR
 | API の文書は、バージョンでそう示さない限り、クライアントとの互換性を壊さない（TPL-0007 の層6） | oasdiff（`lint-contracts-breaking`） | `make check` |
 | 文脈は、その AsyncAPI 文書が受け取るイベントを購読し、ハンドラーはそれぞれに case を持つ（TPL-0031） | イベントに行き着かない操作には `lint-events`。生成された購読と型には `gen-check-events`。ハンドラーの分岐には、リンター exhaustive（`lint-go`） | `make check` |
 | 各イベントの JSON Schema は正しい形をしており、閉じておらず、スキーマに合う例を持ち、その文脈の AsyncAPI 文書のメッセージから参照される（TPL-0013） | `lint-events`。AsyncAPI 文書には Redocly CLI（`lint-contracts`） | `make check` |
-| イベントの JSON Schema の変更は、そのバージョンを受け取る側を壊さず、スキーマのファイルも削除されない（TPL-0013） | `lint-events-breaking` | `make check` |
+| イベントの JSON Schema の変更は、そのバージョンを受け取る側を壊さない。AsyncAPI 文書が受け取っているイベントのスキーマのファイルは、削除されない（TPL-0013、TPL-0031） | `lint-events-breaking` | `make check` |
 | 発行側が作る各統合イベントは、その型の JSON Schema に合う（TPL-0013） | 発行側の詰め替えのテスト（`adapter/event/events_test.go`）の `eventtest.AssertMatchesContract` | `make check` |
 | ドメインイベントにはどれも詰め替えの case がある。case はそれを発行するか、文脈の中にとどめる。黙って捨てられるものはない（TPL-0013、TPL-0031） | 詰め替えのテスト。ドメインに加わった種類のイベントに見本がなければ失敗し、見本があっても case と契約がなければ失敗する。実行時には、詰め替えが変更を失敗させる | `make check`・実行時 |
 | 受け取る側は、受け取るイベントのすべての例を読める（TPL-0013） | JSON Schema のすべての例をハンドラーに渡す、受け取る側のハンドラーのテスト（`internal/adapter/event/events_test.go`） | `make check` |
@@ -565,4 +565,4 @@ flowchart LR
 - `.trivyignore.yaml` の項目を人が承認していること（TPL-0024）
 - `equivalent-mutants.allow` の行が示す証明を、人が認めていること（TPL-0023）
 
-<!-- i18n-source: ARCHITECTURE.md sha256:dde9a00d6df1f5805d442233c89c0bec4229c737d0ca83190001d1800f011066 -->
+<!-- i18n-source: ARCHITECTURE.md sha256:7f8fb5e1b11942b55d9d000a13417d44db5dce51b118fd48c00b757c205d8d79 -->

@@ -1739,6 +1739,12 @@ case_lint_events_breaking__deleted() {
   fails "$cancelled:1: [events/schema-deleted]" CHECK_BASE=HEAD
   run git mv "$events_dir/ReservationCanceled.v1.json" "$cancelled"
   passes CHECK_BASE=HEAD
+  # A version that no AsyncAPI document receives can go.
+  sample_event '["roomId", "floor"]' integer
+  run git add contracts/events/sample
+  commit 'add the sample event'
+  drop contracts/events/sample
+  passes CHECK_BASE=HEAD
 }
 
 # The cases of the frontend add a bad file to the frontend as it is, and

@@ -31,10 +31,30 @@ Any other change is a new version of the event:
 
 1. Copy `<Name>.v<N>.json` to `<Name>.v<N+1>.json` next to it, change the copy, and keep the old file as it was. The type of the new version, `<context>.<Name>.v<N+1>`, names the new file.
 2. Add a message for the new version to the AsyncAPI document, as [Add an event](#add-an-event) describes.
-3. Publish both versions until every consumer reads the new one, and mark the old schema `"deprecated": true`, which is a compatible change.
+3. Publish both versions until every consumer reads the new one, and mark the old schema `"deprecated": true`, which is a compatible change. Then [move each consumer](#move-a-consumer-to-a-new-version), and [delete the old version](#delete-a-version).
 
-`lint-events-breaking` fails when a schema file of the base is deleted or renamed, even when no consumer reads that version any more.
-Only a context that stops publishing altogether takes its schemas with it: delete its AsyncAPI document `contracts/events/<context>.asyncapi.yaml` with them, after every consumer has stopped receiving its events, so that no AsyncAPI document refers to that document any more.
+## Move a consumer to a new version
+
+While the publisher publishes both versions, both envelopes of a fact carry the same `factid`, so the inbox of a consumer that receives both acts once (TPL-0031).
+Make each step a change of its own, and release it before the next:
+
+1. Give the handler a case for the new version. The AsyncAPI document does not receive that version yet, so it has no constant: write the type as a string, such as `case "reservation.ReservationConfirmed.v2":`. The code comes before the subscription, because an event without a case ends in the dead-letter queue.
+2. Add a `receive` operation for the new version to the AsyncAPI document of the consumer, next to the one for the old version, and run `make gen`. Put the new constant in place of the string. The consumer receives both versions from now on. A subscription that changed from one version to the other in one step could miss both events of a fact, because they pass the rule at different moments.
+3. Take the operation for the old version out of the document, and run `make gen`. The constant goes, so write the type of the old version as a string in its case: events of that version may still wait in the queue.
+4. When the queue holds no event of the old version any more, delete its case, with the struct of its data. No check notices a case that stays.
+
+## Delete a version
+
+A version of an event can go when no AsyncAPI document of the repository receives it any more (TPL-0031). `lint-events-breaking` fails for any other schema file of the base that is gone, and a renamed file is gone too.
+The check sees the consumers of this repository alone. Ask the owner of a consumer outside it before you delete a version.
+
+Delete these in one change:
+
+- the integration event of that version in the mapping of the publisher, with the struct of its data, and what its tests expect;
+- its message in the AsyncAPI document of the publisher;
+- its schema file.
+
+A context that stops publishing altogether deletes all of its schemas and its AsyncAPI document in the same way, after every consumer has stopped receiving its events.
 
 ## What lint-events checks
 
@@ -76,7 +96,7 @@ The two versions are compared from the root, keyword by keyword, and every schem
   - `not`, `if`, `then`, `else`, and `contentSchema`: the schema in both versions.
   - `allOf`, `anyOf`, `oneOf`, and `prefixItems`: as many schemas in both versions, in the same order.
   - `patternProperties` and `dependentSchemas`: the same keys in both versions. `$defs` may gain a key.
-- `events/schema-deleted`: every schema file of the base still exists at its path, unless its context publishes nothing any more: the AsyncAPI document of the context is gone too, and no AsyncAPI document that is left names it. A deleted file is never in scope, so a change that only deletes a schema fails in a run over every file, such as `make check` without a scope, which CI runs.
+- `events/schema-deleted`: every schema file of the base still exists at its path, unless no AsyncAPI document receives its event (TPL-0031). No schema can go while a document has a finding of `events/subscription`, because nobody can tell what that operation reads. A deleted file is never in scope, so a change that only deletes a schema fails in a run over every file, such as `make check` without a scope, which CI runs.
 
 Each finding names the JSON pointer of the place, what it was, and what it is. The fix is a new version: publish the change as `<Name>.v<N+1>.json`, and keep the file of the old version as it was at the base.
 
