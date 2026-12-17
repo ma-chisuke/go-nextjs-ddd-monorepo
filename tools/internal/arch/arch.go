@@ -3,9 +3,10 @@
 // (TPL-0005), layers whose dependencies point inward around a domain without
 // I/O (TPL-0004), HTTP routes that come only from generated code (TPL-0007),
 // SQL that stays in the schema of its own context (TPL-0009), a glossary
-// that ties each context to the words of its business (TPL-0003), and
+// that ties each context to the words of its business (TPL-0003),
 // transactions that platform/postgres alone opens, whose functions touch the
-// database alone (TPL-0032).
+// database alone (TPL-0032), and use cases that do not read the data of an
+// integration event (TPL-0031).
 //
 // Every rule derives from the directory layout, so a new context needs no
 // configuration:
@@ -51,6 +52,7 @@ const (
 	RuleTransactionPort   = "arch/transaction-port"
 	RuleTransactionNested = "arch/transaction-nested"
 	RuleTransactionBegin  = "arch/transaction-begin"
+	RuleEventData         = "arch/event-data"
 )
 
 // The decision records that explain the rules.
@@ -60,6 +62,7 @@ const (
 	seeContexts     = "TPL-0005"
 	seeConformance  = "TPL-0007"
 	seeSchemas      = "TPL-0009"
+	seeEvents       = "TPL-0031"
 	seeTransactions = "TPL-0032"
 )
 
@@ -115,8 +118,10 @@ func Check(ctx context.Context, dir string) ([]finding.Finding, error) {
 	}
 	c.checkImports()
 	c.checkSyntax()
-	c.checkTransactions()
+	d := newDeclarations(m)
+	c.checkTransactions(d)
 	c.checkBegin()
+	c.checkEventData(d)
 	if err := c.checkSQL(); err != nil {
 		return nil, err
 	}

@@ -47,6 +47,7 @@ Code that every context uses and no context owns goes in `internal/platform/`, s
 - `arch/glossary`: each type that `domain` exports, or `app` in a context without `domain`, has a row in both glossaries of the context. (TPL-0003)
 - `arch/transaction-port`, `arch/transaction-nested`: a function that a use case hands to `Run` or `ReadStale` uses no port but the stores that it receives, and no `Run` or `ReadStale`; call another port before the transaction. The rules see what the function itself uses, not what a helper that it calls uses. (TPL-0032)
 - `arch/transaction-begin`: no code outside `platform/postgres` opens a transaction, with `Begin`, `BeginTx`, `BeginFunc`, `BeginTxFunc`, or the statement `BEGIN`; tests may, to play another transaction. A form of transaction that the platform lacks belongs in `platform/postgres`, as `ActOnFact` does. (TPL-0032)
+- `arch/event-data`: no package of `app` reads the `Data` of an envelope; read it in the handler in `internal/adapter/event/`, which hands the use case an input in the words of the context. (TPL-0031)
 - `gen-check-api`, `gen-check-sqlc`, `gen-check-events`: generated code is what `make gen` writes. (TPL-0007, TPL-0031)
 - exhaustive: the handler of a consumer has a case for each event that its AsyncAPI document receives. (TPL-0031)
 - exhaustive and `problems_test.go`: each kind of business error has a problem, and each problem a page in `docs/problems/`. (TPL-0008)

@@ -1,7 +1,8 @@
 // Command arch checks that the Go backend keeps the boundaries of the bounded
 // contexts and of their layers (TPL-0003, TPL-0004, TPL-0005, TPL-0007,
-// TPL-0009), and that platform/postgres alone opens its transactions, whose
-// functions touch the database alone (TPL-0032). The rules are in package
+// TPL-0009), that platform/postgres alone opens its transactions, whose
+// functions touch the database alone (TPL-0032), and that no use case reads
+// the data of an integration event (TPL-0031). The rules are in package
 // tools/internal/arch.
 //
 // Usage:

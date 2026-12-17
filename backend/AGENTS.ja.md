@@ -47,6 +47,7 @@
 - `arch/glossary`：`domain`（`domain` のない文脈では `app`）がエクスポートする型には、文脈の両方の用語集に行がある。（TPL-0003）
 - `arch/transaction-port`・`arch/transaction-nested`：ユースケースが `Run` や `ReadStale` に渡す関数は、受け取ったストアのほかにポートを使わず、`Run` も `ReadStale` も使わない。ほかのポートは、トランザクションの前に呼ぶ。ルールが見るのは関数そのものが使うものであり、関数が呼ぶ補助関数の中は見ない。（TPL-0032）
 - `arch/transaction-begin`：`platform/postgres` の外のコードは、`Begin`・`BeginTx`・`BeginFunc`・`BeginTxFunc` や文 `BEGIN` でトランザクションを開かない。テストは、別のトランザクションを演じるために開いてよい。プラットフォームにないトランザクションの形は、`ActOnFact` と同じく `platform/postgres` に置く。（TPL-0032）
+- `arch/event-data`：`app` のパッケージは、封筒の `Data` を読まない。データは `internal/adapter/event/` のハンドラーで読み、文脈の言葉の入力にしてユースケースに渡す。（TPL-0031）
 - `gen-check-api`・`gen-check-sqlc`・`gen-check-events`：生成コードは `make gen` が書く内容と同じである。（TPL-0007、TPL-0031）
 - exhaustive：受け取る側のハンドラーは、その AsyncAPI 文書が受け取る各イベントに case を持つ。（TPL-0031）
 - exhaustive と `problems_test.go`：業務エラーの種類にはそれぞれ problem があり、problem にはそれぞれ `docs/problems/` のページがある。（TPL-0008）
@@ -55,4 +56,4 @@
 - `eventtest.AssertMatchesContract`：発行側の詰め替えのテストは、各統合イベントをこれに通す。詰め替えに case のないドメインイベントがあると、その変更は失敗し、詰め替えのテストも失敗する。（TPL-0013、TPL-0031）
 - `make check-all` の `lint-sql-plan`・`lint-sqlc`・`lint-db-docs`：スキーマの変更ごとの安全な DDL、prepare できるクエリ、すべてのテーブルと列のコメント。（TPL-0010、TPL-0011、TPL-0023）
 
-<!-- i18n-source: AGENTS.md sha256:456ec09a76a4344e3308cea96a8390bbb151558f29eb3f9d47d52ab7c8644225 -->
+<!-- i18n-source: AGENTS.md sha256:bae134759e30c05387089e09261551900a9353ce0a059f56ab716aa32d727919 -->
