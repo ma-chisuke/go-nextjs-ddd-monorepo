@@ -48,13 +48,13 @@ AWS の上で、文脈どうしが統合イベントを確実に発行し受け�
 - 中継は送信箱の新しい行を読み、専用の EventBridge のイベントバスへ発行し、そのあとで発行済みの印を付ける。2つの手順の間で中継が失敗すると、同じ行をもう一度発行する。したがって、少なくとも1回の配信になる。
 - 中継はこのリポジトリのコード `backend/internal/platform/outbox` であり、その文脈のイメージから、独立したプロセスとして動く（TPL-0014）。
 - バスの上では、イベントは EventBridge のエントリーである。エントリーの `source` と `detail-type` は封筒の `source` と `type` であり、`detail` は封筒そのものである。
-- 受け取る文脈はそれぞれ、デッドレターキュー付きの SQS のキューを持つ。その文脈が必要とするイベントは、EventBridge のルールが `source` と `detail-type` で選び、`detail` だけをキューへ送る（入力パス `$.detail`）。そのため、キューが受け取るのは、発行側が書いたままの封筒である。ルールは受け取る側のインフラのユニットに置く（TPL-0015）ので、発行側は受け取る側を知らない。AWS では、受け取る側のユニット `contexts/<context>` がモジュール `context-service` を通してキューとルールを作り、ユニット `platform` がバスを作る。
+- 受け取る文脈はそれぞれ、デッドレターキュー付きの SQS のキューを持つ。その文脈が必要とするイベントは、EventBridge のルールが `source` と `detail-type` で選び、`detail` だけをキューへ送る（入力パス `$.detail`）。そのため、キューが受け取るのは、発行側が書いたままの封筒である。この `source` と `detail-type` は、`make gen` が受け取る側の AsyncAPI 文書から書く（TPL-0031）。ルールは受け取る側のインフラのユニットに置く（TPL-0015）ので、発行側は受け取る側を知らない。AWS では、受け取る側のユニット `contexts/<context>` がモジュール `context-service` を通してキューとルールを作り、ユニット `platform` がバスを作る。
 - 発行する文脈のタスクロールが呼べるのは、バスに対する `events:PutEvents` と `events:DescribeEventBus` だけである。受け取る文脈のタスクロールが呼べるのは、自分のキューに対する `sqs:ReceiveMessage` と `sqs:DeleteMessage` だけである（TPL-0014）。
 - すべてのイベントに、CloudEvents 1.0 の封筒を使う。イベントの種類ごとの中身は、`contracts/events/<context>/<Event>.v1.json` の JSON Schema で定める。受け取る側を壊す変更は、イベントの新しいバージョンとして新しいファイルに書く。
 - AsyncAPI 3.0 の文書でチャネルを記述する。どの文脈がどのイベントを発行し、どの文脈がそれを受け取るかを、この文書に書く。
-- 受け取る側は冪等にする。同じイベントを2回処理しても、効果は1回分になる。たとえば、処理したイベントの `id` を受け取る側で記録しておく。
+- 受け取る側は冪等にする。同じイベントを2回処理しても、効果は1回分になる。受け取る側は、処理したイベントの `factid` を自分の受信箱に記録する（TPL-0031）。
 - ドメインとユースケースは、EventBridge も SQS も知らない。送信箱とキューは、ポートとアダプターを通して使う（TPL-0004）。
-- 見本には `ReservationConfirmed` と `ReservationCancelled` の2つのイベントがある。予約が発行し、通知が受け取る。
+- 見本には `ReservationConfirmed`・`ReservationRescheduled`・`ReservationCancelled` の3つのイベントがある。予約が発行し、通知が受け取る。
 
 中継はライブラリを使わず、自分たちで書く。中継の仕事は小さく、ライブラリはそれ以上のものを持ち込むからである。
 
@@ -62,7 +62,7 @@ AWS の上で、文脈どうしが統合イベントを確実に発行し受け�
 - Watermill には SQL の送信箱があるが、独自のテーブルの形とメッセージの抽象を持ち込む。しかも EventBridge への発行側を持たないので、どのみちアダプターが要る。
 - 中継は、待っている行を順に読み、1つずつ発行し、印を付ける。これを、2つのポートの裏の約170行で実現している。ポートは、文脈が自分の送信箱の上に実装する `Source` と、`platform/awsevents` が EventBridge の上に実装する `Publisher` である。送信箱はその文脈の `schema.sql` のテーブルであり、そのクエリは sqlc を通る（TPL-0011）。中継のテストは、2つのポートの偽物（`outbox/outboxtest`）を使う、素の Go のテストである。
 
-中継は、1秒ごとに送信箱を見る。待っている行を id の順に最大20行、`FOR UPDATE SKIP LOCKED` で取る。そのため、複数の中継を同時に動かせ、各イベントはそのうちの1つに渡る。中継は、イベント1つにつき1回 `PutEvents` を呼んで発行し、発行した行に同じトランザクションの中で印を付ける。発行済みの行は、7日後に消す（`outbox.Config`）。
+中継は、1秒ごとに送信箱を見る。待っている行を id の順に最大20行、`FOR UPDATE SKIP LOCKED` で取る。そのため、複数の中継を同時に動かせ、各イベントはそのうちの1つに渡る。同じ `subject` の先のイベントが待っている間は、後のイベントを取らない（TPL-0031）。中継は、イベント1つにつき1回 `PutEvents` を呼んで発行し、発行した行に同じトランザクションの中で印を付ける。発行済みの行は、7日後に消す（`outbox.Config`）。
 
 この決定のうち2つの点は、最初の計画と違う。
 
@@ -87,11 +87,11 @@ AWS の上で、文脈どうしが統合イベントを確実に発行し受け�
 
 次のチェックが、この決定を守らせる。
 
-- `make check` の `lint-events` が、各イベントの JSON Schema を調べる。調べるのは、ファイルの名前、形、オブジェクトが閉じていないこと、例がスキーマに合うこと、文脈の AsyncAPI 文書にスキーマを参照するメッセージがあることである。規則は[イベントを変更する](../../guides/event-changes.ja.md)にある。
-- `make check` の `lint-events-breaking` が、各 JSON Schema を `origin/main` とのマージベースにあるバージョンと比べる。そのバージョンを受け取る側が読めなくなる変更と、スキーマのファイルの削除で失敗する。例外は、もう何も発行しない文脈である。その AsyncAPI の文書も一緒になくなり、残っている AsyncAPI の文書のどれもそれを参照していなければ、スキーマはなくなってよい。その文脈のイベントを受け取る文脈が、リポジトリにないからである。
+- `make check` の `lint-events` が、各イベントの JSON Schema を調べる。調べるのは、ファイルの名前、形、オブジェクトが閉じていないこと、例がスキーマに合うこと、文脈の AsyncAPI 文書にスキーマを参照するメッセージがあることである。受け取る操作のそれぞれが、発行側のイベントに行き着くことも調べる。規則は[イベントを変更する](../../guides/event-changes.ja.md)にある。
+- `make check` の `lint-events-breaking` が、各 JSON Schema を `origin/main` とのマージベースにあるバージョンと比べる。そのバージョンを受け取る側が読めなくなる変更と、スキーマのファイルの削除で失敗する。例外は、リポジトリのどの AsyncAPI 文書も受け取らないイベントのスキーマであり、これは削除してよい（TPL-0031）。
 - `lint-contracts` が、Redocly CLI で AsyncAPI 文書を lint する。
-- 発行側のテスト（`adapter/postgres/events_test.go`）が、Reservation の作る統合イベントをすべて `eventtest.AssertMatchesContract` に通す。これは、イベントをその型の JSON Schema で検証する。統合イベントを持たない種類のイベントがドメインに加わったときにも、このテストは失敗する。
-- 受け取る側のテストは、Notification が読む JSON Schema のすべての例をメールにする（Notification の `internal/app/events_test.go`）。そのため、Notification の読めない例があれば、テストは失敗する。
+- 発行側のテスト（`adapter/event/events_test.go`）が、Reservation の作る統合イベントをすべて `eventtest.AssertMatchesContract` に通す。これは、イベントをその型の JSON Schema で検証する。詰め替えに case のない種類のイベントがドメインに加わったときにも、このテストは失敗する。
+- 受け取る側のテストは、Notification が読む JSON Schema のすべての例を、ユースケースの呼び出しにする（Notification の `internal/adapter/event/events_test.go`）。そのため、Notification の読めない例があれば、テストは失敗する。
 - Reservation の結合テストが、次のことを確かめる。ストアは変更のイベントをその変更と一緒に書き、拒んだ変更のイベントは書かない。2つの中継が同じイベントを取ることはない。読めない行があっても、ほかの行は止まらない。
 - Notification の結合テストは、1つのイベントを2回（同時の2回も含む）配信し、メールが1通であることを確かめる。
 - `platform/awsevents` の結合テストは、発行側と受け取る側を AWS Emulator に対して動かす。イベントはルールとキューを通って受け取る側のハンドラーに届き、ハンドラーが失敗し続けるイベントはデッドレターキューに移る。このテストは `make test-integration` で動き、`make check-all` と CI に含まれる。
@@ -131,10 +131,10 @@ AWS の上で、文脈どうしが統合イベントを確実に発行し受け�
 
 ## 補足
 
-- まだ決めていないこと：どの受け取る側も読まなくなった、イベントの1つのバージョンを、どう廃止するか。文脈がまだ発行しているあいだは、スキーマのファイルを削除すると `lint-events-breaking` が失敗する。そのため、そういう文脈のバージョンは、いまはすべて残る。発行をすべてやめる文脈は、スキーマを一緒に持っていく。
+- イベントそのものの規則は、TPL-0031 が加える。順序、事実の ID、受け取る側が何を購読するか、どの受け取る側も読まなくなったバージョンの削除である。
 - イベントの変更と追加、新しい受け取る側の購読の仕方は、[イベントを変更する](../../guides/event-changes.ja.md)にある。
 - [CloudEvents 1.0](https://github.com/cloudevents/spec)
 - [AsyncAPI 3.0](https://www.asyncapi.com/docs/reference/specification/v3.0.0)
 - [送信箱のパターン（transactional outbox）](https://microservices.io/patterns/data/transactional-outbox.html)
 
-<!-- i18n-source: TPL-0013-events-with-outbox-cloudevents-eventbridge-sqs.md sha256:a294f8431bee11306035b6de5e457131eb4cd69632a6799b430175a3cbffe602 -->
+<!-- i18n-source: TPL-0013-events-with-outbox-cloudevents-eventbridge-sqs.md sha256:e609495c6a2a50a3ce11d2d0dca9827f898360b80d22e1660ef4802eb16e18aa -->

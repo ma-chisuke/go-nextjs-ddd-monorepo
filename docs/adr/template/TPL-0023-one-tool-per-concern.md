@@ -83,8 +83,9 @@ Inside `make`, each concern has one tool. Targets marked "check-all" run only in
 | OpenAPI and AsyncAPI documents | Redocly CLI (`@redocly/cli`) | `lint-contracts` |
 | Breaking changes to OpenAPI documents | oasdiff | `lint-contracts-breaking` |
 | Requests generated from the API documents, against the APIs built from the checkout (TPL-0007, layer 5) | Schemathesis (`pyproject.toml`, `tools/scripts/api-fuzz.sh`) | `test-api-fuzz` (check-all) |
-| The JSON Schemas of events: their form, their examples, and the message of the AsyncAPI document that refers to each (TPL-0013) | the events command of this repository (`tools/cmd/events`) | `lint-events` |
+| The JSON Schemas of events: their form, their examples, and the message of the AsyncAPI document that refers to each; the events that each AsyncAPI document receives (TPL-0013, TPL-0031) | the events command of this repository (`tools/cmd/events`) | `lint-events` |
 | Breaking changes to the JSON Schemas of events | the events command of this repository | `lint-events-breaking` |
+| The subscription of each consumer, against what the generator writes from its AsyncAPI document now (TPL-0031) | the events command of this repository | `gen-check-events` |
 | Formatting and structure of Markdown | markdownlint-cli2 | `lint-md` |
 | English prose | Vale, with the Google style | `lint-prose-en` |
 | Japanese prose | textlint | `lint-prose-ja` |
