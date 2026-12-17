@@ -161,6 +161,7 @@ module "subscription" {
   event_bus_name = var.event_bus.name
   sources        = var.subscription.sources
   event_types    = var.subscription.event_types
+  retention_days = var.subscription.retention_days
 }
 
 # Network -------------------------------------------------------------------

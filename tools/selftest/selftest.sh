@@ -1621,10 +1621,10 @@ case_lint_events__compile() {
 case_lint_events__examples() {
   # An example that breaks a bound, then one that breaks a format.
   run sed -i.orig -e 's/"attendees": 4/"attendees": 0/' "$confirmed"
-  fails "$confirmed:46: [events/examples] example 0 does not match the schema at /attendees"
+  fails "$confirmed:47: [events/examples] example 0 does not match the schema at /attendees"
   run git checkout -- "$confirmed"
   run sed -i.orig -e 's/"startsAt": "2026-11-20T01:00:00Z"/"startsAt": "tomorrow"/' "$confirmed"
-  fails "$confirmed:44: [events/examples] example 0 does not match the schema at /startsAt"
+  fails "$confirmed:45: [events/examples] example 0 does not match the schema at /startsAt"
   run git checkout -- "$confirmed"
   drop "$confirmed.orig"
   passes
@@ -1661,6 +1661,20 @@ case_lint_events__subscription() {
   fails '[events/subscription] the operation receiveReservationCancelled receives no event of a publisher'
   run git checkout -- contracts/events/notification.asyncapi.yaml
   drop contracts/events/notification.asyncapi.yaml.orig
+  passes
+}
+
+# A consumer of personal data that does not say how long it keeps the data,
+# then one that says it without a number.
+case_lint_events__retention() {
+  local consumer=contracts/events/notification.asyncapi.yaml
+  run sed -i.orig -e '/^x-personal-data-retention-days:/d' "$consumer"
+  fails "$consumer:1: [events/retention] the context receives reservation.ReservationCancelled.v1, which holds personal data at /properties/organizerEmail"
+  run git checkout -- "$consumer"
+  run sed -i.orig -e 's/^\(x-personal-data-retention-days:\) .*/\1 two weeks/' "$consumer"
+  fails '[events/retention] x-personal-data-retention-days is not a number of days'
+  run git checkout -- "$consumer"
+  drop "$consumer.orig"
   passes
 }
 

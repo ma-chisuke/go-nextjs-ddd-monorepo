@@ -70,6 +70,27 @@ func TestRunWorkerReturnsTheErrorOfTheWork(t *testing.T) {
 	}
 }
 
+// A worker that lost one of its jobs must not go on without it: the process
+// ends, and whoever runs it starts it again.
+func TestRunWorkerStopsTheOtherWorkWhenOneEnds(t *testing.T) {
+	failing := errors.New("the queue is gone")
+	stopped := false
+	err := RunWorker(t.Context(), freeAddr(t), slog.New(slog.DiscardHandler),
+		func(ctx context.Context) error {
+			<-ctx.Done()
+			stopped = true
+			return nil
+		},
+		func(context.Context) error { return failing },
+	)
+	if !errors.Is(err, failing) {
+		t.Errorf("RunWorker = %v, want the error of the work that ended", err)
+	}
+	if !stopped {
+		t.Error("RunWorker returned before the other work had stopped")
+	}
+}
+
 func TestRunWorkerStopsTheWorkWhenItCannotListen(t *testing.T) {
 	taken, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {

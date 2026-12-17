@@ -12,6 +12,21 @@ import (
 	"github.com/google/uuid"
 )
 
+const deleteNotifications = `-- name: DeleteNotifications :execrows
+DELETE FROM notifications
+WHERE sent_at < $1::timestamptz
+`
+
+// Delete the mails that were sent before the instant, with the addresses
+// that they went to (TPL-0031).
+func (q *Queries) DeleteNotifications(ctx context.Context, before time.Time) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteNotifications, before)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const recordNotification = `-- name: RecordNotification :execrows
 INSERT INTO notifications (fact_id, event_id, event_type, recipient_email, subject, sent_at)
 VALUES (

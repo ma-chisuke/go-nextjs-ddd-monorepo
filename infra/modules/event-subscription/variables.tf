@@ -30,8 +30,14 @@ variable "visibility_timeout_seconds" {
   default     = 60
 }
 
-variable "dead_letter_retention_seconds" {
-  description = "How long the dead-letter queue keeps a message for someone to look at. The default is 14 days, the longest that SQS allows."
+variable "retention_days" {
+  description = "For how many days the consumer keeps what it receives, such as the number that its AsyncAPI document declares for personal data (TPL-0031). The queue and its dead-letter queue keep a message for that long, and for 14 days at most, the longest that SQS allows."
   type        = number
-  default     = 1209600
+  default     = 14
+  nullable    = false
+
+  validation {
+    condition     = var.retention_days >= 1 && floor(var.retention_days) == var.retention_days
+    error_message = "The retention is a whole number of days, 1 or more."
+  }
 }

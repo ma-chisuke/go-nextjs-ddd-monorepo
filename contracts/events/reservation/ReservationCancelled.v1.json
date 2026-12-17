@@ -27,6 +27,7 @@
     },
     "organizerEmail": {
       "description": "The email address of the person who organized the meeting.",
+      "x-personal-data": true,
       "type": "string",
       "minLength": 3,
       "maxLength": 254

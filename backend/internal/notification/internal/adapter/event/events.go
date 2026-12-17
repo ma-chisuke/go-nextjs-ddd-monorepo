@@ -169,7 +169,9 @@ func (b *booking) check() []error {
 	}
 	address, err := mail.ParseAddress(b.Organizer)
 	if err != nil || strings.ContainsAny(b.Organizer, "\r\n") {
-		problems = append(problems, fmt.Errorf("organizerEmail %q is not an email address", b.Organizer))
+		// The error goes to the log, which outlives the event, so it does not
+		// say what the value was (TPL-0031).
+		problems = append(problems, errors.New("organizerEmail is not an email address"))
 	} else {
 		// "Ann <ann@example.com>" becomes "ann@example.com".
 		b.Organizer = address.Address

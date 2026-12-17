@@ -210,6 +210,40 @@ func TestAFailedMailLeavesNoRecord(t *testing.T) {
 	wantOneMail(t, mailer, pool, e)
 }
 
+// DeleteMails deletes the records of the mails sent before the instant, and
+// keeps the others. The times are long before those of the other tests, which
+// run meanwhile in the same table.
+func TestOldMailsAreDeleted(t *testing.T) {
+	t.Parallel()
+	pool := postgrestest.Open(t, "notification")
+	db := platformpostgres.NewDB(pool)
+	sentAt := func(at time.Time) platformevent.Envelope {
+		t.Helper()
+		e := confirmed(t, pool)
+		notifier := app.NewNotifier(db, &apptest.Mailer{}, func() time.Time { return at }, slog.New(slog.DiscardHandler))
+		if err := event.NewHandler(notifier)(t.Context(), e); err != nil {
+			t.Fatal(err)
+		}
+		return e
+	}
+	limit := time.Date(2001, time.January, 15, 0, 0, 0, 0, time.UTC)
+	old, kept := sentAt(limit.Add(-time.Second)), sentAt(limit)
+
+	n, err := app.DeleteMails(t.Context(), db, limit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n < 1 {
+		t.Errorf("DeleteMails deleted %d mails, want at least the old one", n)
+	}
+	if found := records(t, pool, old); len(found) != 0 {
+		t.Errorf("the mail sent before the instant is still there: %+v", found)
+	}
+	if found := records(t, pool, kept); len(found) != 1 {
+		t.Errorf("the mail sent at the instant has %d records, want 1", len(found))
+	}
+}
+
 // Two deliveries of one fact at the same moment send one mail, as one
 // envelope or as two: the insert of the second waits for the transaction of
 // the first. The cases run one after the other, because each looks for a

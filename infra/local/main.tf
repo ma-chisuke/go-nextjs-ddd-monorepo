@@ -43,5 +43,6 @@ module "notification_events" {
   event_bus_name = module.event_bus.name
   sources        = local.notification.sources
   event_types    = local.notification.event_types
+  retention_days = local.notification.retention_days
 }
 # init:remove:end

@@ -2,7 +2,7 @@
 
 ## Description
 
-The mails that Notification sent, one for each fact that it handled: the inbox of Notification (TPL-0031).
+The mails that Notification sent, one for each fact that it handled: the inbox of Notification (TPL-0031). The worker deletes a row after the number of days that the AsyncAPI document of Notification declares for personal data.
 
 ## Columns
 
@@ -36,6 +36,7 @@ The mails that Notification sent, one for each fact that it handled: the inbox o
 | notifications_pkey | CREATE UNIQUE INDEX notifications_pkey ON notification.notifications USING btree (id) |
 | notifications_event_id_key | CREATE UNIQUE INDEX notifications_event_id_key ON notification.notifications USING btree (event_id) |
 | notifications_fact_id_key | CREATE UNIQUE INDEX notifications_fact_id_key ON notification.notifications USING btree (fact_id) |
+| notifications_sent_at_idx | CREATE INDEX notifications_sent_at_idx ON notification.notifications USING btree (sent_at) |
 
 ## Relations
 

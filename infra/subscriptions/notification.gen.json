@@ -7,5 +7,6 @@
     "reservation.ReservationCancelled.v1",
     "reservation.ReservationConfirmed.v1",
     "reservation.ReservationRescheduled.v1"
-  ]
+  ],
+  "retention_days": 14
 }

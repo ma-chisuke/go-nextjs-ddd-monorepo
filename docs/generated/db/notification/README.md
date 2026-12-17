@@ -4,7 +4,7 @@
 
 | Name | Columns | Comment | Type |
 | ---- | ------- | ------- | ---- |
-| [notification.notifications](notification.notifications.md) | 7 | The mails that Notification sent, one for each fact that it handled: the inbox of Notification (TPL-0031). | BASE TABLE |
+| [notification.notifications](notification.notifications.md) | 7 | The mails that Notification sent, one for each fact that it handled: the inbox of Notification (TPL-0031). The worker deletes a row after the number of days that the AsyncAPI document of Notification declares for personal data. | BASE TABLE |
 
 ## Relations
 

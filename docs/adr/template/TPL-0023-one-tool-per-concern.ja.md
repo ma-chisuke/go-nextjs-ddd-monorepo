@@ -83,7 +83,7 @@ Go・TypeScript・Terraform・シェルスクリプト・YAML・2つの言語の
 | OpenAPI と AsyncAPI の文書 | Redocly CLI（`@redocly/cli`） | `lint-contracts` |
 | OpenAPI の文書の互換性を壊す変更 | oasdiff | `lint-contracts-breaking` |
 | API の文書から生成したリクエストを、チェックアウトからビルドした API に送ること（TPL-0007 の層5） | Schemathesis（`pyproject.toml`・`tools/scripts/api-fuzz.sh`） | `test-api-fuzz`（check-all） |
-| イベントの JSON Schema（その形、例、それを参照する AsyncAPI 文書のメッセージ）と、各 AsyncAPI 文書が受け取るイベント（TPL-0013、TPL-0031） | このリポジトリの events コマンド（`tools/cmd/events`） | `lint-events` |
+| イベントの JSON Schema（その形、例、それを参照する AsyncAPI 文書のメッセージ）と、各 AsyncAPI 文書が受け取るイベント、その個人データを文脈が保存する日数（TPL-0013、TPL-0031） | このリポジトリの events コマンド（`tools/cmd/events`） | `lint-events` |
 | イベントの JSON Schema の互換性を壊す変更 | このリポジトリの events コマンド | `lint-events-breaking` |
 | 受け取る側それぞれの購読と、生成器がその AsyncAPI 文書からいま書く内容との一致（TPL-0031） | このリポジトリの events コマンド | `gen-check-events` |
 | Markdown の整形と構造 | markdownlint-cli2 | `lint-md` |
@@ -207,4 +207,4 @@ Go・TypeScript・Terraform・シェルスクリプト・YAML・2つの言語の
 - これらの道具の固定は TPL-0022 に、Trivy と GitHub の側のスキャナーを選んだ理由は TPL-0024 にある。
 - [ミューテーションテスト](../../guides/mutation-tests.ja.md)が、`test-mutation` と `test-mutation-frontend` の指摘の読み方を説明している。画面に出す言葉をテストがどう扱うかと、`equivalent-mutants.allow` の行がふさわしい場合も、同じガイドにある。
 
-<!-- i18n-source: TPL-0023-one-tool-per-concern.md sha256:15d20d919f249e9b4f439399e0f13e930e85ac05f7f71129532ca3e586da8de1 -->
+<!-- i18n-source: TPL-0023-one-tool-per-concern.md sha256:8a64749da20b6a3f0ca07f2b368a47170879eb7950f4c84bc59f03baffe6d399 -->

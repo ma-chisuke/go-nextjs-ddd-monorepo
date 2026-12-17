@@ -6,11 +6,13 @@
 // its descriptions, an open shape, and examples that match it. It also checks
 // that a message of the AsyncAPI document refers to the schema, in an
 // envelope with the attributes that every event carries (TPL-0031), and that
-// each operation of a consumer leads to an event of a publisher. Breaking
+// each operation of a consumer leads to an event of a publisher, and that a
+// consumer of personal data says how long it keeps the data. Breaking
 // compares each schema with its version at a base commit, and fails on a
 // change that a consumer of that version could not read. Generate writes what
 // follows from the documents of the consumers: the subscription that the
-// infrastructure reads, and the types that the code of a consumer handles.
+// infrastructure reads, and the types that the code of a consumer handles,
+// each with how long the consumer keeps personal data.
 // docs/guides/event-changes.md describes the rules for the people who meet
 // a finding.
 package events
@@ -43,10 +45,14 @@ const (
 	RuleExamples    = "events/examples"
 	RuleAsyncAPI    = "events/asyncapi"
 	RuleEnvelope    = "events/envelope"
+	RulePersonal    = "events/personal-data"
 )
 
-// RuleSubscription identifies the rule of Lint on the documents of consumers.
-const RuleSubscription = "events/subscription"
+// Rule identifiers of Lint on the documents of consumers.
+const (
+	RuleSubscription = "events/subscription"
+	RuleRetention    = "events/retention"
+)
 
 // Rule identifiers of Stale.
 const (
@@ -71,6 +77,9 @@ const (
 	// seeSubscription names the decision record that explains what follows
 	// from the document of a consumer.
 	seeSubscription = "TPL-0031"
+	// seePersonal names the decision record that explains RulePersonal and
+	// RuleRetention.
+	seePersonal = "TPL-0031"
 	// guide describes the rules for the people who meet a finding.
 	guide = "docs/guides/event-changes.md"
 	// contractsDir holds the event contracts.

@@ -1,6 +1,7 @@
 // Command notification runs the worker of the Notification context: it reads
-// the events of the queue of the context and sends mail to the organizer.
-// Notification has no HTTP API (TPL-0013, TPL-0014).
+// the events of the queue of the context and sends mail to the organizer, and
+// deletes its records of old mails (TPL-0031). Notification has no HTTP API
+// (TPL-0013, TPL-0014).
 //
 // Configuration, from the environment:
 //
@@ -71,19 +72,20 @@ func run(ctx context.Context, getenv func(string) string, stdout io.Writer) erro
 	}
 	defer pool.Close()
 
-	handle, err := notification.NewHandler(notification.Deps{
+	deps := notification.Deps{
 		DB:       postgres.NewDB(pool),
 		Logger:   logger,
 		Now:      time.Now,
 		SMTPAddr: smtpAddr,
 		AWS:      cfg,
 		MailFrom: mailFrom,
-	})
+	}
+	handle, err := notification.NewHandler(deps)
 	if err != nil {
 		return err
 	}
 	consumer := awsevents.NewConsumer(cfg, queueURL, logger, awsevents.ConsumerConfig{})
 	return httpserver.RunWorker(ctx, addr, logger, func(ctx context.Context) error {
 		return consumer.Run(ctx, handle)
-	})
+	}, notification.NewPruner(deps).Run)
 }

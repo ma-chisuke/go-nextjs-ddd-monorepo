@@ -8,6 +8,7 @@
 package notification
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"time"
@@ -21,6 +22,7 @@ import (
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/notification/internal/app"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/event"
 	platformpostgres "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/postgres"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/retention"
 )
 
 // Deps is what the context needs from the process that runs it.
@@ -55,6 +57,16 @@ func NewHandler(deps Deps) (event.Handler, error) {
 		return nil, err
 	}
 	return eventadapter.NewHandler(app.NewNotifier(deps.DB, mailer, deps.Now, deps.Logger)), nil
+}
+
+// NewPruner returns the job of the worker that deletes the mails that
+// Notification sent longer ago than it may keep the address of the organizer.
+// The AsyncAPI document of Notification declares how long that is, and the
+// queues follow the same number (TPL-0031). It needs DB, Logger, and Now.
+func NewPruner(deps Deps) *retention.Pruner {
+	return retention.NewPruner(func(ctx context.Context, before time.Time) (int64, error) {
+		return app.DeleteMails(ctx, deps.DB, before)
+	}, eventadapter.PersonalDataRetention, deps.Logger, deps.Now)
 }
 
 // newMailer chooses the mailer: SMTP when deps names an SMTP server, and

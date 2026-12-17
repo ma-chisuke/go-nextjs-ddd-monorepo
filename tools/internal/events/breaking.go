@@ -185,7 +185,7 @@ func (c *comparer) schema(ptr string, was, now any) {
 			c.properties(child, w, n)
 		case k == "required":
 			c.required(child, w, n)
-		case !inWas && k == "$defs":
+		case !inWas && slices.Contains(definitionKeywords, k):
 			// Definitions constrain nothing until a reference uses them, and
 			// a new reference is a change of its own.
 		case !inWas:
@@ -243,7 +243,7 @@ func (c *comparer) required(ptr string, was, now any) {
 }
 
 // schemaMap compares two versions of a keyword that maps names to schemas.
-// The names must be the same, except that $defs may gain one.
+// The names must be the same, except that definitionKeywords may gain one.
 func (c *comparer) schemaMap(ptr, keyword string, was, now any) {
 	wasMap, ok1 := was.(map[string]any)
 	nowMap, ok2 := now.(map[string]any)
@@ -260,7 +260,7 @@ func (c *comparer) schemaMap(ptr, keyword string, was, now any) {
 		}
 		c.schema(child, wasMap[name], n)
 	}
-	if keyword == "$defs" {
+	if slices.Contains(definitionKeywords, keyword) {
 		return
 	}
 	for _, name := range sortedKeys(nowMap) {

@@ -6,6 +6,12 @@
 locals {
   queue_name = "${var.name}-events"
 
+  # SQS counts the retention of a message from when it was first sent, also
+  # after the message moved to the dead-letter queue. So both queues take the
+  # same number, and no message outlives it. Only a message that a person
+  # moves back from the dead-letter queue starts anew.
+  retention_seconds = min(var.retention_days, 14) * 24 * 60 * 60
+
   # The ARN of the queue, spelled out: the queue and its dead-letter queue
   # name each other, and the policy of the queue names the queue. As arguments
   # of the queues themselves, these cost no extra resource: the provider waits
@@ -24,7 +30,7 @@ data "aws_partition" "current" {}
 # here, so that it does not hold up the rest and is not lost.
 resource "aws_sqs_queue" "dead_letter" {
   name                      = "${local.queue_name}-dlq"
-  message_retention_seconds = var.dead_letter_retention_seconds
+  message_retention_seconds = local.retention_seconds
   sqs_managed_sse_enabled   = true
 
   # Only the queue of this subscription may use it as its dead-letter queue.
@@ -36,6 +42,7 @@ resource "aws_sqs_queue" "dead_letter" {
 
 resource "aws_sqs_queue" "this" {
   name                       = local.queue_name
+  message_retention_seconds  = local.retention_seconds
   visibility_timeout_seconds = var.visibility_timeout_seconds
   sqs_managed_sse_enabled    = true
 

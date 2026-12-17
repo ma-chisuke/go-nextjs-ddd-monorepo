@@ -13,13 +13,18 @@ var (
 		"items", "additionalProperties", "unevaluatedProperties", "unevaluatedItems",
 		"contains", "propertyNames", "not", "if", "then", "else", "contentSchema",
 	}
-	schemaMapKeywords   = []string{"properties", "patternProperties", "dependentSchemas", "$defs"}
+	schemaMapKeywords   = []string{"properties", "patternProperties", "dependentSchemas", "$defs", "definitions"}
 	schemaArrayKeywords = []string{"allOf", "anyOf", "oneOf", "prefixItems"}
 )
 
+// definitionKeywords hold schemas that constrain nothing until a reference
+// uses them. JSON Schema 2020-12 still accepts definitions, the name of $defs
+// in earlier drafts.
+var definitionKeywords = []string{"$defs", "definitions"}
+
 // freeKeywords annotate a schema and constrain no value, so a published
 // schema may change them.
-var freeKeywords = []string{"description", "title", "examples", "$comment", "deprecated"}
+var freeKeywords = []string{"description", "title", "examples", "$comment", "deprecated", personalDataKeyword}
 
 // walkSchemas calls visit for the schema at ptr and for every schema inside
 // it, depth first. A schema that is not an object, such as true, is skipped.

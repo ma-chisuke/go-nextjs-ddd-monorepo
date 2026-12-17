@@ -10,7 +10,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// The mails that Notification sent, one for each fact that it handled: the inbox of Notification (TPL-0031).
+// The mails that Notification sent, one for each fact that it handled: the inbox of Notification (TPL-0031). The worker deletes a row after the number of days that the AsyncAPI document of Notification declares for personal data.
 type Notification struct {
 	// The id of the notification, a UUID version 7.
 	ID uuid.UUID

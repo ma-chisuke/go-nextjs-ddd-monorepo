@@ -2,6 +2,7 @@ package notification
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -12,9 +13,11 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	eventadapter "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/notification/internal/adapter/event"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/event"
+	platformpostgres "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/postgres"
 )
 
 // smtpDeps are the settings of the local environment: an SMTP server.
@@ -96,6 +99,45 @@ func TestNewHandlerChoosesTheMailer(t *testing.T) {
 		})
 	}
 }
+
+// The pruner that NewPruner wires keeps the mails for as long as the document
+// of Notification declares. Its first look needs the database, which is not
+// there, so its log says so, with the retention.
+func TestThePrunerKeepsTheMailsForTheDeclaredTime(t *testing.T) {
+	t.Parallel()
+	pool, err := pgxpool.New(t.Context(), "postgres://nobody@127.0.0.1:1/none?connect_timeout=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var log bytes.Buffer
+	deps := smtpDeps()
+	deps.DB = platformpostgres.NewDB(pool)
+	// The pruner writes its one line, and then the test ends it.
+	deps.Logger = slog.New(slog.NewJSONHandler(writerFunc(func(p []byte) (int, error) {
+		cancel()
+		return log.Write(p)
+	}), nil))
+	if err := NewPruner(deps).Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var record struct {
+		Retention time.Duration `json:"retention"`
+	}
+	if err := json.Unmarshal(log.Bytes(), &record); err != nil {
+		t.Fatalf("%v in the log:\n%s", err, log.String())
+	}
+	if want := 14 * 24 * time.Hour; record.Retention != want {
+		t.Errorf("the pruner keeps the mails for %v, want %v", record.Retention, want)
+	}
+}
+
+// writerFunc is a function that takes what a logger writes.
+type writerFunc func([]byte) (int, error)
+
+func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
 
 // The handler that NewHandler wires is the handler of adapter/event: it
 // answers an event of a type that Notification does not read with its error,

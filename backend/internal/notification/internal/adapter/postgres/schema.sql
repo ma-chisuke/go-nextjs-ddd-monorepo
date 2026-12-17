@@ -27,11 +27,14 @@ CREATE TABLE notifications (
 -- built without blocking the table that holds rows (TPL-0010).
 CREATE UNIQUE INDEX notifications_fact_id_key ON notifications (fact_id);
 
+-- The worker deletes the mails that were sent long ago.
+CREATE INDEX notifications_sent_at_idx ON notifications (sent_at);
+
 -- The runtime role reads and writes rows, and nothing else. pgschema manages
 -- privileges, so each table states its own.
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE notifications TO notification_runtime;
 
-COMMENT ON TABLE notifications IS 'The mails that Notification sent, one for each fact that it handled: the inbox of Notification (TPL-0031).';
+COMMENT ON TABLE notifications IS 'The mails that Notification sent, one for each fact that it handled: the inbox of Notification (TPL-0031). The worker deletes a row after the number of days that the AsyncAPI document of Notification declares for personal data.';
 COMMENT ON COLUMN notifications.id IS 'The id of the notification, a UUID version 7.';
 COMMENT ON COLUMN notifications.event_id IS 'The id of the envelope that brought the fact. Unique: an envelope that comes again sends no second mail.';
 COMMENT ON COLUMN notifications.event_type IS 'The type of that envelope, such as reservation.ReservationConfirmed.v1, which names the version of the event.';

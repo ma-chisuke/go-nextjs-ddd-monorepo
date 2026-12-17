@@ -182,11 +182,14 @@ variable "subscription" {
   description = <<-EOT
     The events that the context consumes, or null for a context that consumes none (TPL-0013).
     `sources` are the CloudEvents `source` of each publishing context, such as `/contexts/reservation`, and `event_types` the CloudEvents `type` of each event, such as `reservation.ReservationConfirmed.v1`.
+    `retention_days` is for how many days the context keeps what it receives, which its queues follow; without it, they keep a message for 14 days.
+    `make gen` writes all three from the AsyncAPI document of the context (TPL-0031).
     The module creates the queue of the context with the module event-subscription, gives the processes its URL as EVENTS_QUEUE_URL, and lets the role of the tasks receive and delete its messages.
   EOT
   type = object({
-    sources     = list(string)
-    event_types = list(string)
+    sources        = list(string)
+    event_types    = list(string)
+    retention_days = optional(number)
   })
   default = null
 
