@@ -55,7 +55,41 @@ type notifier struct {
 	err   error
 }
 
-var _ event.Notifier = (*notifier)(nil)
+// notifies is what the notifier of the tests and app.Notifier have: the use
+// cases that the handler calls.
+type notifies interface {
+	NotifyConfirmation(ctx context.Context, in app.NotifyConfirmationInput) error
+	NotifyRescheduling(ctx context.Context, in app.NotifyReschedulingInput) error
+	NotifyCancellation(ctx context.Context, in app.NotifyCancellationInput) error
+}
+
+var _ notifies = (*notifier)(nil)
+
+// newHandler returns the handler over the use cases of n as they are: these
+// tests read what the handler hands the use cases, and the tests of
+// module.go the lines of the use cases.
+func newHandler(t *testing.T, n notifies) platformevent.Handler {
+	t.Helper()
+	handler, err := event.NewHandler(event.UseCases{
+		NotifyConfirmation: n.NotifyConfirmation,
+		NotifyRescheduling: n.NotifyRescheduling,
+		NotifyCancellation: n.NotifyCancellation,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return handler
+}
+
+// A handler without one of its use cases does not start.
+func TestTheHandlerNeedsEveryUseCase(t *testing.T) {
+	t.Parallel()
+	n := &notifier{}
+	_, err := event.NewHandler(event.UseCases{NotifyConfirmation: n.NotifyConfirmation, NotifyCancellation: n.NotifyCancellation})
+	if err == nil || !strings.Contains(err.Error(), "NotifyRescheduling") {
+		t.Errorf("NewHandler returned %v, want an error that names NotifyRescheduling", err)
+	}
+}
 
 func (n *notifier) NotifyConfirmation(_ context.Context, in app.NotifyConfirmationInput) error {
 	return n.record(call{useCase: "NotifyConfirmation", actor: in.Actor, fact: in.Fact, booking: in.Confirmation.Booking, attendees: in.Confirmation.Attendees})
@@ -81,7 +115,7 @@ func (n *notifier) record(c call) error {
 func handle(t *testing.T, e platformevent.Envelope) ([]call, error) {
 	t.Helper()
 	n := &notifier{}
-	err := event.NewHandler(n)(t.Context(), e)
+	err := newHandler(t, n)(t.Context(), e)
 	return n.calls, err
 }
 
@@ -241,7 +275,7 @@ func TestTheErrorOfTheUseCaseComesBack(t *testing.T) {
 		"endsAt": "2026-11-20T02:00:00Z",
 		"organizerEmail": "organizer@example.com"
 	}`)
-	if err := event.NewHandler(n)(t.Context(), e); !errors.Is(err, down) || !strings.Contains(err.Error(), e.ID.String()) {
+	if err := newHandler(t, n)(t.Context(), e); !errors.Is(err, down) || !strings.Contains(err.Error(), e.ID.String()) {
 		t.Errorf("the handler = %v, want the error of the use case, naming the event", err)
 	}
 }

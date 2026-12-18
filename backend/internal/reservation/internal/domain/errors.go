@@ -55,6 +55,12 @@ func (e *Error) Error() string {
 	return e.Detail
 }
 
+// Refused reports that the error is a refusal: a rule of reservations said
+// no to what the caller asked. The line of the use case says so (TPL-0035).
+func (e *Error) Refused() bool {
+	return true
+}
+
 func newError(kind Kind, detail string) *Error {
 	return &Error{Kind: kind, Detail: detail}
 }

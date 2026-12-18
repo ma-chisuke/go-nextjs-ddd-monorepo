@@ -44,6 +44,20 @@ func (e *Error) Error() string {
 	return e.Detail
 }
 
+// Refused reports whether the error is a refusal, a problem of the caller's
+// making, rather than a failure of the system: the line of the use case says
+// which (TPL-0035). The switch has no default, so that the linter
+// (exhaustive) asks a new Kind for its answer.
+func (e *Error) Refused() bool {
+	switch e.Kind {
+	case KindTooManyConflicts:
+		return false
+	case KindRoomNotFound, KindRoomNameTaken, KindInvalidOpeningHours, KindUnknownTimeZone, KindInvalidCursor, KindForbidden:
+		return true
+	}
+	return false
+}
+
 func newError(kind Kind, detail string) *Error {
 	return &Error{Kind: kind, Detail: detail}
 }

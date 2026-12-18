@@ -17,6 +17,7 @@ import (
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/apitoken"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/httpserver"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/problem"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/usecase"
 )
 
 // defaultLimit is the page size when a request names none. It is the default
@@ -27,7 +28,17 @@ const defaultLimit = 20
 // It translates between the types of the API document and the types of the
 // use cases, and nothing else.
 type operations struct {
-	rooms *app.Rooms
+	rooms UseCases
+}
+
+// UseCases are the use cases of app that the operations call, as module.go
+// hands them over: through usecase.Change, each one that changes something
+// writes the line of who did what, and through usecase.Read the others
+// (TPL-0035).
+type UseCases struct {
+	RegisterRoom func(context.Context, app.RegisterRoomInput) (app.Room, error)
+	GetRoom      func(context.Context, app.GetRoomInput) (app.Room, error)
+	ListRooms    func(context.Context, app.ListRoomsInput) ([]app.Room, string, error)
 }
 
 var _ StrictServerInterface = (*operations)(nil)
@@ -40,8 +51,12 @@ func Document() (*openapi3.T, error) {
 // NewHandler returns the HTTP handler of the Facility API. It accepts the
 // tokens of the callers that its API document names and of no other issuer,
 // with the public keys of each from keys, and fails when keys has none for a
-// caller, so that the API does not start (TPL-0030, TPL-0033).
-func NewHandler(rooms *app.Rooms, keys apitoken.PublicKeys, logger *slog.Logger) (http.Handler, error) {
+// caller, so that the API does not start (TPL-0030, TPL-0033). It fails as
+// well when rooms lacks a use case.
+func NewHandler(rooms UseCases, keys apitoken.PublicKeys, logger *slog.Logger) (http.Handler, error) {
+	if err := usecase.Complete(rooms); err != nil {
+		return nil, err
+	}
 	verifier, err := apitoken.Trust(audience, callers, keys)
 	if err != nil {
 		return nil, err

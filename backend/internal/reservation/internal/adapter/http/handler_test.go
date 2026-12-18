@@ -41,6 +41,19 @@ type env struct {
 	clock  *apptest.Clock
 }
 
+// useCases hands the operations the use cases of reservations as they are:
+// the API tests read the answers, and the tests of module.go the lines of the
+// use cases.
+func useCases(reservations *app.Reservations) reservationhttp.UseCases {
+	return reservationhttp.UseCases{
+		BookRoom:              reservations.BookRoom,
+		GetReservation:        reservations.GetReservation,
+		ListReservations:      reservations.ListReservations,
+		RescheduleReservation: reservations.RescheduleReservation,
+		CancelReservation:     reservations.CancelReservation,
+	}
+}
+
 // newEnv returns a client of the Reservation API over an empty in-memory
 // store, with room and another room that Facility knows. Every response it
 // receives is checked against the API document.
@@ -50,7 +63,7 @@ func newEnv(t *testing.T) env {
 	other.ID = domain.RoomID(otherRoomID)
 	e := env{store: &apptest.Store{}, rooms: apptest.NewRooms(room, other), clock: apptest.NewClock(now)}
 	reservations := app.New(e.store, e.store.Mapping(), e.rooms, e.clock, &apptest.IDs{})
-	handler, err := reservationhttp.NewHandler(reservations, apitest.PublicKeys(t), slog.New(slog.DiscardHandler))
+	handler, err := reservationhttp.NewHandler(useCases(reservations), apitest.PublicKeys(t), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -668,7 +681,7 @@ func TestHealthCheck(t *testing.T) {
 	t.Parallel()
 	store := &apptest.Store{}
 	reservations := app.New(store, store.Mapping(), apptest.NewRooms(), apptest.NewClock(now), &apptest.IDs{})
-	handler, err := reservationhttp.NewHandler(reservations, apitest.PublicKeys(t), slog.New(slog.DiscardHandler))
+	handler, err := reservationhttp.NewHandler(useCases(reservations), apitest.PublicKeys(t), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}

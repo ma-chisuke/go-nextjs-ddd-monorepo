@@ -29,12 +29,19 @@ func newClient(t *testing.T) *apitest.Client {
 	return newClientOver(t, &postgrestest.Fake{})
 }
 
+// useCases hands the operations the use cases of rooms as they are: the API
+// tests read the answers, and the tests of module.go the lines of the use
+// cases.
+func useCases(rooms *app.Rooms) facilityhttp.UseCases {
+	return facilityhttp.UseCases{RegisterRoom: rooms.RegisterRoom, GetRoom: rooms.GetRoom, ListRooms: rooms.ListRooms}
+}
+
 // newClientOver returns a client of the Facility API over fake, in the name
 // of a person of the staff.
 func newClientOver(t *testing.T, fake *postgrestest.Fake) *apitest.Client {
 	t.Helper()
 	rooms := app.NewRooms(fake, func() time.Time { return registeredAt })
-	handler, err := facilityhttp.NewHandler(rooms, apitest.PublicKeys(t), slog.New(slog.DiscardHandler))
+	handler, err := facilityhttp.NewHandler(useCases(rooms), apitest.PublicKeys(t), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -381,7 +388,7 @@ func TestReservationReadsARoom(t *testing.T) {
 func TestHealthCheck(t *testing.T) {
 	t.Parallel()
 	rooms := app.NewRooms(&postgrestest.Fake{}, time.Now)
-	handler, err := facilityhttp.NewHandler(rooms, apitest.PublicKeys(t), slog.New(slog.DiscardHandler))
+	handler, err := facilityhttp.NewHandler(useCases(rooms), apitest.PublicKeys(t), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
