@@ -37,7 +37,7 @@
 
 ## チェックが守らせる決まり
 
-- `arch/context-import`：ほかの文脈のパッケージを import しない。その API を生成したクライアントで呼ぶか、イベントを使う。（TPL-0005）
+- `arch/context-import`・`arch/one-step`：ほかの文脈のパッケージを import しない。その API を生成したクライアントで呼ぶか、イベントを使う（TPL-0005）。API の文書の `x-callers` が文脈を名指す文脈は、文脈のクライアント `adapter/<other>/oapi-codegen.yaml` を持たない。そのような文脈は、イベントで更新する写しを持つ。2段目が要るなら、利用者の決定記録で認める。（TPL-0033）
 - `arch/module-import`：`module.go` のパッケージを import するのは `cmd/<context>` だけである。（TPL-0005）
 - `arch/platform-import`：`platform/` はどの文脈も import しない。（TPL-0004）
 - `arch/layer`：`adapter` は `app` と `domain` を、`app` は `domain` を import し、アダプターどうしは import し合わない。`app` が自分の `adapter/postgres` を import してよいのは、`domain` のない文脈だけである。（TPL-0003、TPL-0004）
@@ -57,4 +57,4 @@
 - `eventtest.AssertMatchesContract`：発行側の詰め替えのテストは、各統合イベントをこれに通す。詰め替えに case のないドメインイベントがあると、その変更は失敗し、詰め替えのテストも失敗する。（TPL-0013、TPL-0031）
 - `make check-all` の `lint-sql-plan`・`lint-sqlc`・`lint-db-docs`：スキーマの変更ごとの安全な DDL、prepare できるクエリ、すべてのテーブルと列のコメント。（TPL-0010、TPL-0011、TPL-0023）
 
-<!-- i18n-source: AGENTS.md sha256:ccdc0bc3a1e8f77ace1a24970d0b4162fc42fafb655f099b887b08d801a99583 -->
+<!-- i18n-source: AGENTS.md sha256:796b3bd3bb2819b737cd10e92caba42f628b982cd14c707d6c52a1b88b7f9e0a -->

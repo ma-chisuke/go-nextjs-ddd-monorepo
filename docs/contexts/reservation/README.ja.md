@@ -74,6 +74,8 @@ Reservation は、予約と変更のたびに、部屋の定員・利用時間�
 - `internal/app/` のポート `RoomDirectory` が、Reservation に必要なものを Reservation 自身の言葉で表す。
 - アダプター `internal/adapter/facility/` がこのポートを実装する。`contracts/http/facility.openapi.yaml` から oapi-codegen が生成したクライアントで、`GET /rooms/{roomId}` を呼ぶ。Facility の部屋は `domain.Room` に変換するので、Facility の型がアダプターの外に出ることはない（TPL-0005）。
 - Facility の problem である room-not-found は [unknown-room](../../problems/unknown-room.ja.md) になる。Facility の失敗、使えない答え、3秒以内に答えがないことは、`Retry-After` 付きの [facility-unavailable](../../problems/facility-unavailable.ja.md) になる。
+- ユースケースが尋ねるのは、1つのリクエストにつき1回、トランザクションの関数の前である。この関数は、競合のあとでやり直す（TPL-0032）。予約のリクエストが冪等キーを付けて再び来たときは、尋ねない。呼び出しのタイムアウトは、サーバーがリクエストに応答のために与える時間（`httpserver.WriteTimeout`、30秒）の半分以下である。`NewDirectory` はそれより長いタイムアウトを拒む。そのため、Facility が答えなくても、リクエストには 503 を返す時間が残る（TPL-0033）。
+- Reservation が Facility を呼んでよいのは、自分の API の文書が web だけを名指すからである。別の文脈から呼ばれる文脈は、自分では文脈を呼ばない（TPL-0033、`arch/one-step`）。
 - コマンドは、Facility のベース URL を `FACILITY_API_URL` から読む。アダプターが呼び出しのたびに Reservation のプロセスのトークンに署名する秘密鍵は、`API_TOKEN_SIGNING_KEY` から読む。Facility は、それを発行者 `reservation` として信頼する（TPL-0030）。トークンが拒まれたとき（401）も、facility-unavailable になる。
 - アダプターのテストは、Facility の偽物を相手に動く。偽物は、アダプターが送る各リクエストと、偽物自身が返す各答えを、Facility の API の文書に照らして検証する。そのため、アダプターが追従していない変更がその文書に入ると、このテストが失敗する。
 
@@ -93,4 +95,4 @@ Reservation は、予約と変更のたびに、部屋の定員・利用時間�
 - 変更するフォームと取り消すフォームは、ページが表示したバージョンを `If-Match` で送る。precondition-failed か reservation-cancelled のときは、ページがメッセージと予約の今の状態を表示する（`changes.ts`）。
 - 人が対処できる problem の種類には、それぞれ専用の文言がある。関係する項目があれば、文言はその項目に出る（`problems.ts`）。ほかの problem は、title と detail をそのまま表示する。
 
-<!-- i18n-source: README.md sha256:b6987b1d969bc87e3f84cc0335b6a659e7d56898977dbb9b45f7d120cc3022f3 -->
+<!-- i18n-source: README.md sha256:02ccfc0851740365e98eefb315a7f94ad10383817d4a752e6e11084f02082cd1 -->

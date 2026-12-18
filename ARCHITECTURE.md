@@ -8,6 +8,7 @@ The sample bounded contexts of the template, Facility, Reservation, and Notifica
 
 - Each context is built from `backend/cmd/<context>` into an image of its own. The contexts share no code but `backend/internal/platform/`, and no data: each sees only its own schema.
 - A context that needs what another holds asks the API of the other over HTTP, through a client that oapi-codegen generates from the API document of the other. An adapter of its own, `adapter/<other>`, translates the answer into its own types, so no type of the other context reaches its use cases or its domain (TPL-0005).
+- A context that another context calls does not call a context itself, so a request waits for one other context at most; the web server is no context in this rule. A context that needs more keeps a copy that the events of the other feed (TPL-0033).
 - A context tells the others what happened through integration events (TPL-0013), and does not know which contexts consume them. [The path of an event](#the-path-of-an-event) follows one from the change to what a consumer does with it.
 - A context without an API runs as a worker (TPL-0014). A worker that consumes events reads them from the queue of its context.
 - The frontend, in `frontend/`, is not a context. It shows the contexts in screens, with one feature for each, and only its server calls their APIs (TPL-0014). [The frontend](#the-frontend) describes it.
@@ -46,7 +47,7 @@ flowchart LR
 | [Reservation](docs/contexts/reservation/README.md) | Core | Booking, rescheduling, and cancelling a room, without overlaps | API: `contracts/http/reservation.openapi.yaml`; the events that it publishes: `contracts/events/reservation.asyncapi.yaml` |
 | [Notification](docs/contexts/notification/README.md) | Supporting | Mail to the organizer when a reservation is confirmed, rescheduled, or cancelled | No API; the events that it consumes: `contracts/events/notification.asyncapi.yaml` |
 
-- Reservation needs the capacity, the opening hours, and the time zone of a room for each booking. It asks Facility over HTTP, through a client that oapi-codegen generates from Facility's API document. Its adapter `adapter/facility` translates the answer into Reservation's own `domain.Room`. When Facility fails, or does not answer within 3 seconds, the booking fails with status 503 and a `Retry-After` header.
+- Reservation needs the capacity, the opening hours, and the time zone of a room for each booking. It asks Facility over HTTP, through a client that oapi-codegen generates from Facility's API document. Its adapter `adapter/facility` translates the answer into Reservation's own `domain.Room`. When Facility fails, or does not answer within 3 seconds, the booking fails with status 503 and a `Retry-After` header. Reservation asks once for each request, before the transaction of the use case, and Facility, which Reservation calls, calls no context.
 - Reservation tells Notification about bookings, reschedules, and cancellations through integration events, and does not know that Notification exists. The path of an event follows one from the booking to the mail.
 - Notification has no API. It is a worker that reads the events for it from its own queue, and sends mail.
 - The frontend shows Facility and Reservation, with one feature for each.
@@ -503,6 +504,7 @@ Each rule below holds because a check fails when a change breaks it.
 | A request that breaks the API document reaches no handler (TPL-0007) | The request validation of `platform/httpserver`, with kin-openapi | Run time |
 | A request without a valid token reaches no handler, and an API without the keys of each caller that its document names does not start (TPL-0030) | `platform/httpserver` and `platform/apitoken`, with golang-jwt; their tests prove each refusal | Run time, `make check` |
 | An API trusts the tokens of the callers that `x-callers` of its document names, web or a context other than its own, and of no other issuer; a context or the frontend that has a client of an API is named in its document, and each name has a client (TPL-0033) | `lint-contracts`, rules `callers/required`, `callers/unknown`, `callers/own`, and `callers/duplicate`; `lint-callers`, rules `callers/not-named` and `callers/no-client`; `gen-check-api` for the generated list; the API tests of each context, which refuse a token of an issuer that the document does not name | `make check` |
+| A context that another context calls does not call a context itself (TPL-0033) | `lint-arch` rule `arch/one-step`, for each client `adapter/<other>/oapi-codegen.yaml` of a context whose API document names a context in `x-callers`; it reads both through `tools/internal/callers` | `make check` |
 | Every operation of an API document needs the token, unless it says `security: []`, and answers 401 when it does (TPL-0030) | Redocly CLI, rules `rule/token-required`, `rule/token-requirement`, and `rule/token-answer` (`lint-contracts`) | `make check` |
 | Each response matches the API document: its status, its headers, and its body, problems included (TPL-0007, layer 4) | `platform/apitest`, the client of the API tests, which validates every response with kin-openapi | `make check` |
 | Each answer to a request generated from an API document has a status that the operation declares, with the media type, headers, and body that the document gives; no request gets a 5xx, and none that the document allows is refused as unreadable or invalid (TPL-0007, layer 5) | Schemathesis, against the APIs built from the checkout (`test-api-fuzz`) | `make check-all` |
@@ -557,11 +559,13 @@ Each rule below holds because a check fails when a change breaks it.
 <!-- init:remove:begin -->
 In the samples, Reservation is the publisher whose mapping, store, and tests the rules of the events name, and Notification the consumer: it sends the mail of each fact once, under the unique index `notifications_fact_id_key` of its inbox.
 `make smoke` books, reschedules, and cancels a reservation, and waits in Mailpit for three different mails, one for each change; the scenarios of `make e2e` have a person register a room, book it, reschedule, and cancel, and get the same three mails.
-One rule belongs to the samples alone:
+These rules belong to the samples alone:
 
 | Rule | What enforces it | Fails in |
 |---|---|---|
 | Two confirmed reservations of one room never overlap (TPL-0009) | The exclusion constraint `reservations_no_overlap`, tried with concurrent bookings by the integration tests of Reservation | Run time, `make check-all` |
+| Reservation asks Facility once for each request that needs a room, before the function of its transaction, so that a new run after a conflict does not ask again (TPL-0032, TPL-0033) | The tests of the use cases, which count the questions to the fake of the port `RoomDirectory` | `make check` |
+| A Facility that does not answer leaves Reservation time to answer 503 with facility-unavailable: the timeout of the call is at most half of the time that the server gives a request, `httpserver.WriteTimeout` (TPL-0033) | `facility.NewDirectory`, which refuses a longer timeout, with its tests and the test of `module.go`; the API tests of booking and rescheduling, for the 503 | `make check` |
 
 <!-- init:remove:end -->
 No check enforces these rules yet, so review does:
