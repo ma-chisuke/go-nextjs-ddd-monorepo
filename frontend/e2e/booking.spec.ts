@@ -4,7 +4,16 @@
 // Functions, and with the streamed parts of a page.
 import { expect, test } from "@playwright/test";
 
-import { bookTomorrow, expectMail, field, registerRoom, signIn, staff, unique } from "./support";
+import {
+  bookTomorrow,
+  expectMail,
+  field,
+  registerRoom,
+  signIn,
+  signInAs,
+  staff,
+  unique,
+} from "./support";
 
 // Each scenario is a person who signed in, a person of that scenario alone,
 // of the staff, who registers the rooms that the scenario books, and books
@@ -127,6 +136,75 @@ test("a change from a page that is out of date is refused, and the page shows th
   ).toBeVisible();
   await expect(main.getByText(/16:00 to 17:00 \(Asia\/Tokyo\)/)).toBeVisible();
   await expect(main.getByText("Confirmed", { exact: true })).toBeVisible();
+});
+
+test("another person cannot change a booking, and a person of the staff cancels it", async ({
+  page,
+  browser,
+  request,
+}) => {
+  // The person of the staff of this scenario registers the room.
+  const room = unique("E2E room");
+  await registerRoom(page, room);
+  const roomPath = new URL(page.url()).pathname;
+
+  // A person without a role books it, in a browser of their own.
+  const organizerContext = await browser.newContext();
+  const organizerPage = await organizerContext.newPage();
+  const organizer = await signIn(organizerPage, roomPath);
+  await bookTomorrow(organizerPage, { start: "09:00", end: "10:00", attendees: 2 });
+  await expect(organizerPage.getByText("The room is booked.")).toBeVisible();
+  const reservationPath = new URL(organizerPage.url()).pathname;
+
+  // Another person, without a role, reads the reservation in a third
+  // browser. The page names no organizer and offers no form.
+  const otherContext = await browser.newContext();
+  const otherPage = await otherContext.newPage();
+  await signIn(otherPage, reservationPath);
+  const otherMain = otherPage.getByRole("main");
+  await expect(otherMain.getByText("Confirmed", { exact: true })).toBeVisible();
+  await expect(
+    otherMain.getByRole("definition").getByText("Another person", { exact: true }),
+  ).toBeVisible();
+  await expect(otherMain.getByText(organizer)).toHaveCount(0);
+  await expect(otherPage.getByRole("button", { name: "Reschedule" })).toHaveCount(0);
+  await expect(otherPage.getByRole("button", { name: "Cancel the reservation" })).toHaveCount(0);
+  await otherContext.close();
+
+  // The API decides, not the page: the page of the organizer still shows the
+  // forms when another person signs in in the same browser. The Server
+  // Function sends the cancellation as that person, and the Reservation API
+  // refuses it.
+  const intruder = await organizerContext.newPage();
+  await intruder.goto("/");
+  await intruder.getByRole("banner").getByRole("button", { name: "Sign out" }).click();
+  await signInAs(intruder, `${unique("e2e")}@example.com`);
+  await intruder.close();
+  await organizerPage.getByRole("button", { name: "Cancel the reservation" }).click();
+  await expect(organizerPage.getByRole("main").getByRole("alert")).toContainText(
+    "Only the organizer or staff cancels this reservation.",
+  );
+  await organizerContext.close();
+
+  // The person of the staff reads the reservation of the other person: no
+  // form to reschedule it, and the form to cancel it. Nothing was cancelled
+  // so far.
+  await page.goto(reservationPath);
+  const main = page.getByRole("main");
+  await expect(main.getByText("Confirmed", { exact: true })).toBeVisible();
+  await expect(
+    main.getByRole("definition").getByText("Another person", { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Reschedule" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Cancel the reservation" }).click();
+  await expect(
+    page.getByRole("status").filter({ hasText: "The reservation is cancelled." }),
+  ).toBeVisible();
+  await expect(main.getByText("Cancelled", { exact: true })).toBeVisible();
+
+  // The mails go to the organizer, also the one about the cancellation by
+  // the staff.
+  await expectMail(request, organizer, ["Reservation confirmed", "Reservation cancelled"]);
 });
 
 test("a form that is not filled in says so at its fields", async ({ page }) => {
