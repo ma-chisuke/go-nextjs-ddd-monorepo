@@ -2,11 +2,13 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/event"
@@ -117,6 +119,19 @@ func envelopeOf(row LockUnpublishedEventsRow) (event.Envelope, error) {
 		return event.Envelope{}, fmt.Errorf("the row %s has the sequence %d, and its event %q", row.ID, *row.Sequence, e.Sequence)
 	}
 	return e, nil
+}
+
+// Oldest implements outbox.Source with one row of the index of the events
+// that wait.
+func (o *Outbox) Oldest(ctx context.Context) (time.Time, bool, error) {
+	at, err := o.queries.OldestUnpublishedEvent(ctx)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return time.Time{}, false, nil
+	}
+	if err != nil {
+		return time.Time{}, false, fmt.Errorf("the oldest event of the outbox: %w", err)
+	}
+	return at, true, nil
 }
 
 // Prune implements outbox.Source.

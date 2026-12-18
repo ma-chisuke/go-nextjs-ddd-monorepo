@@ -620,3 +620,33 @@ func TestTheRelayPublishesABooking(t *testing.T) {
 		t.Errorf("the trace of the request has the spans of the publication %+v, want one, a child of the request", spans)
 	}
 }
+
+// Oldest tells when the oldest event that waits was stored: the first by id.
+// The test writes an event under an id of the first millisecond of UUID
+// version 7, which no event of others comes before, and at an instant of its
+// own; once the event is published, Oldest names another one, or none.
+func TestOldestIsWhenTheFirstEventThatWaitsWasStored(t *testing.T) {
+	_, room, pool := newStore(t)
+	o, _ := newOutbox(pool, time.Now)
+	ctx := t.Context()
+	first := newUUID(t)
+	copy(first[:6], make([]byte, 6))
+	stored := at.Add(-1000 * time.Hour).Add(time.Duration(first[15]) * time.Millisecond)
+	const insert = `INSERT INTO outbox (id, event_type, payload, created_at)
+		VALUES ($1, 'reservation.Broken.v1', $2, $3)`
+	if _, err := pool.Exec(ctx, insert, first, envelopeAbout(t, first, newUUID(t).String(), 1, room), stored); err != nil {
+		t.Fatal(err)
+	}
+
+	got, waiting, err := o.Oldest(ctx)
+	if err != nil || !waiting || !got.Equal(stored) {
+		t.Errorf("Oldest = %v, %t, %v, want %v, true, nil", got, waiting, err, stored)
+	}
+	if _, n := drain(ctx, t, o, batch, func(e event.Envelope) bool { return e.ID == first }); n != 1 {
+		t.Fatalf("Drain published %d events, want the event of the test", n)
+	}
+	got, waiting, err = o.Oldest(ctx)
+	if err != nil || (waiting && got.Equal(stored)) {
+		t.Errorf("Oldest = %v, %t, %v after the event was published, want another event or none", got, waiting, err)
+	}
+}

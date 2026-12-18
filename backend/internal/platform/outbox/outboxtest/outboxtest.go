@@ -21,8 +21,8 @@ import (
 type Source struct {
 	mu     sync.Mutex
 	events []stored
-	// Err, when set, is what Drain and Prune return, as an outbox whose
-	// database is away.
+	// Err, when set, is what Drain, Prune, and Oldest return, as an outbox
+	// whose database is away.
 	Err error
 	// Now gives the instant that Drain marks events with. Default: time.Now.
 	Now func() time.Time
@@ -119,6 +119,22 @@ func (s *Source) heldUp(i int) bool {
 		}
 	}
 	return false
+}
+
+// Oldest implements outbox.Source: the time of the first event that waits,
+// which stands for the time at which its change was stored.
+func (s *Source) Oldest(context.Context) (time.Time, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.Err != nil {
+		return time.Time{}, false, s.Err
+	}
+	for _, e := range s.events {
+		if e.publishedAt.IsZero() {
+			return e.event.Time, true, nil
+		}
+	}
+	return time.Time{}, false, nil
 }
 
 // Prune implements outbox.Source.

@@ -129,3 +129,21 @@ func (q *Queries) MarkEventsPublished(ctx context.Context, arg MarkEventsPublish
 	}
 	return result.RowsAffected(), nil
 }
+
+const oldestUnpublishedEvent = `-- name: OldestUnpublishedEvent :one
+SELECT waiting.created_at
+FROM outbox AS waiting
+WHERE waiting.published_at IS NULL
+ORDER BY waiting.id
+LIMIT 1
+`
+
+// When the oldest event that waits was recorded, for the metric of the relay
+// (TPL-0035): one row of the index of the events that wait, the first by id,
+// a UUID version 7 that grows with the time of the change.
+func (q *Queries) OldestUnpublishedEvent(ctx context.Context) (time.Time, error) {
+	row := q.db.QueryRow(ctx, oldestUnpublishedEvent)
+	var created_at time.Time
+	err := row.Scan(&created_at)
+	return created_at, err
+}

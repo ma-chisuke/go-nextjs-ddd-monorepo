@@ -54,6 +54,10 @@ type Source interface {
 	// Prune deletes the events that were published before the instant, and
 	// returns their number.
 	Prune(ctx context.Context, before time.Time) (int64, error)
+	// Oldest returns when the oldest event that waits in the outbox was
+	// stored, and false when no event waits. The relay reports its age as a
+	// metric at each collection (TPL-0035), so it is one cheap query.
+	Oldest(ctx context.Context) (time.Time, bool, error)
 }
 
 // Publisher hands one event to the broker. It returns nil only when the
@@ -121,8 +125,19 @@ func NewRelay(source Source, publisher Publisher, logger *slog.Logger, now func(
 
 // Run relays events until ctx is canceled, and then returns nil. A failure of
 // the outbox or of the broker is logged, and the relay tries again after the
-// interval: the events wait in the outbox meanwhile.
+// interval: the events wait in the outbox meanwhile. While it runs, the
+// metric telemetry.OutboxAgeMetric reports how long the oldest event has
+// waited (TPL-0035), which grows while the broker or the relay fails.
 func (r *Relay) Run(ctx context.Context) error {
+	stopGauge, err := telemetry.ObserveOutboxAge(r.oldestAge)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err := stopGauge(); err != nil {
+			r.logger.WarnContext(context.WithoutCancel(ctx), "the gauge of the outbox could not stop", slog.Any("error", err))
+		}
+	}()
 	r.logger.InfoContext(ctx, "the relay of the outbox runs",
 		slog.Duration("interval", r.config.Interval), slog.Int("batch", r.config.Batch))
 	tick := time.NewTicker(r.config.Interval)
@@ -143,6 +158,20 @@ func (r *Relay) Run(ctx context.Context) error {
 		case <-tick.C:
 		}
 	}
+}
+
+// oldestAge returns how long the oldest event of the outbox has waited, 0
+// when none waits, and false when the outbox cannot tell, which it logs.
+func (r *Relay) oldestAge(ctx context.Context) (time.Duration, bool) {
+	at, waiting, err := r.source.Oldest(ctx)
+	if err != nil {
+		r.logger.WarnContext(ctx, "the relay could not read the age of the oldest event", slog.Any("error", err))
+		return 0, false
+	}
+	if !waiting {
+		return 0, true
+	}
+	return max(r.now().Sub(at), 0), true
 }
 
 // Flush publishes the events that wait in the outbox now, batch after batch,

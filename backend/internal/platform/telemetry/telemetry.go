@@ -1,6 +1,7 @@
-// Package telemetry sets up the traces of a process of the backend with
-// OpenTelemetry (TPL-0035): the tracer provider, the exporter, the
-// propagator, and the shutdown that sends the last spans. It is the one
+// Package telemetry sets up the traces and the metrics of a process of the
+// backend with OpenTelemetry (TPL-0035): the tracer provider and the meter
+// provider, their exporters, the propagator, and the shutdown that sends the
+// last spans and metrics (metrics.go). It is the one
 // package that imports the SDK of OpenTelemetry, an exporter, or an
 // instrumentation library (lint-arch rule arch/telemetry-import). The
 // platform starts the spans of the requests that an API serves, of its calls
@@ -15,7 +16,8 @@
 // OTEL_TRACES_SAMPLER_ARG, work as the specification of OpenTelemetry says.
 // Without an endpoint, the process builds no exporter and opens no
 // connection, as in the local system and the tests; its spans and their ids
-// exist all the same, in its log and in its problems.
+// exist all the same, in its log and in its problems. The metrics go to the
+// same collector, as metrics.go says.
 //
 // The trace goes from one process to the next in traceparent of W3C Trace
 // Context: the header of a request, and the attribute of the envelope of an
@@ -25,6 +27,7 @@ package telemetry
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/url"
@@ -70,24 +73,34 @@ func tracer() trace.Tracer {
 	return otel.Tracer(scope)
 }
 
-// Start sets up the traces of the process: service names it in each span,
-// and is the service of its log, such as "reservation" or
-// "reservation-relay". When the environment names an endpoint, the spans go
-// there; when it does not, they stay in the process. The errors of the
-// exporter go to logger. Start returns the function that sends the spans
-// that wait, and ends the traces of the process; the process calls it when
-// it stops.
+// Start sets up the traces and the metrics of the process: service names it
+// in each span and each metric, and is the service of its log, such as
+// "reservation" or "reservation-relay". When the environment names an
+// endpoint, the spans and the metrics go there; when it does not, the spans
+// stay in the process and no metric is recorded. The errors of the
+// exporters go to logger. Start returns the function that sends the spans
+// and the metrics that wait, and ends the telemetry of the process; the
+// process calls it when it stops.
 func Start(ctx context.Context, getenv func(string) string, service string, logger *slog.Logger) (stop func(), err error) {
 	otel.SetErrorHandler(otel.ErrorHandlerFunc(func(err error) {
-		// The exporter reports a failure apart from any request: in the
+		// An exporter reports a failure apart from any request: in the
 		// context of the process, which has no span.
-		logger.LogAttrs(ctx, slog.LevelWarn, "the traces met an error", slog.Any("error", err))
+		logger.LogAttrs(ctx, slog.LevelWarn, "the telemetry met an error", slog.Any("error", err))
 	}))
-	provider, err := newProvider(ctx, getenv, service, logger)
+	res, err := newResource(service)
 	if err != nil {
 		return nil, err
 	}
+	provider, err := newProvider(ctx, getenv, res, logger)
+	if err != nil {
+		return nil, err
+	}
+	meters, stopMeters, err := newMeterProvider(ctx, getenv, res, logger)
+	if err != nil {
+		return nil, errors.Join(err, provider.Shutdown(ctx))
+	}
 	otel.SetTracerProvider(provider)
+	otel.SetMeterProvider(meters)
 	otel.SetTextMapPropagator(propagator)
 	return func() {
 		done, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
@@ -95,19 +108,29 @@ func Start(ctx context.Context, getenv func(string) string, service string, logg
 		if err := provider.Shutdown(done); err != nil {
 			logger.ErrorContext(done, "the last spans could not be sent", slog.Any("error", err))
 		}
+		if err := stopMeters(done); err != nil {
+			logger.ErrorContext(done, "the last metrics could not be sent", slog.Any("error", err))
+		}
 	}, nil
+}
+
+// newResource returns what the telemetry of the process says about the
+// process: the name of its service, such as "reservation-relay", beside what
+// OpenTelemetry finds itself.
+func newResource(service string) (*resource.Resource, error) {
+	res, err := resource.Merge(resource.Default(),
+		resource.NewWithAttributes(semconv.SchemaURL, semconv.ServiceName(service)))
+	if err != nil {
+		return nil, fmt.Errorf("telemetry: the resource of the process: %w", err)
+	}
+	return res, nil
 }
 
 // newProvider returns the tracer provider of the process that Start sets up,
 // with the exporter of OTLP when the environment names an endpoint, and
 // without one when it does not. It logs which of the two.
-func newProvider(ctx context.Context, getenv func(string) string, service string, logger *slog.Logger) (*sdktrace.TracerProvider, error) {
-	res, err := resource.Merge(resource.Default(),
-		resource.NewWithAttributes(semconv.SchemaURL, semconv.ServiceName(service)))
-	if err != nil {
-		return nil, fmt.Errorf("telemetry: the resource of the traces: %w", err)
-	}
-	destination, err := endpoint(getenv)
+func newProvider(ctx context.Context, getenv func(string) string, res *resource.Resource, logger *slog.Logger) (*sdktrace.TracerProvider, error) {
+	destination, err := endpoint(getenv, TracesEndpointVariable)
 	if err != nil {
 		return nil, err
 	}
@@ -126,12 +149,13 @@ func newProvider(ctx context.Context, getenv func(string) string, service string
 	return sdktrace.NewTracerProvider(append(options, sdktrace.WithBatcher(exporter))...), nil
 }
 
-// endpoint returns the address to which the spans of the process go, as the
-// environment names it, with a password in it masked, or "" when it names
-// none. An address that is not an absolute URL is an error: the exporter
-// would ignore it, and send the spans to its default address instead.
-func endpoint(getenv func(string) string) (string, error) {
-	for _, name := range []string{TracesEndpointVariable, EndpointVariable} {
+// endpoint returns the address to which the spans or the metrics of the
+// process go, as the environment names it, the variable of the signal alone
+// first, with a password in it masked, or "" when it names none. An address
+// that is not an absolute URL is an error: the exporter would ignore it, and
+// send to its default address instead.
+func endpoint(getenv func(string) string, signal string) (string, error) {
+	for _, name := range []string{signal, EndpointVariable} {
 		value := getenv(name)
 		if value == "" {
 			continue

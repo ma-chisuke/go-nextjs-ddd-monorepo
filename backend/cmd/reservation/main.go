@@ -32,9 +32,10 @@
 // The local environment also points the relay at AWS Emulator, with the
 // variables that package awsconfig describes.
 //
-// The traces of the API and of the relay go where the standard variables of
-// OpenTelemetry say, such as OTEL_EXPORTER_OTLP_ENDPOINT, and stay in the
-// process without them (package telemetry).
+// The traces and the metrics of the API and of the relay go where the
+// standard variables of OpenTelemetry say, such as
+// OTEL_EXPORTER_OTLP_ENDPOINT; without them, the traces stay in the process
+// and no metric is recorded (package telemetry).
 //
 // With the argument healthcheck, it asks the process that runs on this host
 // for its health (GET /healthz on HTTP_ADDR) and exits with 0 when the process
@@ -90,11 +91,11 @@ func run(ctx context.Context, getenv func(string) string, stdout io.Writer) erro
 	if err != nil {
 		return err
 	}
-	stopTraces, err := telemetry.Start(ctx, getenv, apiService, logger)
+	stopTelemetry, err := telemetry.Start(ctx, getenv, apiService, logger)
 	if err != nil {
 		return err
 	}
-	defer stopTraces()
+	defer stopTelemetry()
 	db, err := postgres.OpenDB(ctx, databaseURL, databaseReadURL)
 	if err != nil {
 		return err
@@ -130,11 +131,11 @@ func runRelay(ctx context.Context, getenv func(string) string, stdout io.Writer)
 	if err != nil {
 		return err
 	}
-	stopTraces, err := telemetry.Start(ctx, getenv, relayService, logger)
+	stopTelemetry, err := telemetry.Start(ctx, getenv, relayService, logger)
 	if err != nil {
 		return err
 	}
-	defer stopTraces()
+	defer stopTelemetry()
 	cfg, err := awsconfig.Load(ctx, getenv)
 	if err != nil {
 		return err

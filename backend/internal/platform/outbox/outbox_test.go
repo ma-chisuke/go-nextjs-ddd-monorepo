@@ -8,16 +8,20 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/event"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/logging"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/outbox"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/outbox/outboxtest"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/telemetry"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/telemetry/telemetrytest"
 )
 
@@ -285,6 +289,133 @@ func TestRunKeepsGoingWhenTheOutboxFails(t *testing.T) {
 	if !strings.Contains(log.String(), "the database is away") {
 		t.Errorf("the failure was not logged: %s", log.String())
 	}
+}
+
+// waited returns the value of the gauge of the outbox that the test process
+// reports now, and false when it reports none.
+func waited(t *testing.T) (float64, bool) {
+	t.Helper()
+	m, ok := telemetrytest.Metric(t, telemetry.OutboxAgeMetric)
+	if !ok {
+		return 0, false
+	}
+	gauge, ok := m.Data.(metricdata.Gauge[float64])
+	if !ok || m.Unit != "s" {
+		t.Fatalf("%s is a %T in %q, want a gauge of float64 in seconds", m.Name, m.Data, m.Unit)
+	}
+	if len(gauge.DataPoints) != 1 {
+		t.Fatalf("the gauge has %d data points, want 1", len(gauge.DataPoints))
+	}
+	if attrs := gauge.DataPoints[0].Attributes; attrs.Len() != 0 {
+		t.Errorf("the gauge has the attributes %v, want none", attrs.ToSlice())
+	}
+	return gauge.DataPoints[0].Value, true
+}
+
+// While the relay runs, the gauge of the outbox tells how long the oldest
+// event that waits has waited, 0 once none waits, and nothing once the
+// relay stopped (TPL-0035).
+func TestTheGaugeTellsHowLongTheOldestEventWaited(t *testing.T) {
+	telemetrytest.Install()
+	now := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
+	older, newer := newEvent(t, "a", 1), newEvent(t, "b", 1)
+	older.Time, newer.Time = now.Add(-90*time.Second), now.Add(-10*time.Second)
+	source := &outboxtest.Source{}
+	source.Add(older, newer)
+	var refusing atomic.Bool
+	refusing.Store(true)
+	asked := make(chan struct{}, 1)
+	publisher := &outboxtest.Publisher{Refuse: func(event.Envelope) bool {
+		select {
+		case asked <- struct{}{}:
+		default:
+		}
+		return refusing.Load()
+	}}
+	var log bytes.Buffer
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() {
+		done <- relay(source, publisher, &log, func() time.Time { return now }, outbox.Config{Interval: time.Millisecond}).Run(ctx)
+	}()
+	select {
+	case <-asked:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the relay did not try to publish")
+	}
+
+	if got, ok := waited(t); !ok || got != 90 {
+		t.Errorf("the gauge reports %v, %t while the broker refuses, want 90 seconds", got, ok)
+	}
+	refusing.Store(false)
+	deadline := time.After(5 * time.Second)
+	for len(source.Pending()) > 0 {
+		select {
+		case <-deadline:
+			t.Fatalf("the relay left %d events in the outbox", len(source.Pending()))
+		case <-time.After(time.Millisecond):
+		}
+	}
+	if got, ok := waited(t); !ok || got != 0 {
+		t.Errorf("the gauge reports %v, %t once every event left, want 0", got, ok)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("Run = %v, want nil", err)
+	}
+	if got, ok := waited(t); ok {
+		t.Errorf("the gauge reports %v after the relay stopped, want nothing", got)
+	}
+}
+
+// When the outbox cannot tell its oldest event, the gauge reports nothing,
+// and the relay logs why.
+func TestTheGaugeReportsNothingWhenTheOutboxIsAway(t *testing.T) {
+	telemetrytest.Install()
+	source := &outboxtest.Source{Err: errors.New("the database is away")}
+	var log syncBuffer
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() {
+		done <- outbox.NewRelay(source, &outboxtest.Publisher{}, slog.New(slog.NewJSONHandler(&log, nil)), time.Now,
+			outbox.Config{Interval: time.Millisecond}).Run(ctx)
+	}()
+	deadline := time.After(5 * time.Second)
+	for !strings.Contains(log.String(), "the relay could not publish the outbox") {
+		select {
+		case <-deadline:
+			t.Fatalf("the relay did not run:\n%s", log.String())
+		case <-time.After(time.Millisecond):
+		}
+	}
+	if got, ok := waited(t); ok {
+		t.Errorf("the gauge reports %v while the outbox is away, want nothing", got)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("Run = %v, want nil", err)
+	}
+	if !strings.Contains(log.String(), `"msg":"the relay could not read the age of the oldest event","error":"the database is away"`) {
+		t.Errorf("the log does not say why the gauge reports nothing:\n%s", log.String())
+	}
+}
+
+// syncBuffer is a buffer that a relay writes in while the test reads it.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }
 
 // The relay publishes each event in a span of its own, a child of the span

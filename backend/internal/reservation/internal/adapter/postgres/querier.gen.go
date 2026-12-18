@@ -32,6 +32,10 @@ type Querier interface {
 	// at once.
 	LockUnpublishedEvents(ctx context.Context, batchSize int32) ([]LockUnpublishedEventsRow, error)
 	MarkEventsPublished(ctx context.Context, arg MarkEventsPublishedParams) (int64, error)
+	// When the oldest event that waits was recorded, for the metric of the relay
+	// (TPL-0035): one row of the index of the events that wait, the first by id,
+	// a UUID version 7 that grows with the time of the change.
+	OldestUnpublishedEvent(ctx context.Context) (time.Time, error)
 	// The same test as the exclusion constraint reservations_no_overlap, so that
 	// it can use the index of the constraint.
 	Overlaps(ctx context.Context, arg OverlapsParams) (bool, error)
