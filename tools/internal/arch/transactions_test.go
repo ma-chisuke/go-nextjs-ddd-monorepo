@@ -7,10 +7,21 @@ import (
 
 // bookingTx declares the port of the transactions of booking, with the stores
 // that its functions receive. The stores reach the repository of book.go,
-// and a reader that an interface of the stores embeds.
-const bookingTx = `package app
+// and a reader that an interface of the stores embeds. It declares the input
+// of Holds.Hold too.
+var bookingTx = `package app
 
-import "context"
+import (
+	"context"
+
+	"` + imp(bookingDomain+"/actor") + `"
+)
+
+// HoldInput is what Holds.Hold needs.
+type HoldInput struct {
+	Actor actor.Actor
+	Room  string
+}
 
 // Transactions runs the database work of a use case in one transaction.
 type Transactions interface {
@@ -72,7 +83,8 @@ type Holds struct {
 }
 
 // Hold holds a room.
-func (h *Holds) Hold(ctx context.Context, room string) error {
+func (h *Holds) Hold(ctx context.Context, in HoldInput) error {
+	room := in.Room
 ` + body + `}
 
 // capacity asks the catalog for the capacity of the room.
@@ -91,7 +103,7 @@ var _ = save
 }
 
 // holdLine is the line of the first statement of Hold in holds.go.
-const holdLine = 20
+const holdLine = 21
 
 // holdsAt returns the place of the line of Hold at the offset from its first
 // statement.

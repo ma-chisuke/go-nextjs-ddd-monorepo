@@ -705,6 +705,76 @@ EOF
   passes
 }
 
+case_lint_arch__actor_input() {
+  # A use case that takes the room alone, without the actor who asks.
+  put backend/internal/reservation/internal/app/count.go << EOF
+package app
+
+import (
+    "context"
+
+    "$(backend_module)/internal/reservation/internal/domain"
+)
+
+func (s *Reservations) CountReservations(ctx context.Context, room domain.RoomID) (int, error) {
+    return 0, nil
+}
+EOF
+  fails 'backend/internal/reservation/internal/app/count.go:9: [arch/actor-input]'
+  put backend/internal/reservation/internal/app/count.go << EOF
+package app
+
+import (
+    "context"
+
+    "$(backend_module)/internal/reservation/internal/domain"
+)
+
+type CountReservationsInput struct {
+    Actor domain.Actor
+    Room  domain.RoomID
+}
+
+func (s *Reservations) CountReservations(ctx context.Context, in CountReservationsInput) (int, error) {
+    return 0, nil
+}
+EOF
+  passes
+}
+
+case_lint_arch__actor_context() {
+  # A use case that reads the caller of the request from its context.
+  put backend/internal/reservation/internal/app/caller.go << EOF
+package app
+
+import (
+    "context"
+
+    "$(backend_module)/internal/platform/apitoken"
+)
+
+func organizer(ctx context.Context) string {
+    caller, _ := apitoken.CallerFrom(ctx)
+    return caller.ID
+}
+EOF
+  fails 'backend/internal/reservation/internal/app/caller.go:6: [arch/actor-context]'
+  put backend/internal/reservation/internal/app/caller.go << 'EOF'
+package app
+
+import "context"
+
+type callerKey struct{}
+
+func organizer(ctx context.Context) any {
+    return ctx.Value(callerKey{})
+}
+EOF
+  fails 'backend/internal/reservation/internal/app/caller.go:8: [arch/actor-context]'
+  drop backend/internal/reservation/internal/app/caller.go
+  passes
+}
+
 case_test_commit_msg() {
   # A script that accepts every subject must fail its tests.
   put tools/scripts/commit-msg.sh << 'EOF'
