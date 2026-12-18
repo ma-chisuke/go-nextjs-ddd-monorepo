@@ -25,10 +25,52 @@ AWS Well-Architected Framework のセキュリティの柱は、マネージド�
 - `interface_endpoints` にないサービスには、タスクから届かない。タスクが呼ぶサービスは、一覧に足す。
 - VPC の既定のセキュリティグループにはルールがない。VPC のフローログは CloudWatch Logs に送る。
 
-AWS にはまだ適用していない。Amazon SES の API のエンドポイントのサービス名 `email` は、Amazon SES の文書に従ったが、文書は名前をそのままの形では書いていない。初めて適用するときに、`aws ec2 describe-vpc-endpoint-services` で確かめる。
+Amazon SES の API のエンドポイント `email` は、まだ AWS に適用していない。Amazon SES のガイドは、エンドポイントのポリシーを説明する箇所でこのサービスの名前を挙げている。初めて適用するときに、名前を `aws ec2 describe-vpc-endpoint-services` で確かめる。
+
+## エンドポイントが通すもの
+
+各エンドポイントにはポリシーがあり、自分のアカウントのプリンシパルから自分のアカウントのリソースへの要求だけを通す（TPL-0033）。
+エンドポイントのポリシーは、権限を与えない。ロールのポリシーとリソースのポリシーに加えて、エンドポイントを通る要求にできることの上限を決める。
+そのため、乗っ取られたタスクでも、別のアカウントのバケット・キュー・シークレットへデータを運び出せず、別のアカウントの認証情報を VPC の中から使うこともできない。
+
+モジュールは、2 つのポリシーを `data "aws_iam_policy_document"` で作る。アカウントは、入力ではなく provider から受け取る（`data "aws_caller_identity"`）。
+
+- ポリシー `interface_endpoints` は、すべてのインターフェイスエンドポイントに付く。`interface_endpoints` に足したサービスのエンドポイントにも付く。持つのはステートメント `ThisAccountAlone` だけである。このステートメントは、どのプリンシパルにもどのアクションも許すが、2 つの条件を付ける。`aws:PrincipalAccount` と `aws:ResourceAccount` が、それぞれ自分のアカウントと `StringEquals` で一致することである。
+- ポリシー `s3_endpoint` は、Amazon S3 のゲートウェイエンドポイントに付く。同じステートメントに加えて `ReadTheLayersOfImages` を持ち、`arn:aws:s3:::prod-<region>-starport-layer-bucket/*` への `s3:GetObject` だけを許す。Amazon ECR は、イメージのレイヤーを AWS のこのバケットに置く。タスクは、Amazon ECR のアカウントが署名した URL でレイヤーをダウンロードする。そのため、プリンシパルもバケットも自分のアカウントのものではない。
+
+エンドポイントを通る呼び出しと、それぞれを通すステートメントは次のとおりである。
+
+| エンドポイント | 呼び出すもの | ステートメント |
+|---|---|---|
+| `ecr.api`、`ecr.dkr` | ECS が、タスク実行ロールで、レジストリのトークンとイメージのマニフェストを得る | `ThisAccountAlone` |
+| `s3` | ECS が、Amazon ECR の署名した URL で、イメージのレイヤーを得る | `ReadTheLayersOfImages` |
+| `logs` | ECS が、タスク実行ロールで、プロセスと Service Connect のプロキシのログを書く | `ThisAccountAlone` |
+| `secretsmanager` | ECS が、タスク実行ロールで、タスクのシークレットを読む | `ThisAccountAlone` |
+| `ecs-agent` | Service Connect のプロキシが、自身の設定を得る（`ecs:Poll`）。どのプリンシパルで呼ぶかは、文書に書かれていない | `ThisAccountAlone`（そのプリンシパルが自分のアカウントのものなら） |
+| `events` | 文脈の中継が、タスクロールで呼ぶ | `ThisAccountAlone` |
+| `sqs` | イベントを受け取る文脈のワーカーが、タスクロールで呼ぶ | `ThisAccountAlone` |
+| `email` | メールを送るプロセスが、タスクロールで呼ぶ | `ThisAccountAlone` |
+
+AWS の文書では決まらず、環境への最初の適用で分かることは次のとおりである（[AWS にデプロイする](../../../docs/guides/deploy.ja.md)）。
+
+- Fargate の上で、Service Connect のプロキシが `ecs-agent` を通して呼ぶときのプリンシパル。それが自分のアカウントのものでなければ、ポリシーが要求を拒み、プロキシは設定を得られない。
+- `ecs-agent` と `events` のエンドポイントが、ポリシーを受け付けるか。Amazon ECS のガイドは、Amazon ECS のエンドポイントのポリシーを説明するが、個々のエンドポイントを名指ししない。EventBridge のガイドは、`events` のポリシーについて何も書いていない。ほかのサービスのガイドは、どれもエンドポイントのポリシーを説明している。`aws ec2 describe-vpc-endpoint-services` の `VpcEndpointPolicySupported` が答えを示す。
+- リソースを名指ししないアクション（`ecr:GetAuthorizationToken` など）で、`aws:ResourceAccount` がどのアカウントになるか。IAM ユーザーガイドはこのキーを持たないアクションを挙げており、Amazon ECR のアクションはその中にない。また、AWS が `ecr.api` 向けに公開しているポリシーの例も、すべてのアクションを同じ形で組織のリソースに限っている。
+
+ポリシーは次の文書に従う。いずれも 2026-12-19 に読んだ。
+
+- [Control access to VPC endpoints using endpoint policies](https://docs.aws.amazon.com/vpc/latest/privatelink/vpc-endpoints-access.html)：ゲートウェイエンドポイントが受け付けるプリンシパルは `*` だけであり、ポリシーは 20,480 文字までである。
+- [AWS global condition context keys](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_condition-keys.html)：`aws:PrincipalAccount` はすべての要求にあり、`aws:ResourceAccount` はほとんどのアクションの要求にある。
+- [Amazon ECR interface VPC endpoints](https://docs.aws.amazon.com/AmazonECR/latest/userguide/vpc-endpoints.html)：レイヤーのバケットと、それに対する `s3:GetObject`。
+- [Amazon ECS task execution IAM role](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task_execution_IAM_role.html)：Fargate がイメージの取得、ログの書き込み、シークレットの読み取りに使うロール。
+- [Amazon ECS interface VPC endpoints](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/vpc-endpoints.html)：Service Connect のプロキシが使うエンドポイントと、そこを通るアクション `ecs:Poll`。
+- [Setting up VPC endpoints with Amazon SES](https://docs.aws.amazon.com/ses/latest/dg/send-email-set-up-vpc-endpoints.html)：`email` のエンドポイントのポリシーと、そこで使える `aws:PrincipalAccount`。
+- AWS の [data perimeter policy examples](https://github.com/aws-samples/data-perimeter-policy-examples)：`ecr.api` と Amazon S3 のポリシーの例と、Amazon ECR のアカウントがレイヤーのために署名する URL。
 
 `tests/` のテストは、AWS provider のモックに対してモジュールを plan する。そのため、`make check-all` は AWS のアカウントなしでテストを実行する（`validate-terraform`）。
+テストが確かめるのは、次の 3 つである。各エンドポイントが自分のポリシーを持つこと。許可するステートメントが、どれも provider のアカウントを名指すこと。ゲートウェイエンドポイントが、それ以外にはレイヤーのバケットの読み取りだけを許すこと。
+モックはポリシーを JSON に書き出さないので、テストは、モジュールが書いたとおりのステートメントを読む。
 
 入力、出力、リソースの一覧は、terraform-docs がコードから[英語版](README.md)に書き出す。コードの中の説明は英語なので、一覧は英語版だけにある。
 
-<!-- i18n-source: README.md sha256:80c3c842a8be2ddf337d7e6d9ebe7bbc545bebbef401eb188e5cad7cfa62e831 -->
+<!-- i18n-source: README.md sha256:365760668c2af3761d641655bec389b8005b7b55f3816605cc251eb8a4ba3273 -->

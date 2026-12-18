@@ -25,9 +25,51 @@ The template follows that recommendation.
 - A service that the tasks call and that is not in `interface_endpoints` cannot be reached. Add it to the list.
 - The default security group of the VPC has no rules, and the flow logs of the VPC go to CloudWatch Logs.
 
-Not yet applied to AWS: the service name of the endpoint for the API of Amazon SES, `email`, follows the documentation of Amazon SES, which does not spell the name out. Check it with `aws ec2 describe-vpc-endpoint-services` when you first apply the module.
+Not yet applied to AWS: the endpoint for the API of Amazon SES, `email`. The guide of Amazon SES names this service where it describes endpoint policies; check the name with `aws ec2 describe-vpc-endpoint-services` when you first apply the module.
+
+## What the endpoints let through
+
+Each endpoint has a policy, which lets through a request of a principal of the account to a resource of the account, and nothing else (TPL-0033).
+An endpoint policy grants nothing: it bounds what a request through the endpoint may do, on top of the policies of the role and of the resource.
+So a task that is taken over can neither carry data to a bucket, a queue, or a secret of another account, nor use the credentials of another account from inside the VPC.
+
+The module builds two policies with `data "aws_iam_policy_document"`, and takes the account from the provider (`data "aws_caller_identity"`), not from an input.
+
+- `interface_endpoints`, the policy of every interface endpoint, also of a service added to `interface_endpoints`: the statement `ThisAccountAlone`, which allows any action to any principal under two conditions, `StringEquals` on `aws:PrincipalAccount` and on `aws:ResourceAccount`, each the account.
+- `s3_endpoint`, the policy of the gateway endpoint of Amazon S3: the same statement, and `ReadTheLayersOfImages`, which allows `s3:GetObject` on `arn:aws:s3:::prod-<region>-starport-layer-bucket/*` alone. Amazon ECR keeps the layers of the images in this bucket of AWS, and a task downloads them with a URL that an account of Amazon ECR signed, so neither the principal nor the bucket is of the account.
+
+The calls through the endpoints, and the statement that lets each through:
+
+| Endpoint | Who calls through it | Statement |
+|---|---|---|
+| `ecr.api`, `ecr.dkr` | ECS, with the task execution role, for the token of the registry and the manifest of the image | `ThisAccountAlone` |
+| `s3` | ECS, for the layers of the image, with the URL that Amazon ECR signed | `ReadTheLayersOfImages` |
+| `logs` | ECS, with the task execution role, for the logs of the processes and of the proxy of Service Connect | `ThisAccountAlone` |
+| `secretsmanager` | ECS, with the task execution role, for the secrets of the task | `ThisAccountAlone` |
+| `ecs-agent` | The proxy of Service Connect, for its configuration (`ecs:Poll`), under a principal that the documentation does not name | `ThisAccountAlone`, if that principal is of the account |
+| `events` | The relay of a context, with its task role | `ThisAccountAlone` |
+| `sqs` | The worker of a context that consumes events, with its task role | `ThisAccountAlone` |
+| `email` | A process that sends mail, with its task role | `ThisAccountAlone` |
+
+What the documentation of AWS does not settle, and the first apply of an environment shows ([Deploy to AWS](../../../docs/guides/deploy.md)):
+
+- Under which principal the proxy of Service Connect calls through `ecs-agent` on Fargate. If that principal is not of the account, the policy refuses it, and the proxy gets no configuration.
+- Whether the endpoints of `ecs-agent` and `events` accept a policy. The guide of Amazon ECS describes endpoint policies for Amazon ECS without naming each of its endpoints, and the guide of EventBridge names none for `events`; the guides of the other services each describe one. `aws ec2 describe-vpc-endpoint-services` answers in `VpcEndpointPolicySupported`.
+- Which account `aws:ResourceAccount` holds for an action that names no resource, such as `ecr:GetAuthorizationToken`. The IAM User Guide lists the actions that lack the key, and no action of Amazon ECR is among them; the example policy that AWS publishes for `ecr.api` binds every action to the resources of an organization in the same way.
+
+The documents that the policies follow, read on 2026-12-19:
+
+- [Control access to VPC endpoints using endpoint policies](https://docs.aws.amazon.com/vpc/latest/privatelink/vpc-endpoints-access.html): a gateway endpoint takes the principal `*` alone, and a policy has at most 20,480 characters.
+- [AWS global condition context keys](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_condition-keys.html): `aws:PrincipalAccount` is in every request, and `aws:ResourceAccount` in those of most actions.
+- [Amazon ECR interface VPC endpoints](https://docs.aws.amazon.com/AmazonECR/latest/userguide/vpc-endpoints.html): the bucket of the layers, and `s3:GetObject` on it.
+- [Amazon ECS task execution IAM role](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task_execution_IAM_role.html): the role with which Fargate pulls the image, writes the logs, and reads the secrets.
+- [Amazon ECS interface VPC endpoints](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/vpc-endpoints.html): the endpoint of the proxy of Service Connect, and the action `ecs:Poll` through it.
+- [Setting up VPC endpoints with Amazon SES](https://docs.aws.amazon.com/ses/latest/dg/send-email-set-up-vpc-endpoints.html): endpoint policies on `email`, with `aws:PrincipalAccount`.
+- The [data perimeter policy examples](https://github.com/aws-samples/data-perimeter-policy-examples) of AWS: the policies for `ecr.api` and Amazon S3, and the URL that an account of Amazon ECR signs for the layers.
 
 The tests in `tests/` plan the module against a mock of the AWS provider, so `make check-all` runs them without an AWS account (`validate-terraform`).
+They assert that each endpoint has its policy, that each statement that allows names the account of the provider, and that the gateway endpoint allows reading the bucket of the layers alone beyond that.
+The mock renders no policy, so they read the statements as the module writes them.
 
 <!-- BEGIN_TF_DOCS -->
 ## Requirements
@@ -75,8 +117,12 @@ No modules.
 | [aws_vpc_endpoint.interface](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/vpc_endpoint) | resource |
 | [aws_vpc_endpoint.s3](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/vpc_endpoint) | resource |
 | [aws_vpc_security_group_ingress_rule.endpoints_https](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/vpc_security_group_ingress_rule) | resource |
+| [aws_caller_identity.current](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/caller_identity) | data source |
 | [aws_iam_policy_document.flow_assume](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_policy_document) | data source |
 | [aws_iam_policy_document.flow_write](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_policy_document) | data source |
+| [aws_iam_policy_document.interface_endpoints](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_policy_document) | data source |
+| [aws_iam_policy_document.s3_endpoint](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_policy_document) | data source |
+| [aws_partition.current](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/partition) | data source |
 | [aws_region.current](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/region) | data source |
 
 ## Inputs
