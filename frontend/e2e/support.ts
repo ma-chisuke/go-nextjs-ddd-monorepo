@@ -1,5 +1,6 @@
-// What the scenarios share: names that no other run uses, the fields of the
-// page in front, and the mail that Mailpit caught.
+// What the scenarios share: names that no other run uses, the sign-in at the
+// stand-in provider, the fields of the page in front, and the mail that
+// Mailpit caught.
 // init:remove:begin
 // The scenarios of the sample also share a room and a booking made through
 // the screens, as a person makes them.
@@ -11,6 +12,30 @@ import { expect, type APIRequestContext, type Locator, type Page } from "@playwr
 /** A name or an address that no other run uses, so that scenarios never meet. */
 export function unique(prefix: string): string {
   return `${prefix}-${randomUUID()}`;
+}
+
+/**
+ * Signs in with the email address on the login page of the stand-in provider
+ * of the local system (the service oidc of compose.yaml), which signs in
+ * under any name with no password, and waits until the frontend shows the
+ * person as signed in.
+ */
+export async function signInAs(page: Page, email: string): Promise<void> {
+  await page.getByPlaceholder("Enter any user/subject").fill(email);
+  await page.getByRole("button", { name: "Sign-in" }).click();
+  await expect(page.getByRole("banner").getByText(email)).toBeVisible();
+}
+
+/**
+ * Opens the path as a person of this scenario alone: the frontend asks the
+ * person to sign in, and shows the path after the sign-in. Returns the email
+ * address of the person.
+ */
+export async function signIn(page: Page, path = "/"): Promise<string> {
+  const email = `${unique("e2e")}@example.com`;
+  await page.goto(path);
+  await signInAs(page, email);
+  return email;
 }
 
 // init:remove:begin
