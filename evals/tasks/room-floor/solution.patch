@@ -1,7 +1,7 @@
 diff --git a/backend/internal/facility/internal/adapter/http/handler.go b/backend/internal/facility/internal/adapter/http/handler.go
 --- a/backend/internal/facility/internal/adapter/http/handler.go
 +++ b/backend/internal/facility/internal/adapter/http/handler.go
-@@ -71,6 +71,7 @@
+@@ -92,6 +92,7 @@
  		OpenFrom:  openFrom,
  		OpenUntil: openUntil,
  		TimeZone:  body.TimeZone,
@@ -9,7 +9,7 @@ diff --git a/backend/internal/facility/internal/adapter/http/handler.go b/backen
  	})
  	if err != nil {
  		return nil, toProblem(err)
-@@ -122,6 +123,7 @@
+@@ -150,6 +151,7 @@
  		OpenFrom:  room.OpenFrom.String(),
  		OpenUntil: room.OpenUntil.String(),
  		TimeZone:  room.TimeZone,
@@ -28,7 +28,7 @@ diff --git a/backend/internal/facility/internal/adapter/http/handler_test.go b/b
  	"log/slog"
  	"net/http"
  	"strings"
-@@ -76,6 +77,10 @@
+@@ -82,6 +83,10 @@
  	if created.Name != "Aoba" || created.Capacity != 8 || created.OpenFrom != "09:00" || created.OpenUntil != "18:00" || created.TimeZone != "Asia/Tokyo" {
  		t.Errorf("the registered room is not the one that was sent: %+v", created)
  	}
@@ -39,7 +39,7 @@ diff --git a/backend/internal/facility/internal/adapter/http/handler_test.go b/b
  	if !created.CreatedAt.Equal(registeredAt) {
  		t.Errorf("got createdAt %s, want %s", created.CreatedAt, registeredAt)
  	}
-@@ -95,6 +100,45 @@
+@@ -101,6 +106,45 @@
  	}
  }
  
@@ -85,7 +85,7 @@ diff --git a/backend/internal/facility/internal/adapter/http/handler_test.go b/b
  func TestRegisterRoomRejections(t *testing.T) {
  	t.Parallel()
  	with := func(key string, value any) map[string]any {
-@@ -123,8 +167,11 @@
+@@ -129,8 +173,11 @@
  		// before the store fails with 500.
  		{"name holds U+0000", with("name", "Aoba\x00"), "validation-error", http.StatusUnprocessableEntity, "/name"},
  		{"openFrom is not a time of day", with("openFrom", "9am"), "validation-error", http.StatusUnprocessableEntity, "/openFrom"},
@@ -162,7 +162,7 @@ diff --git a/backend/internal/facility/internal/app/rooms.go b/backend/internal/
  }
  
  // Rooms holds the use cases about rooms.
-@@ -58,6 +62,8 @@
+@@ -60,6 +64,8 @@
  	OpenFrom  TimeOfDay
  	OpenUntil TimeOfDay
  	TimeZone  string
@@ -170,8 +170,8 @@ diff --git a/backend/internal/facility/internal/app/rooms.go b/backend/internal/
 +	Floor *int32
  }
  
- // RegisterRoom registers a room. The room must open before it closes, its
-@@ -81,6 +87,7 @@
+ // RegisterRoom registers a room. Only staff registers a room. The room must
+@@ -87,6 +93,7 @@
  		OpenUntil: in.OpenUntil.pg(),
  		TimeZone:  in.TimeZone,
  		CreatedAt: r.now(),
@@ -179,7 +179,7 @@ diff --git a/backend/internal/facility/internal/app/rooms.go b/backend/internal/
  	}
  	var row postgres.Room
  	err = r.tx.Run(ctx, func(q postgres.Querier) error {
-@@ -177,9 +184,24 @@
+@@ -204,9 +211,24 @@
  		OpenUntil: timeOfDayFrom(row.OpenUntil),
  		TimeZone:  row.TimeZone,
  		CreatedAt: row.CreatedAt.UTC(),
@@ -207,7 +207,7 @@ diff --git a/backend/internal/facility/internal/app/rooms.go b/backend/internal/
 diff --git a/backend/internal/facility/internal/app/rooms_integration_test.go b/backend/internal/facility/internal/app/rooms_integration_test.go
 --- a/backend/internal/facility/internal/app/rooms_integration_test.go
 +++ b/backend/internal/facility/internal/app/rooms_integration_test.go
-@@ -70,6 +70,37 @@
+@@ -73,6 +73,37 @@
  	wantKind(t, err, app.KindRoomNameTaken)
  }
  
@@ -232,7 +232,7 @@ diff --git a/backend/internal/facility/internal/app/rooms_integration_test.go b/
 +	}
 +
 +	for _, want := range []app.Room{withFloor, withoutFloor} {
-+		got, err := rooms.GetRoom(ctx, want.ID)
++		got, err := rooms.GetRoom(ctx, app.GetRoomInput{Actor: staff, Room: want.ID})
 +		if err != nil {
 +			t.Fatal(err)
 +		}
@@ -245,7 +245,7 @@ diff --git a/backend/internal/facility/internal/app/rooms_integration_test.go b/
  func TestListRoomsInTheDatabase(t *testing.T) {
  	t.Parallel()
  	rooms, prefix, _ := newRooms(t)
-@@ -108,20 +139,23 @@
+@@ -111,20 +142,23 @@
  func TestRoomConstraints(t *testing.T) {
  	t.Parallel()
  	_, prefix, pool := newRooms(t)
@@ -289,7 +289,7 @@ diff --git a/backend/internal/reservation/internal/adapter/facility/directory_te
 diff --git a/contracts/http/facility.openapi.yaml b/contracts/http/facility.openapi.yaml
 --- a/contracts/http/facility.openapi.yaml
 +++ b/contracts/http/facility.openapi.yaml
-@@ -206,10 +206,17 @@
+@@ -217,10 +217,17 @@
            minLength: 1
            maxLength: 64
            examples: [Asia/Tokyo]
@@ -308,7 +308,7 @@ diff --git a/contracts/http/facility.openapi.yaml b/contracts/http/facility.open
        properties:
          id:
            type: string
-@@ -229,6 +236,10 @@
+@@ -240,6 +247,10 @@
          timeZone:
            type: string
            description: The IANA time zone in which `openFrom` and `openUntil` are read.
@@ -330,7 +330,7 @@ diff --git a/docs/contexts/facility/README.ja.md b/docs/contexts/facility/README
  ある時刻に部屋が空いているかや、誰が予約したかは受け持たない。それは Reservation が受け持つ。
  以下の言葉は[用語集](glossary.ja.md)の言葉である。
  
-@@ -34,8 +34,9 @@
+@@ -36,8 +36,9 @@
  - 定員は 1 から 1000 までの整数である。
  - 開く時刻は閉まる時刻より早い。そのため、日付をまたいで開いている部屋はない。
  - タイムゾーンは IANA のタイムゾーンであり、開く時刻と閉まる時刻はこのタイムゾーンで読む。
@@ -341,12 +341,12 @@ diff --git a/docs/contexts/facility/README.ja.md b/docs/contexts/facility/README
  
  ## ほかの文脈から必要とするもの
  
-@@ -54,4 +55,4 @@
+@@ -57,4 +58,4 @@
  - フォームは、room-name-taken を名前についてのメッセージとして表示する。invalid-opening-hours は閉まる時刻の項目に、unknown-time-zone はタイムゾーンの項目に表示する（`registration.ts`）。ほかの problem は、title と detail をそのまま表示する。
  - 存在しない部屋では、`frontend/src/app/rooms/[roomId]/not-found.tsx` のページを表示する。
  
--<!-- i18n-source: README.md sha256:f133893724a756aa9579e4cf88902ac6725ab909789eb8208c4ac20fdbcafb53 -->
-+<!-- i18n-source: README.md sha256:8cd5dda562fef1749035ecc360c30eb31c17dee2caf66b97166bf1aa8bdc13a9 -->
+-<!-- i18n-source: README.md sha256:e626794e12bfc6b29adbacabc9135ac9cdb199c8938aac4f39c7fd4b08508ea4 -->
++<!-- i18n-source: README.md sha256:561815fbf2c1c994940509757c988f9d5a1c19d53d969e62d48cf91018daa8d1 -->
 diff --git a/docs/contexts/facility/README.md b/docs/contexts/facility/README.md
 --- a/docs/contexts/facility/README.md
 +++ b/docs/contexts/facility/README.md
@@ -358,7 +358,7 @@ diff --git a/docs/contexts/facility/README.md b/docs/contexts/facility/README.md
  It is not responsible for whether a room is free at a given time, or for who booked it: Reservation is.
  The words below are those of the [glossary](glossary.md).
  
-@@ -34,8 +34,9 @@
+@@ -36,8 +36,9 @@
  - Its capacity is a whole number from 1 to 1000.
  - Its opening time is earlier than its closing time, so no room is open across midnight.
  - Its time zone is an IANA time zone, in which its opening and closing times are read.
@@ -372,22 +372,24 @@ diff --git a/docs/contexts/facility/README.md b/docs/contexts/facility/README.md
 diff --git a/docs/contexts/facility/glossary.ja.md b/docs/contexts/facility/glossary.ja.md
 --- a/docs/contexts/facility/glossary.ja.md
 +++ b/docs/contexts/facility/glossary.ja.md
-@@ -12,12 +12,13 @@
+@@ -12,9 +12,10 @@
  | `Room.OpenFrom` | 開く時刻 | 部屋を使い始められる時刻。 |
  | `Room.OpenUntil` | 閉まる時刻 | 部屋を使える終わりの時刻。開く時刻より遅いので、日付をまたいで開いている部屋はない。 |
  | `Room.TimeZone` | タイムゾーン | 部屋の開く時刻と閉まる時刻を読むときの、IANA のタイムゾーン（`Asia/Tokyo` など）。 |
 +| `Room.Floor` | 階 | 部屋がある建物の階。-5 から 200 までの整数で、負の数は地下を表す。階を付けずに登録した部屋は階を持たない。 |
  | `TimeOfDay` | 時刻 | 24 時間制の時と分で表す、日付を持たない時刻。 |
  | `Rooms` | 部屋のユースケース | 部屋についてのユースケースをまとめたもの。部屋を登録する、1つの部屋を取得する、部屋の一覧を返す、の3つがある。 |
--| `Rooms.RegisterRoom` | 部屋を登録する | 名前、定員、開く時刻と閉まる時刻、タイムゾーンを決めて、部屋を加える。 |
-+| `Rooms.RegisterRoom` | 部屋を登録する | 名前、定員、開く時刻と閉まる時刻、タイムゾーン、それに階があれば階を決めて、部屋を加える。 |
- | `RegisterRoomInput` | 部屋の登録内容 | 部屋を登録するのに要るもの。 |
- | `Error` | 業務エラー | Facility が理解したが、Facility の規則が拒んだリクエストのエラー。 |
- | `Kind` | 業務エラーの種類 | リクエストを拒んだ規則。API は種類ごとに別の problem を返す。 |
+-| `Rooms.RegisterRoom` | 部屋を登録する | 名前、定員、開く時刻と閉まる時刻、タイムゾーンを決めて、部屋を加える。部屋を登録するのはスタッフだけである。 |
++| `Rooms.RegisterRoom` | 部屋を登録する | 名前、定員、開く時刻と閉まる時刻、タイムゾーン、それに階があれば階を決めて、部屋を加える。部屋を登録するのはスタッフだけである。 |
+ | `RegisterRoomInput` | 部屋の登録内容 | 部屋を登録するのに要るもの。登録するアクターを含む。 |
+ | `GetRoomInput` | 部屋の取得内容 | 1つの部屋を取得するのに要るもの。尋ねるアクターと、部屋の ID である。 |
+ | `ListRoomsInput` | 部屋の一覧の取得内容 | 部屋の一覧を返すのに要るもの。尋ねるアクター、ページの大きさ、ページの始まる位置である。 |
+@@ -24,4 +25,4 @@
+ | `RoleStaff` | スタッフ | 部屋を運営する人の役割。部屋を登録するのはスタッフだけである。部屋を読むことは、どの人にも、文脈のプロセスにもできる。 |
  | `Transactions` | トランザクション | ユースケースのデータベースへの作業を1つのトランザクションとして実行するもの。同じ時に別のリクエストが同じデータを変えていれば、作業をやり直す。部屋の一覧には、登録した直後の部屋が載らないことがある。 |
  
--<!-- i18n-source: glossary.md sha256:3f386a1158e599817cb0badf41d331e62c55955d6635df2122707afe781e02d6 -->
-+<!-- i18n-source: glossary.md sha256:277b065f32b7046346b1db23e687458f4afd3b2187ece54d633007abe9184b03 -->
+-<!-- i18n-source: glossary.md sha256:5f1e6ad87c34a6e8f37983b9ade731586a5f1d781830fbcb1e0e0a0b2712ea00 -->
++<!-- i18n-source: glossary.md sha256:2fbd16020425695d9e2b9b5fbe45e8fb8551920e6552f3093d1087e5fffdb30a -->
 diff --git a/docs/contexts/facility/glossary.md b/docs/contexts/facility/glossary.md
 --- a/docs/contexts/facility/glossary.md
 +++ b/docs/contexts/facility/glossary.md
@@ -398,11 +400,11 @@ diff --git a/docs/contexts/facility/glossary.md b/docs/contexts/facility/glossar
 +| `Room.Floor` | floor | The floor of the building on which a room is, a whole number from -5 to 200, below the ground when negative. A room registered without one has none. |
  | `TimeOfDay` | time of day | A time on a 24-hour clock, in hours and minutes, without a date. |
  | `Rooms` | room use cases | The use cases about rooms: register a room, get one room, and list the rooms. |
--| `Rooms.RegisterRoom` | register a room | Add a room, with its name, its capacity, its opening and closing times, and its time zone. |
-+| `Rooms.RegisterRoom` | register a room | Add a room, with its name, its capacity, its opening and closing times, its time zone, and its floor if it has one. |
- | `RegisterRoomInput` | room registration | What the registration of a room needs. |
- | `Error` | business error | The error of a request that Facility understood, but that a rule of Facility rejects. |
- | `Kind` | kind of business error | The rule that rejected a request. The API answers each kind with a problem of its own. |
+-| `Rooms.RegisterRoom` | register a room | Add a room, with its name, its capacity, its opening and closing times, and its time zone. Only staff registers a room. |
++| `Rooms.RegisterRoom` | register a room | Add a room, with its name, its capacity, its opening and closing times, its time zone, and its floor if it has one. Only staff registers a room. |
+ | `RegisterRoomInput` | room registration | What the registration of a room needs, with the actor who registers it. |
+ | `GetRoomInput` | room lookup | What getting one room needs: the actor who asks, and the id of the room. |
+ | `ListRoomsInput` | room listing | What listing the rooms needs: the actor who asks, the size of the page, and where the page starts. |
 diff --git a/docs/generated/db/facility/README.md b/docs/generated/db/facility/README.md
 --- a/docs/generated/db/facility/README.md
 +++ b/docs/generated/db/facility/README.md
