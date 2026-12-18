@@ -78,6 +78,7 @@ func TestMessages(t *testing.T) {
 		platformAPIToken + "/apitoken.go": apitokenFile,
 		bookingApp + "/caller.go":         goFileImporting("app", imp(platformAPIToken)),
 		bookingAPI:                        apiDocument("web", "catalog"),
+		bookingHTTP + "/traces.go":        goFileImporting("http", "go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"),
 	} {
 		writeFile(t, dir, name, content)
 	}
@@ -155,6 +156,12 @@ func TestMessages(t *testing.T) {
 			"of catalog feed, and remove this client; or let catalog keep a copy of what it needs from booking instead " +
 			"of calling it, and take it out of x-callers. A design that needs the second step records a decision of the " +
 			"project first (skill write-adr), which replaces this rule. See TPL-0033.",
+		RuleTelemetryImport: bookingHTTP + "/traces.go:4: [arch/telemetry-import] this file imports " +
+			"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp, which sets up, collects, or sends " +
+			"telemetry; only backend/internal/platform/ may import it. Fix: add a span with the API of OpenTelemetry " +
+			"alone (go.opentelemetry.io/otel, /trace, /attribute, /codes), and use platform/telemetry for the rest: " +
+			"Start in cmd/, Client for a client of HTTP, telemetrytest in a test; a kit of a vendor belongs in the " +
+			"configuration of the collector, never in the code. See TPL-0035.",
 	}
 	for rule, text := range want {
 		if got[rule] != text {

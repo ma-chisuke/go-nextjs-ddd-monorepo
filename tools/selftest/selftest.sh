@@ -849,6 +849,25 @@ EOF
   passes
 }
 
+case_lint_arch__telemetry_import() {
+  # An adapter of Facility that sends its spans itself, with the exporter of
+  # OTLP, instead of leaving that to platform/telemetry.
+  put backend/internal/facility/internal/adapter/http/traces.go << 'EOF'
+package http
+
+import _ "go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
+EOF
+  fails 'backend/internal/facility/internal/adapter/http/traces.go:3: [arch/telemetry-import]'
+  prints 'only backend/internal/platform/ may import it'
+  # The API of OpenTelemetry passes.
+  put backend/internal/facility/internal/adapter/http/traces.go << 'EOF'
+package http
+
+import _ "go.opentelemetry.io/otel/trace"
+EOF
+  passes
+}
+
 case_test_commit_msg() {
   # A script that accepts every subject must fail its tests.
   put tools/scripts/commit-msg.sh << 'EOF'

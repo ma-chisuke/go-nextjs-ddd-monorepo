@@ -1,6 +1,10 @@
 package arch
 
-import "testing"
+import (
+	"slices"
+	"strconv"
+	"testing"
+)
 
 func TestCheckImports(t *testing.T) {
 	const (
@@ -199,6 +203,122 @@ func TestCheckImports(t *testing.T) {
 		{
 			name:   "domain-purity passes app",
 			change: put(bookingApp+"/io.go", goFileImporting("app", "os", "database/sql")),
+		},
+	})
+}
+
+func TestCheckTelemetryImports(t *testing.T) {
+	const (
+		bookingCmd   = "backend/cmd/booking"
+		catalogEvent = "backend/internal/catalog/internal/adapter/event"
+	)
+	runCases(t, []testCase{
+		{
+			name:   "telemetry-import fires on an exporter in an adapter",
+			change: put(bookingHTTP+"/traces.go", goFileImporting("http", "go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp")),
+			want:   []string{bookingHTTP + "/traces.go:4: [arch/telemetry-import]"},
+		},
+		{
+			name: "telemetry-import fires on the SDK, the instrumentation, a propagator, and the protocol",
+			change: put(catalogApp+"/spans.go", goFileImporting("app",
+				"go.opentelemetry.io/otel/sdk/trace",
+				"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp",
+				"go.opentelemetry.io/otel/propagation",
+				"go.opentelemetry.io/otel/baggage",
+				"go.opentelemetry.io/otel/semconv/v1.37.0",
+				"go.opentelemetry.io/otel/metric",
+				"go.opentelemetry.io/proto/otlp/trace/v1",
+				"go.opentelemetry.io/auto/sdk",
+			)),
+			want: []string{
+				catalogApp + "/spans.go:10: [arch/telemetry-import]",
+				catalogApp + "/spans.go:11: [arch/telemetry-import]",
+				catalogApp + "/spans.go:4: [arch/telemetry-import]",
+				catalogApp + "/spans.go:5: [arch/telemetry-import]",
+				catalogApp + "/spans.go:6: [arch/telemetry-import]",
+				catalogApp + "/spans.go:7: [arch/telemetry-import]",
+				catalogApp + "/spans.go:8: [arch/telemetry-import]",
+				catalogApp + "/spans.go:9: [arch/telemetry-import]",
+			},
+		},
+		{
+			name: "telemetry-import fires on the kit of each vendor",
+			change: put(catalogEvent+"/vendors.go", goFileImporting("event",
+				"github.com/aws/aws-xray-sdk-go/xray",
+				"github.com/aws/aws-sdk-go-v2/service/xray",
+				"github.com/aws/aws-sdk-go-v2/service/cloudwatch",
+				"github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs",
+				"github.com/aws/aws-embedded-metrics-golang/emf",
+				"github.com/aws-observability/aws-otel-go/exporters/xrayudp",
+				"gopkg.in/DataDog/dd-trace-go.v1/ddtrace/tracer",
+				"github.com/DataDog/dd-trace-go/v2/ddtrace/tracer",
+				"github.com/newrelic/go-agent/v3/newrelic",
+				"go.elastic.co/apm/v2",
+				"github.com/honeycombio/beeline-go",
+				"github.com/getsentry/sentry-go",
+				"github.com/instana/go-sensor",
+				"github.com/lightstep/otel-launcher-go/launcher",
+				"github.com/signalfx/splunk-otel-go/distro",
+				"github.com/Dynatrace/OneAgent-SDK-for-Go/sdk",
+				"github.com/prometheus/client_golang/prometheus",
+				"github.com/opentracing/opentracing-go",
+				"go.opencensus.io/trace",
+				"github.com/uber/jaeger-client-go",
+				"github.com/openzipkin/zipkin-go",
+				"github.com/GoogleCloudPlatform/opentelemetry-operations-go/exporter/trace",
+				"cloud.google.com/go/trace/apiv2",
+			)),
+			want: func() []string {
+				var want []string
+				for line := 4; line <= 26; line++ {
+					want = append(want, catalogEvent+"/vendors.go:"+strconv.Itoa(line)+": [arch/telemetry-import]")
+				}
+				slices.Sort(want)
+				return want
+			}(),
+		},
+		{
+			name:   "telemetry-import fires in a test file of a context",
+			change: put(bookingHTTP+"/spans_test.go", goFileImporting("http_test", "go.opentelemetry.io/otel/sdk/trace/tracetest")),
+			want:   []string{bookingHTTP + "/spans_test.go:4: [arch/telemetry-import]"},
+		},
+		{
+			name:   "telemetry-import fires in a command",
+			change: put(bookingCmd+"/traces.go", goFileImporting("main", "go.opentelemetry.io/otel/sdk/trace")),
+			want:   []string{bookingCmd + "/traces.go:4: [arch/telemetry-import]"},
+		},
+		{
+			name:   "telemetry-import fires outside cmd and internal",
+			change: put("backend/test/smoke/traces_test.go", goFileImporting("smoke_test", "go.opentelemetry.io/otel/exporters/stdout/stdouttrace")),
+			want:   []string{"backend/test/smoke/traces_test.go:4: [arch/telemetry-import]"},
+		},
+		{
+			name:   "telemetry-import fires in the domain, and domain-purity does not",
+			change: put(bookingDomain+"/spans.go", goFileImporting("domain", "go.opentelemetry.io/otel/sdk/trace")),
+			want:   []string{bookingDomain + "/spans.go:4: [arch/telemetry-import]"},
+		},
+		{
+			name: "telemetry-import passes the API of OpenTelemetry in a context",
+			change: put(bookingApp+"/spans.go", goFileImporting("app",
+				"go.opentelemetry.io/otel", "go.opentelemetry.io/otel/trace",
+				"go.opentelemetry.io/otel/attribute", "go.opentelemetry.io/otel/codes")),
+		},
+		{
+			name: "telemetry-import passes modules whose names only start like a kit",
+			change: put(bookingApp+"/near.go", goFileImporting("app",
+				"github.com/aws/aws-sdk-go-v2/service/xrayish", "github.com/DataDogFan/tool",
+				"go.opentelemetry.iox/otel/sdk", "github.com/aws/aws-sdk-go-v2/service/sqs")),
+		},
+		{
+			name: "telemetry-import passes platform",
+			change: put(platformClock+"/traces.go", goFileImporting("clock",
+				"go.opentelemetry.io/otel/sdk/trace", "go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp",
+				"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp", "github.com/aws/aws-xray-sdk-go/xray")),
+		},
+		{
+			name:   "domain-purity still fires on the API of OpenTelemetry in the domain",
+			change: put(bookingDomain+"/span.go", goFileImporting("domain", "go.opentelemetry.io/otel/trace")),
+			want:   []string{bookingDomain + "/span.go:4: [arch/domain-purity]"},
 		},
 	})
 }

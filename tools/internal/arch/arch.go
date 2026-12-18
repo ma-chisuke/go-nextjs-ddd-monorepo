@@ -7,8 +7,9 @@
 // transactions that platform/postgres alone opens, whose functions touch the
 // database alone (TPL-0032), use cases that do not read the data of an
 // integration event (TPL-0031), use cases that take the actor in their
-// input, never from a context (TPL-0030), and synchronous calls between
-// contexts that go one step deep (TPL-0033).
+// input, never from a context (TPL-0030), synchronous calls between
+// contexts that go one step deep (TPL-0033), and telemetry that platform
+// alone sets up and sends, so that no context names a vendor (TPL-0035).
 //
 // Every rule derives from the directory layout, so a new context needs no
 // configuration:
@@ -60,6 +61,7 @@ const (
 	RuleActorInput        = "arch/actor-input"
 	RuleActorContext      = "arch/actor-context"
 	RuleOneStep           = "arch/one-step"
+	RuleTelemetryImport   = "arch/telemetry-import"
 )
 
 // The decision records that explain the rules.
@@ -73,6 +75,7 @@ const (
 	seeEvents       = "TPL-0031"
 	seeTransactions = "TPL-0032"
 	seeCallers      = "TPL-0033"
+	seeTelemetry    = "TPL-0035"
 )
 
 const (
