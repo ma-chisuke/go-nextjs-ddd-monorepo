@@ -22,9 +22,11 @@ The models named here belong to the sample contexts of the template, Facility, R
    make gen
    ```
 
-   oapi-codegen rewrites the server of the context, `internal/adapter/http/api.gen.go`, and every client of this API in other contexts, such as `internal/adapter/facility/client.gen.go` in Reservation. openapi-typescript rewrites the TypeScript types of the API for the frontend, `frontend/src/lib/api/<context>.gen.ts`.
+   oapi-codegen rewrites the server of the context, `internal/adapter/http/api.gen.go`.
+   A client of this API in another context, such as `internal/adapter/facility/client.gen.go` in Reservation, and the TypeScript types of the API for the frontend, `frontend/src/lib/api/<context>.gen.ts`, hold the operations that their caller lists, and no other (TPL-0033). So `make gen` rewrites them only when the change touches an operation that they list, or a type that such an operation uses.
+   A new operation is in no list. A caller that is to call it adds its `operationId` to its list first, and runs `make gen` again: a context to `output-options.include-operation-ids` in the `oapi-codegen.yaml` of its client, the frontend to `frontend/src/lib/api/<context>.operations.yaml`.
 
-   Check: the build fails with `missing method <Operation>`, because `handler.go` asserts that its operations implement the generated `StrictServerInterface`. `make check` reports it in `lint-go` and `test-go`. A change to an operation that the frontend calls also fails `lint-frontend-types` at each call that no longer fits the document; fix those calls in the same pull request.
+   Check: the build fails with `missing method <Operation>`, because `handler.go` asserts that its operations implement the generated `StrictServerInterface`. `make check` reports it in `lint-go` and `test-go`. A change to an operation that the frontend calls also fails `lint-frontend-types` at each call that no longer fits the document; fix those calls in the same pull request. `lint-callers` fails on a list that names an `operationId` that the document does not have (`callers/unknown-operation`), such as one that the change renamed.
 
 3. In a core context, write the rules in `internal/domain/`. A new rule is a function or a method that takes values, the current time included, and returns values, events, and a `*domain.Error` of a new `Kind`, which you add to `Kinds()`. Test it with plain function calls.
 

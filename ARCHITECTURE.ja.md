@@ -8,6 +8,7 @@
 
 - 各文脈は、`backend/cmd/<context>` から自分のイメージにビルドする。文脈どうしが共有するコードは `backend/internal/platform/` だけで、データは共有しない。どの文脈も、見えるのは自分のスキーマだけである。
 - ほかの文脈が持つものを必要とする文脈は、その文脈の API に HTTP で問い合わせる。そのクライアントは、相手の API の文書から oapi-codegen が生成する。答えは自分のアダプター `adapter/<other>` が自分の型に変換するので、相手の文脈の型がユースケースやドメインに届くことはない（TPL-0005）。
+- そのクライアントの設定は、文脈が呼ぶ操作を `operationId` で並べ、クライアントはそれらの操作だけを持つ。そのため、相手の API のほかの操作を変えても、その文脈は何も変わらない。フロントエンドも、各 API について呼ぶ操作を同じように並べ、その型はそれらの操作だけを持つ。こうして、どの呼び出し元がどの操作を呼ぶかが一覧からわかる（TPL-0033）。
 - 別の文脈から呼ばれる文脈は、自分では文脈を呼ばない。そのため、1つのリクエストが待つ相手の文脈は、多くても1つである。この決まりでは、web サーバーを文脈に数えない。それ以上を必要とする文脈は、相手のイベントで更新する写しを持つ（TPL-0033）。
 - 文脈は、起きたことを統合イベントでほかの文脈に知らせる（TPL-0013）。どの文脈がそれを受け取るかは知らない。変更から受け取る側の処理までのイベントの道のりは、[イベントの流れ](#イベントの流れ)で追う。
 - API を持たない文脈は、ワーカーとして動く（TPL-0014）。イベントを受け取るワーカーは、自分の文脈のキューからイベントを読む。
@@ -47,7 +48,7 @@ flowchart LR
 | [Reservation](docs/contexts/reservation/README.ja.md) | 中核 | 部屋の予約・変更・取り消し。予約が重ならないようにする | API：`contracts/http/reservation.openapi.yaml`。発行するイベント：`contracts/events/reservation.asyncapi.yaml` |
 | [Notification](docs/contexts/notification/README.ja.md) | 補完 | 予約が確定したとき、変更されたとき、取り消されたときの、主催者へのメール | API はない。受け取るイベント：`contracts/events/notification.asyncapi.yaml` |
 
-- Reservation は、予約のたびに部屋の定員・利用時間・タイムゾーンを必要とする。そこで、Facility の API の文書から oapi-codegen が生成したクライアントを使い、HTTP で Facility に問い合わせる。答えはアダプター `adapter/facility` が Reservation 自身の `domain.Room` に変換する。Facility が失敗したとき、または3秒以内に答えないとき、予約はステータス 503 と `Retry-After` ヘッダーで失敗する。Reservation が尋ねるのは、1つのリクエストにつき1回、ユースケースのトランザクションの前である。Reservation から呼ばれる Facility は、どの文脈も呼ばない。
+- Reservation は、予約のたびに部屋の定員・利用時間・タイムゾーンを必要とする。そこで、Facility の API の文書から oapi-codegen が生成したクライアントを使い、HTTP で Facility に問い合わせる。このクライアントが持つのは、設定に並べた1つの操作 `getRoom` だけである。答えはアダプター `adapter/facility` が Reservation 自身の `domain.Room` に変換する。Facility が失敗したとき、または3秒以内に答えないとき、予約はステータス 503 と `Retry-After` ヘッダーで失敗する。Reservation が尋ねるのは、1つのリクエストにつき1回、ユースケースのトランザクションの前である。Reservation から呼ばれる Facility は、どの文脈も呼ばない。
 - Reservation は、統合イベントで Notification に予約・変更・取り消しを知らせる。Reservation は、Notification があることを知らない。予約からメールまでのイベントの道のりは、イベントの流れで追う。
 - Notification には API がない。自分のキューから自分宛てのイベントを読んでメールを送る、ワーカーである。
 - フロントエンドは、Facility と Reservation を、それぞれに1つの機能を割り当てて見せる。
@@ -100,7 +101,8 @@ backend/internal/<context>/
         ├── event/     イベントのコード（TPL-0031）。発行する文脈では、ドメインイベントから統合イベントへの詰め替えを
         │              app のポートの裏に置く。受け取る文脈では、ハンドラーを置く。ハンドラーは各イベントのデータを
         │              読み、文脈の言葉でユースケースを呼ぶ
-        └── <other>/   ほかの文脈の API の文書から生成したクライアントと、その上のアダプター
+        └── <other>/   ほかの文脈の API の文書から生成したクライアント（oapi-codegen.yaml に並べた操作だけを持つ）と、
+                       その上のアダプター
 ```
 
 中核の文脈は、この製品が存在する理由である決まりを持ち、ポートとアダプターを備えたドメインモデルで書く。
@@ -136,7 +138,7 @@ backend/internal/reservation/    中核：ポートとアダプターを備え�
         │                        送信箱（outbox.go）
         ├── event/               ドメインイベントから統合イベントへの詰め替え。ポート EventMapping の裏にあり、
         │                        Reservation の公開された契約を知る唯一のコードである
-        └── facility/            Facility の API の文書から生成したクライアントと、その上の RoomDirectory
+        └── facility/            Facility の API の文書から生成した getRoom のクライアントと、その上の RoomDirectory
 
 backend/internal/facility/       補完：トランザクションスクリプト
 ├── module.go
@@ -188,7 +190,8 @@ frontend/src/
 │   │                            その単体テストは <name>.test.ts
 │   └── components/              サーバーコンポーネントと、クライアントコンポーネントとしてのフォーム
 ├── lib/
-│   ├── api/                     <context>.gen.ts。各 API の文書から openapi-typescript が生成する型
+│   ├── api/                     <context>.operations.yaml。フロントエンドが呼ぶ API の操作の一覧
+│   │                            <context>.gen.ts。それらの操作の型。API の文書から openapi-typescript が生成する
 │   ├── api/server/              API のクライアント（openapi-fetch）と outcome。server-only
 │   ├── problem.ts               problem。その種類と、フォームの項目へのメッセージ
 │   ├── input.ts、zoned-time.ts  フォームの値。タイムゾーンの中の日付と時刻
@@ -504,12 +507,13 @@ flowchart LR
 | 依存は内側を向く。`adapter` から `app`、`app` から `domain` へ向かい、アダプターどうしは import し合わない（TPL-0004） | `lint-arch` のルール `arch/layer` | `make check` |
 | ドメインは I/O をせず、時計を読まない（TPL-0004） | `lint-arch` のルール `arch/domain-purity`（標準ライブラリのパッケージの許可リスト）と `arch/domain-clock`（`time.Now` などを禁じる） | `make check` |
 | API の文書の各操作には、正しい型のハンドラーがある（TPL-0006） | Go のコンパイラー。oapi-codegen が生成する strict server のインターフェースを通して調べる | `make check` |
-| 生成コードは、生成器がいまの正から書く内容と同じである（TPL-0007 の層2） | oapi-codegen には `gen-check-api`、sqlc には `gen-check-sqlc`、openapi-typescript には `gen-check-api-ts` | `make check` |
+| 生成コードは、生成器がいまの正から書く内容と同じである（TPL-0007 の層2） | oapi-codegen には `gen-check-api`、sqlc には `gen-check-sqlc`、openapi-typescript には `gen-check-api-ts`（Redocly CLI がフロントエンドの並べた操作だけに絞った API の文書について） | `make check` |
 | API の文書が許さないフロントエンドの呼び出しは、パス・パラメーター・本文のどれについても失敗する（TPL-0007 の層1） | TypeScript のコンパイラー。openapi-fetch が生成された `paths` から取る型で調べる（`lint-frontend-types`） | `make check` |
 | API の文書にない HTTP のルートはない（TPL-0007 の層3） | `lint-arch` のルール `arch/route-registration`。ルートを登録できるのは、生成コードと `platform/httpserver` だけである | `make check` |
 | API の文書に反するリクエストは、どのハンドラーにも届かない（TPL-0007） | `platform/httpserver` のリクエストの検証（kin-openapi） | 実行時 |
 | 有効なトークンのないリクエストは、どのハンドラーにも届かない。文書が名指す呼び出し元の鍵が1つでも欠けた API は起動しない（TPL-0030） | `platform/httpserver` と `platform/apitoken`（golang-jwt）。そのテストが、拒否の一つひとつを証明する | 実行時、`make check` |
 | API が信頼するのは、文書の `x-callers` が名指す呼び出し元（web か、自分以外の文脈）のトークンだけである。API のクライアントを持つ文脈やフロントエンドは、その文書に名指され、名指された呼び出し元はどれもクライアントを持つ（TPL-0033） | `lint-contracts` のルール `callers/required`・`callers/unknown`・`callers/own`・`callers/duplicate`。`lint-callers` のルール `callers/not-named` と `callers/no-client`。生成した一覧には `gen-check-api`。各文脈の API のテストは、文書が名指さない発行者のトークンを拒むことを確かめる | `make check` |
+| クライアントは、呼び出し元が API の文書の `operationId` で並べた操作だけを持つ。フロントエンドは、並べていない操作を呼ばない（TPL-0033） | 各クライアントの一覧（`oapi-codegen.yaml` の `output-options.include-operation-ids`、または `frontend/src/lib/api/<context>.operations.yaml`）。`lint-callers` のルール `callers/no-list`・`callers/unknown-operation`・`callers/duplicate`。生成したクライアントと型には `gen-check-api` と `gen-check-api-ts`。フロントエンドの一覧にない操作の呼び出しには TypeScript のコンパイラー（`lint-frontend-types`） | `make check` |
 | 別の文脈から呼ばれる文脈は、自分では文脈を呼ばない（TPL-0033） | `lint-arch` のルール `arch/one-step`。API の文書の `x-callers` が文脈を名指す文脈について、そのクライアント `adapter/<other>/oapi-codegen.yaml` を一つひとつ調べる。`x-callers` とクライアントは、どちらも `tools/internal/callers` を通して読む | `make check` |
 | API の文書のどの操作も、`security: []` と示さない限りトークンを必要とし、そのときは 401 で答える（TPL-0030） | Redocly CLI のルール `rule/token-required`、`rule/token-requirement`、`rule/token-answer`（`lint-contracts`） | `make check` |
 | 各応答は、ステータス・ヘッダー・本文のすべてで API の文書に合う。problem も例外ではない（TPL-0007 の層4） | API のテストのクライアント `platform/apitest`。すべての応答を kin-openapi で検証する | `make check` |
@@ -586,4 +590,4 @@ flowchart LR
 - `.trivyignore.yaml` の項目を人が承認していること（TPL-0024）
 - `equivalent-mutants.allow` の行が示す証明を、人が認めていること（TPL-0023）
 
-<!-- i18n-source: ARCHITECTURE.md sha256:5bdfab0f999051f81d22342d3b7ea5791517653c21c4b770c9037788309e5fa5 -->
+<!-- i18n-source: ARCHITECTURE.md sha256:674347a8d7e806dff1027672ad7c0ce60665d601e1da48ac0aae8e9b54b4b33e -->

@@ -9,14 +9,15 @@ Next.js 16 は、読み手の知っている Next.js と違うことがある。
 
 ## 手順
 
-1. API から始める。画面が必要とする操作が文脈の API になければ、先にそれを足す（[エンドポイントを足す](add-an-endpoint.ja.md)）。`make gen` は、すべての API の文書の型を `src/lib/api/<context>.gen.ts` に書く。
+1. API から始める。画面が必要とする操作が文脈の API になければ、先にそれを足す（[エンドポイントを足す](add-an-endpoint.ja.md)）。
+   フロントエンドは、各 API について呼ぶ操作を `operationId` で `src/lib/api/<context>.operations.yaml` の `include-operation-ids` に並べる。形は `facility.operations.yaml` と同じである（TPL-0033）。画面が呼ぶ操作は、呼ぶ前にそれぞれ一覧へ足し、`make gen` を実行する。`make gen` は、API の文書を一覧の操作だけに絞り、その型を `src/lib/api/<context>.gen.ts` に書く。一覧にない操作を呼ぶと型チェックが失敗し、フロントエンドが並べていない操作を変えても、フロントエンドは何も変わらない。
    ある文脈の最初の画面では、その文脈のクライアントを `facilityApi` と同じ形で `src/lib/api/server/clients.ts` に足し、ベース URL を読む変数を決める。その変数を、`compose.yaml` のサービス `web` と、`make/frontend.mk` のターゲット `frontend-dev` に渡す。API の文書は `x-callers` で `web` を名指す（TPL-0033）。名指していなければ同じコミットで足す。足さなければ、API はフロントエンドのトークンを 401 で拒む。
 
-   確認：`make check` が `gen-check-api-ts` を実行する。型が古い間（`gen/stale`）、ない間（`gen/missing`）、元の文書がない間（`gen/no-document`）、これは失敗する。`lint-callers` も実行する。これは、`web` を名指さない文書の API の型を import するモジュールで失敗する（`callers/not-named`）。
+   確認：`make check` が `gen-check-api-ts` を実行する。型が古い間（`gen/stale`）、ない間（`gen/missing`）、元の一覧か文書がない間（`gen/no-document`）、これは失敗する。`lint-callers` も実行する。これは、`web` を名指さない文書の API の型を import するモジュールで失敗する（`callers/not-named`）。一覧のない API の型を import するモジュール（`callers/no-list`）と、文書にない `operationId` を挙げる一覧（`callers/unknown-operation`）でも失敗する。
 
 2. サーバーでデータを読む。置き場所は `src/features/<context>/server/<name>.ts` である。このモジュールは `server-only` を import し、`lib/api/server/outcome.ts` の `outcome` を通して文脈のクライアントを呼び、`Result` を返す。`Result` は、答えの値か、その problem である。`outcome` は、答えない API も problem に変える。さらにリクエストを待つので、ビルドのデータが静的なページに入ることはない。ページとその `generateMetadata` の両方が呼ぶ関数は、`getRoom` と同じく React の `cache` で包み、API に1回だけ問い合わせる。
 
-   確認：`server/` の下のモジュールが `server-only` を import していないと、`make check` が失敗する（`lint-frontend` の `no-restricted-syntax`）。API の文書が許さない呼び出し（宣言されていないパラメーターなど）でも失敗する（`lint-frontend-types` の `TS2353`）。
+   確認：`server/` の下のモジュールが `server-only` を import していないと、`make check` が失敗する（`lint-frontend` の `no-restricted-syntax`）。API の文書が許さない呼び出し（宣言されていないパラメーターなど）でも失敗する（`lint-frontend-types` の `TS2353`）。手順1の一覧にない操作の呼び出しでも失敗する。型にその操作のパスやメソッドがないからである（`lint-frontend-types` の `TS2345`）。
 
 3. 純粋なロジックを `src/features/<context>/<name>.ts` に書く。フォームが持つものとサーバー関数によるその読み方、API の文書が与える型（`components["schemas"]`）でのリクエスト、problem の種類ごとに画面が言うことである。
    - フォームの各値は `lib/input.ts` で絞り込む。タイムゾーンの中の日付と時刻の変換には `lib/zoned-time.ts` を使う。
@@ -91,4 +92,4 @@ Next.js 16 は、読み手の知っている Next.js と違うことがある。
 - テンプレートには、デザインシステムがない。CSS は素の CSS（`app/globals.css`）で、コンポーネントライブラリは使わない。デザインシステムは、テンプレートをコピーしたチームが選ぶ。
 - 人はサインインし、セッションは役割を持つ。しかし、役割を確かめる画面はまだなく、誰の操作かを API はまだ知らない（TPL-0030）。
 
-<!-- i18n-source: add-a-screen.md sha256:bbdd84190c250d74fa24dea052cfbc1b646e72cc6f5d7bb0cb0ef165e7ea31b4 -->
+<!-- i18n-source: add-a-screen.md sha256:f4d14c750beecc9e68d851ccff943d0ea09809eb3cf794e8232e86e8b1731a8d -->

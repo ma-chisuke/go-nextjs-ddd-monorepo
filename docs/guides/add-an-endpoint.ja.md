@@ -22,9 +22,11 @@ Facility のようにドメイン層のない補完の文脈では、手順3を�
    make gen
    ```
 
-   oapi-codegen が、文脈のサーバー `internal/adapter/http/api.gen.go` と、ほかの文脈にあるこの API のクライアントを書き直す。クライアントの例は、Reservation の `internal/adapter/facility/client.gen.go` である。openapi-typescript は、フロントエンドのための API の TypeScript の型 `frontend/src/lib/api/<context>.gen.ts` を書き直す。
+   oapi-codegen が、文脈のサーバー `internal/adapter/http/api.gen.go` を書き直す。
+   ほかの文脈にあるこの API のクライアントは、呼び出し元が並べた操作だけを持つ（TPL-0033）。クライアントの例は、Reservation の `internal/adapter/facility/client.gen.go` である。フロントエンドのための API の TypeScript の型 `frontend/src/lib/api/<context>.gen.ts` も同じである。そのため `make gen` がこれらを書き直すのは、変更が一覧にある操作か、その操作が使う型に及ぶときだけである。
+   新しい操作は、どの一覧にもない。その操作を呼ぶ呼び出し元が、先に自分の一覧へ `operationId` を足し、`make gen` をもう一度実行する。文脈が足す先は、クライアントの `oapi-codegen.yaml` の `output-options.include-operation-ids` である。フロントエンドが足す先は、`frontend/src/lib/api/<context>.operations.yaml` である。
 
-   確認：ビルドが `missing method <Operation>` で失敗する。`handler.go` が、操作を実装する型が生成された `StrictServerInterface` を満たすことを確かめているからである。`make check` は、これを `lint-go` と `test-go` で報告する。フロントエンドが呼ぶ操作を変えると、`lint-frontend-types` も失敗する。失敗するのは、文書に合わなくなった呼び出しのそれぞれである。それらの呼び出しは同じプルリクエストで直す。
+   確認：ビルドが `missing method <Operation>` で失敗する。`handler.go` が、操作を実装する型が生成された `StrictServerInterface` を満たすことを確かめているからである。`make check` は、これを `lint-go` と `test-go` で報告する。フロントエンドが呼ぶ操作を変えると、`lint-frontend-types` も失敗する。失敗するのは、文書に合わなくなった呼び出しのそれぞれである。それらの呼び出しは同じプルリクエストで直す。文書にない `operationId`（変更で名前を変えた操作など）を一覧が挙げていれば、`lint-callers` が失敗する（`callers/unknown-operation`）。
 
 3. 中核の文脈では、`internal/domain/` に決まりを書く。新しい決まりは、現在時刻を含む値を受け取り、値・イベント・新しい `Kind` の `*domain.Error` を返す関数かメソッドである。その `Kind` は `Kinds()` に加える。テストは素の関数呼び出しで書く。
 
@@ -91,4 +93,4 @@ Facility のようにドメイン層のない補完の文脈では、手順3を�
 
     確認：`test-api-fuzz` は、Schemathesis が文書から生成したリクエストを、チェックアウトからビルドした API に送る。送るのは、文書の例、各制約を両側から試すリクエスト、生成したリクエスト、それらを続けて送る一連のリクエストである。指摘は、文書が許さない答えか 5xx である。指摘の読み方、そのリクエストの送り直し方、どちらの側を直すかの決め方は、[API を変更する](api-changes.ja.md#文書から生成したリクエストで-api-を確かめる)にある。
 
-<!-- i18n-source: add-an-endpoint.md sha256:4f517d2ccec3e40efc4b086ccfdefe12b7d49ee57abb6ebaab4e3d256880918c -->
+<!-- i18n-source: add-an-endpoint.md sha256:5c20219424c38a86ded68609820c0aa05dd3bc69fd164b531060ca2bd2d000eb -->
