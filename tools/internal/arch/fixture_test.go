@@ -15,6 +15,9 @@ import (
 //   - booking, a core context with a domain layer, and a client of catalog;
 //   - catalog, a supporting context: a transaction script whose app imports
 //     its own adapter/postgres.
+//
+// The API document of catalog names web and booking as its callers, and that
+// of booking names web alone, as in the samples of the template.
 const mod = "example.com/shop/backend"
 
 // Paths of the fixture.
@@ -26,12 +29,21 @@ const (
 	catalogApp      = "backend/internal/catalog/internal/app"
 	catalogHTTP     = "backend/internal/catalog/internal/adapter/http"
 	catalogPostgres = "backend/internal/catalog/internal/adapter/postgres"
+	catalogClient   = "backend/internal/booking/internal/adapter/catalog/oapi-codegen.yaml"
+	bookingAPI      = "contracts/http/booking.openapi.yaml"
+	catalogAPI      = "contracts/http/catalog.openapi.yaml"
 	platformClock   = "backend/internal/platform/clock"
 	bookingGlossary = "docs/contexts/booking/glossary.md"
 	bookingJA       = "docs/contexts/booking/glossary.ja.md"
 	catalogGlossary = "docs/contexts/catalog/glossary.md"
 	catalogJA       = "docs/contexts/catalog/glossary.ja.md"
 )
+
+// apiDocument returns an API document that names the callers in x-callers.
+func apiDocument(issuers ...string) string {
+	return "openapi: 3.1.0\ninfo:\n  title: An API\n  version: 0.1.0\nx-callers:\n  - " +
+		strings.Join(issuers, "\n  - ") + "\npaths: {}\n"
+}
 
 // imp returns the import path of a directory of the fixture.
 func imp(dir string) string {
@@ -331,6 +343,7 @@ WHERE b.room_id = $1 AND b.note <> E'it\'s catalog.rooms';
 		bookingPostgres + "/testdata/denied.sql": `-- The runtime role of booking cannot read this.
 SELECT id FROM catalog.rooms;
 `,
+		catalogClient: "package: catalog\noutput: client.gen.go\ngenerate:\n  client: true\n  models: true\n",
 		"backend/internal/booking/internal/adapter/catalog/client.go": `package catalog
 
 import (
@@ -422,6 +435,7 @@ func NewHandler(rooms *app.Rooms) http.Handler {
 	return http.NewServeMux()
 }
 `,
+		catalogHTTP + "/oapi-codegen.yaml": "package: http\noutput: api.gen.go\ngenerate:\n  std-http-server: true\n",
 		catalogPostgres + "/queries.go": `package postgres
 
 // Queries runs the queries of catalog.
@@ -437,6 +451,9 @@ COMMENT ON COLUMN rooms.id IS 'The id of the room.';
 		catalogPostgres + "/queries/rooms.sql": `-- name: GetRoom :one
 SELECT rooms.id, rooms.name FROM rooms WHERE rooms.id = sqlc.arg(id);
 `,
+
+		bookingAPI: apiDocument("web"),
+		catalogAPI: apiDocument("web", "booking"),
 
 		bookingGlossary: "# Booking glossary\n\n" +
 			"The words of the booking context.\n\n" +

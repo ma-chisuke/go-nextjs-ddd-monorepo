@@ -77,6 +77,7 @@ func TestMessages(t *testing.T) {
 			"func (b *Book) Cancel(ctx context.Context, room string) error { return nil }\n",
 		platformAPIToken + "/apitoken.go": apitokenFile,
 		bookingApp + "/caller.go":         goFileImporting("app", imp(platformAPIToken)),
+		bookingAPI:                        apiDocument("web", "catalog"),
 	} {
 		writeFile(t, dir, name, content)
 	}
@@ -147,6 +148,13 @@ func TestMessages(t *testing.T) {
 			"adapter that calls it builds: the operation of adapter/http from apitoken.CallerFrom, a consumer of events " +
 			"or scheduled work as the process of the context; pass anything else that the use case needs in its input " +
 			"as well. See TPL-0030.",
+		RuleOneStep: catalogClient + ":1: [arch/one-step] booking calls the API of catalog through this client, and " +
+			bookingAPI + " names catalog among the callers of booking, so a call from catalog waits for this call in " +
+			"turn: two steps deep. Fix: a context that another context calls does not call a context itself; the web " +
+			"server is no context in this rule. Keep in booking a copy of what it needs from catalog, which the events " +
+			"of catalog feed, and remove this client; or let catalog keep a copy of what it needs from booking instead " +
+			"of calling it, and take it out of x-callers. A design that needs the second step records a decision of the " +
+			"project first (skill write-adr), which replaces this rule. See TPL-0033.",
 	}
 	for rule, text := range want {
 		if got[rule] != text {

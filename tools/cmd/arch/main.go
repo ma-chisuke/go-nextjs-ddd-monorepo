@@ -1,8 +1,10 @@
 // Command arch checks that the Go backend keeps the boundaries of the bounded
 // contexts and of their layers (TPL-0003, TPL-0004, TPL-0005, TPL-0007,
 // TPL-0009), that platform/postgres alone opens its transactions, whose
-// functions touch the database alone (TPL-0032), and that no use case reads
-// the data of an integration event (TPL-0031). The rules are in package
+// functions touch the database alone (TPL-0032), that no use case reads the
+// data of an integration event (TPL-0031), that each use case takes its actor
+// in its input (TPL-0030), and that a context that another context calls
+// calls no context itself (TPL-0033). The rules are in package
 // tools/internal/arch.
 //
 // Usage:
@@ -10,7 +12,9 @@
 //	arch [-root dir]
 //
 // It reads the module in <root>/backend with `go list` and go/parser, the SQL
-// files of each context, and the glossaries in <root>/docs/contexts/.
+// files of each context, the glossaries in <root>/docs/contexts/, and the
+// callers that the API documents in <root>/contracts/http/ name, with the
+// configurations of the clients that the contexts generate.
 // Findings go to stdout. The exit status is 0 without findings, 1 with
 // findings, and 2 on a usage or I/O error.
 package main
