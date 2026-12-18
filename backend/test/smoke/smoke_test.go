@@ -55,8 +55,11 @@ func TestBookARoomAcrossTheServices(t *testing.T) {
 	// an earlier run and leaves nothing that a later run could meet.
 	run := uuid.NewString()
 	// An organizer of this run alone, so that the mail of the scenario can be
-	// told from the mail of every other run.
-	organizer := "smoke-" + run + "@example.com"
+	// told from the mail of every other run. The organizer of a booking is
+	// the person of the token, and the mail goes to the address of the token.
+	person := "smoke-" + run
+	organizer := apitest.Email(person)
+	booker := reservations.As(person)
 
 	// No API of the system answers a request without a valid token.
 	res := facility.Do(http.MethodGet, "/rooms", nil, apitest.WithoutToken())
@@ -98,21 +101,20 @@ func TestBookARoomAcrossTheServices(t *testing.T) {
 	instant := func(hour int) time.Time { return time.Date(y, m, d, hour, 0, 0, 0, time.UTC) }
 	at := func(hour int) string { return instant(hour).Format(time.RFC3339) }
 	booking := map[string]any{
-		"roomId":         room.ID,
-		"startsAt":       at(10),
-		"endsAt":         at(11),
-		"attendees":      4,
-		"organizerEmail": organizer,
+		"roomId":    room.ID,
+		"startsAt":  at(10),
+		"endsAt":    at(11),
+		"attendees": 4,
 	}
 	key := apitest.Header("Idempotency-Key", "smoke-"+run)
 
-	res = reservations.Do(http.MethodPost, "/reservations", booking, key)
+	res = booker.Do(http.MethodPost, "/reservations", booking, key)
 	status(t, "book the room in Reservation, which asks Facility for the room", res, http.StatusCreated)
 	var booked reservation
 	res.JSON(t, &booked)
 	etag := res.Header.Get("ETag")
 
-	res = reservations.Do(http.MethodPost, "/reservations", booking, key)
+	res = booker.Do(http.MethodPost, "/reservations", booking, key)
 	status(t, "repeat the booking with the same Idempotency-Key", res, http.StatusCreated)
 	var repeated reservation
 	res.JSON(t, &repeated)
@@ -120,15 +122,15 @@ func TestBookARoomAcrossTheServices(t *testing.T) {
 		t.Fatalf("the repeated booking made the reservation %s, want the first one, %s", repeated.ID, booked.ID)
 	}
 
-	res = reservations.Do(http.MethodPost, "/reservations", booking, apitest.Header("Idempotency-Key", "smoke-"+run+"-again"))
+	res = booker.Do(http.MethodPost, "/reservations", booking, apitest.Header("Idempotency-Key", "smoke-"+run+"-again"))
 	status(t, "book the same period with another Idempotency-Key", res, http.StatusConflict)
 
 	path := "/reservations/" + booked.ID
 	later := map[string]any{"startsAt": at(11), "endsAt": at(12)}
-	res = reservations.Do(http.MethodPatch, path, later)
+	res = booker.Do(http.MethodPatch, path, later)
 	status(t, "reschedule without If-Match", res, http.StatusPreconditionRequired)
 
-	res = reservations.Do(http.MethodPatch, path, later, apitest.Header("If-Match", etag))
+	res = booker.Do(http.MethodPatch, path, later, apitest.Header("If-Match", etag))
 	status(t, "reschedule with If-Match", res, http.StatusOK)
 	var moved reservation
 	res.JSON(t, &moved)
@@ -136,7 +138,7 @@ func TestBookARoomAcrossTheServices(t *testing.T) {
 		t.Fatalf("the rescheduled reservation starts at %s, want %s", moved.StartsAt, at(11))
 	}
 
-	res = reservations.Do(http.MethodPost, path+"/cancellation", nil, apitest.Header("If-Match", res.Header.Get("ETag")))
+	res = booker.Do(http.MethodPost, path+"/cancellation", nil, apitest.Header("If-Match", res.Header.Get("ETag")))
 	status(t, "cancel the reservation", res, http.StatusOK)
 	var cancelled reservation
 	res.JSON(t, &cancelled)

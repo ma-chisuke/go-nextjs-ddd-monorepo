@@ -5,14 +5,16 @@ import { ProblemNotice } from "@/lib/components/problem-notice";
 import { currentPerson } from "@/lib/session/server/session";
 import { addDays, dayWindow, formatDate } from "@/lib/zoned-time";
 
+import { isOrganizer } from "../organizer";
 import { formatTimes, localPeriod } from "../period";
 import type { Room } from "../room";
 import { listReservations } from "../server/reservations";
 
 /**
  * The reservations of a room on one date in the time zone of the room, with
- * links to the dates before and after. The list streams in behind its own
- * <Suspense>, so the heading and the links show at once.
+ * links to the dates before and after. The reservations that the person who
+ * signed in booked say so; the others name no organizer. The list streams in
+ * behind its own <Suspense>, so the heading and the links show at once.
  */
 export function DayReservations({
   room,
@@ -39,7 +41,7 @@ export function DayReservations({
 }
 
 async function ReservationList({ room, date }: { room: Room; date: string }) {
-  await currentPerson();
+  const person = await currentPerson();
   const reservations = await listReservations(room.id, dayWindow(date, room.timeZone));
   if (!reservations.ok) {
     return <ProblemNotice problem={reservations.problem} />;
@@ -66,7 +68,7 @@ async function ReservationList({ room, date }: { room: Room; date: string }) {
               {reservation.attendees === 1
                 ? "1 attendee"
                 : `${String(reservation.attendees)} attendees`}
-              , organized by {reservation.organizerEmail}
+              {isOrganizer(reservation, person) ? ", booked by you" : null}
             </span>
           </li>
         );

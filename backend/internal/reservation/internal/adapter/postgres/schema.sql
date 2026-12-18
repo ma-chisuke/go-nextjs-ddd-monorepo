@@ -4,6 +4,9 @@
 -- schema: the roles of the context have "reservation, extensions" as their
 -- search path, and btree_gist lives in "extensions" (db/bootstrap.sql).
 
+-- organizer_id came after the table, so it is the last column. It is
+-- nullable for good: a reservation booked before people signed in to book
+-- has the address of its organizer alone, and no id (TPL-0030).
 CREATE TABLE reservations (
     id uuid DEFAULT uuidv7() NOT NULL,
     room_id uuid NOT NULL,
@@ -15,6 +18,7 @@ CREATE TABLE reservations (
     version integer DEFAULT 1 NOT NULL,
     created_at timestamptz NOT NULL,
     updated_at timestamptz NOT NULL,
+    organizer_id text,
     CONSTRAINT reservations_pkey PRIMARY KEY (id),
     CONSTRAINT reservations_period_check CHECK (starts_at < ends_at),
     CONSTRAINT reservations_attendees_check CHECK (attendees >= 1),
@@ -80,11 +84,12 @@ COMMENT ON COLUMN reservations.room_id IS 'The id of the room in the Facility co
 COMMENT ON COLUMN reservations.starts_at IS 'When the reservation starts. The period includes this instant.';
 COMMENT ON COLUMN reservations.ends_at IS 'When the reservation ends. The period excludes this instant.';
 COMMENT ON COLUMN reservations.attendees IS 'How many people attend, the organizer included.';
-COMMENT ON COLUMN reservations.organizer_email IS 'The email address of the person who booked the room.';
+COMMENT ON COLUMN reservations.organizer_email IS 'The email address of the person who booked the room, at the time of the booking. The mails about the reservation go to it.';
 COMMENT ON COLUMN reservations.status IS 'confirmed while the reservation holds the room, cancelled after it was cancelled.';
 COMMENT ON COLUMN reservations.version IS 'Counts the changes of the reservation, from 1. A change names the version it read (optimistic locking).';
 COMMENT ON COLUMN reservations.created_at IS 'When the room was booked.';
 COMMENT ON COLUMN reservations.updated_at IS 'When the reservation last changed.';
+COMMENT ON COLUMN reservations.organizer_id IS 'The id of the person who booked the room, as the provider with which people sign in gives it. Null for a reservation booked before people signed in to book, which only staff cancels (TPL-0030).';
 
 COMMENT ON TABLE idempotency_keys IS 'The Idempotency-Key of each booking, so that a repeated request books nothing new.';
 COMMENT ON COLUMN idempotency_keys.reservation_id IS 'The reservation that the request booked. It is the primary key: one key per booking.';

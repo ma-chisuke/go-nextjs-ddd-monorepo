@@ -39,7 +39,7 @@ export default function ReservationPage({ params, searchParams }: Props) {
 }
 
 async function ReservationScreen({ params, searchParams }: Pick<Props, "params" | "searchParams">) {
-  await currentPerson();
+  const person = await currentPerson();
   const { reservationId } = await params;
   if (!isUuid(reservationId)) {
     notFound();
@@ -67,7 +67,7 @@ async function ReservationScreen({ params, searchParams }: Pick<Props, "params" 
         <p className="done">The room is booked.</p>
       ) : null}
       {roomFound.ok ? null : <ProblemNotice problem={roomFound.problem} />}
-      <ReservationDetails reservation={reservation} room={room} />
+      <ReservationDetails reservation={reservation} room={room} person={person} />
       <ReservationChanges
         reservationId={reservation.id}
         version={version}

@@ -22,6 +22,8 @@ var (
 	}
 	// now is 10:00 in Tokyo on 18 November 2026.
 	now = at(18, 10, 0)
+	// ann books the reservations of the tests.
+	ann = domain.RestoreOrganizer("ann", "organizer@example.com")
 )
 
 // at returns hour:minute in Tokyo on the given day of November 2026.
@@ -44,7 +46,7 @@ func wantKind(t *testing.T, err error, kind domain.Kind) {
 
 func book(t *testing.T, period domain.Period) domain.Reservation {
 	t.Helper()
-	r, _, err := domain.Book(reservationID, room, period, 4, "organizer@example.com", now)
+	r, _, err := domain.Book(reservationID, room, period, 4, ann, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +105,7 @@ func TestBook(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			r, events, err := domain.Book(reservationID, tt.room, tt.period, tt.attendees, "organizer@example.com", now)
+			r, events, err := domain.Book(reservationID, tt.room, tt.period, tt.attendees, ann, now)
 			if tt.kind != 0 {
 				wantKind(t, err, tt.kind)
 				if len(events) != 0 {
@@ -115,7 +117,7 @@ func TestBook(t *testing.T) {
 				t.Fatalf("got the error %v, want a booking", err)
 			}
 			if r.ID() != reservationID || r.Room() != roomID || r.Period() != tt.period ||
-				r.Attendees() != tt.attendees || r.Organizer() != "organizer@example.com" || r.Status() != domain.StatusConfirmed {
+				r.Attendees() != tt.attendees || r.Organizer() != ann || r.Status() != domain.StatusConfirmed {
 				t.Errorf("the reservation is not the one that was booked: %+v", r)
 			}
 			want := domain.ReservationConfirmed{
@@ -208,9 +210,9 @@ func TestRestore(t *testing.T) {
 	// The store may hold a reservation that the rules would reject today,
 	// such as one in the past.
 	period := on(1, 10, 0, 11, 0)
-	r := domain.Restore(reservationID, roomID, period, 3, "organizer@example.com", domain.StatusConfirmed)
+	r := domain.Restore(reservationID, roomID, period, 3, ann, domain.StatusConfirmed)
 	if r.ID() != reservationID || r.Room() != roomID || r.Period() != period || r.Attendees() != 3 ||
-		r.Organizer() != "organizer@example.com" || r.Status() != domain.StatusConfirmed {
+		r.Organizer() != ann || r.Status() != domain.StatusConfirmed {
 		t.Errorf("the restored reservation is not the stored one: %+v", r)
 	}
 	_, _, err := r.Cancel(now)
@@ -222,7 +224,7 @@ func TestRestore(t *testing.T) {
 func TestErrorDetails(t *testing.T) {
 	t.Parallel()
 	refused := func(room domain.Room, period domain.Period, attendees int32) error {
-		_, _, err := domain.Book(reservationID, room, period, attendees, "organizer@example.com", now)
+		_, _, err := domain.Book(reservationID, room, period, attendees, ann, now)
 		return err
 	}
 	utcRoom := room

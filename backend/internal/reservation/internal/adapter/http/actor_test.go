@@ -17,12 +17,12 @@ func TestTheActorIsTheCaller(t *testing.T) {
 	}
 
 	person, err := actor(apitoken.WithCaller(context.Background(),
-		apitoken.Caller{Kind: apitoken.Person, ID: "someone", Roles: []string{"staff"}}))
+		apitoken.Caller{Kind: apitoken.Person, ID: "someone", Email: "someone@example.com", Roles: []string{"staff"}}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if person.ID() != "someone" || person.IsProcess() || !person.HasRole("staff") {
-		t.Errorf("the person someone with the role staff became %+v", person)
+	if person.ID() != "someone" || person.Email() != "someone@example.com" || person.IsProcess() || !person.HasRole("staff") {
+		t.Errorf("the person someone with the address and the role staff became %+v", person)
 	}
 
 	process, err := actor(apitoken.WithCaller(context.Background(),
@@ -30,7 +30,7 @@ func TestTheActorIsTheCaller(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if process.ID() != "notification" || !process.IsProcess() || process.HasRole("staff") {
+	if process.ID() != "notification" || process.Email() != "" || !process.IsProcess() || process.HasRole("staff") {
 		t.Errorf("the process of notification became %+v", process)
 	}
 }

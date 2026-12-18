@@ -147,7 +147,7 @@ test("the parts of a validation error show at their fields", () => {
         { pointer: "/startsAt", detail: "must be a date-time" },
         { pointer: "/endsAt", detail: "must be later" },
         { pointer: "/attendees", detail: "must be at least 1" },
-        { pointer: "/organizerEmail", detail: "must match the pattern" },
+        { pointer: "/roomId", detail: "must be a UUID" },
       ],
     }),
     "book",
@@ -157,7 +157,6 @@ test("the parts of a validation error show at their fields", () => {
       start: "must be a date-time",
       end: "must be later",
       attendees: "must be at least 1",
-      organizerEmail: "must match the pattern",
     },
     stale: false,
   });

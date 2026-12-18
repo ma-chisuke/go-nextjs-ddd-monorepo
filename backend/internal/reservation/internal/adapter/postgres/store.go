@@ -255,7 +255,8 @@ func insertParams(r domain.Reservation, at time.Time) (InsertReservationParams, 
 		StartsAt:       r.Period().Start,
 		EndsAt:         r.Period().End,
 		Attendees:      r.Attendees(),
-		OrganizerEmail: r.Organizer(),
+		OrganizerID:    organizerID(r.Organizer()),
+		OrganizerEmail: r.Organizer().Email(),
 		Status:         status,
 		At:             at,
 	}, nil
@@ -272,10 +273,29 @@ func versioned(row GetReservationRow) (app.Versioned, error) {
 		domain.RoomID(row.RoomID),
 		domain.Period{Start: row.StartsAt, End: row.EndsAt},
 		row.Attendees,
-		row.OrganizerEmail,
+		organizer(row.OrganizerID, row.OrganizerEmail),
 		status,
 	)
 	return app.Versioned{Reservation: r, Version: app.Version(row.Version)}, nil
+}
+
+// organizerID is the column organizer_id of the organizer: null for a
+// reservation from before people signed in to book, which has no id.
+func organizerID(o domain.Organizer) *string {
+	if o.ID() == "" {
+		return nil
+	}
+	id := o.ID()
+	return &id
+}
+
+// organizer is the organizer that the columns organizer_id and
+// organizer_email hold.
+func organizer(id *string, email string) domain.Organizer {
+	if id == nil {
+		return domain.RestoreOrganizer("", email)
+	}
+	return domain.RestoreOrganizer(*id, email)
 }
 
 func statusText(s domain.Status) (string, error) {

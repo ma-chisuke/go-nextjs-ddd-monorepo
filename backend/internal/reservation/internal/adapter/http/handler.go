@@ -80,9 +80,9 @@ func responseError(logger *slog.Logger) func(http.ResponseWriter, *http.Request,
 }
 
 // actor returns who sends the request: the caller that its verified token
-// names, as the actor of the use cases (TPL-0030). Every operation of the
-// Reservation API needs a token, so a request without a caller is a bug of
-// the server, and answers 500.
+// names, as the actor of the use cases, with the email address of a person
+// (TPL-0030). Every operation of the Reservation API needs a token, so a
+// request without a caller is a bug of the server, and answers 500.
 func actor(ctx context.Context) (domain.Actor, error) {
 	caller, ok := apitoken.CallerFrom(ctx)
 	if !ok {
@@ -91,7 +91,7 @@ func actor(ctx context.Context) (domain.Actor, error) {
 	if caller.Kind == apitoken.Process {
 		return domain.ProcessActor(caller.ID), nil
 	}
-	return domain.PersonActor(caller.ID, caller.Roles), nil
+	return domain.PersonActor(caller.ID, caller.Email, caller.Roles), nil
 }
 
 // BookRoom implements the operation bookRoom.
@@ -107,7 +107,6 @@ func (h *operations) BookRoom(ctx context.Context, request BookRoomRequestObject
 		Room:           domain.RoomID(body.RoomId),
 		Period:         domain.Period{Start: body.StartsAt, End: body.EndsAt},
 		Attendees:      body.Attendees,
-		Organizer:      body.OrganizerEmail,
 	})
 	if err != nil {
 		return nil, err
@@ -230,17 +229,23 @@ func (h *operations) CancelReservation(ctx context.Context, request CancelReserv
 }
 
 // reservationBody writes a reservation in the words of the API document.
-// Instants are written in UTC.
+// Instants are written in UTC. The organizer shows by the id alone, which a
+// reservation from before people signed in to book does not have: no answer
+// names an email address, so that a person does not read those of the
+// others.
 func reservationBody(r domain.Reservation) Reservation {
-	return Reservation{
-		Id:             uuid.UUID(r.ID()),
-		RoomId:         uuid.UUID(r.Room()),
-		StartsAt:       r.Period().Start.UTC(),
-		EndsAt:         r.Period().End.UTC(),
-		Attendees:      r.Attendees(),
-		OrganizerEmail: r.Organizer(),
-		Status:         statusBody(r.Status()),
+	body := Reservation{
+		Id:        uuid.UUID(r.ID()),
+		RoomId:    uuid.UUID(r.Room()),
+		StartsAt:  r.Period().Start.UTC(),
+		EndsAt:    r.Period().End.UTC(),
+		Attendees: r.Attendees(),
+		Status:    statusBody(r.Status()),
 	}
+	if id := r.Organizer().ID(); id != "" {
+		body.OrganizerId = &id
+	}
+	return body
 }
 
 // statusBody writes a status in the words of the API document. The switch

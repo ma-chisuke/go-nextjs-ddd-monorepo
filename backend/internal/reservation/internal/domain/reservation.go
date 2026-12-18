@@ -40,7 +40,7 @@ type Reservation struct {
 	room      RoomID
 	period    Period
 	attendees int32
-	organizer string
+	organizer Organizer
 	status    Status
 }
 
@@ -56,20 +56,21 @@ func (r Reservation) Period() Period { return r.period }
 // Attendees returns how many people attend, the organizer included.
 func (r Reservation) Attendees() int32 { return r.attendees }
 
-// Organizer returns the email address of the person who booked the room.
-func (r Reservation) Organizer() string { return r.organizer }
+// Organizer returns the person who booked the room.
+func (r Reservation) Organizer() Organizer { return r.organizer }
 
 // Status returns whether the reservation holds its room.
 func (r Reservation) Status() Status { return r.status }
 
-// Book books room for period, for attendees people, on behalf of organizer.
-// id is the id of the new reservation, and now is the current time.
+// Book books room for period, for attendees people, on behalf of organizer,
+// the person who books. id is the id of the new reservation, and now is the
+// current time.
 //
 // The period starts and ends on a quarter hour, lasts at most LongestPeriod,
 // and does not start before now. The attendees fit the capacity of the room,
 // and the room is open for the whole period. Book does not know the other
 // reservations of the room; the use case checks that none overlaps.
-func Book(id ReservationID, room Room, period Period, attendees int32, organizer string, now time.Time) (Reservation, []Event, error) {
+func Book(id ReservationID, room Room, period Period, attendees int32, organizer Organizer, now time.Time) (Reservation, []Event, error) {
 	if err := checkTerms(room, period, attendees, now); err != nil {
 		return Reservation{}, nil, err
 	}
@@ -86,7 +87,7 @@ func Book(id ReservationID, room Room, period Period, attendees int32, organizer
 		Room:        r.room,
 		Period:      r.period,
 		Attendees:   r.attendees,
-		Organizer:   r.organizer,
+		Organizer:   r.organizer.email,
 		OccurredAt:  now,
 	}}, nil
 }
@@ -112,7 +113,7 @@ func (r Reservation) Reschedule(room Room, period Period, attendees int32, now t
 		Room:        changed.room,
 		Period:      changed.period,
 		Attendees:   changed.attendees,
-		Organizer:   changed.organizer,
+		Organizer:   changed.organizer.email,
 		OccurredAt:  now,
 	}}, nil
 }
@@ -135,7 +136,7 @@ func (r Reservation) Cancel(now time.Time) (Reservation, []Event, error) {
 		Reservation: r.id,
 		Room:        r.room,
 		Period:      r.period,
-		Organizer:   r.organizer,
+		Organizer:   r.organizer.email,
 		OccurredAt:  now,
 	}}, nil
 }
@@ -143,7 +144,7 @@ func (r Reservation) Cancel(now time.Time) (Reservation, []Event, error) {
 // Restore rebuilds a reservation that was booked before, from what the store
 // holds. It checks no rule: the rules held when the reservation was booked or
 // last changed, and a rule that changed since does not undo a booking.
-func Restore(id ReservationID, room RoomID, period Period, attendees int32, organizer string, status Status) Reservation {
+func Restore(id ReservationID, room RoomID, period Period, attendees int32, organizer Organizer, status Status) Reservation {
 	return Reservation{
 		id:        id,
 		room:      room,

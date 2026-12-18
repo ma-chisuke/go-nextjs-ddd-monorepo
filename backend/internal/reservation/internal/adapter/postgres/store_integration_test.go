@@ -29,8 +29,12 @@ import (
 // at is a moment far enough ahead that every rule about the past holds.
 var at = time.Date(2030, time.June, 3, 9, 0, 0, 0, time.UTC)
 
-// organizer is the person who calls the use cases.
-var organizer = domain.PersonActor("it-organizer", nil)
+// organizer is the person who calls the use cases, and owner the organizer
+// of the reservations that the tests store.
+var (
+	organizer = domain.PersonActor("it-organizer", "organizer@example.com", nil)
+	owner     = domain.RestoreOrganizer("it-organizer", "organizer@example.com")
+)
 
 // newStore returns the transactions over the real database, connected as the
 // runtime role of Reservation, through which a test reaches the stores, and
@@ -83,7 +87,7 @@ func hours(h1, h2 int) domain.Period {
 func confirmed(t *testing.T, room domain.RoomID, period domain.Period) (domain.Reservation, app.IdempotencyKey) {
 	t.Helper()
 	id := domain.ReservationID(newUUID(t))
-	r := domain.Restore(id, room, period, 4, "organizer@example.com", domain.StatusConfirmed)
+	r := domain.Restore(id, room, period, 4, owner, domain.StatusConfirmed)
 	return r, app.IdempotencyKey{Key: "key-" + id.String(), Fingerprint: "fp-" + id.String(), Reservation: id}
 }
 
@@ -91,7 +95,7 @@ func confirmed(t *testing.T, room domain.RoomID, period domain.Period) (domain.R
 func bookedEvents(r domain.Reservation) []domain.Event {
 	return []domain.Event{domain.ReservationConfirmed{
 		Reservation: r.ID(), Room: r.Room(), Period: r.Period(), Attendees: r.Attendees(),
-		Organizer: r.Organizer(), OccurredAt: at,
+		Organizer: r.Organizer().Email(), OccurredAt: at,
 	}}
 }
 
@@ -279,7 +283,7 @@ func TestStoreKeepsReservations(t *testing.T) {
 	}
 	if got.Version != 1 || got.Reservation.ID() != r.ID() || got.Reservation.Room() != room ||
 		!got.Reservation.Period().Start.Equal(r.Period().Start) || !got.Reservation.Period().End.Equal(r.Period().End) ||
-		got.Reservation.Attendees() != 4 || got.Reservation.Organizer() != "organizer@example.com" ||
+		got.Reservation.Attendees() != 4 || got.Reservation.Organizer() != owner ||
 		got.Reservation.Status() != domain.StatusConfirmed {
 		t.Errorf("got %+v, want the stored reservation %+v at version 1", got, r)
 	}
@@ -566,6 +570,82 @@ func TestStoreListsInPages(t *testing.T) {
 	}
 }
 
+// A reservation from before people signed in to book has the address of its
+// organizer alone, as the column organizer_id is null: the store reads it
+// with an organizer without an id, in Get and in List, and writes such an
+// organizer back as null. A reservation of a person keeps the id.
+func TestAReservationWithoutTheIdOfItsOrganizer(t *testing.T) {
+	t.Parallel()
+	store, room, pool := newStore(t)
+	ctx := t.Context()
+	var id uuid.UUID
+	// The row as the code before the column wrote it.
+	err := pool.QueryRow(ctx, `INSERT INTO reservations (room_id, starts_at, ends_at, attendees, organizer_email, status, created_at, updated_at)
+		VALUES ($1, $2, $3, 4, 'before@example.com', 'confirmed', now(), now()) RETURNING id`,
+		uuid.UUID(room), hours(10, 11).Start, hours(10, 11).End).Scan(&id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := domain.RestoreOrganizer("", "before@example.com")
+	got, err := get(ctx, store, domain.ReservationID(id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Reservation.Organizer() != before {
+		t.Errorf("got the organizer %+v, want %+v", got.Reservation.Organizer(), before)
+	}
+	var page []domain.Reservation
+	err = store.ReadStale(ctx, func(st app.ReadStores) error {
+		var err error
+		page, err = st.Reservations.List(ctx, app.ListQuery{Room: &room, Limit: 10})
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page) != 1 || page[0].Organizer() != before {
+		t.Errorf("got the page %+v, want the reservation with the organizer %+v", page, before)
+	}
+
+	// A change keeps the columns of the organizer as they are.
+	cancelled, _, err := got.Reservation.Cancel(at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run(ctx, store, func(st app.Stores) (app.Version, error) {
+		return st.Reservations.Update(ctx, cancelled, got.Version, at)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// The store writes an organizer without an id as null, and the id of a
+	// person as it is.
+	r, key := confirmed(t, room, hours(12, 13))
+	r = domain.Restore(r.ID(), room, r.Period(), r.Attendees(), before, domain.StatusConfirmed)
+	if _, err := run(ctx, store, func(st app.Stores) (app.Version, error) {
+		return book(ctx, st, r, bookedEvents(r), key)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	mine := add(t, store, room, hours(14, 15))
+	for _, tt := range []struct {
+		id   uuid.UUID
+		want *string
+	}{
+		{id, nil},
+		{uuid.UUID(r.ID()), nil},
+		{uuid.UUID(mine.ID()), new("it-organizer")},
+	} {
+		var stored *string
+		var email string
+		if err := pool.QueryRow(ctx, "SELECT organizer_id, organizer_email FROM reservations WHERE id = $1", tt.id).Scan(&stored, &email); err != nil {
+			t.Fatal(err)
+		}
+		if (stored == nil) != (tt.want == nil) || (stored != nil && *stored != *tt.want) || email == "" {
+			t.Errorf("the row %s holds the organizer %v with the address %q, want %v", tt.id, stored, email, tt.want)
+		}
+	}
+}
+
 // Two requests book the same slot at the same moment. The checks of the use
 // case cannot see each other's rows, so the exclusion constraint decides:
 // exactly one of them succeeds.
@@ -629,7 +709,6 @@ func TestConcurrentBookingsThroughTheUseCase(t *testing.T) {
 			Room:           room,
 			Period:         hours(10+i%2, 12),
 			Attendees:      2,
-			Organizer:      "organizer@example.com",
 		}
 		wg.Go(func() {
 			<-start

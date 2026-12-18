@@ -28,9 +28,14 @@ export interface paths {
          *     of the room. The attendees fit the capacity of the room, and no other
          *     confirmed reservation of the room overlaps the period.
          *
-         *     A request that is sent again with the same `Idempotency-Key` and the
-         *     same body answers with the reservation that the first one made, and
-         *     books nothing new.
+         *     The person of the token books the room, and is the organizer of the
+         *     reservation. The API answers the process of a context, which books
+         *     nothing, and a person whose token names no id or address that the
+         *     reservation can keep, with 403 and the problem `forbidden`.
+         *
+         *     A request that is sent again with the same `Idempotency-Key`, the same
+         *     body, and a token of the same person answers with the reservation
+         *     that the first one made, and books nothing new.
          */
         post: operations["bookRoom"];
         delete?: never;
@@ -112,7 +117,6 @@ export interface components {
              */
             endsAt: string;
             attendees: components["schemas"]["Attendees"];
-            organizerEmail: components["schemas"]["EmailAddress"];
         };
         /** @description The parts of a reservation to change. A part that is left out keeps its value. */
         ReservationChanges: {
@@ -151,7 +155,15 @@ export interface components {
              */
             endsAt: string;
             attendees: components["schemas"]["Attendees"];
-            organizerEmail: components["schemas"]["EmailAddress"];
+            /**
+             * @description The id of the person who booked the reservation, its organizer, as
+             *     the provider with which people sign in gives it: the `sub` of the
+             *     token of the booking. A reservation booked before version 0.4.0 of
+             *     this API, whose request named the email address of the organizer
+             *     instead, has no id, and leaves the property out.
+             * @example organizer-1
+             */
+            organizerId?: string;
             /**
              * @description Whether the reservation holds the room (`confirmed`) or was cancelled (`cancelled`).
              * @enum {string}
@@ -171,12 +183,6 @@ export interface components {
          * @example 4
          */
         Attendees: number;
-        /**
-         * @description The email address of the person who made the booking. It has no
-         *     NUL character (U+0000), which the API cannot store.
-         * @example organizer@example.com
-         */
-        EmailAddress: string;
         /** @description A problem, as RFC 9457 describes. */
         Problem: {
             /**
@@ -345,6 +351,7 @@ export interface operations {
             };
             400: components["responses"]["Problem"];
             401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
             415: components["responses"]["Problem"];
             422: components["responses"]["Problem"];

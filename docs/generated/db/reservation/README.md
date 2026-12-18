@@ -5,7 +5,7 @@
 | Name | Columns | Comment | Type |
 | ---- | ------- | ------- | ---- |
 | [reservation.outbox](reservation.outbox.md) | 7 | The integration events of Reservation, stored with the change that they report, until the relay has published them and some time after (TPL-0013). | BASE TABLE |
-| [reservation.reservations](reservation.reservations.md) | 10 | Reservations of rooms, confirmed and cancelled. | BASE TABLE |
+| [reservation.reservations](reservation.reservations.md) | 11 | Reservations of rooms, confirmed and cancelled. | BASE TABLE |
 | [reservation.idempotency_keys](reservation.idempotency_keys.md) | 4 | The Idempotency-Key of each booking, so that a repeated request books nothing new. | BASE TABLE |
 
 ## Relations
@@ -35,6 +35,7 @@ erDiagram
   integer version
   timestamp_with_time_zone created_at
   timestamp_with_time_zone updated_at
+  text organizer_id
 }
 "reservation.idempotency_keys" {
   uuid reservation_id FK

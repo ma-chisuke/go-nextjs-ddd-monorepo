@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -49,7 +50,9 @@ func newEnv(t *testing.T) env {
 	other.ID = domain.RoomID(otherRoomID)
 	e := env{store: &apptest.Store{}, rooms: apptest.NewRooms(room, other), clock: apptest.NewClock(now)}
 	reservations := app.New(e.store, e.store.Mapping(), e.rooms, e.clock, &apptest.IDs{})
-	handler, err := reservationhttp.NewHandler(reservations, apitest.Verifier(t, "reservation"), slog.New(slog.DiscardHandler))
+	// The API trusts the process of notification too, to show what a
+	// process may not do.
+	handler, err := reservationhttp.NewHandler(reservations, apitest.Verifier(t, "reservation", "notification"), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,15 +65,31 @@ func newEnv(t *testing.T) env {
 }
 
 // newReservation is the body of a booking of room on 20 November 2026, from
-// and until the given times of day in Tokyo.
+// and until the given times of day in Tokyo. The organizer is the person of
+// the token.
 func newReservation(from, until string) map[string]any {
 	return map[string]any{
-		"roomId":         roomID,
-		"startsAt":       "2026-11-20T" + from + ":00+09:00",
-		"endsAt":         "2026-11-20T" + until + ":00+09:00",
-		"attendees":      4,
-		"organizerEmail": "organizer@example.com",
+		"roomId":    roomID,
+		"startsAt":  "2026-11-20T" + from + ":00+09:00",
+		"endsAt":    "2026-11-20T" + until + ":00+09:00",
+		"attendees": 4,
 	}
+}
+
+// processToken is a token of the process of notification for this API.
+func processToken(t *testing.T) apitest.Option {
+	t.Helper()
+	token, err := apitest.Signer(t, "notification").Process("reservation", apitoken.Lifetime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return apitest.Bearer(token)
+}
+
+// same reports whether two answers describe the same reservation, the
+// organizer included.
+func same(a, b reservationhttp.Reservation) bool {
+	return reflect.DeepEqual(a, b)
 }
 
 func key(k string) apitest.Option {
@@ -81,10 +100,18 @@ func ifMatch(etag string) apitest.Option {
 	return apitest.Header("If-Match", etag)
 }
 
-// book books room and returns the reservation and its ETag.
+// book books room as the person of the client, and returns the reservation
+// and its ETag.
 func (e env) book(t *testing.T, k, from, until string) (reservationhttp.Reservation, string) {
 	t.Helper()
-	res := e.client.Do(http.MethodPost, "/reservations", newReservation(from, until), key(k))
+	return e.bookAs(t, e.client, k, from, until)
+}
+
+// bookAs books room as the person of the client, and returns the
+// reservation and its ETag.
+func (e env) bookAs(t *testing.T, client *apitest.Client, k, from, until string) (reservationhttp.Reservation, string) {
+	t.Helper()
+	res := client.Do(http.MethodPost, "/reservations", newReservation(from, until), key(k))
 	if res.Status != http.StatusCreated {
 		t.Fatalf("got status %d, want 201\n%s", res.Status, res.Body)
 	}
@@ -126,17 +153,29 @@ func TestBookAndGetReservation(t *testing.T) {
 	}
 	var created reservationhttp.Reservation
 	res.JSON(t, &created)
+	// The organizer is the person of the token, whom the answer names by
+	// the id alone.
+	organizer := apitest.PersonID
 	want := reservationhttp.Reservation{
-		Id:             created.Id,
-		RoomId:         roomID,
-		StartsAt:       time.Date(2026, 11, 20, 1, 0, 0, 0, time.UTC),
-		EndsAt:         time.Date(2026, 11, 20, 2, 0, 0, 0, time.UTC),
-		Attendees:      4,
-		OrganizerEmail: "organizer@example.com",
-		Status:         reservationhttp.Confirmed,
+		Id:          created.Id,
+		RoomId:      roomID,
+		StartsAt:    time.Date(2026, 11, 20, 1, 0, 0, 0, time.UTC),
+		EndsAt:      time.Date(2026, 11, 20, 2, 0, 0, 0, time.UTC),
+		Attendees:   4,
+		OrganizerId: &organizer,
+		Status:      reservationhttp.Confirmed,
 	}
-	if created != want {
+	if !same(created, want) {
 		t.Errorf("got %+v, want %+v, with the instants in UTC", created, want)
+	}
+	if strings.Contains(string(res.Body), apitest.Email(apitest.PersonID)) || strings.Contains(string(res.Body), "organizerEmail") {
+		t.Errorf("the answer names the email address of the organizer:\n%s", res.Body)
+	}
+	// The mails go to the address of the token.
+	events := e.store.Events()
+	confirmed, ok := events[0].(domain.ReservationConfirmed)
+	if len(events) != 1 || !ok || confirmed.Organizer != apitest.Email(apitest.PersonID) {
+		t.Errorf("got the events %+v, want one for the address of the person of the token", events)
 	}
 	location := res.Header.Get("Location")
 	if location != "/reservations/"+created.Id.String() {
@@ -152,7 +191,7 @@ func TestBookAndGetReservation(t *testing.T) {
 	}
 	var got reservationhttp.Reservation
 	res.JSON(t, &got)
-	if got != created {
+	if !same(got, created) {
 		t.Errorf("got %+v, want the booked reservation %+v", got, created)
 	}
 	if etag := res.Header.Get("ETag"); etag != `"1"` {
@@ -167,7 +206,7 @@ func TestBookRoomIdempotently(t *testing.T) {
 
 	// The same request again answers like the first one, and books nothing.
 	again, _ := e.book(t, "k1", "10:00", "11:00")
-	if again != first {
+	if !same(again, first) {
 		t.Errorf("got %+v, want the reservation of the first request %+v", again, first)
 	}
 	var page reservationhttp.ReservationPage
@@ -177,6 +216,9 @@ func TestBookRoomIdempotently(t *testing.T) {
 	}
 
 	res := e.client.Do(http.MethodPost, "/reservations", newReservation("12:00", "13:00"), key("k1"))
+	wantProblem(t, res, "idempotency-key-reused", http.StatusUnprocessableEntity)
+	// The same body from another person is another request.
+	res = e.client.As("someone-else").Do(http.MethodPost, "/reservations", newReservation("10:00", "11:00"), key("k1"))
 	wantProblem(t, res, "idempotency-key-reused", http.StatusUnprocessableEntity)
 
 	res = e.client.Do(http.MethodPost, "/reservations", newReservation("12:00", "13:00"))
@@ -199,10 +241,8 @@ func TestBookRoomRejections(t *testing.T) {
 	}{
 		{"the JSON is broken", []byte(`{"roomId":`), "malformed-request", http.StatusBadRequest, ""},
 		{"nobody attends", with(newReservation("10:00", "11:00"), "attendees", 0), "validation-error", http.StatusUnprocessableEntity, "/attendees"},
-		{"the email address has no @", with(newReservation("10:00", "11:00"), "organizerEmail", "organizer"), "validation-error", http.StatusUnprocessableEntity, "/organizerEmail"},
-		// PostgreSQL stores no U+0000 in text, so the document refuses it
-		// before the store fails with 500.
-		{"the email address holds U+0000", with(newReservation("10:00", "11:00"), "organizerEmail", "organizer\x00@example.com"), "validation-error", http.StatusUnprocessableEntity, "/organizerEmail"},
+		// The organizer is the person of the token, never a field.
+		{"the body names an organizer", with(newReservation("10:00", "11:00"), "organizerEmail", "organizer@example.com"), "validation-error", http.StatusUnprocessableEntity, ""},
 		{"the start is not an instant", with(newReservation("10:00", "11:00"), "startsAt", "tomorrow"), "validation-error", http.StatusUnprocessableEntity, "/startsAt"},
 		{"the room is not a UUID", with(newReservation("10:00", "11:00"), "roomId", "Aoba"), "validation-error", http.StatusUnprocessableEntity, "/roomId"},
 		{"a property is unknown", with(newReservation("10:00", "11:00"), "floor", 3), "validation-error", http.StatusUnprocessableEntity, ""},
@@ -227,6 +267,37 @@ func TestBookRoomRejections(t *testing.T) {
 				wantPointer(t, p, tt.pointer)
 			}
 		})
+	}
+}
+
+// A person books in their own name. The process of a context books nothing,
+// and neither does a person whose token names an address that a reservation
+// cannot keep: both get 403 with the problem forbidden, which does not
+// repeat the address.
+func TestOnlyAPersonBooks(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	res := e.client.Do(http.MethodPost, "/reservations", newReservation("10:00", "11:00"), key("k1"), processToken(t))
+	wantProblem(t, res, "forbidden", http.StatusForbidden)
+
+	signer := apitest.Signer(t, apitoken.Web)
+	token, err := signer.Person("reservation", "ann", "ann at example.com", nil, apitoken.Lifetime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res = e.client.Do(http.MethodPost, "/reservations", newReservation("10:00", "11:00"), key("k2"), apitest.Bearer(token))
+	wantProblem(t, res, "forbidden", http.StatusForbidden)
+	if strings.Contains(string(res.Body), "ann at example.com") {
+		t.Errorf("the problem repeats the address:\n%s", res.Body)
+	}
+	if len(e.store.Envelopes()) != 0 {
+		t.Error("a refused booking stored an event")
+	}
+
+	// Another person books for themselves, and the answer names them.
+	bob, _ := e.bookAs(t, e.client.As("bob"), "k3", "10:00", "11:00")
+	if bob.OrganizerId == nil || *bob.OrganizerId != "bob" {
+		t.Errorf("got the organizer %v, want bob", bob.OrganizerId)
 	}
 }
 

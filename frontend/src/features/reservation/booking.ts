@@ -13,8 +13,8 @@
 //   or a submit sent again after a timeout, books the room once.
 // - After a submit, the form keeps the key and a fingerprint of the booking
 //   that went out with it (`sentWith`). When the next submit asks for another
-//   booking, because the person changed the times, the attendees, or the
-//   email, it gets a new key (`chooseKey`); the same booking keeps the key.
+//   booking, because the person changed the times or the attendees, it gets
+//   a new key (`chooseKey`); the same booking keeps the key.
 //   The Server Function decides this from the fields that come with the
 //   submit, so the rule holds without JavaScript in the browser too.
 // - After a booking, the page moves to the reservation, and a form that is
@@ -24,16 +24,15 @@
 //   came with another request, or with the reservation of that key, which
 //   may be cancelled by now. Either way the person asks for a new booking,
 //   and the Server Function sends it once more with a new key
-//   (`needsNewKey`).
+//   (`needsNewKey`). So does a form that another person, who signed in
+//   meanwhile in the same browser, sends with the key: the API compares the
+//   person too.
+//
+// The organizer is the person who signed in: the API takes the person and
+// the email address from the token of the call (TPL-0030), so the form has
+// no field for them.
 
-import {
-  formText,
-  isEmailAddress,
-  isUuid,
-  wholeNumber,
-  type FieldErrors,
-  type Notice,
-} from "../../lib/input.ts";
+import { formText, isUuid, wholeNumber, type FieldErrors, type Notice } from "../../lib/input.ts";
 import type { components } from "../../lib/api/reservation.gen.ts";
 import { problemKind, type Problem, type Result } from "../../lib/problem.ts";
 import { isDate, isTimeZone } from "../../lib/zoned-time.ts";
@@ -50,7 +49,6 @@ interface BookingValues {
   start: string;
   end: string;
   attendees: string;
-  organizerEmail: string;
 }
 
 /** What the booking form shows, and the key that its next submit sends. */
@@ -105,7 +103,6 @@ export function readBooking(
     start: formText(form, "start"),
     end: formText(form, "end"),
     attendees: formText(form, "attendees"),
-    organizerEmail: formText(form, "organizerEmail"),
   };
   const failed = (
     fieldErrors: FieldErrors<ReservationField>,
@@ -132,13 +129,10 @@ export function readBooking(
   }
   const period = readPeriod(date, values.start, values.end, timeZone);
   const attendees = wholeNumber(values.attendees, 1, mostAttendees);
-  if (!period.ok || attendees === undefined || !isEmailAddress(values.organizerEmail)) {
+  if (!period.ok || attendees === undefined) {
     const errors: FieldErrors<ReservationField> = { ...period.fieldErrors };
     if (attendees === undefined) {
       errors.attendees = `Enter a whole number from 1 to ${String(mostAttendees)}.`;
-    }
-    if (!isEmailAddress(values.organizerEmail)) {
-      errors.organizerEmail = "Enter an email address, such as organizer@example.com.";
     }
     return failed(errors);
   }
@@ -147,7 +141,6 @@ export function readBooking(
     startsAt: period.startsAt.toISOString(),
     endsAt: period.endsAt.toISOString(),
     attendees,
-    organizerEmail: values.organizerEmail,
   };
   const fingerprint = bookingFingerprint(request);
   return {
@@ -211,8 +204,10 @@ export function isIdempotencyKey(value: string): boolean {
 
 /**
  * What identifies a booking, as the API compares two requests with one key:
- * the room, the instants of the period, the attendees, and the organizer.
- * FNV-1a, because the fingerprint only tells two bookings of one form apart.
+ * the room, the instants of the period, and the attendees. The API also
+ * compares the person who books, who is the same for every submit of a form
+ * but the rare one after another person signed in. FNV-1a, because the
+ * fingerprint only tells two bookings of one form apart.
  */
 export function bookingFingerprint(request: NewReservation): string {
   const content = JSON.stringify([
@@ -220,7 +215,6 @@ export function bookingFingerprint(request: NewReservation): string {
     new Date(request.startsAt).getTime(),
     new Date(request.endsAt).getTime(),
     request.attendees,
-    request.organizerEmail,
   ]);
   let hash = 0x811c9dc5;
   for (let index = 0; index < content.length; index++) {

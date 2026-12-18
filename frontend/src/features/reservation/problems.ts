@@ -13,7 +13,7 @@ import {
 import { problemKind, type Problem } from "../../lib/problem.ts";
 
 /** The fields of the forms of Reservation. */
-export type ReservationField = "date" | "start" | "end" | "attendees" | "organizerEmail";
+export type ReservationField = "date" | "start" | "end" | "attendees";
 
 /** What a form asked the API to do. */
 export type Operation = "book" | "reschedule" | "cancel";
@@ -38,7 +38,6 @@ const fieldOfPart: Partial<Record<string, ReservationField>> = {
   startsAt: "start",
   endsAt: "end",
   attendees: "attendees",
-  organizerEmail: "organizerEmail",
 };
 
 const period: ReservationField[] = ["start", "end"];

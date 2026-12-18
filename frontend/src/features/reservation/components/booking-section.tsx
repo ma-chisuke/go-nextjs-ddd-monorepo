@@ -1,13 +1,16 @@
 import { connection } from "next/server";
 
+import { currentPerson } from "@/lib/session/server/session";
+
 import { blankBooking } from "../booking";
 import type { Room } from "../room";
 import { BookingForm } from "./booking-form";
 
 /**
  * The part of the page of a room that books it on the date that the page
- * shows. The page renders it behind <Suspense>: it makes the Idempotency-Key
- * of the form at request time, never at build time (booking.ts says why).
+ * shows, in the name of the person who signed in. The page renders it behind
+ * <Suspense>: it makes the Idempotency-Key of the form at request time, never
+ * at build time (booking.ts says why).
  */
 export async function BookingSection({
   room,
@@ -29,6 +32,7 @@ export async function BookingSection({
           key={`${room.id} ${date}`}
           room={room}
           date={date}
+          email={(await currentPerson()).email}
           initial={blankBooking(await firstKey())}
         />
       )}

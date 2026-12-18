@@ -232,7 +232,7 @@ func (s reservations) List(_ context.Context, q app.ListQuery) ([]domain.Reserva
 		sorted = append(sorted, stored.reservation)
 	}
 	slices.SortFunc(sorted, compare)
-	after := domain.Restore(q.AfterID, domain.RoomID{}, domain.Period{Start: q.AfterStart}, 0, "", 0)
+	after := domain.Restore(q.AfterID, domain.RoomID{}, domain.Period{Start: q.AfterStart}, 0, domain.Organizer{}, 0)
 	page := []domain.Reservation{}
 	for _, r := range sorted {
 		selected := compare(r, after) > 0 &&

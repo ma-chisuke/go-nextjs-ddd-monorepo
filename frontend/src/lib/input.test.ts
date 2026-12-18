@@ -1,14 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import {
-  formText,
-  isEmailAddress,
-  isUuid,
-  problemFieldErrors,
-  problemNotice,
-  wholeNumber,
-} from "./input.ts";
+import { formText, isUuid, problemFieldErrors, problemNotice, wholeNumber } from "./input.ts";
 
 test("formText gives the text of a field without the spaces around it", () => {
   const form = new FormData();
@@ -39,19 +32,6 @@ test("isUuid accepts the ids of the APIs only", () => {
   assert.equal(isUuid("01a1eeef-dde4-79b2-b195-89894d81fb14/.."), false);
   assert.equal(isUuid("../rooms"), false);
   assert.equal(isUuid(""), false);
-});
-
-test("isEmailAddress follows the pattern of the API documents", () => {
-  assert.equal(isEmailAddress("organizer@example.com"), true);
-  assert.equal(isEmailAddress("a@b"), true);
-  assert.equal(isEmailAddress("organizer"), false);
-  assert.equal(isEmailAddress("two@at@example.com"), false);
-  assert.equal(isEmailAddress("with space@example.com"), false);
-  assert.equal(isEmailAddress("organizer\u0000@example.com"), false);
-  // At most 254 characters.
-  assert.equal(isEmailAddress(`${"a".repeat(250)}@b.c`), true);
-  assert.equal(isEmailAddress(`${"a".repeat(250)}@b.cd`), false);
-  assert.equal(isEmailAddress(""), false);
 });
 
 test("problemFieldErrors names the fields of the form that a problem points at", () => {

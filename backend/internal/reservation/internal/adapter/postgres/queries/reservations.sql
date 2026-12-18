@@ -1,17 +1,17 @@
 -- name: InsertReservation :one
 INSERT INTO reservations (
-    id, room_id, starts_at, ends_at, attendees, organizer_email, status,
-    version, created_at, updated_at
+    id, room_id, starts_at, ends_at, attendees, organizer_id, organizer_email,
+    status, version, created_at, updated_at
 )
 VALUES (
     sqlc.arg(id), sqlc.arg(room_id), sqlc.arg(starts_at), sqlc.arg(ends_at),
-    sqlc.arg(attendees), sqlc.arg(organizer_email), sqlc.arg(status),
-    1, sqlc.arg(at), sqlc.arg(at)
+    sqlc.arg(attendees), sqlc.narg(organizer_id), sqlc.arg(organizer_email),
+    sqlc.arg(status), 1, sqlc.arg(at), sqlc.arg(at)
 )
 RETURNING version;
 
 -- name: GetReservation :one
-SELECT id, room_id, starts_at, ends_at, attendees, organizer_email, status, version
+SELECT id, room_id, starts_at, ends_at, attendees, organizer_id, organizer_email, status, version
 FROM reservations
 WHERE id = sqlc.arg(id);
 
@@ -44,7 +44,7 @@ SELECT EXISTS (
 -- name: ListReservations :many
 -- One page of reservations in the order of (starts_at, id), after the given
 -- pair. A filter that is null selects every reservation.
-SELECT id, room_id, starts_at, ends_at, attendees, organizer_email, status, version
+SELECT id, room_id, starts_at, ends_at, attendees, organizer_id, organizer_email, status, version
 FROM reservations
 WHERE (starts_at, id) > (sqlc.arg(after_starts_at)::timestamptz, sqlc.arg(after_id)::uuid)
     AND (sqlc.narg(room_id)::uuid IS NULL OR room_id = sqlc.narg(room_id)::uuid)

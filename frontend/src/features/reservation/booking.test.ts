@@ -24,7 +24,6 @@ const filledIn = {
   start: "10:00",
   end: "11:30",
   attendees: "4",
-  organizerEmail: " organizer@example.com ",
 };
 
 function form(fields: Record<string, string>): FormData {
@@ -46,7 +45,6 @@ const request: NewReservation = {
   startsAt: "2026-11-20T01:00:00.000Z",
   endsAt: "2026-11-20T02:30:00.000Z",
   attendees: 4,
-  organizerEmail: "organizer@example.com",
 };
 
 describe("readBooking", () => {
@@ -64,7 +62,7 @@ describe("readBooking", () => {
 
   test("each field that does not fit gets a message, and the key stays", () => {
     const read = readBooking(
-      form({ ...filledIn, start: "", end: "25:00", attendees: "0", organizerEmail: "nobody" }),
+      form({ ...filledIn, start: "", end: "25:00", attendees: "0" }),
       keys(),
     );
     assert.equal(read.ok, false);
@@ -72,7 +70,6 @@ describe("readBooking", () => {
       start: "Enter a time of day on a 24-hour clock, such as 10:00.",
       end: "Enter a time of day on a 24-hour clock, such as 10:00.",
       attendees: "Enter a whole number from 1 to 1000.",
-      organizerEmail: "Enter an email address, such as organizer@example.com.",
     });
     assert.equal(read.state.idempotencyKey, "key-1");
     assert.equal(read.state.values?.end, "25:00");
@@ -82,7 +79,6 @@ describe("readBooking", () => {
     for (const [field, value] of [
       ["end", "25:00"],
       ["attendees", "1001"],
-      ["organizerEmail", "nobody"],
     ] as const) {
       const read = readBooking(form({ ...filledIn, [field]: value }), keys());
       assert.equal(read.ok, false, field);
@@ -175,7 +171,7 @@ describe("the Idempotency-Key", () => {
     );
     assert.equal(bookingFingerprint({ ...request, roomId: roomId.toUpperCase() }), fingerprint);
     assert.notEqual(
-      bookingFingerprint({ ...request, organizerEmail: "other@example.com" }),
+      bookingFingerprint({ ...request, endsAt: "2026-11-20T02:45:00.000Z" }),
       fingerprint,
     );
   });
@@ -183,9 +179,12 @@ describe("the Idempotency-Key", () => {
   test("the fingerprint of a booking is the same in every release", () => {
     // A page rendered before a release can send its form after it, and the
     // same booking must keep its key. The values are FNV-1a of the JSON of
-    // the booking, from an implementation of its own.
-    assert.equal(fingerprint, "fcc1bf0f");
-    assert.equal(bookingFingerprint({ ...request, attendees: 32 }), "013ae610");
+    // the booking, from an implementation of its own. They changed once, when
+    // the organizer left the request (version 0.4.0 of the Reservation API):
+    // the API then compared the person instead, so no booking from before
+    // that release could be repeated anyway.
+    assert.equal(fingerprint, "eaefea7b");
+    assert.equal(bookingFingerprint({ ...request, attendees: 32 }), "4c21a68c");
   });
 
   test("a key that booked something else needs a new key", () => {
@@ -200,7 +199,7 @@ describe("the Idempotency-Key", () => {
       startsAt: request.startsAt,
       endsAt: request.endsAt,
       attendees: 4,
-      organizerEmail: "organizer@example.com",
+      organizerId: "person-1",
     };
     assert.equal(needsNewKey({ ok: false, problem: reused }), true);
     assert.equal(needsNewKey({ ok: true, value: { ...reservation, status: "cancelled" } }), true);
@@ -230,7 +229,7 @@ test("a refused booking shows the words of its kind and keeps the key", () => {
   assert.equal(state.notice?.title, "The room is already booked for part of this period.");
   assert.deepEqual(state.noticeFields, ["start", "end"]);
   assert.equal(state.idempotencyKey, "key-1");
-  assert.equal(state.values?.organizerEmail, "organizer@example.com");
+  assert.equal(state.values?.attendees, "4");
 });
 
 test("a booking that got no answer from Facility says that nothing was booked", () => {

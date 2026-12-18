@@ -16,7 +16,7 @@ import (
 
 // BookRoomInput is what BookRoom needs.
 type BookRoomInput struct {
-	// Actor is who books the room.
+	// Actor is who books the room: a person, who becomes its organizer.
 	Actor domain.Actor
 	// IdempotencyKey is chosen by the client once for each booking. A
 	// request that comes again with the key gets the reservation of the
@@ -25,20 +25,25 @@ type BookRoomInput struct {
 	Room           domain.RoomID
 	Period         domain.Period
 	Attendees      int32
-	// Organizer is the email address of the person who books the room.
-	Organizer string
 }
 
-// BookRoom books a room. The domain applies the rules of a booking to the
-// room as Facility describes it, and the store refuses a period that another
-// confirmed reservation of the room overlaps. The new reservation is stored
-// with its idempotency key and the event ReservationConfirmed, in one
-// transaction.
+// BookRoom books a room. The actor is the organizer of the reservation: a
+// person, with the id and the email address of the token (TPL-0030). The
+// domain applies the rules of a booking to the room as Facility describes
+// it, and the store refuses a period that another confirmed reservation of
+// the room overlaps. The new reservation is stored with its idempotency key
+// and the event ReservationConfirmed, in one transaction.
 //
 // A request whose idempotency key was stored before gets the reservation of
-// that key, provided that it is the same request; nothing new is booked, and
-// no event is stored.
+// that key, provided that it is the same request of the same person; nothing
+// new is booked, and no event is stored.
 func (s *Reservations) BookRoom(ctx context.Context, in BookRoomInput) (Versioned, error) {
+	// Who books comes first: an actor who cannot book learns nothing of the
+	// keys, the room, or the other reservations.
+	organizer, err := mayBook(in.Actor)
+	if err != nil {
+		return Versioned{}, err
+	}
 	fingerprint, err := in.fingerprint()
 	if err != nil {
 		return Versioned{}, fmt.Errorf("book room: %w", err)
@@ -58,7 +63,7 @@ func (s *Reservations) BookRoom(ctx context.Context, in BookRoomInput) (Versione
 		return Versioned{}, fmt.Errorf("book room: new id: %w", err)
 	}
 	now := s.clock.Now()
-	r, events, err := domain.Book(id, room, in.Period, in.Attendees, in.Organizer, now)
+	r, events, err := domain.Book(id, room, in.Period, in.Attendees, organizer, now)
 	if err != nil {
 		return Versioned{}, err
 	}
@@ -143,7 +148,8 @@ func repeated(ctx context.Context, st Stores, key, fingerprint string) (v Versio
 
 // fingerprint identifies the content of the request: two requests with the
 // same fingerprint book the same room, for the same instants, for the same
-// attendees and organizer.
+// attendees, in the name of the same person, whom the id of the actor
+// names.
 func (in BookRoomInput) fingerprint() (string, error) {
 	content, err := json.Marshal(struct {
 		Room      uuid.UUID `json:"room"`
@@ -151,10 +157,28 @@ func (in BookRoomInput) fingerprint() (string, error) {
 		End       time.Time `json:"end"`
 		Attendees int32     `json:"attendees"`
 		Organizer string    `json:"organizer"`
-	}{uuid.UUID(in.Room), in.Period.Start.UTC(), in.Period.End.UTC(), in.Attendees, in.Organizer})
+	}{uuid.UUID(in.Room), in.Period.Start.UTC(), in.Period.End.UTC(), in.Attendees, in.Actor.ID()})
 	if err != nil {
 		return "", fmt.Errorf("fingerprint: %w", err)
 	}
 	sum := sha256.Sum256(content)
 	return hex.EncodeToString(sum[:]), nil
+}
+
+// mayBook decides whether the actor may book a room, and returns the
+// organizer of the booking. A person may, and becomes the organizer, with
+// the id and the email address of the token. A process books nothing,
+// because a person organizes a reservation, and its mails go to that person
+// (TPL-0030). Neither may a person whose id or address the reservation
+// cannot keep: the token, not the request, gave them.
+func mayBook(actor domain.Actor) (domain.Organizer, error) {
+	if actor.IsProcess() {
+		return domain.Organizer{}, newError(KindForbidden, "Booking a room needs a person, who organizes the reservation; a process books nothing.")
+	}
+	organizer, err := domain.NewOrganizer(actor.ID(), actor.Email())
+	if err != nil {
+		return domain.Organizer{}, newError(KindForbidden,
+			"The person who books organizes the reservation, and the token names no id or email address that a reservation can keep: "+err.Error()+".")
+	}
+	return organizer, nil
 }
