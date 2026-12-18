@@ -82,7 +82,7 @@ API のどの操作も、誰が呼ぶかを示すトークンをヘッダー `Au
 make -s api-token API=<context>
 ```
 
-このコマンドは、その文脈の API に宛てたトークンを表示する。トークンが示すのは役割のない人 `someone` で、1分間有効である。`PERSON=<id>` で別の人を示し、`ROLES=staff` で役割をカンマ区切りで与え、`LIFETIME=10m` で有効な時間を延ばせる。リクエストのたびに新しいトークンを作る。
+このコマンドは、その文脈の API に宛てたトークンを表示する。トークンが示すのは、メールアドレス `someone@example.com` を持ち、役割のない人 `someone` で、1分間有効である。`PERSON=<id>` で別の人を示せる。その人のアドレスは、`EMAIL=<address>` で別のアドレスを示さない限り `<id>@example.com` になる。`ROLES=staff` で役割をカンマ区切りで与え、`LIFETIME=10m` で有効な時間を延ばせる。人のトークンは必ずアドレスを示す。どの答えも、ログのどの行も、そのアドレスを繰り返さない。リクエストのたびに新しいトークンを作る。
 
 ```sh
 curl -i -H "Authorization: Bearer $(make -s api-token API=<context>)" http://127.0.0.1:<port>/<path>
@@ -99,14 +99,14 @@ curl -i -H "Authorization: Bearer $(make -s api-token API=<context>)" http://127
 
 1. <http://127.0.0.1:13000> を開き、[サインインする](#サインインする)。アドレスは、`staff-1@example.com` のように `staff` で始まるものにする。部屋を登録するのはスタッフだけである。最初の画面は Facility の部屋の一覧である。
 2. 「Register a room」を選び（画面はこれをスタッフにだけ示す）、名前・定員・利用時間・タイムゾーンを入れて部屋を登録する。続いて新しい部屋のページが開く。部屋と、そのタイムゾーンでの1日分の予約と、部屋を予約するフォームがある。
-3. 「Next day」を選び、時間帯・参加人数・主催者のメールアドレスを入れて、「Book the room」を選ぶ。続いて予約のページが開き、予約を変更するフォームと取り消すフォームがある。
-4. 予約を変更し、それから取り消す。どちらのフォームも、ページが表示している予約のバージョンを送る。古くなったページ（2つ目のタブなど）からの変更にはメッセージが出て、ページは予約の今の状態を表示する。
+3. 「Next day」を選び、時間帯と参加人数を入れて、「Book the room」を選ぶ。予約は自分の名前で取る。フォームはそのことを、サインインに使ったアドレスとともに示す。予約についてのメールは、このアドレスに届く。続いて予約のページが開き、予約を変更するフォームと取り消すフォームがある。
+4. 予約を変更し、それから取り消す。どちらのフォームも、ページが表示している予約のバージョンを送る。古くなったページ（2つ目のタブなど）からの変更にはメッセージが出て、ページは予約の今の状態を表示する。予約を変更できるのは予約を取った人だけであり、取り消せるのはその人とスタッフだけである。役割 `staff` のない別の人としてサインインすると、予約のページはどちらのフォームも示さない。
 
 これらの変更のメールも Mailpit に届く。下の呼び出しについて[メールを見る](#メールを見る)が説明するとおりである。
 
 ## API を通して部屋を予約する
 
-どの呼び出しも、人 `someone` の新しいトークンを付ける（[トークンを付けて API を呼ぶ](#トークンを付けて-api-を呼ぶ)）。
+どの呼び出しも、新しいトークンを付ける（[トークンを付けて API を呼ぶ](#トークンを付けて-api-を呼ぶ)）。部屋を登録するのはスタッフの人であり、部屋を予約するのは人 `ann` である。
 
 1. Facility に部屋を登録する。部屋を登録するのはスタッフだけなので、役割 `staff` を持つ人として呼ぶ（`ROLES=staff`）。
 
@@ -125,18 +125,18 @@ curl -i -H "Authorization: Bearer $(make -s api-token API=<context>)" http://127
 
    Aoba という名前の部屋がすでにあれば、答えは problem room-name-taken を持つ `409 Conflict` になる。ほかの名前を選ぶか、`curl -H "Authorization: Bearer $(make -s api-token API=facility)" http://127.0.0.1:18081/rooms` でその部屋を探す。
 
-2. 2日後の東京の 10:00 から 11:00 まで、部屋を予約する。
+2. アドレス `ann@example.com` を持つ人 `ann` として、2日後の東京の 10:00 から 11:00 まで、部屋を予約する。
 
    ```sh
    day=$(date -d '+2 days' +%F 2> /dev/null || date -v+2d +%F)   # GNU の date、または macOS の date
    curl -i -X POST http://127.0.0.1:18082/reservations \
-     -H "Authorization: Bearer $(make -s api-token API=reservation)" \
+     -H "Authorization: Bearer $(make -s api-token API=reservation PERSON=ann EMAIL=ann@example.com)" \
      -H 'Content-Type: application/json' \
      -H "Idempotency-Key: aoba-$day-10" \
-     -d "{\"roomId\":\"$room\",\"startsAt\":\"${day}T10:00:00+09:00\",\"endsAt\":\"${day}T11:00:00+09:00\",\"attendees\":4,\"organizerEmail\":\"organizer@example.com\"}"
+     -d "{\"roomId\":\"$room\",\"startsAt\":\"${day}T10:00:00+09:00\",\"endsAt\":\"${day}T11:00:00+09:00\",\"attendees\":4}"
    ```
 
-   Reservation は、自分で `reservation` として署名したトークンを付けて Facility に部屋を問い合わせ、決まりを適用して、`201 Created` で答える。本文に予約が、`Location` にその URL が、`ETag` に `"1"` が入る。Reservation は、日時を UTC で書く。その ID を控える。
+   Reservation は、自分で `reservation` として署名したトークンを付けて Facility に部屋を問い合わせ、決まりを適用して、`201 Created` で答える。本文に予約が、`Location` にその URL が、`ETag` に `"1"` が入る。Reservation は、日時を UTC で書く。予約の主催者は、トークンの人である。答えは主催者を ID で `"organizerId":"ann"` と示す。予約についてのメールはトークンのアドレスに届き、そのアドレスはどの答えにも現れない。予約の ID を控える。
 
    ```sh
    reservation=<予約の ID>
@@ -148,20 +148,20 @@ curl -i -H "Authorization: Bearer $(make -s api-token API=<context>)" http://127
 
    ```sh
    curl -i -X PATCH http://127.0.0.1:18082/reservations/$reservation \
-     -H "Authorization: Bearer $(make -s api-token API=reservation)" \
+     -H "Authorization: Bearer $(make -s api-token API=reservation PERSON=ann)" \
      -H 'Content-Type: application/json' -H 'If-Match: "1"' -d '{"attendees":6}'
    ```
 
-   答えは `ETag: "2"` を持つ `200 OK` である。同じリクエストをもう一度送ると `412 Precondition Failed` になる。予約がもうバージョン1ではないからである。
+   答えは `ETag: "2"` を持つ `200 OK` である。同じリクエストをもう一度送ると `412 Precondition Failed` になる。予約がもうバージョン1ではないからである。予約を変更できるのは主催者だけである。別の人のトークン（`PERSON=bob`）で送ると、リクエストがどのバージョンを示しても、答えは problem [not-the-organizer](../problems/not-the-organizer.ja.md) を持つ `403 Forbidden` になる。
 
-4. 予約を取り消す。
+4. 予約を取っていない人 `bob` として、予約を取り消す。
 
    ```sh
    curl -i -X POST http://127.0.0.1:18082/reservations/$reservation/cancellation \
-     -H "Authorization: Bearer $(make -s api-token API=reservation)" -H 'If-Match: "2"'
+     -H "Authorization: Bearer $(make -s api-token API=reservation PERSON=bob)" -H 'If-Match: "2"'
    ```
 
-   答えは、状態 `cancelled` と `ETag: "3"` を持つ `200 OK` である。
+   答えは、problem not-the-organizer を持つ `403 Forbidden` である。予約を取り消せるのは、主催者とスタッフだからである。同じリクエストを、スタッフの人（`PERSON=sue ROLES=staff`）として送る。答えは、状態 `cancelled` と `ETag: "3"` を持つ `200 OK` である。予約の主催者は `ann` のままである。
 
 5. Facility を止め、新しい `Idempotency-Key` で手順2の予約を繰り返す。Reservation は、problem facility-unavailable と `Retry-After: 10` を持つ `503 Service Unavailable` で答える。そのあとで、Facility をもう一度起動する。
 
@@ -179,7 +179,7 @@ curl -i -H "Authorization: Bearer $(make -s api-token API=<context>)" http://127
 <!-- init:remove:begin -->
 予約・変更・取り消しは、それぞれ Reservation の送信箱にイベントを1つ書いた。数秒のうちに、中継が各イベントをバスに発行し、Notification のルールがそれを自分のキューに送り、ワーカーが Mailpit にメールを送る。
 
-<http://127.0.0.1:18025> を開く。`organizer@example.com` 宛てのメールが、変更ごとに1通ずつ、3通ある。件名は、予約のメールが `Reservation confirmed`、変更のメールが `Reservation rescheduled`、取り消しのメールが `Reservation cancelled` で始まる。手順2で繰り返した予約と、拒まれたリクエストは、メールを送っていない。
+<http://127.0.0.1:18025> を開く。`ann@example.com` 宛てのメールが、変更ごとに1通ずつ、3通ある。スタッフによる取り消しのメールも、そこに含まれる。件名は、予約のメールが `Reservation confirmed`、変更のメールが `Reservation rescheduled`、取り消しのメールが `Reservation cancelled` で始まる。手順2で繰り返した予約と、拒まれたリクエストは、メールを送っていない。
 
 <!-- init:remove:end -->
 各プロセスは、ログに1行ずつ JSON のレコードを書く。イベントを追うには、そのイベントを発行した中継と、受け取ったワーカーのログを読む。各レコードには `event_id` がある。
@@ -352,4 +352,4 @@ AWS Emulator のバージョンを更新する Renovate のルールはまだな
 2. `EMULATOR_VERSION` と、2つのチェックサム `EMULATOR_SHA256_ARM64` と `EMULATOR_SHA256_AMD64` を変える。各パッケージ（`aarch64` 用と `x86_64` 用）のチェックサムは、`curl --location <パッケージの URL> | shasum -a 256` で得る。パッケージの URL は、Dockerfile の `RUN` 命令にある。
 3. `make up` でイメージをビルドしてエミュレーターのコンテナを作り直し、`make test-integration smoke rehearse-infra` を実行する。新しいバージョンがテンプレートの頼る動きを続けているかは、次のものでわかる。エミュレーターを呼ぶ結合テスト（`platform/awsevents` や Amazon SES へのアダプターのものなど）、スモークテスト、リハーサルである。パッケージがチェックサムや AWS の署名に合わなければ、ビルドが失敗する。
 
-<!-- i18n-source: run-locally.md sha256:bb5a1ee9822501b9d69adbd54a42f794d37fa4758ff4a77707babe8aaf84be2f -->
+<!-- i18n-source: run-locally.md sha256:41fa57ab76cd69531504014b6f2c9c58b4087a2f210319cdd6e29f2a2d93e55d -->

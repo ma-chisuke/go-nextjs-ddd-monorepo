@@ -8,7 +8,7 @@ The request asks to change a reservation, and the caller may not change that res
 Only the organizer of a reservation, the person who booked it, reschedules it.
 The organizer cancels it, and so does a person with the role `staff`, also when another person booked it.
 The process of a context changes no reservation.
-A reservation that was booked before people signed in to book has no organizer: no one reschedules it, and only staff cancels it.
+A reservation that was booked before people signed in to book has no organizer id: no one reschedules it, and only staff cancels it.
 The API checks this as soon as it has found the reservation, before the version in `If-Match` and the state of the reservation, so the problem tells the caller no more about the reservation than reading it does.
 
 ## What to do

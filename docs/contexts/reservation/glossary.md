@@ -20,4 +20,5 @@ Each row names an exported type of the package `backend/internal/reservation/int
 | `Kind` | kind of business error | Which rule of reservations a request breaks. |
 | `Error` | business error | A rule of reservations rejects the request. |
 | `Actor` | actor | Who runs a use case: a person who signed in, with an id, an email address, and roles, or the process of a context. |
-| `Organizer` | organizer | The person who booked a reservation: the id that the provider with which people sign in gives the person, and the email address at the time of the booking, to which the mails about the reservation go. A reservation from before people signed in to book has the address alone. |
+| `Organizer` | organizer | The person who booked a reservation: the id that the provider with which people sign in gives the person, and the email address at the time of the booking, to which the mails about the reservation go. A reservation from before people signed in to book has the address alone. Only the organizer reschedules a reservation; the organizer or staff cancels it. |
+| `RoleStaff` | staff | The role of the people who run the rooms. A person of the staff may cancel a reservation that another person booked, but reschedules only the reservations that the person organizes. |

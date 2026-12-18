@@ -12,6 +12,7 @@ Facility のようにドメイン層のない補完の文脈では、手順3を�
    文書はルートで呼び出し元のトークンを必須としており、操作はそのトークンを必要とする（TPL-0030）。そのため、操作はほかの操作と同じく `"401": $ref: "#/components/responses/Unauthenticated"` で答える。誰でもトークンなしで呼べる操作は `security: []` と示し、その理由を説明に書く。
 
    ある役割を持つ人だけが呼べる操作がある。Facility で部屋を登録するのはスタッフだけである。そうした操作は、`"403": $ref: "#/components/responses/Problem"` と problem [forbidden](../problems/forbidden.ja.md) で答え、その役割を説明に書く。`tools/scripts/api-fuzz.sh` が API を呼ぶトークンにもその役割を与える（変数 `roles`）。そうすれば、`test-api-fuzz` でその操作が動く（手順10）。
+   1つの対象を変える操作で、変えられる人が一部に限られるものもある。Reservation で予約を変更できるのは主催者だけである。そうした操作は、文脈の problem とともに `"403"` で答え、誰が変えられるかを説明に書く。`api-fuzz.sh` のトークンは1人の人を示す。その人が、1回の実行の対象を作り、持ち主としてそれを変える。
 
    確認：`make check` が `lint-contracts` と `lint-contracts-breaking` を実行する。`lint-contracts` は、`operationId` のない操作、`application/problem+json` でないエラーの応答、トークンを必要とするのに 401 で答えない操作で失敗する。新しい操作は、どのクライアントとの互換性も壊さない。既存の操作を変えるときは、[API を変更する](api-changes.ja.md)を読む。
 
@@ -27,6 +28,8 @@ Facility のようにドメイン層のない補完の文脈では、手順3を�
 
 3. 中核の文脈では、`internal/domain/` に決まりを書く。新しい決まりは、現在時刻を含む値を受け取り、値・イベント・新しい `Kind` の `*domain.Error` を返す関数かメソッドである。その `Kind` は `Kinds()` に加える。テストは素の関数呼び出しで書く。
 
+   対象による決まりは、1つの対象を変えることを一部の人にだけ許す。この決まりには対象の状態が要るので、操作者を値として受け取る、ドメインの対象のメソッドとして書く。`Reservation` の `MayReschedule` と `MayCancel` がその例である（TPL-0030）。この決まりが拒むと、専用の種類の `*domain.Error` になる。テストでは、操作者を値として渡す。決まりが通す人、ほかの人、決まりが挙げる役割それぞれを持つ人、別の役割を持つ人、文脈のプロセスで確かめる。
+
    確認：ドメインが、許してあるパッケージの一覧にないパッケージを import すると（`arch/domain-purity`）、または時計を読むと（`arch/domain-clock`）、`make check` が失敗する。
 
 4. `internal/app/` にユースケースを書く。
@@ -40,6 +43,7 @@ Facility のようにドメイン層のない補完の文脈では、手順3を�
 
    ユースケースは、`context.Context` のあとに入力を1つ受け取る。入力は `RegisterRoomInput` のようなユースケース専用の構造体であり、そのフィールド `Actor` が、ユースケースを実行する者を持つ。実行する者は、ID と役割を持つ人か、文脈のプロセスである（TPL-0030）。型 `Actor` は `internal/domain/` にあり、補完の文脈では `internal/app/` にある。ユースケースは、実行する者をこのフィールドからだけ読み、コンテキストからは読まない。
    役割による決まりは、Facility の `mayRegisterRoom` のような文脈の関数である。ユースケースはほかの何よりも先にそれを呼ぶ。この関数は、役割を持たない操作者（人でも文脈のプロセスでも）を業務エラーで拒む。そのエラーの種類に、`problems.go` は forbidden で応答する（手順7）。この関数は直接テストする。役割を持つ人、役割のない人、別の役割を持つ人、文脈のプロセスで確かめる。
+   対象による決まり（手順3）は、ユースケースが対象を読んだらすぐに確かめる。クライアントが読んだバージョンや対象の状態など、その対象についてのほかのどの決まりよりも先である。そのため、対象を変えられない操作者は、何を送っても拒まれ、対象を読んでわかる以上のことを知らない。
 
    確認：ここでのユースケースは、最初の引数が `context.Context` である、`app` のエクスポートされた関数やメソッドである。それがフィールド `Actor` を持つ入力を1つだけ受け取るのでなければ、`make check` は失敗する（`arch/actor-input`）。`domain` や `app` がコンテキストの値を読んでも失敗する（`arch/actor-context`）。
 
@@ -61,11 +65,11 @@ Facility のようにドメイン層のない補完の文脈では、手順3を�
    JSON Schema ではすべての決まりを書けないので、操作は、文書が許すリクエストの一部を拒む。拒むのは、2つのプロパティにまたがる決まりを破るリクエストや、`Idempotency-Key` が以前に別の本文とともに届いたリクエスト（422）である。`If-Match` がないリクエスト（428）と、`If-Match` が古いバージョンを挙げるリクエスト（412）も拒む。それぞれの problem のステータスを、`tools/schemathesis/schemathesis.toml` にある操作の `positive_data_acceptance` に足し、決まりを理由として書き添える。足さなければ、`test-api-fuzz` がそうした拒否をそれぞれ指摘する（手順10）。
    操作は、その API の `[[project]]` ブロックの下に、`[[project.operations]]` ブロックとして置く。`[[project]]` ブロックの `title` は、API の文書の `info.title` とまったく同じにする。Schemathesis は、`title` の違う `[[project]]` ブロックを警告なしに無視し、指摘は残る。新しい API のブロックの形は、[文脈を足す](add-a-context.ja.md)の手順9にある。
 
-   役割による決まりが拒んだときの problem には、専用のページは要らない。その種類には、どの API も共有する `problem.Forbidden` で応答する。
+   役割による決まりが拒んだときの problem には、専用のページは要らない。その種類には、どの API も共有する `problem.Forbidden` で応答する。対象による決まりが拒んだときは、403 の専用の problem とそのページを用意する。Reservation の [not-the-organizer](../problems/not-the-organizer.ja.md) がその例である。
 
    確認：switch にその種類がない間（`lint-go` のリンター exhaustive）と、ページがない間（`problems_test.go` のテスト）、`make check` は失敗する。
 
-8. `internal/adapter/http/handler_test.go` で、`platform/apitest` のクライアントを通して操作をテストする。成功するリクエストと、操作が返しうる problem ごとのリクエストを送る。クライアントはすべてのリクエストに役割のない人のトークンを付け、`As(<id>, <roles>...)` は役割を持つ別の人のトークンを付けるクライアントを返す。役割を必要とする操作には、役割のない人と文脈のプロセス（`apitest.Bearer` とプロセスのトークン）を 403 で拒むことのテストを書く。Facility の `TestOnlyStaffRegistersARoom` がその例である。操作を `TestEveryOperationNeedsAToken` にも足す。このテストは、トークンなし（`apitest.WithoutToken()`）と、別の API に宛てたトークンで操作を送る。
+8. `internal/adapter/http/handler_test.go` で、`platform/apitest` のクライアントを通して操作をテストする。成功するリクエストと、操作が返しうる problem ごとのリクエストを送る。クライアントはすべてのリクエストに役割のない人のトークンを付け、`As(<id>, <roles>...)` は役割を持つ別の人のトークンを付けるクライアントを返す。役割を必要とする操作には、役割のない人と文脈のプロセス（`apitest.Bearer` とプロセスのトークン）を 403 で拒むことのテストを書く。Facility の `TestOnlyStaffRegistersARoom` がその例である。対象による決まりのある操作には、拒むことそれぞれを 403 で確かめるテストと、決まりが通す人それぞれのテストを書く。Reservation の `TestOnlyTheOrganizerChangesAReservation` がその例である。操作を `TestEveryOperationNeedsAToken` にも足す。このテストは、トークンなし（`apitest.WithoutToken()`）と、別の API に宛てたトークンで操作を送る。
 
    確認：`make check` がテストを実行する。クライアントはすべての応答を API の文書に照らして検証するので、文書にないステータス・欠けたヘッダー・形の違う本文は、テストを失敗させる。
 
@@ -87,4 +91,4 @@ Facility のようにドメイン層のない補完の文脈では、手順3を�
 
     確認：`test-api-fuzz` は、Schemathesis が文書から生成したリクエストを、チェックアウトからビルドした API に送る。送るのは、文書の例、各制約を両側から試すリクエスト、生成したリクエスト、それらを続けて送る一連のリクエストである。指摘は、文書が許さない答えか 5xx である。指摘の読み方、そのリクエストの送り直し方、どちらの側を直すかの決め方は、[API を変更する](api-changes.ja.md#文書から生成したリクエストで-api-を確かめる)にある。
 
-<!-- i18n-source: add-an-endpoint.md sha256:b160f8eda59659aa1050b29339afe1d23a57e3396a6e6a1731a4e49f474f50db -->
+<!-- i18n-source: add-an-endpoint.md sha256:83d65f29f098ec2d90bc1880fdf432d5b03b6b7b94dd2aa3db35047e8abaa92d -->

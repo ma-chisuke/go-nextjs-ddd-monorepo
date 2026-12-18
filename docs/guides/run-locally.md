@@ -82,7 +82,7 @@ Every operation of an API needs a token that says who calls, in the header `Auth
 make -s api-token API=<context>
 ```
 
-It prints a token for the API of the context, of the person `someone`, without roles, that lasts a minute. `PERSON=<id>` names another person, `ROLES=staff` gives the roles, separated by commas, and `LIFETIME=10m` makes it last longer. Make a new token for each request:
+It prints a token for the API of the context, of the person `someone` with the email address `someone@example.com`, without roles, that lasts a minute. `PERSON=<id>` names another person, whose address is `<id>@example.com` unless `EMAIL=<address>` names another, `ROLES=staff` gives the roles, separated by commas, and `LIFETIME=10m` makes it last longer. A token of a person always names an address; no answer and no line of the logs repeats it. Make a new token for each request:
 
 ```sh
 curl -i -H "Authorization: Bearer $(make -s api-token API=<context>)" http://127.0.0.1:<port>/<path>
@@ -99,14 +99,14 @@ The frontend is the only service that a browser needs. Its server calls the APIs
 
 1. Open <http://127.0.0.1:13000>, and [sign in](#sign-in) with an address that begins with `staff`, such as `staff-1@example.com`: only staff registers a room. The first screen lists the rooms of Facility.
 2. Choose "Register a room", which the screen offers to staff alone, and register a room with a name, a capacity, its opening hours, and a time zone. The page of the new room follows: the room, its reservations on one day in its time zone, and a form that books it.
-3. Choose "Next day", fill in the period, the attendees, and the email of the organizer, and choose "Book the room". The page of the reservation follows, with forms that reschedule and cancel it.
-4. Reschedule the reservation, then cancel it. Each form sends the version of the reservation that the page shows. A change from a page that is out of date, such as a second tab, gets a notice, and the page shows the reservation as it is now.
+3. Choose "Next day", fill in the period and the attendees, and choose "Book the room". You book in your own name: the form says so, with the address with which you signed in, to which the mails about the reservation go. The page of the reservation follows, with forms that reschedule and cancel it.
+4. Reschedule the reservation, then cancel it. Each form sends the version of the reservation that the page shows. A change from a page that is out of date, such as a second tab, gets a notice, and the page shows the reservation as it is now. Only the person who booked a reservation reschedules it, and only that person or staff cancels it: signed in as another person without the role `staff`, the page of the reservation offers neither form.
 
 The mail of these changes reaches Mailpit, as [See the mail](#see-the-mail) describes for the calls below.
 
 ## Book a room through the APIs
 
-Each call carries a new token of the person `someone` ([Call an API with a token](#call-an-api-with-a-token)).
+Each call carries a new token ([Call an API with a token](#call-an-api-with-a-token)): a person of the staff registers the room, and the person `ann` books it.
 
 1. Register a room in Facility, as a person with the role `staff` (`ROLES=staff`), because only staff registers a room:
 
@@ -125,18 +125,18 @@ Each call carries a new token of the person `someone` ([Call an API with a token
 
    If a room named Aoba exists already, the answer is `409 Conflict` with the problem room-name-taken: choose another name, or find the room with `curl -H "Authorization: Bearer $(make -s api-token API=facility)" http://127.0.0.1:18081/rooms`.
 
-2. Book the room from 10:00 to 11:00 in Tokyo, two days from now:
+2. Book the room from 10:00 to 11:00 in Tokyo, two days from now, as the person `ann` with the address `ann@example.com`:
 
    ```sh
    day=$(date -d '+2 days' +%F 2> /dev/null || date -v+2d +%F)   # GNU date, or the date of macOS
    curl -i -X POST http://127.0.0.1:18082/reservations \
-     -H "Authorization: Bearer $(make -s api-token API=reservation)" \
+     -H "Authorization: Bearer $(make -s api-token API=reservation PERSON=ann EMAIL=ann@example.com)" \
      -H 'Content-Type: application/json' \
      -H "Idempotency-Key: aoba-$day-10" \
-     -d "{\"roomId\":\"$room\",\"startsAt\":\"${day}T10:00:00+09:00\",\"endsAt\":\"${day}T11:00:00+09:00\",\"attendees\":4,\"organizerEmail\":\"organizer@example.com\"}"
+     -d "{\"roomId\":\"$room\",\"startsAt\":\"${day}T10:00:00+09:00\",\"endsAt\":\"${day}T11:00:00+09:00\",\"attendees\":4}"
    ```
 
-   Reservation asks Facility for the room, with a token that it signs itself as `reservation`, applies the rules, and answers `201 Created` with the reservation, its URL in `Location`, and `ETag: "1"`. It writes instants in UTC. Keep the id:
+   Reservation asks Facility for the room, with a token that it signs itself as `reservation`, applies the rules, and answers `201 Created` with the reservation, its URL in `Location`, and `ETag: "1"`. It writes instants in UTC. The person of the token organizes the reservation: the answer names the organizer by the id, `"organizerId":"ann"`, and the mails about the reservation go to the address of the token, which no answer shows. Keep the id:
 
    ```sh
    reservation=<the id of the reservation>
@@ -148,20 +148,20 @@ Each call carries a new token of the person `someone` ([Call an API with a token
 
    ```sh
    curl -i -X PATCH http://127.0.0.1:18082/reservations/$reservation \
-     -H "Authorization: Bearer $(make -s api-token API=reservation)" \
+     -H "Authorization: Bearer $(make -s api-token API=reservation PERSON=ann)" \
      -H 'Content-Type: application/json' -H 'If-Match: "1"' -d '{"attendees":6}'
    ```
 
-   The answer is `200 OK` with `ETag: "2"`. The same request again gets `412 Precondition Failed`, because the reservation is no longer at version 1.
+   The answer is `200 OK` with `ETag: "2"`. The same request again gets `412 Precondition Failed`, because the reservation is no longer at version 1. Only the organizer reschedules a reservation: with the token of another person, `PERSON=bob`, the answer is `403 Forbidden` with the problem [not-the-organizer](../problems/not-the-organizer.md), whatever version the request names.
 
-4. Cancel it:
+4. Cancel it, as the person `bob`, who did not book it:
 
    ```sh
    curl -i -X POST http://127.0.0.1:18082/reservations/$reservation/cancellation \
-     -H "Authorization: Bearer $(make -s api-token API=reservation)" -H 'If-Match: "2"'
+     -H "Authorization: Bearer $(make -s api-token API=reservation PERSON=bob)" -H 'If-Match: "2"'
    ```
 
-   The answer is `200 OK`, with the status `cancelled` and `ETag: "3"`.
+   The answer is `403 Forbidden` with the problem not-the-organizer: the organizer cancels a reservation, and so does staff. Send the same request as a person of the staff, `PERSON=sue ROLES=staff`. The answer is `200 OK`, with the status `cancelled` and `ETag: "3"`. The reservation still names `ann` as its organizer.
 
 5. Stop Facility, and repeat the booking of step 2 with a new `Idempotency-Key`. Reservation answers `503 Service Unavailable` with the problem facility-unavailable and `Retry-After: 10`. Then start Facility again.
 
@@ -179,7 +179,7 @@ The mail that the services send in the local system reaches Mailpit, which shows
 <!-- init:remove:begin -->
 The booking, the rescheduling, and the cancellation each wrote an event to the outbox of Reservation. Within a few seconds, the relay publishes each to the bus, the rule of Notification sends it to its queue, and the worker sends a mail to Mailpit.
 
-Open <http://127.0.0.1:18025>. It holds three mails to `organizer@example.com`, one for each change: their subjects start with `Reservation confirmed` for the booking, `Reservation rescheduled` for the rescheduling, and `Reservation cancelled` for the cancellation. The repeated booking of step 2 and the refused requests sent none.
+Open <http://127.0.0.1:18025>. It holds three mails to `ann@example.com`, one for each change, the cancellation by staff included: their subjects start with `Reservation confirmed` for the booking, `Reservation rescheduled` for the rescheduling, and `Reservation cancelled` for the cancellation. The repeated booking of step 2 and the refused requests sent none.
 
 <!-- init:remove:end -->
 Each process writes one JSON record per line to its log. To follow an event, read the logs of the relay that published it and of the worker that consumed it; each record names the `event_id`:

@@ -115,7 +115,7 @@ backend/internal/<context>/
 
 ワーカーのユースケースを呼ぶのは API の操作ではなく、キューからイベントを受け取る側であり、`module.go` の `NewHandler` が返す `event.Handler` を通して呼ぶ。この `event.Handler` は `adapter/event/` のハンドラーである。ハンドラーは各イベントのデータを読み、その文脈の言葉でユースケースを呼ぶ（TPL-0031）。
 
-どのユースケースも、自分を実行する者である操作者を、入力のフィールド `Actor` として受け取る。操作者は、ID と役割を持つ人か、文脈のプロセスである（TPL-0030）。操作者を作るのは、ユースケースを呼ぶアダプターである。API の操作は、リクエストのトークンが示す呼び出し元から操作者を作る。イベントのハンドラーと、古いデータの削除のような定期の処理は、自分の文脈のプロセスを操作者にする。`domain` と `app` のコードは、操作者もほかのどの値も `context.Context` から読まない。型 `Actor` は各文脈が `domain` で宣言し、ドメイン層のない文脈では `app` で宣言する。役割による決まりは、ある役割を持つ人だけにユースケースの実行を許すものであり、文脈の関数として書く。ユースケースは最初にそれを呼ぶ。
+どのユースケースも、自分を実行する者である操作者を、入力のフィールド `Actor` として受け取る。操作者は、ID と役割を持つ人か、文脈のプロセスである。文脈が必要とするなら、人はメールアドレスも持つ（TPL-0030）。操作者を作るのは、ユースケースを呼ぶアダプターである。API の操作は、リクエストのトークンが示す呼び出し元から操作者を作る。イベントのハンドラーと、古いデータの削除のような定期の処理は、自分の文脈のプロセスを操作者にする。`domain` と `app` のコードは、操作者もほかのどの値も `context.Context` から読まない。型 `Actor` は各文脈が `domain` で宣言し、ドメイン層のない文脈では `app` で宣言する。役割による決まりは、ある役割を持つ人だけにユースケースの実行を許すものであり、文脈の関数として書く。ユースケースは最初にそれを呼ぶ。対象による決まりは、1つの対象を変えることを一部の人にだけ許すものである。予約を変更できるのはその主催者だけ、というのがその例である。対象による決まりは、操作者を値として受け取る、ドメインの対象のメソッドとして書く。ユースケースは、対象を読んだらすぐ、その対象についてのほかのどの決まりよりも先にそれを確かめる。
 
 `lint-arch` は、ディレクトリ `internal/domain/` があるかどうかで2つの種類を見分ける。`app` が自分の `adapter/postgres` を import してよいのは、このディレクトリのない文脈だけである。
 
@@ -203,7 +203,7 @@ frontend/src/
 - フォームは API の決まりに従う。操作が冪等キーを受け取るフォームは、フォームを描くときにサーバーが作る冪等キーを送る。操作が `If-Match` を受け取るフォームは、ページが表示したバージョンを送り、バージョンのない変更は送らない。
 - `lib/zoned-time.ts` は、タイムゾーンの中の日付と時刻を、`Intl.DateTimeFormat` で API の日時と相互に変換する。日付のライブラリは使わない。`Temporal` も使わない。いまのブラウザーのすべてにあるわけではないからである。
 - 人は、環境が示すプロバイダーに OpenID Connect でサインインする。セッションは、Next.js のサーバーが暗号化した Cookie である（TPL-0030）。どのサーバー関数も、API を呼ぶどのページとコンポーネントも、最初に `currentPerson()` でセッションを読む。`currentPerson()` は、セッションのない人をサインインへ送る。ページのリクエストなら、それより前に `proxy.ts` が送る。手元のシステムでのプロバイダーは代役である（[サービスを手元で動かす](docs/guides/run-locally.ja.md#サインインする)）。
-- プロバイダーのトークンは、どの API にも届かない。API のクライアントは、呼び出しのたびに、サインインした人のトークンに署名する（`lib/api/token.ts`）。トークンは JWT であり、`API_TOKEN_SIGNING_KEY` にある web の秘密鍵で ES256 によって署名する。宛先は1つの文脈の API で、人と役割を示し、1分後に終わる（TPL-0030）。
+- プロバイダーのトークンは、どの API にも届かない。API のクライアントは、呼び出しのたびに、サインインした人のトークンに署名する（`lib/api/token.ts`）。トークンは JWT であり、`API_TOKEN_SIGNING_KEY` にある web の秘密鍵で ES256 によって署名する。宛先は1つの文脈の API で、人、その人のメールアドレス、役割を示し、1分後に終わる（TPL-0030）。
 - CSS は素の CSS で、コンポーネントライブラリは使わない。デザインシステムは、テンプレートをコピーしたチームに任せる。
 
 <!-- init:remove:begin -->
@@ -281,6 +281,7 @@ sequenceDiagram
     server->>server: トークンを検証し、API の文書に照らしてリクエストを検証する
     server->>http: 生成されたルートと strict handler
     http->>app: BookRoom(BookRoomInput)
+    app->>domain: NewOrganizer(操作者の ID とメールアドレス)
     app->>store: Run: Find(Idempotency-Key)
     app->>facility: Room(roomId)
     facility->>facility: Facility の GET /rooms/{roomId} と reservation のトークン、そして変換
@@ -293,16 +294,16 @@ sequenceDiagram
     http-->>client: 201 と Location と ETag
 ```
 
-ユースケース `BookRoom` は、まず冪等キーを調べる。次に、ポート `RoomDirectory` から部屋を、`IDGenerator` から新しい ID を、`Clock` から時刻を得る。最後に `domain.Book` を呼ぶ。`domain.Book` は、予約とそのドメインイベント `ReservationConfirmed` を返す。
+ユースケース `BookRoom` は、まず操作者、つまりトークンの人から主催者を作り、プロセスを拒む。次に冪等キーを調べ、ポート `RoomDirectory` から部屋を、`IDGenerator` から新しい ID を、`Clock` から時刻を得る。最後に `domain.Book` を呼ぶ。`domain.Book` は、予約とそのドメインイベント `ReservationConfirmed` を返す。
 続いて、`Run` が1つのトランザクションで関数を実行する。関数は期間が空いていることを確かめ、トランザクションのストアを通して予約と冪等キーを加える。関数はさらに、予約の挿入が返したバージョンを添えて、ドメインイベントをポート `EventMapping` で統合イベントに詰め替える。最後に、イベントのストアを通してその封筒を送信箱に加える。その間にほかのリクエストが重なる予約を保存していれば、`schema.sql` の排他制約がこれを拒む。そのとき、トランザクションは何も保存しない。
 
 <!-- init:remove:end -->
 1. `cmd/<context>` は、設定を環境変数から読み（`platform/config`）、接続プールを開く（`platform/postgres`）。設定には、API が信頼するトークンの発行者と、その公開鍵も含まれる（`platform/apitoken`）。そして、`module.go` が組み立てたハンドラーを動かす（`platform/httpserver.Run`）。発行者がなければ、起動を拒む。
-2. `platform/httpserver.NewHandler` は、すべてのリクエストをアクセスログと panic からの回復で包み、ヘルスチェック `GET /healthz` には自分で答える。ヘルスチェックはトークンを必要とせず、API の文書の外にある。ほかのリクエストはすべて、`Authorization: Bearer` にトークンを必要とする。例外は、文書が開いていると示す操作（`security: []`）だけである。トークンは JWT であり、API が信頼する発行者がこの API に宛てて ES256 で署名し、まだ終わっていないものでなければならない。そうしたトークンがなければ、API は 401 と [unauthenticated](docs/problems/unauthenticated.ja.md) で答える。その detail は理由を示さず、理由はログに残る。そのあと、リクエストの残りを kin-openapi で API の文書に照らして検証する。文書が許さないリクエストには、文脈のコードが動く前に problem で答える。呼び出し元（役割を持つ人か、文脈のプロセス）は、リクエストのコンテキストを通って操作に届き、アクセスログはその種類と ID を記録する（TPL-0030）。
+2. `platform/httpserver.NewHandler` は、すべてのリクエストをアクセスログと panic からの回復で包み、ヘルスチェック `GET /healthz` には自分で答える。ヘルスチェックはトークンを必要とせず、API の文書の外にある。ほかのリクエストはすべて、`Authorization: Bearer` にトークンを必要とする。例外は、文書が開いていると示す操作（`security: []`）だけである。トークンは JWT であり、API が信頼する発行者がこの API に宛てて ES256 で署名し、まだ終わっていないものでなければならない。そうしたトークンがなければ、API は 401 と [unauthenticated](docs/problems/unauthenticated.ja.md) で答える。その detail は理由を示さず、理由はログに残る。そのあと、リクエストの残りを kin-openapi で API の文書に照らして検証する。文書が許さないリクエストには、文脈のコードが動く前に problem で答える。呼び出し元（ID、メールアドレス、役割を持つ人か、文脈のプロセス）は、リクエストのコンテキストを通って操作に届く。アクセスログはその種類と ID を記録し、アドレスは記録しない（TPL-0030）。
 3. `adapter/http/api.gen.go` の生成コードは、`http.ServeMux` の上でリクエストを振り分け、パラメーターと本文をデコードして生成された型に入れ、`adapter/http/handler.go` の操作を呼ぶ。操作は、リクエストの呼び出し元から操作者を作り（`apitoken.CallerFrom`）、操作者とそれらの型をユースケースの入力に詰め替えるだけで、ほかのことはしない。呼び出し元のないリクエストが操作に届くのは不具合であり、500 で応答する。
 4. 中核の文脈では、`app` のユースケースが、ドメインが必要とするものをポートを通して得る。新しい ID、時刻、ほかの文脈の答えもここに含む。次に、ポート `Transactions` を通して、1つのトランザクションで関数を実行する（TPL-0032）。関数は、トランザクションのストアを通して読み、ドメインを呼ぶ。ドメインは決まりを適用し、結果とそのドメインイベントを返す。関数は結果を保存し、詰め替えがドメインイベントから作った統合イベントも一緒に保存する。
 5. `adapter/postgres` のストアは、sqlc が `queries/*.sql` から生成したクエリで読み書きする。関数が nil を返せば、`platform/postgres` がトランザクションをコミットする。関数が読んだあとで行が変わっていた書き込み、直列化の失敗、デッドロックのあとは、関数を読み取りからやり直す。実行は3回までであり、使い切ると API は 409 と [too-many-conflicts](docs/problems/too-many-conflicts.ja.md) で応答する。クライアントが読んだバージョンは、もう最新でなければ業務エラーになる。やり直しても、それは変わらない。その間にほかのリクエストが保存した変更とぶつかる変更は、`schema.sql` の制約が拒み、イベントも保存されない。
-6. 戻りでは、`adapter/http/problems.go` が `domain` や `app` の業務エラーを対応する problem に変える。役割による決まりが求める役割を操作者が持たなければ、problem は [forbidden](docs/problems/forbidden.ja.md)（403）になる。それを `platform/httpserver.ResponseError` が `application/problem+json` として書く。そのほかのエラーはログに書かれ、原因を何も明かさない 500 になる。
+6. 戻りでは、`adapter/http/problems.go` が `domain` や `app` の業務エラーを対応する problem に変える。役割による決まりが求める役割を操作者が持たなければ、problem は [forbidden](docs/problems/forbidden.ja.md)（403）になる。対象による決まりが操作者を拒めば、文脈の problem が 403 とともに返る。それを `platform/httpserver.ResponseError` が `application/problem+json` として書く。そのほかのエラーはログに書かれ、原因を何も明かさない 500 になる。
 
 補完の文脈へのリクエストも同じ流れをたどる。ただし手順4と5は1つになり、ユースケースが生成したクエリを自分で呼ぶ。
 
@@ -580,4 +581,4 @@ flowchart LR
 - `.trivyignore.yaml` の項目を人が承認していること（TPL-0024）
 - `equivalent-mutants.allow` の行が示す証明を、人が認めていること（TPL-0023）
 
-<!-- i18n-source: ARCHITECTURE.md sha256:856af6ad9cc99696e5c655dbec244167c3afd45d3793c309c39097feafb6b163 -->
+<!-- i18n-source: ARCHITECTURE.md sha256:7d014a621af6bd55eda0141f8fcae2486d368ab0045cdcea70d47414f4334058 -->

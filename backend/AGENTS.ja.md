@@ -23,8 +23,8 @@
 | コード | `internal/<context>/` の下の置き場所 |
 |---|---|
 | アダプター・ユースケース・ハンドラーの組み立て | `module.go`。import するのは `cmd/<context>` だけ |
-| 中核の文脈の決まり・イベント・業務エラーと、型 `Actor`。操作者はユースケースを実行する者であり、ID と役割を持つ人か、文脈のプロセスである（TPL-0030） | `internal/domain/` |
-| 1ファイルに1つのユースケース、ポート、ユースケースのエラー。どのユースケースも `context.Context` のあとに入力を1つ受け取る。入力は構造体であり、そのフィールド `Actor` が実行する者を持つ。役割による決まりは、ユースケースが最初に呼ぶ関数である。その決まりが拒むと業務エラーになり、403 と problem forbidden で応答する。`domain` のない文脈は、型 `Actor` をここで宣言する | `internal/app/` |
+| 中核の文脈の決まり・イベント・業務エラーと、型 `Actor`。操作者はユースケースを実行する者であり、ID と役割を持つ人か、文脈のプロセスである。文脈が必要とするなら、人はメールアドレスも持つ（TPL-0030）。誰が予約を変えられるかのような対象による決まりは、操作者を値として受け取る、ドメインの対象のメソッドである。その決まりが拒むと、専用の種類の業務エラーになる | `internal/domain/` |
+| 1ファイルに1つのユースケース、ポート、ユースケースのエラー。どのユースケースも `context.Context` のあとに入力を1つ受け取る。入力は構造体であり、そのフィールド `Actor` が実行する者を持つ。役割による決まりは、ユースケースが最初に呼ぶ関数である。その決まりが拒むと業務エラーになり、403 と problem forbidden で応答する。対象による決まりは、ユースケースが対象を読んだらすぐ、その対象についてのほかのどの決まりよりも先に確かめる。`domain` のない文脈は、型 `Actor` をここで宣言する | `internal/app/` |
 | strict server の操作と、エラーから problem への対応表。リクエストの呼び出し元を読むのは操作だけであり（`apitoken.CallerFrom`）、操作はそこからユースケースの操作者を作る。呼び出し元のないリクエストは不具合であり、500 で応答する | `internal/adapter/http/` |
 | `schema.sql`、`queries/`、生成したクエリ、ストアと、それをユースケースの関数に渡すトランザクション（TPL-0032） | `internal/adapter/postgres/` |
 | 変更の封筒を送信箱に書くストアと、送信箱 | `internal/adapter/postgres/` の `events.go` と `outbox.go` |
@@ -51,10 +51,10 @@
 - `arch/actor-input`・`arch/actor-context`：ユースケースとは、最初の引数が `context.Context` である次の関数をいう。文脈のパッケージ `app` のエクスポートされた関数と、そのパッケージのエクスポートされた型のエクスポートされたメソッドである。ユースケースは、そのあとに入力を1つ受け取る。入力は構造体であり、型の名前が `Actor` であるフィールド `Actor` を持つ。コンテキストを受け取らない関数と、エクスポートされていない関数は、ユースケースではない。`domain` と `app` のパッケージは、`platform/apitoken` を import せず、`context.Context` の値をメソッド `Value` で読まない。コンテキストは、期限と取り消しのためだけに受け渡す。これらのルールが見るのはパッケージ自身のコードであり、ほかのパッケージの補助関数や、アダプターがコンテキストを読むポートは見ない。（TPL-0030）
 - `gen-check-api`・`gen-check-sqlc`・`gen-check-events`：生成コードは `make gen` が書く内容と同じである。（TPL-0007、TPL-0031）
 - exhaustive：受け取る側のハンドラーは、その AsyncAPI 文書が受け取る各イベントに case を持つ（TPL-0031）。`problems_test.go` とともに、業務エラーの種類にはそれぞれ problem があり、problem にはそれぞれ `docs/problems/` のページがあることも守らせる（TPL-0008）。
-- `platform/apitest`：API のテストはこのクライアントを通す。クライアントは、すべての応答を API の文書に照らして検証し、どのリクエストにも役割のない人のトークンを付ける。`As` で作るクライアントは、役割を持つ別の人のトークンを付ける。ハンドラーとテストの鍵は、`apitest.Verifier` と `apitest.Signer` が渡す。（TPL-0007、TPL-0030）
+- `platform/apitest`：API のテストはこのクライアントを通す。クライアントは、すべての応答を API の文書に照らして検証し、どのリクエストにも役割のない人のトークンを付ける。`As` で作るクライアントは、役割を持つ別の人のトークンを付ける。人のトークンは、アドレス `apitest.Email(person)` を示す。ハンドラーとテストの鍵は、`apitest.Verifier` と `apitest.Signer` が渡す。（TPL-0007、TPL-0030）
 - `platform/httpserver` と `lint-contracts`（ルール `rule/token-*`）：どの操作も、API の文書が `security: []` と示さない限り有効なトークンを必要とし、応答 401 を宣言する。トークンのないリクエストは、ハンドラーが動く前に 401 と problem unauthenticated を受け取る。`NewHandler` は、検証器がなければ起動を拒む。検証器は、`cmd/<context>` が `apitoken.ReadVerifier` で読む。（TPL-0030）
 - `lint-events`・`lint-events-breaking`：各イベントの JSON Schema は正しい形をしており、その文脈の AsyncAPI 文書にメッセージがあり、そのバージョンを受け取る側が読める形でしか変わらない。それ以外の変更は新しいバージョンにする。発行側の AsyncAPI 文書の封筒は、`sequence` と `factid` を必須とし、`traceparent` を定める。印 `x-personal-data` の付いたプロパティを受け取る文脈は、データを何日間保存するかを宣言する。そのワーカーが保存したものを `PersonalDataRetention` のあとで削除することは、レビューで確かめる。（TPL-0013、TPL-0031）
 - `eventtest.AssertMatchesContract`：発行側の詰め替えのテストは、各統合イベントをこれに通す。詰め替えに case のないドメインイベントがあると、その変更は失敗し、詰め替えのテストも失敗する。（TPL-0013、TPL-0031）
 - `make check-all` の `lint-sql-plan`・`lint-sqlc`・`lint-db-docs`：スキーマの変更ごとの安全な DDL、prepare できるクエリ、すべてのテーブルと列のコメント。（TPL-0010、TPL-0011、TPL-0023）
 
-<!-- i18n-source: AGENTS.md sha256:c7ae6733522dad6c3fbf47d740f5e624c920e7c14bed5fe85ffb0d9396bf1d6c -->
+<!-- i18n-source: AGENTS.md sha256:a13245043af07c7cc2f9f61da899e5b239d20b1f2aec46efcd1d468f0dfd6423 -->

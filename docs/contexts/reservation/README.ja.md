@@ -8,7 +8,7 @@ Reservation は、部屋の予約を受け持つ。ある時間帯に部屋を�
 
 中核の業務領域である。予約の決まりこそが製品をほかと分ける要素であり、それらの決まりは互いに依存する。部屋のタイムゾーンによって時間帯がどの日に属するかが決まり、その日によって利用時間が決まる。重なりは、同時に届いた2つのリクエストの間でも起こりうる。
 そこで Reservation は、ポートとアダプターを備えたドメインモデルで書く（TPL-0003、TPL-0004）。
-`internal/domain/` の集約 `Reservation` は、I/O をせずに決まりを適用し、現在時刻と新しい ID を引数で受け取る。`internal/app/` のユースケースは、集約が必要とするものをポートを通して読み込む。各ユースケースは、自分を実行する者であるドメインの `Actor` を入力で受け取る（TPL-0030）。操作はリクエストの呼び出し元からそれを作る。Reservation の決まりで、まだ操作者を見るものはない。各ユースケースは、1つのトランザクションで実行する関数の中で読み、決め、保存する。別のトランザクションとの競合のあとは、関数をやり直す（TPL-0032）。
+`internal/domain/` の集約 `Reservation` は、I/O をせずに決まりを適用し、現在時刻と新しい ID を引数で受け取る。`internal/app/` のユースケースは、集約が必要とするものをポートを通して読み込む。各ユースケースは、自分を実行する者であるドメインの `Actor` を入力で受け取る（TPL-0030）。操作はリクエストの呼び出し元からそれを作る。誰が部屋を予約でき、誰が予約を変えられるかの決まりが、操作者を見る（下記）。各ユースケースは、1つのトランザクションで実行する関数の中で読み、決め、保存する。別のトランザクションとの競合のあとは、関数をやり直す（TPL-0032）。
 
 ## 公開する API
 
@@ -16,16 +16,18 @@ Reservation は、部屋の予約を受け持つ。ある時間帯に部屋を�
 
 | 操作 | すること | この操作に固有の problem |
 |---|---|---|
-| `POST /reservations`（`bookRoom`） | 部屋を予約し、201 で予約を返す。`Location` にはその URL が、`ETag` にはそのバージョンが入る。`Idempotency-Key` が要る。同じキーと同じ本文で繰り返したリクエストは、最初のリクエストが作った予約を受け取る | 予約の決まり（下記）、[unknown-room](../../problems/unknown-room.ja.md)、[room-already-booked](../../problems/room-already-booked.ja.md)、[idempotency-key-reused](../../problems/idempotency-key-reused.ja.md)、[facility-unavailable](../../problems/facility-unavailable.ja.md) |
+| `POST /reservations`（`bookRoom`） | 呼び出した人の名前で部屋を予約し、201 で予約を返す。`Location` にはその URL が、`ETag` にはそのバージョンが入る。`Idempotency-Key` が要る。同じキーと同じ本文で繰り返したリクエストは、最初のリクエストが作った予約を受け取る | 予約の決まり（下記）、[unknown-room](../../problems/unknown-room.ja.md)、[room-already-booked](../../problems/room-already-booked.ja.md)、[idempotency-key-reused](../../problems/idempotency-key-reused.ja.md)、[facility-unavailable](../../problems/facility-unavailable.ja.md) |
 | `GET /reservations`（`listReservations`） | 確定した予約と取り消された予約を、始まりの順に1ページずつ一覧する。1つの部屋か、ある期間で絞り込める | [invalid-cursor](../../problems/invalid-cursor.ja.md) |
 | `GET /reservations/{reservationId}`（`getReservation`） | 1つの予約を、`ETag` に入れたそのバージョンとともに返す | [reservation-not-found](../../problems/reservation-not-found.ja.md) |
-| `PATCH /reservations/{reservationId}`（`rescheduleReservation`） | 確定した予約の時間帯か参加人数を変える。クライアントが読んだバージョンを `If-Match` に入れる必要がある | 予約の決まり、[reservation-cancelled](../../problems/reservation-cancelled.ja.md)、[reservation-not-found](../../problems/reservation-not-found.ja.md)、[unknown-room](../../problems/unknown-room.ja.md)、[room-already-booked](../../problems/room-already-booked.ja.md)、[facility-unavailable](../../problems/facility-unavailable.ja.md)、[precondition-required](../../problems/precondition-required.ja.md)、[precondition-failed](../../problems/precondition-failed.ja.md) |
-| `POST /reservations/{reservationId}/cancellation`（`cancelReservation`） | 確定した予約を取り消す。`If-Match` が要る | [cancellation-too-late](../../problems/cancellation-too-late.ja.md)、[reservation-cancelled](../../problems/reservation-cancelled.ja.md)、[reservation-not-found](../../problems/reservation-not-found.ja.md)、[precondition-required](../../problems/precondition-required.ja.md)、[precondition-failed](../../problems/precondition-failed.ja.md) |
+| `PATCH /reservations/{reservationId}`（`rescheduleReservation`） | 確定した予約の時間帯か参加人数を変える。変えられるのは予約の主催者だけである。クライアントが読んだバージョンを `If-Match` に入れる必要がある | 予約の決まり、[not-the-organizer](../../problems/not-the-organizer.ja.md)、[reservation-cancelled](../../problems/reservation-cancelled.ja.md)、[reservation-not-found](../../problems/reservation-not-found.ja.md)、[unknown-room](../../problems/unknown-room.ja.md)、[room-already-booked](../../problems/room-already-booked.ja.md)、[facility-unavailable](../../problems/facility-unavailable.ja.md)、[precondition-required](../../problems/precondition-required.ja.md)、[precondition-failed](../../problems/precondition-failed.ja.md) |
+| `POST /reservations/{reservationId}/cancellation`（`cancelReservation`） | 確定した予約を取り消す。取り消せるのは、予約の主催者とスタッフである。`If-Match` が要る | [not-the-organizer](../../problems/not-the-organizer.ja.md)、[cancellation-too-late](../../problems/cancellation-too-late.ja.md)、[reservation-cancelled](../../problems/reservation-cancelled.ja.md)、[reservation-not-found](../../problems/reservation-not-found.ja.md)、[precondition-required](../../problems/precondition-required.ja.md)、[precondition-failed](../../problems/precondition-failed.ja.md) |
 
 予約の決まりのうち時間帯の決まりに反すると、[period-out-of-order](../../problems/period-out-of-order.ja.md)・[period-misaligned](../../problems/period-misaligned.ja.md)・[period-too-long](../../problems/period-too-long.ja.md)・[period-in-past](../../problems/period-in-past.ja.md) のどれかで答える。参加人数と部屋の決まりに反すると、[no-attendees](../../problems/no-attendees.ja.md)・[over-capacity](../../problems/over-capacity.ja.md)・[outside-opening-hours](../../problems/outside-opening-hours.ja.md) のどれかで答える。
 どの操作も、すべての API に共通する problem で答えることもある。有効なトークンのないリクエストには [unauthenticated](../../problems/unauthenticated.ja.md) で答える。ほかは [malformed-request](../../problems/malformed-request.ja.md)・[validation-error](../../problems/validation-error.ja.md)・[unsupported-media-type](../../problems/unsupported-media-type.ja.md)・[not-found](../../problems/not-found.ja.md)・[method-not-allowed](../../problems/method-not-allowed.ja.md)・[internal-error](../../problems/internal-error.ja.md) である。
 予約を変える操作は、共通の problem [too-many-conflicts](../../problems/too-many-conflicts.ja.md) で答えることもある。3回の試行のどれでも、同じデータへの別の変更が割り込んだときである。
-この API に届くのはプライベートなネットワークからだけであり（TPL-0014）、どの操作も、誰が呼ぶかを示すトークンを必要とする（TPL-0030）。API は、`API_TOKEN_ISSUERS` が挙げる発行者を、`API_TOKEN_PUBLIC_KEYS_<ISSUER>` の公開鍵で信頼する。発行者は、人の代わりに呼ぶ web である。ほかのリクエストには 401 で答える。
+`bookRoom` は、プロセスと、予約が保持できない ID かメールアドレスをトークンが示す人に、共通の problem [forbidden](../../problems/forbidden.ja.md) で答える。
+この API に届くのはプライベートなネットワークからだけであり（TPL-0014）、どの操作も、誰が呼ぶかを示すトークンを必要とする（TPL-0030）。API は、`API_TOKEN_ISSUERS` が挙げる発行者を、`API_TOKEN_PUBLIC_KEYS_<ISSUER>` の公開鍵で信頼する。発行者は、人の代わりに呼ぶ web である。人のトークンは、その人のメールアドレスを示す。その人が取った予約についてのメールは、このアドレスに届く。API は、ほかのリクエストと、アドレスのない人のトークンに 401 で答える。
+各操作は、トークンが示す操作者をユースケースに渡す。操作者は、ID、メールアドレス、役割を持つ人か、文脈のプロセスである。メールアドレスを含む答えはない。予約は、主催者を ID だけで示す。
 
 ## イベント
 
@@ -49,7 +51,10 @@ Reservation はどのイベントも購読しない。
 
 ## 決まり
 
-- 予約は、主催者（予約をした人）が、ある参加人数のために、1つの部屋をある時間帯だけ押さえたものである。予約は確定しているか、取り消されているかのどちらかである。
+- 予約は、主催者（サインインして予約をした人）が、ある参加人数のために、1つの部屋をある時間帯だけ押さえたものである。予約は確定しているか、取り消されているかのどちらかである。
+- 主催者は、255文字以下のその人の ID と、予約を取った時点のその人のメールアドレスからなる。予約についてのメールは、このアドレスに届く。プロセスは予約できない。人がサインインして予約するようになる前の予約は、アドレスだけを持ち、主催者の ID を持たない。
+- 予約を変更できるのは、主催者だけである。予約を取り消せるのは、主催者と、スタッフ（役割 `staff` を持つ人）である。スタッフは、ほかの人が取った予約も取り消せる。プロセスは、どちらもできない。主催者の ID のない予約は、誰も変更できず、取り消せるのはスタッフだけである。予約を読むことと一覧することは、どの呼び出し元にもできる。
+- 誰が予約を変えられるかの決まりは、その予約についてのほかのどの決まりよりも先に確かめる。ユースケースは、予約を読んだらすぐ、バージョン、状態、時間帯より先にこの決まりを確かめる。したがって、予約を変えられない呼び出し元は、示したバージョンや予約の状態にかかわらず not-the-organizer を受け取る。
 - 時間帯は始まりより後に終わり、15分刻みの時刻に始まって終わり、長くても4時間で、過去には始まらない。始まりを含み終わりを含まないので、ある予約が終わる時刻に次の予約を始められる。
 - 参加人数は1人以上で、部屋の定員に収まる。
 - 時間帯は、部屋のタイムゾーンで読んだ、ある1日の利用時間の中に収まる。
@@ -60,7 +65,7 @@ Reservation はどのイベントも購読しない。
 - ユースケースの中では、書き込みの時点で予約が読んだときから変わっていれば、読み取りからやり直す。実行は3回までである。クライアントが読んだバージョンは毎回比べるので、古いバージョンに対する変更は拒まれ、決してやり直されない。
 - 同じ冪等キーと同じ内容で再び届いた予約のリクエストは、何も新しく予約せず、最初の予約を受け取る。内容が違えば失敗する。
 
-数値はドメインの定数であり、`internal/domain/period.go` の `PeriodStep`・`LongestPeriod`・`CancellationNotice` である。
+数値はドメインの定数である。`internal/domain/period.go` には `PeriodStep`・`LongestPeriod`・`CancellationNotice` がある。`internal/domain/organizer.go` には `LongestPersonID`・`LongestEmail` がある。誰が予約を変えられるかの決まりは、`Reservation` のメソッド `MayReschedule` と `MayCancel` である。役割は、`internal/domain/actor.go` の `RoleStaff` である。
 
 ## ほかの文脈から必要とするもの
 
@@ -78,12 +83,14 @@ Reservation は、予約と変更のたびに、部屋の定員・利用時間�
 
 | ページ | 見せるもの | 操作 |
 |---|---|---|
-| `/rooms/{roomId}` | 部屋のタイムゾーンでの、ある日付の予約。前後の日付へのリンクと、その日付に部屋を予約するフォームがある | `listReservations`、`bookRoom` |
-| `/reservations/{reservationId}` | 予約とその部屋。確定している間は、予約を変更するフォームと取り消すフォームがある | `getReservation`、`rescheduleReservation`、`cancelReservation` |
+| `/rooms/{roomId}` | 部屋のタイムゾーンでの、ある日付の予約。前後の日付へのリンクと、その日付に部屋を予約するフォームがある。サインインした人の予約には印が付く | `listReservations`、`bookRoom` |
+| `/reservations/{reservationId}` | 予約とその部屋。確定している間は、予約を変更するフォームと取り消すフォームがあり、それぞれ使える人にだけ見せる | `getReservation`、`rescheduleReservation`、`cancelReservation` |
 
 - 人は、部屋のタイムゾーンで時間帯を読み、入力する。`period.ts` がそれを API の日時に変え、そのタイムゾーンの時計が飛ばす時刻であれば、そう伝える。
+- 予約するフォームには、主催者の項目がない。サインインした人がどのメールアドレスで予約するかを示す。
+- ページは、サインインした人が予約の主催者かどうかを示し、誰のメールアドレスも見せない。予約のページは、それぞれのフォームを使える人にだけ見せる（`organizer.ts`）。それでも決めるのは API であり、API が拒めば、not-the-organizer の文言を表示する。
 - 予約するフォームは、フォームを描くときに Next.js のサーバーが作る `Idempotency-Key` を送る。フォームは、そのキーと、そのキーで送った予約のフィンガープリントを持ち続ける。同じ予約をもう一度送っても予約は1回だけで、同じフォームから別の予約を送ると新しいキーになる（`booking.ts`）。
 - 変更するフォームと取り消すフォームは、ページが表示したバージョンを `If-Match` で送る。precondition-failed か reservation-cancelled のときは、ページがメッセージと予約の今の状態を表示する（`changes.ts`）。
 - 人が対処できる problem の種類には、それぞれ専用の文言がある。関係する項目があれば、文言はその項目に出る（`problems.ts`）。ほかの problem は、title と detail をそのまま表示する。
 
-<!-- i18n-source: README.md sha256:db3c50ce67f67910229683dd9707c18bfde5236dbafd412724bb5c45e8ca3455 -->
+<!-- i18n-source: README.md sha256:b49cecbba9924b07579a57ce85c074f69f2360a3b342a90de0bcfb942198f772 -->
