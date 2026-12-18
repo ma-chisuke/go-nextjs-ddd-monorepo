@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # The whole local system in Docker Compose (TPL-0017): PostgreSQL with the
 # schema of every bounded context, AWS Emulator with the event bus and the
-# queues, Mailpit, the services of every context, built from
-# backend/Dockerfile, and the frontend, built from frontend/Dockerfile.
+# queues, Mailpit, the stand-in for the provider of OpenID Connect, the
+# services of every context, built from backend/Dockerfile, and the frontend,
+# built from frontend/Dockerfile.
 #
 # Usage: stack.sh up       start PostgreSQL and apply every schema (db.sh up),
 #                          start AWS Emulator and create the bus and the
@@ -22,6 +23,10 @@
 #                          running before
 #        stack.sh e2e      the same, with the end-to-end test in a browser
 #                          (Playwright, frontend/e2e) instead of the smoke test
+#        stack.sh oidc-ca  copy the certificate of the running stand-in for
+#                          the provider of OpenID Connect to
+#                          .cache/oidc/ca.pem, for the frontend on this host
+#                          (make frontend-dev)
 #
 # Each service publishes its port on the loopback address; compose.yaml holds
 # the defaults, and a variable of each service changes its port, such as
@@ -143,7 +148,10 @@ with_system() {
   while IFS= read -r service; do
     [ -z "$service" ] || services+=("$service")
   done <<< "$listed"
-  services+=(mailpit)
+  # The stand-in provider, after the service that makes its certificate:
+  # Compose starts the services that it is given in the order of their
+  # dependencies, also with --no-deps.
+  services+=(mailpit oidc-certificate oidc)
   lock
   running=$(docker compose ps --status running --services)
   started=()
@@ -232,6 +240,19 @@ e2e() {
   )
 }
 
+# The certificate of the stand-in provider (the service oidc-certificate of
+# compose.yaml), for Node on this host. The volume keeps it from one start to
+# the next, so a copy stays good until the volume is removed.
+oidc_ca() {
+  local ca=".cache/oidc/ca.pem"
+  mkdir -p "$(dirname "$ca")"
+  docker compose cp oidc:/tls/ca.pem "$ca.$$" > /dev/null 2>&1 || {
+    echo "stack: cannot copy the certificate of the stand-in provider from the container of the service oidc; start the system with \`make up\`" >&2
+    exit 1
+  }
+  mv "$ca.$$" "$ca"
+}
+
 case "${1:-}" in
   up)
     up
@@ -251,8 +272,11 @@ case "${1:-}" in
   e2e)
     with_system e2e
     ;;
+  oidc-ca)
+    oidc_ca
+    ;;
   *)
-    echo "usage: stack.sh up|down|build|images|smoke|e2e" >&2
+    echo "usage: stack.sh up|down|build|images|smoke|e2e|oidc-ca" >&2
     exit 2
     ;;
 esac

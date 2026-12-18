@@ -142,7 +142,7 @@
       "automerge": true
     },
     {
-      "description": "The same for the development dependencies of npm, the modules of tools/go.mod, and Mailpit of the local system.",
+      "description": "The same for the development dependencies of npm, the modules of tools/go.mod, and Mailpit and the stand-in provider of OpenID Connect of the local system.",
       "matchManagers": ["npm"],
       "matchDepTypes": ["devDependencies"],
       "matchUpdateTypes": ["minor"],
@@ -155,7 +155,7 @@
       "automerge": true
     },
     {
-      "matchPackageNames": ["axllent/mailpit"],
+      "matchPackageNames": ["axllent/mailpit", "ghcr.io/navikt/mock-oauth2-server"],
       "matchUpdateTypes": ["minor"],
       "automerge": true
     },

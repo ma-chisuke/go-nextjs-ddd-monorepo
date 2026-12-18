@@ -3,7 +3,8 @@
 #
 #   make up         start PostgreSQL and bring every schema up to date, start
 #                   AWS Emulator and create the event bus and the queues in
-#                   it, then build and start Mailpit, the services of every
+#                   it, then build and start Mailpit, the stand-in for the
+#                   provider of OpenID Connect, the services of every
 #                   context, and the frontend (http://127.0.0.1:13000)
 #   make down       stop everything; the data of PostgreSQL stays
 #   make db-up      start PostgreSQL and bring every schema up to date
@@ -179,10 +180,11 @@ services:
         condition: service_healthy
   # init:remove:end
 
-  # The frontend: the only service that a browser reaches, at
+  # The frontend: the only service of the product that a browser reaches, at
   # http://127.0.0.1:13000. It calls the APIs of the contexts through the
   # network of Compose, as it reaches them through the private network in AWS
-  # (TPL-0014).
+  # (TPL-0014). A person signs in at the stand-in provider (oidc), which the
+  # browser and this container reach under one name; see the service oidc.
   web:
     <<: *context-service
     build:
@@ -197,23 +199,137 @@ services:
         - PNPM_FILE_ARM64
         - PNPM_SHA256_ARM64
     image: go-nextjs-ddd-monorepo/web:local
-    # init:remove:begin
     environment:
+      # The stand-in of the service oidc. The client and its secret are what
+      # the stand-in accepts: any. The secrets of the session are a sentence
+      # for this machine alone, with no comma, which would split it in two
+      # (frontend/src/lib/session/settings.ts).
+      OIDC_ISSUER_URL: https://oidc.localhost:${OIDC_PORT:-18090}/default
+      OIDC_CLIENT_ID: web
+      OIDC_CLIENT_SECRET: the client secret of the local system
+      OIDC_ROLES_CLAIM: groups
+      # The origin of the published port, to which the stand-in sends a
+      # person back after the sign-in.
+      WEB_ORIGIN: http://127.0.0.1:${WEB_PORT:-13000}
+      SESSION_KEYS: the secret of the sessions of the local system and of no other
+      # The certificate of the stand-in, which Node trusts beside its own
+      # authorities.
+      NODE_EXTRA_CA_CERTS: /oidc-tls/ca.pem
+      # init:remove:begin
       FACILITY_API_URL: http://facility:8080
       RESERVATION_API_URL: http://reservation:8080
-    # init:remove:end
+      # init:remove:end
+    volumes:
+      - oidc-tls:/oidc-tls:ro
     ports:
       # Below the range from which the system hands out ports by itself, so
       # that no other process holds it by chance. 3000 is left to the
       # development server (make frontend-dev).
       - 127.0.0.1:${WEB_PORT:-13000}:3000
-    # init:remove:begin
     depends_on:
+      oidc-certificate:
+        condition: service_completed_successfully
+      oidc:
+        condition: service_healthy
+      # init:remove:begin
       facility:
         condition: service_healthy
       reservation:
         condition: service_healthy
-    # init:remove:end
+      # init:remove:end
+
+  # The stand-in for the provider of OpenID Connect of the environments
+  # (TPL-0030): mock-oauth2-server. Its login page signs in under any name
+  # with no password. A name with @ is the email address, and a name that
+  # begins with staff, such as staff-1@example.com, has the role staff (the
+  # claim groups). A name without @ has no email address, and the frontend
+  # refuses the sign-in.
+  #
+  # The server builds its issuer from the Host of each request, so the
+  # browser and the frontend reach it under one URL: the frontend under the
+  # network alias oidc.localhost, and the browser on the loopback address,
+  # to which it resolves every name under localhost. The port inside the
+  # container is the published one for the same reason. It serves https
+  # alone, with the certificate of the service oidc-certificate, because
+  # openid-client speaks to an issuer over https alone.
+  oidc:
+    image: ghcr.io/navikt/mock-oauth2-server:8.1.0@sha256:67da92438a93d4a79d5b7104c3bca6c150a12c21d8f5de154269bec741a2d531
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+    environment:
+      SERVER_PORT: ${OIDC_PORT:-18090}
+      # $$ is a $ that Compose leaves alone: ${subject} is the name that a
+      # person types.
+      JSON_CONFIG: >-
+        {"interactiveLogin": true,
+        "httpServer": {"type": "NettyWrapper", "ssl": {"keystoreFile": "/tls/oidc.p12",
+        "keystoreType": "PKCS12", "keystorePassword": "changeit", "keyPassword": "changeit"}},
+        "tokenCallbacks": [{"issuerId": "default", "requestMappings": [
+        {"requestParam": "subject", "match": "staff.*@.*",
+        "claims": {"email": "$${subject}", "email_verified": true, "groups": ["staff"]}},
+        {"requestParam": "subject", "match": ".*@.*",
+        "claims": {"email": "$${subject}", "email_verified": true}}]}]}
+    ports:
+      # Loopback only: anyone who reaches it signs in under any name.
+      - 127.0.0.1:${OIDC_PORT:-18090}:${OIDC_PORT:-18090}
+    networks:
+      default:
+        aliases:
+          - oidc.localhost
+    volumes:
+      - oidc-tls:/tls:ro
+    healthcheck:
+      test:
+        [
+          CMD,
+          wget,
+          --quiet,
+          --output-document=/dev/null,
+          --ca-certificate=/tls/ca.pem,
+          "https://localhost:${OIDC_PORT:-18090}/isalive",
+        ]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+    depends_on:
+      oidc-certificate:
+        condition: service_completed_successfully
+
+  # The certificate of the stand-in, for the names oidc.localhost, localhost,
+  # and 127.0.0.1, made with the keytool of its image and kept in the volume
+  # oidc-tls: the key store of the server (oidc.p12), and the certificate
+  # alone (ca.pem), which the frontend trusts and tools/scripts/stack.sh
+  # copies to the host for make frontend-dev. It is made once, when the
+  # volume holds none, so that a browser that was told to go on to the
+  # stand-in once is not warned again after the next start. Root without a
+  # capability owns the new volume, and writes files that every user reads.
+  oidc-certificate:
+    image: ghcr.io/navikt/mock-oauth2-server:8.1.0@sha256:67da92438a93d4a79d5b7104c3bca6c150a12c21d8f5de154269bec741a2d531
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    user: 0:0
+    entrypoint: [/bin/sh, -c]
+    command:
+      - |
+        set -e
+        [ ! -f /tls/oidc.p12 ] || exit 0
+        rm -f /tls/new.p12 /tls/new.pem
+        keytool -genkeypair -alias oidc -keyalg EC -groupname secp256r1 -validity 3650 \
+          -dname CN=oidc.localhost -ext san=dns:oidc.localhost,dns:localhost,ip:127.0.0.1 \
+          -keystore /tls/new.p12 -storetype PKCS12 -storepass changeit -keypass changeit
+        keytool -exportcert -rfc -alias oidc -keystore /tls/new.p12 -storepass changeit > /tls/new.pem
+        mv /tls/new.pem /tls/ca.pem
+        mv /tls/new.p12 /tls/oidc.p12
+    volumes:
+      - oidc-tls:/tls
 
   # Mailpit catches the mail that the services send, and shows it at
   # http://127.0.0.1:18025. No mail leaves the machine, and the mail is gone
@@ -242,3 +358,4 @@ services:
 volumes:
   postgres-data:
   aws-emulator:
+  oidc-tls:
