@@ -50,6 +50,13 @@ func (s *Signer) Person(audience, id string, roles []string, lifetime time.Durat
 }
 
 func (s *Signer) sign(audience, subject string, roles []string, lifetime time.Duration) (string, error) {
+	// No API would accept such a token.
+	if !issuerName.MatchString(audience) {
+		return "", fmt.Errorf("apitoken: the audience %q is not the name of a context", audience)
+	}
+	if subject == "" {
+		return "", fmt.Errorf("apitoken: a token of %s for %s names no one", s.issuer, audience)
+	}
 	issued := s.now()
 	claims := jwt.MapClaims{
 		"iss": s.issuer,

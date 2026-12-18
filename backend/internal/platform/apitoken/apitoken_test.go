@@ -223,6 +223,24 @@ func TestASignerMakesTheTokensThatAVerifierAccepts(t *testing.T) {
 	}
 }
 
+// A signer signs no token that no API would accept.
+func TestSignerRefusesATokenForNoOne(t *testing.T) {
+	t.Parallel()
+	signer, err := apitoken.NewSigner("web", newKey(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, sign := range map[string]func() (string, error){
+		"an audience in upper case": func() (string, error) { return signer.Process("Facility", apitoken.Lifetime) },
+		"no audience":               func() (string, error) { return signer.Person("", "person-1", nil, apitoken.Lifetime) },
+		"no person":                 func() (string, error) { return signer.Person("facility", "", nil, apitoken.Lifetime) },
+	} {
+		if token, err := sign(); err == nil {
+			t.Errorf("%s: the signer signed %s", name, token)
+		}
+	}
+}
+
 func TestAuthorizeGivesEachRequestANewTokenOfTheProcess(t *testing.T) {
 	key := newKey(t)
 	signer, err := apitoken.NewSigner("reservation", key)
