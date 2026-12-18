@@ -1,0 +1,46 @@
+# The API of the tests of what the log keeps out: an operation that needs a
+# token and takes a query and a body, which its handler may answer, fail, or
+# panic on.
+openapi: 3.1.0
+info:
+  title: Notes
+  version: 0.1.0
+servers:
+  - url: /
+security:
+  - bearer: []
+paths:
+  /notes:
+    post:
+      operationId: addNote
+      parameters:
+        - name: tag
+          in: query
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text, then]
+              properties:
+                text:
+                  type: string
+                then:
+                  type: string
+                  enum: [answer, fail, panic]
+      responses:
+        "204":
+          description: The note was added.
+        "401":
+          description: The request has no valid token.
+        "500":
+          description: The note was not added.
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
