@@ -13,7 +13,7 @@ import {
 import { problemKind, type Problem } from "../../lib/problem.ts";
 
 /** The fields of the forms of Reservation. */
-export type ReservationField = "date" | "start" | "end" | "attendees" | "organizerEmail";
+export type ReservationField = "date" | "start" | "end" | "attendees";
 
 /** What a form asked the API to do. */
 export type Operation = "book" | "reschedule" | "cancel";
@@ -38,7 +38,6 @@ const fieldOfPart: Partial<Record<string, ReservationField>> = {
   startsAt: "start",
   endsAt: "end",
   attendees: "attendees",
-  organizerEmail: "organizerEmail",
 };
 
 const period: ReservationField[] = ["start", "end"];
@@ -130,6 +129,20 @@ export function reservationProblem(problem: Problem, operation: Operation): Prob
         }),
         stale: true,
       };
+    case "not-the-organizer":
+      return words(
+        operation === "reschedule"
+          ? {
+              title: "Only the organizer reschedules this reservation.",
+              detail:
+                "Nothing was changed. Ask the person who booked it to reschedule it, or book the room yourself.",
+            }
+          : {
+              title: "Only the organizer or staff cancels this reservation.",
+              detail:
+                "Nothing was cancelled. Ask the person who booked it, or a person of the staff, to cancel it.",
+            },
+      );
     case "reservation-cancelled":
       return {
         ...words({

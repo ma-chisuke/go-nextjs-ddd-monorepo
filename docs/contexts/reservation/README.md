@@ -8,7 +8,7 @@ The words below are those of the [glossary](glossary.md).
 
 Core. The booking rules are what sets the product apart, and they depend on each other: the time zone of a room decides on which day a period falls, that day decides the opening hours, and an overlap can arise between two requests that arrive at the same moment.
 So Reservation has a domain model with ports and adapters (TPL-0003, TPL-0004).
-The aggregate `Reservation` in `internal/domain/` applies the rules without I/O, and takes the current time and new ids as arguments. The use cases in `internal/app/` load what it needs through ports. Each takes who runs it, the `Actor` of the domain, in its input (TPL-0030); the operations build it from the caller of the request, and no rule of Reservation looks at it yet. Each reads, decides, and stores inside a function that runs in one transaction, again after a conflict with another transaction (TPL-0032).
+The aggregate `Reservation` in `internal/domain/` applies the rules without I/O, and takes the current time and new ids as arguments. The use cases in `internal/app/` load what it needs through ports. Each takes who runs it, the `Actor` of the domain, in its input (TPL-0030); the operations build it from the caller of the request. The rules of who books a room and who changes a reservation look at it (below). Each reads, decides, and stores inside a function that runs in one transaction, again after a conflict with another transaction (TPL-0032).
 
 ## Public API
 
@@ -16,16 +16,18 @@ The aggregate `Reservation` in `internal/domain/` applies the rules without I/O,
 
 | Operation | What it does | Problems of its own |
 |---|---|---|
-| `POST /reservations` (`bookRoom`) | Books a room, and answers 201 with the reservation, its URL in `Location`, and its version in `ETag`. It needs an `Idempotency-Key`: a request repeated with the same key and the same body gets the reservation that the first one made | The rules of a booking (below), [unknown-room](../../problems/unknown-room.md), [room-already-booked](../../problems/room-already-booked.md), [idempotency-key-reused](../../problems/idempotency-key-reused.md), [facility-unavailable](../../problems/facility-unavailable.md) |
+| `POST /reservations` (`bookRoom`) | Books a room in the name of the person who calls, and answers 201 with the reservation, its URL in `Location`, and its version in `ETag`. It needs an `Idempotency-Key`: a request repeated with the same key and the same body gets the reservation that the first one made | The rules of a booking (below), [unknown-room](../../problems/unknown-room.md), [room-already-booked](../../problems/room-already-booked.md), [idempotency-key-reused](../../problems/idempotency-key-reused.md), [facility-unavailable](../../problems/facility-unavailable.md) |
 | `GET /reservations` (`listReservations`) | Lists reservations, confirmed and cancelled, in the order of their start, a page at a time, for one room or for a window of time | [invalid-cursor](../../problems/invalid-cursor.md) |
 | `GET /reservations/{reservationId}` (`getReservation`) | Returns one reservation, with its version in `ETag` | [reservation-not-found](../../problems/reservation-not-found.md) |
-| `PATCH /reservations/{reservationId}` (`rescheduleReservation`) | Changes the period or the attendees of a confirmed reservation. It needs the version that the client read in `If-Match` | The rules of a booking, [reservation-cancelled](../../problems/reservation-cancelled.md), [reservation-not-found](../../problems/reservation-not-found.md), [unknown-room](../../problems/unknown-room.md), [room-already-booked](../../problems/room-already-booked.md), [facility-unavailable](../../problems/facility-unavailable.md), [precondition-required](../../problems/precondition-required.md), [precondition-failed](../../problems/precondition-failed.md) |
-| `POST /reservations/{reservationId}/cancellation` (`cancelReservation`) | Cancels a confirmed reservation. It needs `If-Match` | [cancellation-too-late](../../problems/cancellation-too-late.md), [reservation-cancelled](../../problems/reservation-cancelled.md), [reservation-not-found](../../problems/reservation-not-found.md), [precondition-required](../../problems/precondition-required.md), [precondition-failed](../../problems/precondition-failed.md) |
+| `PATCH /reservations/{reservationId}` (`rescheduleReservation`) | Changes the period or the attendees of a confirmed reservation. Only its organizer may. It needs the version that the client read in `If-Match` | The rules of a booking, [not-the-organizer](../../problems/not-the-organizer.md), [reservation-cancelled](../../problems/reservation-cancelled.md), [reservation-not-found](../../problems/reservation-not-found.md), [unknown-room](../../problems/unknown-room.md), [room-already-booked](../../problems/room-already-booked.md), [facility-unavailable](../../problems/facility-unavailable.md), [precondition-required](../../problems/precondition-required.md), [precondition-failed](../../problems/precondition-failed.md) |
+| `POST /reservations/{reservationId}/cancellation` (`cancelReservation`) | Cancels a confirmed reservation. Its organizer may, and so may staff. It needs `If-Match` | [not-the-organizer](../../problems/not-the-organizer.md), [cancellation-too-late](../../problems/cancellation-too-late.md), [reservation-cancelled](../../problems/reservation-cancelled.md), [reservation-not-found](../../problems/reservation-not-found.md), [precondition-required](../../problems/precondition-required.md), [precondition-failed](../../problems/precondition-failed.md) |
 
 The rules of a booking on the period answer with [period-out-of-order](../../problems/period-out-of-order.md), [period-misaligned](../../problems/period-misaligned.md), [period-too-long](../../problems/period-too-long.md), or [period-in-past](../../problems/period-in-past.md). Those on the attendees and the room answer with [no-attendees](../../problems/no-attendees.md), [over-capacity](../../problems/over-capacity.md), or [outside-opening-hours](../../problems/outside-opening-hours.md).
 Every operation can also answer with the problems that every API shares: [unauthenticated](../../problems/unauthenticated.md), [malformed-request](../../problems/malformed-request.md), [validation-error](../../problems/validation-error.md), [unsupported-media-type](../../problems/unsupported-media-type.md), [not-found](../../problems/not-found.md), [method-not-allowed](../../problems/method-not-allowed.md), and [internal-error](../../problems/internal-error.md).
 An operation that changes a reservation can answer with the shared problem [too-many-conflicts](../../problems/too-many-conflicts.md), when other changes of the same data came in between on each of its three tries.
-Only the private network reaches the API (TPL-0014), and every operation needs a token that says who calls (TPL-0030). The API trusts the issuers that `API_TOKEN_ISSUERS` names, with the public keys in `API_TOKEN_PUBLIC_KEYS_<ISSUER>`: web, which speaks for people. It answers any other request with 401.
+`bookRoom` answers with the shared problem [forbidden](../../problems/forbidden.md) a process, and a person whose token names an id or an email address that a reservation cannot keep.
+Only the private network reaches the API (TPL-0014), and every operation needs a token that says who calls (TPL-0030). The API trusts the issuers that `API_TOKEN_ISSUERS` names, with the public keys in `API_TOKEN_PUBLIC_KEYS_<ISSUER>`: web, which speaks for people. The token of a person names the email address of the person, to which the mails about the reservations that the person books go. The API answers any other request, and a token of a person without an address, with 401.
+Each operation hands its use case the actor that the token names: a person with an id, an email address, and roles, or the process of a context. No answer names an email address: a reservation names its organizer by the id alone.
 
 ## Events
 
@@ -49,7 +51,10 @@ Reservation subscribes to no event.
 
 ## Rules
 
-- A reservation books one room for a period, for a number of attendees, made by its organizer, the person who books. It is confirmed or cancelled.
+- A reservation books one room for a period, for a number of attendees, made by its organizer, the person who signed in and booked it. It is confirmed or cancelled.
+- The organizer is the id of the person, with at most 255 characters, and the email address of the person at the time of the booking, to which the mails about the reservation go. A process books nothing. A reservation booked before people signed in to book has the address alone, and no organizer id.
+- Only the organizer reschedules a reservation. The organizer, or staff, a person with the role `staff`, cancels it, also when another person booked it. A process does neither. No one reschedules a reservation without an organizer id, and only staff cancels it. Every caller reads and lists the reservations.
+- The rule of who may change a reservation comes before every other rule about it: the use case asks it as soon as it has read the reservation, before the version, the state, and the period. So a caller who may not change a reservation gets not-the-organizer whatever version it names and whatever state the reservation is in.
 - A period ends after it starts, starts and ends on a quarter hour, lasts at most 4 hours, and does not start in the past. It includes its start and excludes its end, so one reservation may end when the next one starts.
 - At least 1 person attends, and the attendees fit the capacity of the room.
 - The period lies inside the opening hours of the room on one day, read in the time zone of the room.
@@ -60,7 +65,7 @@ Reservation subscribes to no event.
 - Inside the use case, a write that finds the reservation changed since the use case read it runs the use case again from its read, up to three runs. The version that the client read is compared on each run, so a change that the client made on an old version is refused, never run again.
 - A booking that comes again with the same idempotency key and the same content books nothing new and gets the first reservation; with other content, it fails.
 
-The numbers are constants of the domain: `PeriodStep`, `LongestPeriod`, and `CancellationNotice` in `internal/domain/period.go`.
+The numbers are constants of the domain: `PeriodStep`, `LongestPeriod`, and `CancellationNotice` in `internal/domain/period.go`, and `LongestPersonID` and `LongestEmail` in `internal/domain/organizer.go`. The rules of who changes a reservation are the methods `MayReschedule` and `MayCancel` of `Reservation`, and the role is `RoleStaff` in `internal/domain/actor.go`.
 
 ## What Reservation needs from other contexts
 
@@ -78,10 +83,12 @@ The frontend books rooms with the feature `frontend/src/features/reservation/`, 
 
 | Page | What it shows | Operations |
 |---|---|---|
-| `/rooms/{roomId}` | The reservations of the room on one date in its time zone, with links to the dates around it, and the form that books the room on that date | `listReservations`, `bookRoom` |
-| `/reservations/{reservationId}` | The reservation with its room, and the forms that reschedule and cancel it while it is confirmed | `getReservation`, `rescheduleReservation`, `cancelReservation` |
+| `/rooms/{roomId}` | The reservations of the room on one date in its time zone, with links to the dates around it, and the form that books the room on that date. The reservations of the person who signed in are marked | `listReservations`, `bookRoom` |
+| `/reservations/{reservationId}` | The reservation with its room, and, while it is confirmed, the forms that reschedule and cancel it, each for the person who may use it | `getReservation`, `rescheduleReservation`, `cancelReservation` |
 
 - A person reads and enters the period in the time zone of the room; `period.ts` turns it into the instants of the API, and says when the clocks of the zone skip a time.
+- The form that books has no field for the organizer: it says under which email address the person who signed in books.
+- The pages say whether the person who signed in organizes a reservation, and show the email address of no one. The page of a reservation offers each form only to the person who may use it (`organizer.ts`); the API decides all the same, and its refusal shows the words of not-the-organizer.
 - The form that books sends an `Idempotency-Key` that the server of Next.js makes when it renders the form, and keeps it with a fingerprint of the booking that went out with it. The same booking, sent again, books once; another booking from the same form gets a new key (`booking.ts`).
 - The forms that reschedule and cancel send the version that the page showed in `If-Match`. On precondition-failed or reservation-cancelled, the page shows a notice and the reservation as it is now (`changes.ts`).
 - Each kind of problem that a person can act on has words of its own, at the field that it is about where there is one (`problems.ts`). Any other problem shows its title and detail as they are.

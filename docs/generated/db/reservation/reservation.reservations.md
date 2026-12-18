@@ -13,11 +13,12 @@ Reservations of rooms, confirmed and cancelled.
 | starts_at | timestamp with time zone |  | false |  |  | When the reservation starts. The period includes this instant. |
 | ends_at | timestamp with time zone |  | false |  |  | When the reservation ends. The period excludes this instant. |
 | attendees | integer |  | false |  |  | How many people attend, the organizer included. |
-| organizer_email | text |  | false |  |  | The email address of the person who booked the room. |
+| organizer_email | text |  | false |  |  | The email address of the person who booked the room, at the time of the booking. The mails about the reservation go to it. |
 | status | text |  | false |  |  | confirmed while the reservation holds the room, cancelled after it was cancelled. |
 | version | integer | 1 | false |  |  | Counts the changes of the reservation, from 1. A change names the version it read (optimistic locking). |
 | created_at | timestamp with time zone |  | false |  |  | When the room was booked. |
 | updated_at | timestamp with time zone |  | false |  |  | When the reservation last changed. |
+| organizer_id | text |  | true |  |  | The id of the person who booked the room, as the provider with which people sign in gives it. Null for a reservation booked before people signed in to book, which only staff cancels (TPL-0030). |
 
 ## Constraints
 
@@ -66,6 +67,7 @@ erDiagram
   integer version
   timestamp_with_time_zone created_at
   timestamp_with_time_zone updated_at
+  text organizer_id
 }
 "reservation.idempotency_keys" {
   uuid reservation_id FK

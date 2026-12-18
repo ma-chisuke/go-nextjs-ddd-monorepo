@@ -70,7 +70,7 @@ The rules are as follows.
 
 **From Next.js to an API.**
 
-- For each call of an API, Next.js signs a token (a JWT) with a private key that the web tasks alone hold: the issuer `web`, the audience (the context), the id of the person, the roles, and an end one minute ahead. Signing needs no network, so nothing caches a token.
+- For each call of an API, Next.js signs a token (a JWT) with a private key that the web tasks alone hold: the issuer `web`, the audience (the context), the id of the person, the email address of the person, the roles, and an end one minute ahead. Signing needs no network, so nothing caches a token.
 - An API document declares the token as its security scheme. `platform/httpserver` verifies the signature, the audience, and the end against the public keys of the issuers that the configuration of the service names, and answers 401 otherwise. The issuers are `web` and each context that calls the API. An identity provider joins the list when an API is opened to clients outside.
 - The algorithm is asymmetric, so that a service that can verify a token cannot make one. It is ES256, which a key in AWS KMS can sign with too, should a product move its keys there.
 - The keys are secrets of the environment. The modules `web` and `context-service` take a map of secrets, from a name to an ARN, and pass them to the tasks.
@@ -84,11 +84,11 @@ The rules are as follows.
 **Who may do what.**
 
 - A use case takes the actor as a field of its input. The handler builds it from the verified token. No use case and no domain reads the actor from `context.Context`.
-- An actor is a person, with an id and roles, or a process of a context, for a consumer of events and for scheduled work.
+- An actor is a person, with an id, an email address, and roles, or a process of a context, for a consumer of events and for scheduled work.
 - Whether the actor may run the use case at all needs the role alone, and each use case decides it at its start, before it loads anything. The API document states the role of each operation as well; the use case is what holds it.
 - Whether the actor may act on one object needs the state of that object, and is a rule of the domain, which takes the actor as a value as it takes the time. The type of the actor is defined in the domain of each context.
 - A refusal of either kind answers 403, with a problem type of its own.
-- The sample shows three rules. Only staff registers a room, by role. Only the organizer reschedules or cancels a reservation, by the object. Staff may cancel the reservation of another person, by both. The organizer of a booking is the person who signed in, and no longer a field of the request.
+- The sample shows three rules. Only staff registers a room, by role. Only the organizer reschedules or cancels a reservation, by the object. Staff may cancel the reservation of another person, by both. The organizer of a booking is the person who signed in, and no longer a field of the request. A reservation holds the id of that person and the email address at the time of the booking; an answer of the API shows the id alone, so that a person does not read the addresses of the others.
 
 **Outside the sample.**
 
@@ -115,6 +115,7 @@ The rules are as follows.
 - Bad, because the private subnets now have a route to the internet. That a context cannot reach it rests on its security group alone, where it used to rest on the missing route as well.
 - Bad, because the change is wide: the contracts, the inputs of the use cases, the screens, and the tests of both sample APIs.
 - Bad, because roles change only when a person signs in again.
+- Bad, because the email address of a person travels in every token, also to an API that does not use it.
 
 ### Confirmation
 
@@ -173,6 +174,7 @@ The rules are as follows.
 - [Amazon Cognito user pools and AWS PrivateLink](https://docs.aws.amazon.com/cognito/latest/developerguide/vpc-interface-endpoints.html): which operations an interface endpoint serves, and that a user pool with a domain is not compatible with one. Read on 2026-12-10.
 - That AWS Emulator does not serve the endpoints of a user pool domain is a report of its users ([issue 63](https://github.com/aws/aws-emulator/issues/63)), read on 2026-12-10, and no statement of its documentation.
 - The rule for a call from one context to another was added on 2026-12-18, when the implementation met the call from Reservation to Facility, which the first text had not covered. Not chosen: passing the token of the person on, for the reasons that the rule names; and leaving the reading operations of Facility open, which would have shown no way for a call that must be protected, where a header that names the caller or a secret that every context shares comes first to mind.
+- The email address in the token and the organizer as an id were added on 2026-12-18, when the implementation met the mails of Notification: Reservation needs the address of the organizer, and the token named the id and the roles alone. Not chosen: a field of the request that web fills in from the session, because an API would take the address of a person from a place that no signature covers; and telling people apart by the address, without an id, because a person whose address changes would lose their reservations. A reservation from before sign-in has no organizer id: the column allows none, no one reschedules such a reservation, and staff alone cancels it.
 - The libraries are chosen with the implementation, by TPL-0023. The candidates on 2026-12-10: `openid-client` and `jose` for Next.js, `golang-jwt/jwt` for Go, and `mock-oauth2-server` as the stand-in.
 - [OpenID Connect Core 1.0](https://openid.net/specs/openid-connect-core-1_0.html), [RFC 7636](https://www.rfc-editor.org/rfc/rfc7636) (PKCE), [RFC 7519](https://www.rfc-editor.org/rfc/rfc7519) (JWT), and [RFC 8725](https://www.rfc-editor.org/rfc/rfc8725) (best practices for JWT).
 - TPL-0004 (the domain knows no I/O), TPL-0014 (private APIs and one public entry), TPL-0017 (the local system).

@@ -70,7 +70,7 @@ func tokensHandler(t *testing.T, keys tokenKeys) (http.Handler, *bytes.Buffer) {
 			_, _ = w.Write([]byte("nobody"))
 			return
 		}
-		_ = json.NewEncoder(w).Encode(seenCaller{Kind: string(caller.Kind), ID: caller.ID, Roles: caller.Roles})
+		_ = json.NewEncoder(w).Encode(seenCaller{Kind: string(caller.Kind), ID: caller.ID, Email: caller.Email, Roles: caller.Roles})
 	}
 	handler, err := NewHandler(doc, keys.verifier(t), slog.New(slog.NewJSONHandler(&log, nil)), func(mux *http.ServeMux) {
 		mux.HandleFunc("GET /caller", writeCaller)
@@ -86,8 +86,13 @@ func tokensHandler(t *testing.T, keys tokenKeys) (http.Handler, *bytes.Buffer) {
 type seenCaller struct {
 	Kind  string   `json:"kind"`
 	ID    string   `json:"id"`
+	Email string   `json:"email"`
 	Roles []string `json:"roles"`
 }
+
+// address is the email address of the person of the valid claims. No log
+// holds it: it is personal data.
+const address = "person-1@example.com"
 
 // claims are the claims of a valid token of web for facility, signed now.
 func claims(now time.Time) jwt.MapClaims {
@@ -95,6 +100,7 @@ func claims(now time.Time) jwt.MapClaims {
 		"iss":   "web",
 		"aud":   "facility",
 		"sub":   "person-1",
+		"email": address,
 		"iat":   now.Unix(),
 		"exp":   now.Add(time.Minute).Unix(),
 		"roles": []string{"staff"},
@@ -180,6 +186,9 @@ func TestARequestWithoutAValidTokenIsRefused(t *testing.T) {
 		{"an iat beyond the leeway ahead", []string{"Bearer " + es256(keys.web, with(with(valid, "iat", now.Add(2*time.Minute).Unix()), "exp", now.Add(3*time.Minute).Unix()))}, "used before issued"},
 		{"no sub", []string{"Bearer " + es256(keys.web, with(valid, "sub", nil))}, "no subject"},
 		{"an empty sub", []string{"Bearer " + es256(keys.web, with(valid, "sub", ""))}, "no subject"},
+		{"a token of a person without an email address", []string{"Bearer " + es256(keys.web, with(valid, "email", nil))}, "names no email address"},
+		{"a token of a person with an empty email address", []string{"Bearer " + es256(keys.web, with(valid, "email", ""))}, "names no email address"},
+		{"an email address that is not a string", []string{"Bearer " + es256(keys.web, with(valid, "email", []string{address}))}, "malformed"},
 		{"a token of a process that names another subject", []string{"Bearer " + es256(keys.reservation, with(process, "sub", "person-1"))}, "names another subject"},
 		{"roles that are not a list of strings", []string{"Bearer " + es256(keys.web, with(valid, "roles", "staff"))}, "malformed"},
 	}
@@ -217,6 +226,9 @@ func TestARequestWithoutAValidTokenIsRefused(t *testing.T) {
 			if strings.Contains(log.String(), `"caller"`) {
 				t.Errorf("the access log names a caller:\n%s", log)
 			}
+			if strings.Contains(log.String(), address) {
+				t.Errorf("the log holds the email address of the person:\n%s", log)
+			}
 		})
 	}
 }
@@ -235,18 +247,20 @@ func TestAValidTokenNamesTheCaller(t *testing.T) {
 		want          apitoken.Caller
 	}{
 		{"a person, with the key of web that signs", "Bearer " + es256(keys.web, valid),
-			apitoken.Caller{Kind: apitoken.Person, ID: "person-1", Roles: []string{"staff"}}},
+			apitoken.Caller{Kind: apitoken.Person, ID: "person-1", Email: address, Roles: []string{"staff"}}},
 		{"a person, with the key of web that the other replaces", "Bearer " + es256(keys.webBefore, valid),
-			apitoken.Caller{Kind: apitoken.Person, ID: "person-1", Roles: []string{"staff"}}},
+			apitoken.Caller{Kind: apitoken.Person, ID: "person-1", Email: address, Roles: []string{"staff"}}},
 		{"a person without roles", "Bearer " + es256(keys.web, with(valid, "roles", nil)),
-			apitoken.Caller{Kind: apitoken.Person, ID: "person-1", Roles: []string{}}},
+			apitoken.Caller{Kind: apitoken.Person, ID: "person-1", Email: address, Roles: []string{}}},
 		{"a person, with the scheme in lower case", "bearer " + es256(keys.web, valid),
-			apitoken.Caller{Kind: apitoken.Person, ID: "person-1", Roles: []string{"staff"}}},
+			apitoken.Caller{Kind: apitoken.Person, ID: "person-1", Email: address, Roles: []string{"staff"}}},
 		{"a person, with an iat a little ahead", "Bearer " + es256(keys.web, with(valid, "iat", now.Add(5*time.Second).Unix())),
-			apitoken.Caller{Kind: apitoken.Person, ID: "person-1", Roles: []string{"staff"}}},
+			apitoken.Caller{Kind: apitoken.Person, ID: "person-1", Email: address, Roles: []string{"staff"}}},
 		{"a person, with an audience in a list of one", "Bearer " + es256(keys.web, with(valid, "aud", []string{"facility"})),
-			apitoken.Caller{Kind: apitoken.Person, ID: "person-1", Roles: []string{"staff"}}},
-		{"the process of reservation, whose roles mean nothing", "Bearer " + es256(keys.reservation, process),
+			apitoken.Caller{Kind: apitoken.Person, ID: "person-1", Email: address, Roles: []string{"staff"}}},
+		{"the process of reservation, whose address and roles mean nothing", "Bearer " + es256(keys.reservation, process),
+			apitoken.Caller{Kind: apitoken.Process, ID: "reservation", Roles: []string{}}},
+		{"the process of reservation, without an address", "Bearer " + es256(keys.reservation, with(process, "email", nil)),
 			apitoken.Caller{Kind: apitoken.Process, ID: "reservation", Roles: []string{}}},
 	}
 	for _, tt := range tests {
@@ -260,7 +274,8 @@ func TestAValidTokenNamesTheCaller(t *testing.T) {
 			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 				t.Fatalf("the operation found no caller: %s", rec.Body)
 			}
-			if got.Kind != string(tt.want.Kind) || got.ID != tt.want.ID || strings.Join(got.Roles, ",") != strings.Join(tt.want.Roles, ",") || got.Roles == nil {
+			if got.Kind != string(tt.want.Kind) || got.ID != tt.want.ID || got.Email != tt.want.Email ||
+				strings.Join(got.Roles, ",") != strings.Join(tt.want.Roles, ",") || got.Roles == nil {
 				t.Errorf("got the caller %+v, want %+v", got, tt.want)
 			}
 			var record struct {
@@ -275,6 +290,10 @@ func TestAValidTokenNamesTheCaller(t *testing.T) {
 			}
 			if record.Msg != "request" || record.Caller.Kind != string(tt.want.Kind) || record.Caller.ID != tt.want.ID {
 				t.Errorf("the access log does not name the caller %s %s:\n%s", tt.want.Kind, tt.want.ID, log)
+			}
+			// The kind and the id alone: the address is personal data.
+			if strings.Contains(log.String(), address) {
+				t.Errorf("the access log holds the email address of the caller:\n%s", log)
 			}
 		})
 	}

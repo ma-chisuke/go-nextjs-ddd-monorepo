@@ -29,12 +29,13 @@
 #                          (make frontend-dev)
 #        stack.sh keys     make the key pairs of the issuers of tokens of the
 #                          local system, where they are missing (see below)
-#        stack.sh token <context> [<person> [<roles>]]
+#        stack.sh token <context> [<person> [<roles> [<email>]]]
 #                          print a token for the API of the context, which
 #                          web signs for the person (someone, unless given)
-#                          with the roles (separated by commas), for a request
-#                          with curl (make api-token). It lasts a minute, or
-#                          the duration in LIFETIME, such as 10m.
+#                          with the email address (<person>@example.com,
+#                          unless given) and the roles (separated by commas),
+#                          for a request with curl (make api-token). It lasts
+#                          a minute, or the duration in LIFETIME, such as 10m.
 #
 # Each service publishes its port on the loopback address; compose.yaml holds
 # the defaults, and a variable of each service changes its port, such as
@@ -84,12 +85,13 @@ keys() {
 # A token of a person for the API of a context, as the frontend signs one.
 token() {
   if [ -z "${1:-}" ]; then
-    echo "usage: stack.sh token <context> [<person> [<roles>]]" >&2
+    echo "usage: stack.sh token <context> [<person> [<roles> [<email>]]]" >&2
     exit 2
   fi
+  local person=${2:-someone}
   keys
   apitoken sign -key "$PWD/$token_dir/web.pem" -issuer web -audience "$1" \
-    -person "${2:-someone}" -roles "${3:-}" -lifetime "${LIFETIME:-1m}"
+    -person "$person" -email "${4:-$person@example.com}" -roles "${3:-}" -lifetime "${LIFETIME:-1m}"
 }
 
 # The services of the product, which compose.yaml builds from this

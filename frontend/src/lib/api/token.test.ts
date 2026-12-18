@@ -16,7 +16,7 @@ const seconds = Date.parse("2020-06-01T09:00:00Z") / 1000;
 const holds =
   "the private key with which this server signs a token for each call of an API, an ECDSA key of P-256 in PEM, PKCS#8 (BEGIN PRIVATE KEY)";
 
-test("a token names web, the API, the person, and the roles, and lasts a minute", () => {
+test("a token names web, the API, the person with the address, and the roles, and lasts a minute", () => {
   assert.equal(issuer, "web");
   assert.equal(tokenSeconds, 60);
   const claims = tokenClaims(person, "facility", now);
@@ -24,6 +24,7 @@ test("a token names web, the API, the person, and the roles, and lasts a minute"
     iss: "web",
     aud: "facility",
     sub: "person-1",
+    email: "person-1@example.com",
     roles: ["staff"],
     iat: seconds,
     exp: seconds + 60,

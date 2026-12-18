@@ -163,7 +163,7 @@ func TestASignerMakesTheTokensThatAVerifierAccepts(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := time.Now().Unix()
-	token, err := webSigner.Person("facility", "person-1", nil, apitoken.Lifetime)
+	token, err := webSigner.Person("facility", "person-1", "person-1@example.com", nil, apitoken.Lifetime)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,16 +174,17 @@ func TestASignerMakesTheTokensThatAVerifierAccepts(t *testing.T) {
 	iat, _ := claims["iat"].(float64)
 	exp, _ := claims["exp"].(float64)
 	roles, isList := claims["roles"].([]any)
-	if claims["iss"] != "web" || claims["aud"] != "facility" || claims["sub"] != "person-1" ||
+	if claims["iss"] != "web" || claims["aud"] != "facility" || claims["sub"] != "person-1" || claims["email"] != "person-1@example.com" ||
 		int64(iat) < before || exp-iat != 60 || !isList || len(roles) != 0 {
-		t.Errorf("got the claims %v, want web, facility, person-1, no roles, and an end a minute after iat", claims)
+		t.Errorf("got the claims %v, want web, facility, person-1 with the address, no roles, and an end a minute after iat", claims)
 	}
 	caller, err := verifier.Verify(token)
-	if err != nil || caller.Kind != apitoken.Person || caller.ID != "person-1" || caller.Roles == nil || len(caller.Roles) != 0 {
-		t.Errorf("got %+v, %v, want the person person-1 without roles", caller, err)
+	if err != nil || caller.Kind != apitoken.Person || caller.ID != "person-1" || caller.Email != "person-1@example.com" ||
+		caller.Roles == nil || len(caller.Roles) != 0 {
+		t.Errorf("got %+v, %v, want the person person-1 with the address, without roles", caller, err)
 	}
 
-	token, err = webSigner.Person("facility", "person-2", []string{"staff"}, time.Hour)
+	token, err = webSigner.Person("facility", "person-2", "person-2@example.com", []string{"staff"}, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,10 +203,10 @@ func TestASignerMakesTheTokensThatAVerifierAccepts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, claims := unverified(t, token); claims["sub"] != "reservation" || claims["roles"] != nil {
-		t.Errorf("got the claims %v, want the subject reservation and no roles", claims)
+	if _, claims := unverified(t, token); claims["sub"] != "reservation" || claims["email"] != nil || claims["roles"] != nil {
+		t.Errorf("got the claims %v, want the subject reservation, no address, and no roles", claims)
 	}
-	if caller, err := verifier.Verify(token); err != nil || caller.Kind != apitoken.Process || caller.ID != "reservation" {
+	if caller, err := verifier.Verify(token); err != nil || caller.Kind != apitoken.Process || caller.ID != "reservation" || caller.Email != "" {
 		t.Errorf("got %+v, %v, want the process of reservation", caller, err)
 	}
 	// A token that ended a minute ago, and one for another API.
@@ -232,8 +233,15 @@ func TestSignerRefusesATokenForNoOne(t *testing.T) {
 	}
 	for name, sign := range map[string]func() (string, error){
 		"an audience in upper case": func() (string, error) { return signer.Process("Facility", apitoken.Lifetime) },
-		"no audience":               func() (string, error) { return signer.Person("", "person-1", nil, apitoken.Lifetime) },
-		"no person":                 func() (string, error) { return signer.Person("facility", "", nil, apitoken.Lifetime) },
+		"no audience": func() (string, error) {
+			return signer.Person("", "person-1", "person-1@example.com", nil, apitoken.Lifetime)
+		},
+		"no person": func() (string, error) {
+			return signer.Person("facility", "", "person-1@example.com", nil, apitoken.Lifetime)
+		},
+		"a person without an email address": func() (string, error) {
+			return signer.Person("facility", "person-1", "", nil, apitoken.Lifetime)
+		},
 	} {
 		if token, err := sign(); err == nil {
 			t.Errorf("%s: the signer signed %s", name, token)
@@ -324,7 +332,7 @@ func TestReadVerifier(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		token, err := s.Person("facility", signer.issuer, nil, apitoken.Lifetime)
+		token, err := s.Person("facility", signer.issuer, "person-1@example.com", nil, apitoken.Lifetime)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -404,9 +412,9 @@ func TestTheCallerTravelsInTheContext(t *testing.T) {
 	if _, ok := apitoken.CallerFrom(context.Background()); ok {
 		t.Error("a context without a caller has one")
 	}
-	want := apitoken.Caller{Kind: apitoken.Person, ID: "person-1", Roles: []string{"staff"}}
+	want := apitoken.Caller{Kind: apitoken.Person, ID: "person-1", Email: "person-1@example.com", Roles: []string{"staff"}}
 	got, ok := apitoken.CallerFrom(apitoken.WithCaller(context.Background(), want))
-	if !ok || got.Kind != want.Kind || got.ID != want.ID || strings.Join(got.Roles, ",") != "staff" {
+	if !ok || got.Kind != want.Kind || got.ID != want.ID || got.Email != want.Email || strings.Join(got.Roles, ",") != "staff" {
 		t.Errorf("got %+v, %v, want %+v", got, ok, want)
 	}
 }

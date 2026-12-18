@@ -13,7 +13,7 @@ import (
 )
 
 const getReservation = `-- name: GetReservation :one
-SELECT id, room_id, starts_at, ends_at, attendees, organizer_email, status, version
+SELECT id, room_id, starts_at, ends_at, attendees, organizer_id, organizer_email, status, version
 FROM reservations
 WHERE id = $1
 `
@@ -24,6 +24,7 @@ type GetReservationRow struct {
 	StartsAt       time.Time
 	EndsAt         time.Time
 	Attendees      int32
+	OrganizerID    *string
 	OrganizerEmail string
 	Status         string
 	Version        int32
@@ -38,6 +39,7 @@ func (q *Queries) GetReservation(ctx context.Context, id uuid.UUID) (GetReservat
 		&i.StartsAt,
 		&i.EndsAt,
 		&i.Attendees,
+		&i.OrganizerID,
 		&i.OrganizerEmail,
 		&i.Status,
 		&i.Version,
@@ -47,13 +49,13 @@ func (q *Queries) GetReservation(ctx context.Context, id uuid.UUID) (GetReservat
 
 const insertReservation = `-- name: InsertReservation :one
 INSERT INTO reservations (
-    id, room_id, starts_at, ends_at, attendees, organizer_email, status,
-    version, created_at, updated_at
+    id, room_id, starts_at, ends_at, attendees, organizer_id, organizer_email,
+    status, version, created_at, updated_at
 )
 VALUES (
     $1, $2, $3, $4,
     $5, $6, $7,
-    1, $8, $8
+    $8, 1, $9, $9
 )
 RETURNING version
 `
@@ -64,6 +66,7 @@ type InsertReservationParams struct {
 	StartsAt       time.Time
 	EndsAt         time.Time
 	Attendees      int32
+	OrganizerID    *string
 	OrganizerEmail string
 	Status         string
 	At             time.Time
@@ -76,6 +79,7 @@ func (q *Queries) InsertReservation(ctx context.Context, arg InsertReservationPa
 		arg.StartsAt,
 		arg.EndsAt,
 		arg.Attendees,
+		arg.OrganizerID,
 		arg.OrganizerEmail,
 		arg.Status,
 		arg.At,
@@ -86,7 +90,7 @@ func (q *Queries) InsertReservation(ctx context.Context, arg InsertReservationPa
 }
 
 const listReservations = `-- name: ListReservations :many
-SELECT id, room_id, starts_at, ends_at, attendees, organizer_email, status, version
+SELECT id, room_id, starts_at, ends_at, attendees, organizer_id, organizer_email, status, version
 FROM reservations
 WHERE (starts_at, id) > ($1::timestamptz, $2::uuid)
     AND ($3::uuid IS NULL OR room_id = $3::uuid)
@@ -111,6 +115,7 @@ type ListReservationsRow struct {
 	StartsAt       time.Time
 	EndsAt         time.Time
 	Attendees      int32
+	OrganizerID    *string
 	OrganizerEmail string
 	Status         string
 	Version        int32
@@ -140,6 +145,7 @@ func (q *Queries) ListReservations(ctx context.Context, arg ListReservationsPara
 			&i.StartsAt,
 			&i.EndsAt,
 			&i.Attendees,
+			&i.OrganizerID,
 			&i.OrganizerEmail,
 			&i.Status,
 			&i.Version,

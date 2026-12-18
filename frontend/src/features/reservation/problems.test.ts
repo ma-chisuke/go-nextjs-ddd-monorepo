@@ -27,6 +27,7 @@ const kinds = [
   "cancellation-too-late",
   "precondition-failed",
   "reservation-cancelled",
+  "not-the-organizer",
 ];
 
 test("every message about a problem is a sentence", () => {
@@ -140,6 +141,24 @@ test("a reservation that changed meanwhile is stale", () => {
   });
 });
 
+test("a change by a person who may not make it says who may, and that nothing changed", () => {
+  assert.deepEqual(reservationProblem(problem("not-the-organizer", 403), "reschedule"), {
+    fieldErrors: {},
+    notice: {
+      title: "Only the organizer reschedules this reservation.",
+      detail:
+        "Nothing was changed. Ask the person who booked it to reschedule it, or book the room yourself.",
+    },
+    noticeFields: [],
+    stale: false,
+  });
+  assert.deepEqual(reservationProblem(problem("not-the-organizer", 403), "cancel").notice, {
+    title: "Only the organizer or staff cancels this reservation.",
+    detail:
+      "Nothing was cancelled. Ask the person who booked it, or a person of the staff, to cancel it.",
+  });
+});
+
 test("the parts of a validation error show at their fields", () => {
   const words = reservationProblem(
     problem("validation-error", 422, {
@@ -147,7 +166,7 @@ test("the parts of a validation error show at their fields", () => {
         { pointer: "/startsAt", detail: "must be a date-time" },
         { pointer: "/endsAt", detail: "must be later" },
         { pointer: "/attendees", detail: "must be at least 1" },
-        { pointer: "/organizerEmail", detail: "must match the pattern" },
+        { pointer: "/roomId", detail: "must be a UUID" },
       ],
     }),
     "book",
@@ -157,7 +176,6 @@ test("the parts of a validation error show at their fields", () => {
       start: "must be a date-time",
       end: "must be later",
       attendees: "must be at least 1",
-      organizerEmail: "must match the pattern",
     },
     stale: false,
   });

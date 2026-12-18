@@ -52,7 +52,7 @@ type Reservation struct {
 	EndsAt time.Time
 	// How many people attend, the organizer included.
 	Attendees int32
-	// The email address of the person who booked the room.
+	// The email address of the person who booked the room, at the time of the booking. The mails about the reservation go to it.
 	OrganizerEmail string
 	// confirmed while the reservation holds the room, cancelled after it was cancelled.
 	Status string
@@ -62,4 +62,6 @@ type Reservation struct {
 	CreatedAt time.Time
 	// When the reservation last changed.
 	UpdatedAt time.Time
+	// The id of the person who booked the room, as the provider with which people sign in gives it. Null for a reservation booked before people signed in to book, which only staff cancels (TPL-0030).
+	OrganizerID *string
 }

@@ -31,25 +31,33 @@ func NewSigner(issuer string, key *ecdsa.PrivateKey) (*Signer, error) {
 
 // Process returns a token of the process of the issuer, a context, for a
 // call of the API of the context audience: its subject is the issuer, and it
-// has no roles. It ends after lifetime, which is Lifetime for a call.
+// has no address and no roles. It ends after lifetime, which is Lifetime for
+// a call.
 func (s *Signer) Process(audience string, lifetime time.Duration) (string, error) {
-	return s.sign(audience, s.issuer, nil, lifetime)
+	return s.sign(audience, s.issuer, "", nil, lifetime)
 }
 
 // Person returns a token in which the issuer, which speaks for people, names
-// the person with the id and the roles, for a call of the API of the context
-// audience. It ends after lifetime.
+// the person with the id, the email address, and the roles, for a call of the
+// API of the context audience. It ends after lifetime.
 //
 // Only the server of Next.js signs such tokens in an environment, as the
 // issuer web. In Go, the tests and the local system sign them.
-func (s *Signer) Person(audience, id string, roles []string, lifetime time.Duration) (string, error) {
+func (s *Signer) Person(audience, id, email string, roles []string, lifetime time.Duration) (string, error) {
+	// No API would accept a token of a person without an address.
+	if email == "" {
+		return "", fmt.Errorf("apitoken: a token of %s for %s names a person without an email address", s.issuer, audience)
+	}
 	if roles == nil {
 		roles = []string{}
 	}
-	return s.sign(audience, id, roles, lifetime)
+	return s.sign(audience, id, email, roles, lifetime)
 }
 
-func (s *Signer) sign(audience, subject string, roles []string, lifetime time.Duration) (string, error) {
+// sign signs a token of the subject. A token of a person has an address and
+// a list of roles, and a token of a process neither: email is empty, and
+// roles nil.
+func (s *Signer) sign(audience, subject, email string, roles []string, lifetime time.Duration) (string, error) {
 	// No API would accept such a token.
 	if !issuerName.MatchString(audience) {
 		return "", fmt.Errorf("apitoken: the audience %q is not the name of a context", audience)
@@ -64,6 +72,9 @@ func (s *Signer) sign(audience, subject string, roles []string, lifetime time.Du
 		"sub": subject,
 		"iat": issued.Unix(),
 		"exp": issued.Add(lifetime).Unix(),
+	}
+	if email != "" {
+		claims["email"] = email
 	}
 	if roles != nil {
 		claims["roles"] = roles

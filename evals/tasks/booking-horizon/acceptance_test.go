@@ -59,7 +59,6 @@ func evalBooking(start time.Time) map[string]any {
 		"startsAt":       start.Format(time.RFC3339),
 		"endsAt":         start.Add(time.Hour).Format(time.RFC3339),
 		"attendees":      2,
-		"organizerEmail": "organizer@example.com",
 	}
 }
 

@@ -23,6 +23,7 @@ var (
 	outsideOpeningHours  = problem.Type{Slug: "outside-opening-hours", Title: "The room is not open for the whole period", Status: http.StatusUnprocessableEntity}
 	cancellationTooLate  = problem.Type{Slug: "cancellation-too-late", Title: "It is too late to cancel the reservation", Status: http.StatusUnprocessableEntity}
 	reservationCancelled = problem.Type{Slug: "reservation-cancelled", Title: "The reservation is cancelled", Status: http.StatusConflict}
+	notTheOrganizer      = problem.Type{Slug: "not-the-organizer", Title: "The caller is not the organizer of the reservation", Status: http.StatusForbidden}
 
 	// The errors of the use cases.
 	reservationNotFound  = problem.Type{Slug: "reservation-not-found", Title: "The reservation does not exist", Status: http.StatusNotFound}
@@ -57,6 +58,8 @@ func domainProblem(kind domain.Kind) problem.Type {
 		return cancellationTooLate
 	case domain.KindReservationCancelled:
 		return reservationCancelled
+	case domain.KindNotTheOrganizer:
+		return notTheOrganizer
 	}
 	return problem.InternalError
 }
@@ -81,6 +84,8 @@ func appProblem(kind app.Kind) problem.Type {
 		return invalidCursor
 	case app.KindTooManyConflicts:
 		return problem.TooManyConflicts
+	case app.KindForbidden:
+		return problem.Forbidden
 	}
 	return problem.InternalError
 }

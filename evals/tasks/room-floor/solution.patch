@@ -289,7 +289,7 @@ diff --git a/backend/internal/reservation/internal/adapter/facility/directory_te
 diff --git a/contracts/http/facility.openapi.yaml b/contracts/http/facility.openapi.yaml
 --- a/contracts/http/facility.openapi.yaml
 +++ b/contracts/http/facility.openapi.yaml
-@@ -217,10 +217,17 @@
+@@ -218,10 +218,17 @@
            minLength: 1
            maxLength: 64
            examples: [Asia/Tokyo]
@@ -308,7 +308,7 @@ diff --git a/contracts/http/facility.openapi.yaml b/contracts/http/facility.open
        properties:
          id:
            type: string
-@@ -240,6 +247,10 @@
+@@ -241,6 +248,10 @@
          timeZone:
            type: string
            description: The IANA time zone in which `openFrom` and `openUntil` are read.
@@ -381,9 +381,9 @@ diff --git a/docs/contexts/facility/glossary.ja.md b/docs/contexts/facility/glos
  | `Rooms` | 部屋のユースケース | 部屋についてのユースケースをまとめたもの。部屋を登録する、1つの部屋を取得する、部屋の一覧を返す、の3つがある。 |
 -| `Rooms.RegisterRoom` | 部屋を登録する | 名前、定員、開く時刻と閉まる時刻、タイムゾーンを決めて、部屋を加える。部屋を登録するのはスタッフだけである。 |
 +| `Rooms.RegisterRoom` | 部屋を登録する | 名前、定員、開く時刻と閉まる時刻、タイムゾーン、それに階があれば階を決めて、部屋を加える。部屋を登録するのはスタッフだけである。 |
- | `RegisterRoomInput` | 部屋の登録内容 | 部屋を登録するのに要るもの。登録するアクターを含む。 |
- | `GetRoomInput` | 部屋の取得内容 | 1つの部屋を取得するのに要るもの。尋ねるアクターと、部屋の ID である。 |
- | `ListRoomsInput` | 部屋の一覧の取得内容 | 部屋の一覧を返すのに要るもの。尋ねるアクター、ページの大きさ、ページの始まる位置である。 |
+ | `RegisterRoomInput` | 部屋の登録内容 | 部屋を登録するのに要るもの。登録する操作者を含む。 |
+ | `GetRoomInput` | 部屋の取得内容 | 1つの部屋を取得するのに要るもの。尋ねる操作者と、部屋の ID である。 |
+ | `ListRoomsInput` | 部屋の一覧の取得内容 | 部屋の一覧を返すのに要るもの。尋ねる操作者、ページの大きさ、ページの始まる位置である。 |
 @@ -24,4 +25,4 @@
  | `RoleStaff` | スタッフ | 部屋を運営する人の役割。部屋を登録するのはスタッフだけである。部屋を読むことは、どの人にも、文脈のプロセスにもできる。 |
  | `Transactions` | トランザクション | ユースケースのデータベースへの作業を1つのトランザクションとして実行するもの。同じ時に別のリクエストが同じデータを変えていれば、作業をやり直す。部屋の一覧には、登録した直後の部屋が載らないことがある。 |

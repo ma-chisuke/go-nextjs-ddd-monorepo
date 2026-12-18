@@ -12,6 +12,7 @@ The models named here belong to the sample contexts of the template, Facility, R
    The operation needs the token of a caller, which the document requires at its root (TPL-0030), so it answers `"401": $ref: "#/components/responses/Unauthenticated"` as the other operations do. An operation that anyone may call without a token says `security: []`, and needs a reason in its description.
 
    An operation that only people with a role may call, as only staff registers a room in Facility, answers `"403": $ref: "#/components/responses/Problem"` with the problem [forbidden](../problems/forbidden.md), and its description names the role. Give the role to the tokens with which `tools/scripts/api-fuzz.sh` calls the API (its variable `roles`), so that the operation runs in `test-api-fuzz` (step 10).
+   An operation that changes one object, when only some people may change it, as only the organizer reschedules a reservation in Reservation, answers `"403"` with a problem of the context, and its description says who may. The tokens of `api-fuzz.sh` name one person, who creates the objects of a run and changes them as their owner.
 
    Check: `make check` runs `lint-contracts`, which fails on an operation without `operationId`, on an error response that is not `application/problem+json`, and on an operation that needs the token and does not answer 401, and `lint-contracts-breaking`. A new operation breaks no client; to change an existing one, read [Change an API](api-changes.md).
 
@@ -27,6 +28,8 @@ The models named here belong to the sample contexts of the template, Facility, R
 
 3. In a core context, write the rules in `internal/domain/`. A new rule is a function or a method that takes values, the current time included, and returns values, events, and a `*domain.Error` of a new `Kind`, which you add to `Kinds()`. Test it with plain function calls.
 
+   A rule by object, which lets only some people change one object, needs the state of that object, so it is a method of the domain object that takes the actor as a value, as `MayReschedule` and `MayCancel` of `Reservation` do (TPL-0030). Its refusal is a `*domain.Error` of a kind of its own. Test it with the actor as a value: the person whom it lets through, another person, a person with each role that it names, a person with another role, and the process of a context.
+
    Check: `make check` fails when the domain imports a package outside its allow-list (`arch/domain-purity`) or reads the clock (`arch/domain-clock`).
 
 4. Write the use case in `internal/app/`.
@@ -40,6 +43,7 @@ The models named here belong to the sample contexts of the template, Facility, R
 
    The use case takes one input after its `context.Context`, a struct of its own such as `RegisterRoomInput`, whose field `Actor` holds who runs it: a person with an id and roles, or the process of a context (TPL-0030). The type `Actor` is in `internal/domain/`, or in `internal/app/` in a supporting context. The use case reads who runs it from that field alone, never from its context.
    A rule by role is a function of the context, such as `mayRegisterRoom` in Facility, that the use case calls before anything else, and that refuses an actor without the role, a person or the process of a context, with a business error of a kind that `problems.go` answers with forbidden (step 7). Test that function directly: with a person with the role, a person without roles, a person with another role, and the process of a context.
+   The use case asks a rule by object (step 3) as soon as it has read the object, before any other rule about the object, such as the version that the client read or the state of the object. So an actor who may not change the object is refused whatever it sends, and learns nothing more than reading the object shows.
 
    Check: `make check` fails when a use case, an exported function or method of `app` whose first parameter is a `context.Context`, takes no single input with a field `Actor` (`arch/actor-input`), and when `domain` or `app` reads a value of a context (`arch/actor-context`).
 
@@ -61,11 +65,11 @@ The models named here belong to the sample contexts of the template, Facility, R
    A JSON Schema cannot express every rule, so an operation refuses some requests that its document allows: a request that breaks a rule across two properties, one whose `Idempotency-Key` an earlier request with another body used (422), or one whose `If-Match` is missing (428) or names an old version (412). Add the status of each such problem to `positive_data_acceptance` of the operation in `tools/schemathesis/schemathesis.toml`, with the rule as the reason; otherwise `test-api-fuzz` reports each such refusal (step 10).
    The operation goes in a `[[project.operations]]` block under the `[[project]]` block of its API, whose `title` is exactly the `info.title` of the API document. Schemathesis ignores a `[[project]]` block with another title without a warning, and the finding stays. Step 9 of [Add a context](add-a-context.md) shows the form of the block for a new API.
 
-   The refusal of a rule by role needs no page of its own: its kind answers with `problem.Forbidden`, which every API shares.
+   The refusal of a rule by role needs no page of its own: its kind answers with `problem.Forbidden`, which every API shares. The refusal of a rule by object gets a problem of its own with 403, and its page, as [not-the-organizer](../problems/not-the-organizer.md) in Reservation.
 
    Check: `make check` fails while the switch lacks the kind (the linter exhaustive, in `lint-go`), and while the page is missing (the test in `problems_test.go`).
 
-8. Test the operation in `internal/adapter/http/handler_test.go`, through the client of `platform/apitest`: the request that succeeds, and a request for each problem that the operation can answer. The client sends a token of a person without roles on every request, and `As(<id>, <roles>...)` returns a client that sends another person with roles. An operation that needs a role gets a test of its refusal, with 403, of a person without the role and of the process of a context (`apitest.Bearer` with a token of a process), as `TestOnlyStaffRegistersARoom` in Facility does. Add the operation to `TestEveryOperationNeedsAToken`, which sends it without a token (`apitest.WithoutToken()`) and with a token for another API.
+8. Test the operation in `internal/adapter/http/handler_test.go`, through the client of `platform/apitest`: the request that succeeds, and a request for each problem that the operation can answer. The client sends a token of a person without roles on every request, and `As(<id>, <roles>...)` returns a client that sends another person with roles. An operation that needs a role gets a test of its refusal, with 403, of a person without the role and of the process of a context (`apitest.Bearer` with a token of a process), as `TestOnlyStaffRegistersARoom` in Facility does. An operation with a rule by object gets a test of each refusal, with 403, and of each person whom the rule lets through, as `TestOnlyTheOrganizerChangesAReservation` in Reservation does. Add the operation to `TestEveryOperationNeedsAToken`, which sends it without a token (`apitest.WithoutToken()`) and with a token for another API.
 
    Check: `make check` runs the tests. The client validates every response against the API document, so an undocumented status, a missing header, or a body of the wrong shape fails the test.
 

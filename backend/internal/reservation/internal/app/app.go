@@ -121,13 +121,20 @@ func get(ctx context.Context, reservations ReservationReader, id domain.Reservat
 	return v, nil
 }
 
-// load reads the reservation with the id, provided that it is still at the
-// version that the client read. A reservation at another version is a
+// load reads the reservation with the id for a change, provided that the
+// rule may of the domain lets the actor make the change, and that the
+// reservation is still at the version that the client read. The rule comes
+// first, as soon as the reservation is read (TPL-0030): an actor who may not
+// change the reservation learns nothing more of it, such as its version, and
+// is refused whatever the client read. A reservation at another version is a
 // business error, which no new run of the function changes: the client
 // reads the reservation again, and decides again.
-func load(ctx context.Context, reservations ReservationReader, id domain.ReservationID, read Version) (Versioned, error) {
+func load(ctx context.Context, reservations ReservationReader, id domain.ReservationID, read Version, may func(domain.Reservation) error) (Versioned, error) {
 	v, err := get(ctx, reservations, id)
 	if err != nil {
+		return Versioned{}, err
+	}
+	if err := may(v.Reservation); err != nil {
 		return Versioned{}, err
 	}
 	if v.Version != read {

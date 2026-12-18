@@ -42,11 +42,6 @@ export async function signIn(
 }
 
 // init:remove:begin
-/** The email address of an organizer of this scenario alone. */
-export function organizer(): string {
-  return `${unique("e2e")}@example.com`;
-}
-
 /**
  * The email address of a person of the staff of this scenario alone: the
  * stand-in provider gives the role staff to a name that begins with staff
@@ -87,12 +82,11 @@ export function field(page: Page, label: string): Locator {
 }
 
 // init:remove:begin
-/** What a person types into the booking form. */
+/** What a person types into the booking form. The person who signed in organizes the booking. */
 export interface Booking {
   start: string;
   end: string;
   attendees: number;
-  organizer: string;
 }
 
 /**
@@ -105,7 +99,6 @@ export async function bookTomorrow(page: Page, booking: Booking): Promise<void> 
   await field(page, "Start").fill(booking.start);
   await field(page, "End").fill(booking.end);
   await field(page, "Attendees").fill(String(booking.attendees));
-  await field(page, "Organizer's email").fill(booking.organizer);
   await page.getByRole("button", { name: "Book the room" }).click();
 }
 

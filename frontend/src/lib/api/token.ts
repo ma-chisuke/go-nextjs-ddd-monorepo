@@ -1,7 +1,7 @@
 // The token with which the server of Next.js tells an API who calls
 // (TPL-0030). For each call, it signs a JWT with ES256 as the issuer web, for
-// the API of one context (the audience), that names the person who signed in
-// and the roles of the person, and lasts a minute. Signing needs no network,
+// the API of one context (the audience), that names the person who signed in,
+// the email address and the roles of the person, and lasts a minute. Signing needs no network,
 // so nothing keeps a token for another call. The APIs verify it with the
 // public key of web (backend/internal/platform/apitoken).
 //
@@ -31,6 +31,8 @@ export type TokenClaims = {
   aud: string;
   /** The id of the person. */
   sub: string;
+  /** The email address of the person, which an API needs to mail the person. */
+  email: string;
   roles: string[];
   /** When the token was signed, and when it ends, in seconds since 1970. */
   iat: number;
@@ -44,6 +46,7 @@ export function tokenClaims(person: Person, audience: string, now: Date): TokenC
     iss: issuer,
     aud: audience,
     sub: person.id,
+    email: person.email,
     roles: [...person.roles],
     iat,
     exp: iat + tokenSeconds,

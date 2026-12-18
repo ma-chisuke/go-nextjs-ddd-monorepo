@@ -10,9 +10,10 @@
 //
 // Each request carries a new token of the person PersonID from the issuer
 // web, for the API of the client, as the server of Next.js sends one
-// (TPL-0030). PersonID has no roles; the client of As sends the token of
-// another person, with roles. The handler of a test accepts these tokens when
-// it verifies them with Verifier; WithoutToken and Bearer send another.
+// (TPL-0030). PersonID has the email address Email(PersonID) and no roles;
+// the client of As sends the token of another person, with the address of
+// Email and roles. The handler of a test accepts these tokens when it
+// verifies them with Verifier; WithoutToken and Bearer send another.
 package apitest
 
 import (
@@ -46,7 +47,7 @@ type Client struct {
 	base    string
 	remote  *http.Client
 	// signer and audience make the token of each request, in the name of
-	// person, with roles.
+	// person, with the address of Email and roles.
 	signer   *apitoken.Signer
 	audience string
 	person   string
@@ -91,9 +92,10 @@ func newClient(t *testing.T, doc *openapi3.T, signer *apitoken.Signer, audience 
 }
 
 // As returns a client of the same API that sends its requests in the name of
-// the person with the id and the roles, such as a person of the staff. The
-// clients of New and NewRemote send them as PersonID, who has no roles, so a
-// test that needs a role says so.
+// the person with the id, the address Email(person), and the roles, such as
+// a person of the staff. The clients of New and NewRemote send them as
+// PersonID, who has no roles, so a test that needs a role or another person
+// says so.
 func (c *Client) As(person string, roles ...string) *Client {
 	as := *c
 	as.person, as.roles = person, roles
@@ -154,7 +156,7 @@ func (c *Client) Do(method, target string, body any, options ...Option) Response
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	token, err := c.signer.Person(c.audience, c.person, c.roles, apitoken.Lifetime)
+	token, err := c.signer.Person(c.audience, c.person, Email(c.person), c.roles, apitoken.Lifetime)
 	if err != nil {
 		c.t.Fatalf("apitest: %v", err)
 	}

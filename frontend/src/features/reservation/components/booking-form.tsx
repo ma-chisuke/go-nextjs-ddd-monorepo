@@ -16,18 +16,22 @@ const noticeId = `${form}-notice`;
 
 /**
  * The form that books a room on one date, with times of day in the time zone
- * of the room. The hidden fields carry the room, the date, the zone, and the
- * Idempotency-Key with the booking that last went out with it (booking.ts).
- * The Server Function checks every field, so the browser does not validate on
- * its own (noValidate).
+ * of the room, in the name of the person who signed in, whose email address
+ * the form shows. The hidden fields carry the room, the date, the zone, and
+ * the Idempotency-Key with the booking that last went out with it
+ * (booking.ts). The Server Function checks every field, so the browser does
+ * not validate on its own (noValidate).
  */
 export function BookingForm({
   room,
   date,
+  email,
   initial,
 }: {
   room: Room;
   date: string;
+  /** The email address of the person who signed in, who organizes the booking. */
+  email: string;
   initial: BookingState;
 }) {
   const [state, action, pending] = useActionState(bookRoom, initial);
@@ -95,23 +99,10 @@ export function BookingForm({
           />
         )}
       </Field>
-      <Field
-        form={form}
-        name="organizerEmail"
-        label="Organizer's email"
-        hint="The confirmation of the booking goes to this address."
-        error={state.fieldErrors.organizerEmail}
-      >
-        {(control) => (
-          <input
-            {...control}
-            type="email"
-            required
-            autoComplete="email"
-            defaultValue={state.values?.organizerEmail ?? ""}
-          />
-        )}
-      </Field>
+      <p className="hint">
+        You book the room in your own name, as {email}. The mails about the reservation go to this
+        address.
+      </p>
       <div className="actions">
         <button type="submit" disabled={pending}>
           Book the room

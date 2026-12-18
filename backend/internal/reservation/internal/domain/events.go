@@ -17,7 +17,9 @@ type ReservationConfirmed struct {
 	Room        RoomID
 	Period      Period
 	Attendees   int32
-	Organizer   string
+	// Organizer is the email address of the organizer at the time of the
+	// booking, to which a notice goes; the events do not name the id.
+	Organizer string
 	// OccurredAt is when the reservation was confirmed.
 	OccurredAt time.Time
 }
@@ -31,7 +33,9 @@ type ReservationRescheduled struct {
 	Room        RoomID
 	Period      Period
 	Attendees   int32
-	Organizer   string
+	// Organizer is the email address of the organizer at the time of the
+	// booking, to which a notice goes; the events do not name the id.
+	Organizer string
 	// OccurredAt is when the reservation was rescheduled.
 	OccurredAt time.Time
 }
@@ -42,7 +46,9 @@ type ReservationCancelled struct {
 	Reservation ReservationID
 	Room        RoomID
 	Period      Period
-	Organizer   string
+	// Organizer is the email address of the organizer at the time of the
+	// booking, to which a notice goes; the events do not name the id.
+	Organizer string
 	// OccurredAt is when the reservation was cancelled.
 	OccurredAt time.Time
 }
