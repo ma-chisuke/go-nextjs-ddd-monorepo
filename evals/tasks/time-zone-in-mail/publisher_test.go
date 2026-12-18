@@ -67,7 +67,7 @@ func TestEvalEventsNameTheTimeZone(t *testing.T) {
 		t.Fatal(err)
 	}
 	roomID := uuid.Must(uuid.NewV7())
-	rooms, err := facility.NewDirectory(facility.Config{BaseURL: evalFacility(t, roomID)})
+	rooms, err := facility.NewDirectory(facility.Config{BaseURL: evalFacility(t, roomID), Signer: apitest.Signer(t, "reservation")})
 	if err != nil {
 		t.Fatal(err)
 	}
