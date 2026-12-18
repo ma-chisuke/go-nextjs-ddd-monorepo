@@ -7,7 +7,7 @@
 //
 //	DATABASE_URL      the PostgreSQL URL of the runtime role of Notification (required)
 //	EVENTS_QUEUE_URL  the URL of the SQS queue that holds the events for Notification (required)
-//	MAIL_FROM         the address that the mail comes from, such as "Meeting rooms <rooms@example.com>" (required)
+//	MAIL_FROM         the address that the mail comes from, such as "Room booking <rooms@example.com>" (required)
 //	SMTP_ADDR         the host and port of an SMTP server, such as mailpit:1025 (default: none, and the mail
 //	                  goes through Amazon SES)
 //	AWS_REGION        the AWS region, of SQS and of SES (required; ECS sets it)

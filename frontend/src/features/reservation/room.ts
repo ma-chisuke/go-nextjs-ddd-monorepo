@@ -1,5 +1,5 @@
 /**
- * A meeting room as far as a reservation needs to know it: what to call it,
+ * A room as far as a reservation needs to know it: what to call it,
  * how many people it holds, when it is open, and the time zone in which its
  * opening hours and the periods of its reservations are read (the word "room"
  * in the glossary of Reservation). Facility owns rooms; a page of the app

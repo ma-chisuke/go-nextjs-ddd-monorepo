@@ -3,9 +3,9 @@ openapi: 3.1.0
 info:
   title: Reservation API
   version: 0.2.0
-  summary: Bookings of meeting rooms.
+  summary: Bookings of rooms.
   description: |
-    The Reservation context books meeting rooms, reschedules the bookings, and
+    The Reservation context books rooms, reschedules the bookings, and
     cancels them. It asks the Facility API what a room holds and when it is
     open, and it never lets two confirmed reservations of one room overlap.
 
@@ -26,7 +26,7 @@ servers:
 security: []
 tags:
   - name: reservations
-    description: Reservations of meeting rooms.
+    description: Reservations of rooms.
 paths:
   /reservations:
     post:
@@ -398,7 +398,7 @@ components:
           $ref: "#/components/schemas/Attendees"
     Reservation:
       type: object
-      description: A reservation of a meeting room.
+      description: A reservation of a room.
       required: [id, roomId, startsAt, endsAt, attendees, organizerEmail, status]
       properties:
         id:
@@ -449,7 +449,7 @@ components:
     EmailAddress:
       type: string
       description: |
-        The email address of the person who organizes the meeting. It has no
+        The email address of the person who made the booking. It has no
         NUL character (U+0000), which the API cannot store.
       minLength: 3
       maxLength: 254

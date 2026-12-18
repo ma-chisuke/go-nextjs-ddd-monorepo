@@ -5,18 +5,18 @@ diff --git a/docs/contexts/reservation/README.ja.md b/docs/contexts/reservation/
  
  | ページ | 見せるもの | 操作 |
  |---|---|---|
--| `/rooms/{roomId}` | 会議室のタイムゾーンでの、ある日付の予約。前後の日付へのリンクと、その日付に会議室を予約するフォームがある | `listReservations`、`bookRoom` |
-+| `/rooms/{roomId}` | 会議室のタイムゾーンでの、ある日付の予約。予約ごとに時間帯と長さを示す。前後の日付へのリンクと、その日付に会議室を予約するフォームがある | `listReservations`、`bookRoom` |
- | `/reservations/{reservationId}` | 予約とその会議室。確定している間は、予約を変更するフォームと取り消すフォームがある | `getReservation`、`rescheduleReservation`、`cancelReservation` |
+-| `/rooms/{roomId}` | 部屋のタイムゾーンでの、ある日付の予約。前後の日付へのリンクと、その日付に部屋を予約するフォームがある | `listReservations`、`bookRoom` |
++| `/rooms/{roomId}` | 部屋のタイムゾーンでの、ある日付の予約。予約ごとに時間帯と長さを示す。前後の日付へのリンクと、その日付に部屋を予約するフォームがある | `listReservations`、`bookRoom` |
+ | `/reservations/{reservationId}` | 予約とその部屋。確定している間は、予約を変更するフォームと取り消すフォームがある | `getReservation`、`rescheduleReservation`、`cancelReservation` |
  
--- 人は、会議室のタイムゾーンで時間帯を読み、入力する。`period.ts` がそれを API の日時に変え、そのタイムゾーンの時計が飛ばす時刻であれば、そう伝える。
-+- 人は、会議室のタイムゾーンで時間帯を読み、入力する。`period.ts` がそれを API の日時に変え、そのタイムゾーンの時計が飛ばす時刻であれば、そう伝える。予約の長さは、`1 h 30 min` のように、予約の始まりから終わりまでに過ぎる時間で示す。時計が切り替わる時刻をまたぐ予約でも同じである。
+-- 人は、部屋のタイムゾーンで時間帯を読み、入力する。`period.ts` がそれを API の日時に変え、そのタイムゾーンの時計が飛ばす時刻であれば、そう伝える。
++- 人は、部屋のタイムゾーンで時間帯を読み、入力する。`period.ts` がそれを API の日時に変え、そのタイムゾーンの時計が飛ばす時刻であれば、そう伝える。予約の長さは、`1 h 30 min` のように、予約の始まりから終わりまでに過ぎる時間で示す。時計が切り替わる時刻をまたぐ予約でも同じである。
  - 予約するフォームは、フォームを描くときに Next.js のサーバーが作る `Idempotency-Key` を送る。フォームは、そのキーと、そのキーで送った予約のフィンガープリントを持ち続ける。同じ予約をもう一度送っても予約は1回だけで、同じフォームから別の予約を送ると新しいキーになる（`booking.ts`）。
  - 変更するフォームと取り消すフォームは、ページが表示したバージョンを `If-Match` で送る。precondition-failed か reservation-cancelled のときは、ページがメッセージと予約の今の状態を表示する（`changes.ts`）。
  - 人が対処できる problem の種類には、それぞれ専用の文言がある。関係する項目があれば、文言はその項目に出る（`problems.ts`）。ほかの problem は、title と detail をそのまま表示する。
  
--<!-- i18n-source: README.md sha256:dbb1aad19f01f53729dce762f15118910b9b579d3ca3ec7a21b2b8d038a951f6 -->
-+<!-- i18n-source: README.md sha256:5aaf794cc59098160136891c34c1ed8f6f43369da81295b3269fbdb16f6d9469 -->
+-<!-- i18n-source: README.md sha256:aa11ad0436dd85635a315399fc7afc0ccfff37fbf3127d6858c3cc197b28eb9c -->
++<!-- i18n-source: README.md sha256:ba3c65b6cdb9bbdf8683d1f51f4d0eb7541be3bb1a6ee6c8c3e1e5e714fb9e2e -->
 diff --git a/docs/contexts/reservation/README.md b/docs/contexts/reservation/README.md
 --- a/docs/contexts/reservation/README.md
 +++ b/docs/contexts/reservation/README.md

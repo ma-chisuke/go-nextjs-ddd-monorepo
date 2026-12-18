@@ -34,7 +34,7 @@ locals {
 
   # The address that the mail of Notification comes from, and the identity
   # that covers it: a domain that is verified in Amazon SES in this account.
-  mail_from     = "Meeting rooms <rooms@stg.example.com>"
+  mail_from     = "Room booking <rooms@stg.example.com>"
   mail_identity = "stg.example.com"
   # init:remove:end
 }

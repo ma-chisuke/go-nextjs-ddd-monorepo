@@ -1,6 +1,6 @@
 # Reservation
 
-Reservation is responsible for the bookings of meeting rooms: it books a room for a period, reschedules a reservation, and cancels it, and it never lets two confirmed reservations of one room overlap.
+Reservation is responsible for the bookings of rooms: it books a room for a period, reschedules a reservation, and cancels it, and it never lets two confirmed reservations of one room overlap.
 It is not responsible for the rooms themselves: it asks Facility about a room each time it needs one, and keeps no copy. Telling the organizer about a booking belongs to Notification, which learns of it from the events of Reservation.
 The words below are those of the [glossary](glossary.md).
 
@@ -49,7 +49,7 @@ Reservation subscribes to no event.
 
 ## Rules
 
-- A reservation books one room for a period, for a number of attendees, on behalf of an organizer. It is confirmed or cancelled.
+- A reservation books one room for a period, for a number of attendees, made by its organizer, the person who books. It is confirmed or cancelled.
 - A period ends after it starts, starts and ends on a quarter hour, lasts at most 4 hours, and does not start in the past. It includes its start and excludes its end, so one reservation may end when the next one starts.
 - At least 1 person attends, and the attendees fit the capacity of the room.
 - The period lies inside the opening hours of the room on one day, read in the time zone of the room.

@@ -8,6 +8,6 @@ API は、RFC 9457 の形式のこの problem を、HTTP のステータスコ�
 
 ## 対処
 
-やはり会議室を使うなら、新しい `Idempotency-Key` を付けて予約し直す。
+やはり部屋を使うなら、新しい `Idempotency-Key` を付けて予約し直す。
 
 <!-- i18n-source: reservation-cancelled.md sha256:c9096e93cd7a572c25169f0e60373fbc48589e4bbeeadb8a0d586f06b38a9e98 -->

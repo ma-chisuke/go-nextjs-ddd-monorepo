@@ -119,14 +119,14 @@
 | notice（動詞） | 気づく |
 | fake（テストの） | 偽物 |
 | self-test（`make selftest`） | 自己テスト |
-| room | 会議室 |
-| capacity（会議室の） | 定員 |
+| room | 部屋 |
+| capacity（部屋の） | 定員 |
 | opening hours | 利用時間 |
 | time zone | タイムゾーン |
 | time of day | 時刻 |
 | exported（Go の） | エクスポートされた |
 | reservation | 予約 |
-| book（会議室を） | 予約する |
+| book（部屋を） | 予約する |
 | reschedule | 変更する |
 | cancel（予約を） | 取り消す |
 | period（予約の） | 時間帯 |
@@ -246,4 +246,4 @@
 | starter file（`tools/init/starter/`） | スターターファイル |
 | placeholder（`make init` が埋める、スターターファイルの一部） | プレースホルダー |
 
-<!-- i18n-source: translation.md sha256:18eb2f3429d2acda26aead20b3ab656cf8f42d9526660a695b659adbafc4533e -->
+<!-- i18n-source: translation.md sha256:677b9e3fd93878caa2bf0b1bc9fe5b056015b9a86f18c8dac8e97a85b4b32a2c -->

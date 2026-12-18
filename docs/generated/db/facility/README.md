@@ -4,7 +4,7 @@
 
 | Name | Columns | Comment | Type |
 | ---- | ------- | ------- | ---- |
-| [facility.rooms](facility.rooms.md) | 7 | Meeting rooms that can be booked. | BASE TABLE |
+| [facility.rooms](facility.rooms.md) | 7 | Rooms that can be booked. | BASE TABLE |
 
 ## Relations
 

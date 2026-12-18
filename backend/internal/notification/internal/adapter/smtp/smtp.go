@@ -37,7 +37,7 @@ type Config struct {
 	Addr string
 	// From is the address that the mail comes from: the sender of the SMTP
 	// envelope, and the From header. It may carry a name, as in
-	// "Meeting rooms <rooms@example.com>".
+	// "Room booking <rooms@example.com>".
 	From string
 	// Timeout bounds each Send, unless its context ends earlier. Default:
 	// DefaultTimeout.

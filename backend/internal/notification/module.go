@@ -44,7 +44,7 @@ type Deps struct {
 	// Amazon SES is called with its region, credentials, and endpoint.
 	AWS aws.Config
 	// MailFrom is the address that the mail comes from, such as
-	// "Meeting rooms <rooms@example.com>".
+	// "Room booking <rooms@example.com>".
 	MailFrom string
 }
 

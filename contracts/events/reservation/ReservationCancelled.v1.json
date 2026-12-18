@@ -26,7 +26,7 @@
       "format": "date-time"
     },
     "organizerEmail": {
-      "description": "The email address of the person who organized the meeting.",
+      "description": "The email address of the person who made the booking.",
       "x-personal-data": true,
       "type": "string",
       "minLength": 3,

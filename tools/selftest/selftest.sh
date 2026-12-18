@@ -1392,7 +1392,7 @@ openapi: 3.1.0
 info:
   title: Facility API
   version: 1.0.0
-  description: Meeting rooms.
+  description: Rooms.
   license:
     name: MIT-0
     identifier: MIT-0
@@ -1402,7 +1402,7 @@ security:
   - bearer: []
 tags:
   - name: rooms
-    description: Meeting rooms.
+    description: Rooms.
 paths:
   /rooms/{roomId}:
     get:

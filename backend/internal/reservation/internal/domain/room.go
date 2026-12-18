@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// Room is a meeting room as far as a reservation needs to know it: how many
+// Room is a room as far as a reservation needs to know it: how many
 // people it holds, and when it can be used. The Facility context owns rooms;
 // an adapter translates its answer into this value.
 type Room struct {

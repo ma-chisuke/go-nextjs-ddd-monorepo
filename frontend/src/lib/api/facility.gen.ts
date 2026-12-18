@@ -19,7 +19,7 @@ export interface paths {
         put?: never;
         /**
          * Register a room
-         * @description Registers a meeting room. The name of a room is unique.
+         * @description Registers a room. The name of a room is unique.
          */
         post: operations["registerRoom"];
         delete?: never;
@@ -74,7 +74,7 @@ export interface components {
              */
             timeZone: string;
         };
-        /** @description A meeting room. */
+        /** @description A room. */
         Room: {
             /**
              * Format: uuid

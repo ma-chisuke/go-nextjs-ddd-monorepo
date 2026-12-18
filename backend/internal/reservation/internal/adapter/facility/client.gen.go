@@ -76,7 +76,7 @@ type Problem struct {
 	Type string `json:"type"`
 }
 
-// Room A meeting room.
+// Room A room.
 type Room struct {
 	// Capacity The largest number of people the room holds.
 	Capacity int32 `json:"capacity"`
@@ -222,7 +222,7 @@ type ClientInterface interface {
 
 	// RegisterRoomWithBody Register a room
 	//
-	// Registers a meeting room. The name of a room is unique.
+	// Registers a room. The name of a room is unique.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -231,7 +231,7 @@ type ClientInterface interface {
 
 	// RegisterRoom Register a room
 	//
-	// Registers a meeting room. The name of a room is unique.
+	// Registers a room. The name of a room is unique.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -265,7 +265,7 @@ func (c *Client) ListRooms(ctx context.Context, params *ListRoomsParams, reqEdit
 
 // RegisterRoomWithBody Register a room
 //
-// Registers a meeting room. The name of a room is unique.
+// Registers a room. The name of a room is unique.
 //
 // Takes any type of body and a specified content type.
 //
@@ -284,7 +284,7 @@ func (c *Client) RegisterRoomWithBody(ctx context.Context, contentType string, b
 
 // RegisterRoom Register a room
 //
-// Registers a meeting room. The name of a room is unique.
+// Registers a room. The name of a room is unique.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -513,7 +513,7 @@ type ClientWithResponsesInterface interface {
 
 	// RegisterRoomWithBodyWithResponse Register a room
 	//
-	// Registers a meeting room. The name of a room is unique.
+	// Registers a room. The name of a room is unique.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -522,7 +522,7 @@ type ClientWithResponsesInterface interface {
 
 	// RegisterRoomWithResponse Register a room
 	//
-	// Registers a meeting room. The name of a room is unique.
+	// Registers a room. The name of a room is unique.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -770,7 +770,7 @@ func (c *ClientWithResponses) ListRoomsWithResponse(ctx context.Context, params 
 
 // RegisterRoomWithBodyWithResponse Register a room
 //
-// Registers a meeting room. The name of a room is unique.
+// Registers a room. The name of a room is unique.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -785,7 +785,7 @@ func (c *ClientWithResponses) RegisterRoomWithBodyWithResponse(ctx context.Conte
 
 // RegisterRoomWithResponse Register a room
 //
-// Registers a meeting room. The name of a room is unique.
+// Registers a room. The name of a room is unique.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //

@@ -4,7 +4,7 @@
 locals {
   # A short name of the system, which starts every name that must be unique
   # in the world, such as the bucket of the Terraform state.
-  system = "meeting-rooms"
+  system = "room-booking"
 
   # The repository whose workflows may reach the AWS accounts, as GitHub
   # writes it in the subject of its tokens (infra/modules/github-oidc).

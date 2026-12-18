@@ -2,7 +2,7 @@
 
 ## Description
 
-Meeting rooms that can be booked.
+Rooms that can be booked.
 
 ## Columns
 

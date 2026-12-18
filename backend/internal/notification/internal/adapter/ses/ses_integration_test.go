@@ -70,7 +70,7 @@ func TestSendThroughAWSEmulator(t *testing.T) {
 	client := sesv2.NewFromConfig(awstest.Config(t))
 	sender := domain()
 	verify(t, client, sender)
-	mailer, err := ses.New(ses.Config{Client: client, From: "Meeting rooms <rooms@" + sender + ">"})
+	mailer, err := ses.New(ses.Config{Client: client, From: "Room booking <rooms@" + sender + ">"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func TestSendThroughAWSEmulator(t *testing.T) {
 // sender identity which is missing, or not verified yet, causes in AWS.
 func TestSendFailsWhenSESRefusesTheSender(t *testing.T) {
 	client := sesv2.NewFromConfig(awstest.Config(t))
-	mailer, err := ses.New(ses.Config{Client: client, From: "Meeting rooms <rooms@" + domain() + ">"})
+	mailer, err := ses.New(ses.Config{Client: client, From: "Room booking <rooms@" + domain() + ">"})
 	if err != nil {
 		t.Fatal(err)
 	}

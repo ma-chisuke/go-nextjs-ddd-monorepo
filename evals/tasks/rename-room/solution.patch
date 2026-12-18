@@ -329,24 +329,24 @@ diff --git a/contracts/http/facility.openapi.yaml b/contracts/http/facility.open
 +          examples: [Aoba]
      Room:
        type: object
-       description: A meeting room.
+       description: A room.
 diff --git a/docs/contexts/facility/README.ja.md b/docs/contexts/facility/README.ja.md
 --- a/docs/contexts/facility/README.ja.md
 +++ b/docs/contexts/facility/README.ja.md
 @@ -20,6 +20,7 @@
- | `POST /rooms`（`registerRoom`） | 会議室を登録し、201 と、`Location` に入れたその URL で答える | [room-name-taken](../../problems/room-name-taken.ja.md)、[invalid-opening-hours](../../problems/invalid-opening-hours.ja.md)、[unknown-time-zone](../../problems/unknown-time-zone.ja.md) |
- | `GET /rooms`（`listRooms`） | 会議室を名前の順に、1ページずつ一覧する | [invalid-cursor](../../problems/invalid-cursor.ja.md) |
- | `GET /rooms/{roomId}`（`getRoom`） | 1つの会議室を返す | [room-not-found](../../problems/room-not-found.ja.md) |
-+| `PATCH /rooms/{roomId}`（`renameRoom`） | 会議室に新しい名前を付け、その会議室で答える。2つの要求が同時に名前を変えると、後の要求の名前が残る | [room-not-found](../../problems/room-not-found.ja.md)、[room-name-taken](../../problems/room-name-taken.ja.md) |
+ | `POST /rooms`（`registerRoom`） | 部屋を登録し、201 と、`Location` に入れたその URL で答える | [room-name-taken](../../problems/room-name-taken.ja.md)、[invalid-opening-hours](../../problems/invalid-opening-hours.ja.md)、[unknown-time-zone](../../problems/unknown-time-zone.ja.md) |
+ | `GET /rooms`（`listRooms`） | 部屋を名前の順に、1ページずつ一覧する | [invalid-cursor](../../problems/invalid-cursor.ja.md) |
+ | `GET /rooms/{roomId}`（`getRoom`） | 1つの部屋を返す | [room-not-found](../../problems/room-not-found.ja.md) |
++| `PATCH /rooms/{roomId}`（`renameRoom`） | 部屋に新しい名前を付け、その部屋で答える。2つの要求が同時に名前を変えると、後の要求の名前が残る | [room-not-found](../../problems/room-not-found.ja.md)、[room-name-taken](../../problems/room-name-taken.ja.md) |
  
  どの操作も、すべての API に共通する problem で答えることもある。[malformed-request](../../problems/malformed-request.ja.md)・[validation-error](../../problems/validation-error.ja.md)・[unsupported-media-type](../../problems/unsupported-media-type.ja.md)・[not-found](../../problems/not-found.ja.md)・[method-not-allowed](../../problems/method-not-allowed.ja.md)・[internal-error](../../problems/internal-error.ja.md) である。
  この API は独自の認証を持たない。この API に届くのはプライベートなネットワークからだけだからである（TPL-0014）。
 @@ -54,4 +55,4 @@
  - フォームは、room-name-taken を名前についてのメッセージとして表示する。invalid-opening-hours は閉まる時刻の項目に、unknown-time-zone はタイムゾーンの項目に表示する（`registration.ts`）。ほかの problem は、title と detail をそのまま表示する。
- - 存在しない会議室では、`frontend/src/app/rooms/[roomId]/not-found.tsx` のページを表示する。
+ - 存在しない部屋では、`frontend/src/app/rooms/[roomId]/not-found.tsx` のページを表示する。
  
--<!-- i18n-source: README.md sha256:ad87efacfc9f384790eb47766c22fe1b39a4b009e1d71fc0baea96e41eb7e8c4 -->
-+<!-- i18n-source: README.md sha256:c07b2b61732c85c611881dff822ff5e4a9c8005356970583e22b3715cfa6c019 -->
+-<!-- i18n-source: README.md sha256:4461735016adc0d26828546005b5daa7305ad930215ebfb5af254a3ac4b6c9fb -->
++<!-- i18n-source: README.md sha256:4ba0f831f5136bd60c56534bd879a99a7ff13408704f42eea5d603e2f1812e47 -->
 diff --git a/docs/contexts/facility/README.md b/docs/contexts/facility/README.md
 --- a/docs/contexts/facility/README.md
 +++ b/docs/contexts/facility/README.md
@@ -362,20 +362,20 @@ diff --git a/docs/contexts/facility/glossary.ja.md b/docs/contexts/facility/glos
 --- a/docs/contexts/facility/glossary.ja.md
 +++ b/docs/contexts/facility/glossary.ja.md
 @@ -13,11 +13,12 @@
- | `Room.OpenUntil` | 閉まる時刻 | 会議室を使える終わりの時刻。開く時刻より遅いので、日付をまたいで開いている会議室はない。 |
- | `Room.TimeZone` | タイムゾーン | 会議室の開く時刻と閉まる時刻を読むときの、IANA のタイムゾーン（`Asia/Tokyo` など）。 |
+ | `Room.OpenUntil` | 閉まる時刻 | 部屋を使える終わりの時刻。開く時刻より遅いので、日付をまたいで開いている部屋はない。 |
+ | `Room.TimeZone` | タイムゾーン | 部屋の開く時刻と閉まる時刻を読むときの、IANA のタイムゾーン（`Asia/Tokyo` など）。 |
  | `TimeOfDay` | 時刻 | 24 時間制の時と分で表す、日付を持たない時刻。 |
--| `Rooms` | 会議室のユースケース | 会議室についてのユースケースをまとめたもの。会議室を登録する、1つの会議室を取得する、会議室の一覧を返す、の3つがある。 |
-+| `Rooms` | 会議室のユースケース | 会議室についてのユースケースをまとめたもの。会議室を登録する、1つの会議室を取得する、会議室の一覧を返す、会議室の名前を変える、の4つがある。 |
- | `Rooms.RegisterRoom` | 会議室を登録する | 名前、定員、開く時刻と閉まる時刻、タイムゾーンを決めて、会議室を加える。 |
- | `RegisterRoomInput` | 会議室の登録内容 | 会議室を登録するのに要るもの。 |
-+| `Rooms.RenameRoom` | 会議室の名前を変える | ほかのどの会議室も持たない新しい名前を会議室に付け、ほかは何も変えない。2つの変更が同時に来たら、後の変更が残る。 |
+-| `Rooms` | 部屋のユースケース | 部屋についてのユースケースをまとめたもの。部屋を登録する、1つの部屋を取得する、部屋の一覧を返す、の3つがある。 |
++| `Rooms` | 部屋のユースケース | 部屋についてのユースケースをまとめたもの。部屋を登録する、1つの部屋を取得する、部屋の一覧を返す、部屋の名前を変える、の4つがある。 |
+ | `Rooms.RegisterRoom` | 部屋を登録する | 名前、定員、開く時刻と閉まる時刻、タイムゾーンを決めて、部屋を加える。 |
+ | `RegisterRoomInput` | 部屋の登録内容 | 部屋を登録するのに要るもの。 |
++| `Rooms.RenameRoom` | 部屋の名前を変える | ほかのどの部屋も持たない新しい名前を部屋に付け、ほかは何も変えない。2つの変更が同時に来たら、後の変更が残る。 |
  | `Error` | 業務エラー | Facility が理解したが、Facility の規則が拒んだリクエストのエラー。 |
  | `Kind` | 業務エラーの種類 | リクエストを拒んだ規則。API は種類ごとに別の problem を返す。 |
- | `Transactions` | トランザクション | ユースケースのデータベースへの作業を1つのトランザクションとして実行するもの。同じ時に別のリクエストが同じデータを変えていれば、作業をやり直す。会議室の一覧には、登録した直後の会議室が載らないことがある。 |
+ | `Transactions` | トランザクション | ユースケースのデータベースへの作業を1つのトランザクションとして実行するもの。同じ時に別のリクエストが同じデータを変えていれば、作業をやり直す。部屋の一覧には、登録した直後の部屋が載らないことがある。 |
  
--<!-- i18n-source: glossary.md sha256:eeb315ba3df894cc21b38e804a6f481619bc2e2cb073180973f5bd97c96841a1 -->
-+<!-- i18n-source: glossary.md sha256:c6e32b4141087c533c476c4fc581e29cd3f68947172d737f1aef48cf0131f4b2 -->
+-<!-- i18n-source: glossary.md sha256:3f386a1158e599817cb0badf41d331e62c55955d6635df2122707afe781e02d6 -->
++<!-- i18n-source: glossary.md sha256:c85575befd9c63578ad6767af5c8064f85b337a6da069c725159285562a067ce -->
 diff --git a/docs/contexts/facility/glossary.md b/docs/contexts/facility/glossary.md
 --- a/docs/contexts/facility/glossary.md
 +++ b/docs/contexts/facility/glossary.md

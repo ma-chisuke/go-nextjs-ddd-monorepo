@@ -1,4 +1,4 @@
-Meeting rooms are being booked too far ahead: people reserve rooms for dates on which nobody knows yet who will be in the office. The business decided on a new rule for the Reservation context.
+Rooms are being booked too far ahead: people reserve rooms for dates on which they do not know yet whether they will come. The business decided on a new rule for the Reservation context.
 
 A reservation starts at most 90 days ahead. Counted from the moment the request arrives, 90 days are 2160 hours. A booking whose period starts later than that is refused, and so is a change that moves a reservation to such a period. A period that starts exactly 2160 hours ahead is still accepted.
 

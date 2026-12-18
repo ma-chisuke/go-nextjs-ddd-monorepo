@@ -18,8 +18,8 @@ type Booking struct {
 	// Start and End bound the period of the reservation.
 	Start time.Time
 	End   time.Time
-	// Organizer is the email address of the person who organizes the
-	// meeting, to whom the mail goes.
+	// Organizer is the email address of the person who made the
+	// booking, to whom the mail goes.
 	Organizer string
 }
 
@@ -64,7 +64,7 @@ func confirmedMail(c Confirmation) Message {
 	return Message{
 		To:      c.Organizer,
 		Subject: "Reservation confirmed: " + instant(c.Start),
-		Body: "Your reservation of a meeting room is confirmed.\n\n" +
+		Body: "Your reservation of a room is confirmed.\n\n" +
 			details(c.Booking) +
 			fmt.Sprintf("Attendees:   %d\n", c.Attendees),
 	}
@@ -74,7 +74,7 @@ func rescheduledMail(r Rescheduling) Message {
 	return Message{
 		To:      r.Organizer,
 		Subject: "Reservation rescheduled: " + instant(r.Start),
-		Body: "Your reservation of a meeting room is rescheduled.\n" +
+		Body: "Your reservation of a room is rescheduled.\n" +
 			"This period and these attendees replace the ones before.\n\n" +
 			details(r.Booking) +
 			fmt.Sprintf("Attendees:   %d\n", r.Attendees),
@@ -85,7 +85,7 @@ func cancelledMail(c Cancellation) Message {
 	return Message{
 		To:      c.Organizer,
 		Subject: "Reservation cancelled: " + instant(c.Start),
-		Body: "Your reservation of a meeting room is cancelled.\n" +
+		Body: "Your reservation of a room is cancelled.\n" +
 			"The room is free again for this period.\n\n" +
 			details(c.Booking),
 	}

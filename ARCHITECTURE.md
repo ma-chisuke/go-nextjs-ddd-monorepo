@@ -2,7 +2,7 @@
 
 The map of the product: its bounded contexts and their processes, the layers inside each, the frontend that shows them, the path of a request from a screen through an API, the path of an event, the database, the environments in AWS, and the checks that keep the structure in place.
 The reasons are in the decision records ([docs/adr/](docs/adr/README.md)), and the procedures in the guides ([docs/guides/](docs/guides/)).
-The sample bounded contexts of the template, Facility, Reservation, and Notification, which book meeting rooms, show each part of this map in full; `make init` removes them, and the README of a repository that it initialized says where to read them.
+The sample bounded contexts of the template, Facility, Reservation, and Notification, which book rooms, show each part of this map in full; `make init` removes them, and the README of a repository that it initialized says where to read them.
 
 ## Bounded contexts
 
@@ -42,7 +42,7 @@ flowchart LR
 
 | Context | Kind | Responsible for | Contracts |
 |---|---|---|---|
-| [Facility](docs/contexts/facility/README.md) | Supporting | Meeting rooms: their names, capacities, opening hours, and time zones | API: `contracts/http/facility.openapi.yaml` |
+| [Facility](docs/contexts/facility/README.md) | Supporting | Rooms: their names, capacities, opening hours, and time zones | API: `contracts/http/facility.openapi.yaml` |
 | [Reservation](docs/contexts/reservation/README.md) | Core | Booking, rescheduling, and cancelling a room, without overlaps | API: `contracts/http/reservation.openapi.yaml`; the events that it publishes: `contracts/events/reservation.asyncapi.yaml` |
 | [Notification](docs/contexts/notification/README.md) | Supporting | Mail to the organizer when a reservation is confirmed, rescheduled, or cancelled | No API; the events that it consumes: `contracts/events/notification.asyncapi.yaml` |
 

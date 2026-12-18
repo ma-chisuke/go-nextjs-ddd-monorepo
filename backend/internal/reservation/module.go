@@ -1,5 +1,5 @@
-// Package reservation is the Reservation bounded context: booking a meeting
-// room, rescheduling, and cancelling. See docs/contexts/reservation/.
+// Package reservation is the Reservation bounded context: booking a room,
+// rescheduling, and cancelling. See docs/contexts/reservation/.
 //
 // Reservation is the core subdomain, so it has a domain model with ports and
 // adapters (TPL-0003, TPL-0004). This package wires the adapters, the mapping

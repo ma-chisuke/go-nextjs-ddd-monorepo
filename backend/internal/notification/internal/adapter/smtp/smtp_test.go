@@ -160,7 +160,7 @@ func (s *server) connections() int {
 
 func newMailer(t *testing.T, addr string, configure func(*smtp.Config)) *smtp.Mailer {
 	t.Helper()
-	c := smtp.Config{Addr: addr, From: "Meeting rooms <rooms@example.com>", Now: func() time.Time { return now }}
+	c := smtp.Config{Addr: addr, From: "Room booking <rooms@example.com>", Now: func() time.Time { return now }}
 	if configure != nil {
 		configure(&c)
 	}
@@ -175,7 +175,7 @@ func message() app.Message {
 	return app.Message{
 		To:      "organizer@example.com",
 		Subject: "Reservation confirmed: Fri, 20 Nov 2026 01:00 UTC",
-		Body: "Your reservation of a meeting room is confirmed.\n\n" +
+		Body: "Your reservation of a room is confirmed.\n\n" +
 			"Reservation: 0193a6f0-7b5c-7e2a-9c3d-1f2e3d4c5b6a\n" +
 			".a line that starts with a dot\n" +
 			"a=b, and a line long enough to be folded by quoted-printable, which allows 76 characters on a line\n",
@@ -219,7 +219,7 @@ func TestSendDeliversTheMessage(t *testing.T) {
 
 	msg, body := read(t, got[0].data)
 	headers := map[string]string{
-		"From":                      `"Meeting rooms" <rooms@example.com>`,
+		"From":                      `"Room booking" <rooms@example.com>`,
 		"To":                        "<organizer@example.com>",
 		"Subject":                   want.Subject,
 		"Mime-Version":              "1.0",

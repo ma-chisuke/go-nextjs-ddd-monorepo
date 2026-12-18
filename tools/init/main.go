@@ -77,7 +77,7 @@ import (
 const (
 	templateModule = "github.com/ma-chisuke/go-nextjs-ddd-monorepo"
 	templateName   = "go-nextjs-ddd-monorepo"
-	templateSystem = "meeting-rooms"
+	templateSystem = "room-booking"
 )
 
 // Paths that keep the words of the template:

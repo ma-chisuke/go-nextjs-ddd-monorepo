@@ -302,7 +302,7 @@ diff --git a/contracts/http/facility.openapi.yaml b/contracts/http/facility.open
 +          examples: [3]
      Room:
        type: object
-       description: A meeting room.
+       description: A room.
 -      required: [id, name, capacity, openFrom, openUntil, timeZone, createdAt]
 +      required: [id, name, capacity, openFrom, openUntil, timeZone, floor, createdAt]
        properties:
@@ -325,16 +325,16 @@ diff --git a/docs/contexts/facility/README.ja.md b/docs/contexts/facility/README
 @@ -1,6 +1,6 @@
  # Facility
  
--Facility は、人が予約できる会議室を受け持つ。会議室の名前・定員・利用時間・タイムゾーンである。
-+Facility は、人が予約できる会議室を受け持つ。会議室の名前・定員・利用時間・タイムゾーン・階である。
- ある時刻に会議室が空いているかや、誰が予約したかは受け持たない。それは Reservation が受け持つ。
+-Facility は、人が予約できる部屋を受け持つ。部屋の名前・定員・利用時間・タイムゾーンである。
++Facility は、人が予約できる部屋を受け持つ。部屋の名前・定員・利用時間・タイムゾーン・階である。
+ ある時刻に部屋が空いているかや、誰が予約したかは受け持たない。それは Reservation が受け持つ。
  以下の言葉は[用語集](glossary.ja.md)の言葉である。
  
 @@ -34,8 +34,9 @@
  - 定員は 1 から 1000 までの整数である。
- - 開く時刻は閉まる時刻より早い。そのため、日付をまたいで開いている会議室はない。
+ - 開く時刻は閉まる時刻より早い。そのため、日付をまたいで開いている部屋はない。
  - タイムゾーンは IANA のタイムゾーンであり、開く時刻と閉まる時刻はこのタイムゾーンで読む。
-+- 会議室は、建物の何階にあるかを示せる。階は -5 から 200 までの整数で、負の数は地下を表す。階を付けずに登録した会議室は階を持たず、API はその階を `null` で返す。
++- 部屋は、建物の何階にあるかを示せる。階は -5 から 200 までの整数で、負の数は地下を表す。階を付けずに登録した部屋は階を持たず、API はその階を `null` で返す。
  
 -最初の3つの決まりは、データベースも `rooms` の制約として持つ。タイムゾーンを確かめるのはユースケースだけである。
 +タイムゾーン以外の決まりは、データベースも `rooms` の制約として持つ。タイムゾーンを確かめるのはユースケースだけである。
@@ -343,18 +343,18 @@ diff --git a/docs/contexts/facility/README.ja.md b/docs/contexts/facility/README
  
 @@ -54,4 +55,4 @@
  - フォームは、room-name-taken を名前についてのメッセージとして表示する。invalid-opening-hours は閉まる時刻の項目に、unknown-time-zone はタイムゾーンの項目に表示する（`registration.ts`）。ほかの problem は、title と detail をそのまま表示する。
- - 存在しない会議室では、`frontend/src/app/rooms/[roomId]/not-found.tsx` のページを表示する。
+ - 存在しない部屋では、`frontend/src/app/rooms/[roomId]/not-found.tsx` のページを表示する。
  
--<!-- i18n-source: README.md sha256:ad87efacfc9f384790eb47766c22fe1b39a4b009e1d71fc0baea96e41eb7e8c4 -->
-+<!-- i18n-source: README.md sha256:4132b8d79d415d49b01bda69e987d3b28755f27ad4abe04dea66776d09ac3edf -->
+-<!-- i18n-source: README.md sha256:4461735016adc0d26828546005b5daa7305ad930215ebfb5af254a3ac4b6c9fb -->
++<!-- i18n-source: README.md sha256:a1d05d12efae8f0a5b2cdd8df9383735801a777140ed7b2a3112c526d8a3a993 -->
 diff --git a/docs/contexts/facility/README.md b/docs/contexts/facility/README.md
 --- a/docs/contexts/facility/README.md
 +++ b/docs/contexts/facility/README.md
 @@ -1,6 +1,6 @@
  # Facility
  
--Facility is responsible for the meeting rooms that people can book: their names, capacities, opening hours, and time zones.
-+Facility is responsible for the meeting rooms that people can book: their names, capacities, opening hours, time zones, and floors.
+-Facility is responsible for the rooms that people can book: their names, capacities, opening hours, and time zones.
++Facility is responsible for the rooms that people can book: their names, capacities, opening hours, time zones, and floors.
  It is not responsible for whether a room is free at a given time, or for who booked it: Reservation is.
  The words below are those of the [glossary](glossary.md).
  
@@ -373,21 +373,21 @@ diff --git a/docs/contexts/facility/glossary.ja.md b/docs/contexts/facility/glos
 --- a/docs/contexts/facility/glossary.ja.md
 +++ b/docs/contexts/facility/glossary.ja.md
 @@ -12,12 +12,13 @@
- | `Room.OpenFrom` | 開く時刻 | 会議室を使い始められる時刻。 |
- | `Room.OpenUntil` | 閉まる時刻 | 会議室を使える終わりの時刻。開く時刻より遅いので、日付をまたいで開いている会議室はない。 |
- | `Room.TimeZone` | タイムゾーン | 会議室の開く時刻と閉まる時刻を読むときの、IANA のタイムゾーン（`Asia/Tokyo` など）。 |
-+| `Room.Floor` | 階 | 会議室がある建物の階。-5 から 200 までの整数で、負の数は地下を表す。階を付けずに登録した会議室は階を持たない。 |
+ | `Room.OpenFrom` | 開く時刻 | 部屋を使い始められる時刻。 |
+ | `Room.OpenUntil` | 閉まる時刻 | 部屋を使える終わりの時刻。開く時刻より遅いので、日付をまたいで開いている部屋はない。 |
+ | `Room.TimeZone` | タイムゾーン | 部屋の開く時刻と閉まる時刻を読むときの、IANA のタイムゾーン（`Asia/Tokyo` など）。 |
++| `Room.Floor` | 階 | 部屋がある建物の階。-5 から 200 までの整数で、負の数は地下を表す。階を付けずに登録した部屋は階を持たない。 |
  | `TimeOfDay` | 時刻 | 24 時間制の時と分で表す、日付を持たない時刻。 |
- | `Rooms` | 会議室のユースケース | 会議室についてのユースケースをまとめたもの。会議室を登録する、1つの会議室を取得する、会議室の一覧を返す、の3つがある。 |
--| `Rooms.RegisterRoom` | 会議室を登録する | 名前、定員、開く時刻と閉まる時刻、タイムゾーンを決めて、会議室を加える。 |
-+| `Rooms.RegisterRoom` | 会議室を登録する | 名前、定員、開く時刻と閉まる時刻、タイムゾーン、それに階があれば階を決めて、会議室を加える。 |
- | `RegisterRoomInput` | 会議室の登録内容 | 会議室を登録するのに要るもの。 |
+ | `Rooms` | 部屋のユースケース | 部屋についてのユースケースをまとめたもの。部屋を登録する、1つの部屋を取得する、部屋の一覧を返す、の3つがある。 |
+-| `Rooms.RegisterRoom` | 部屋を登録する | 名前、定員、開く時刻と閉まる時刻、タイムゾーンを決めて、部屋を加える。 |
++| `Rooms.RegisterRoom` | 部屋を登録する | 名前、定員、開く時刻と閉まる時刻、タイムゾーン、それに階があれば階を決めて、部屋を加える。 |
+ | `RegisterRoomInput` | 部屋の登録内容 | 部屋を登録するのに要るもの。 |
  | `Error` | 業務エラー | Facility が理解したが、Facility の規則が拒んだリクエストのエラー。 |
  | `Kind` | 業務エラーの種類 | リクエストを拒んだ規則。API は種類ごとに別の problem を返す。 |
- | `Transactions` | トランザクション | ユースケースのデータベースへの作業を1つのトランザクションとして実行するもの。同じ時に別のリクエストが同じデータを変えていれば、作業をやり直す。会議室の一覧には、登録した直後の会議室が載らないことがある。 |
+ | `Transactions` | トランザクション | ユースケースのデータベースへの作業を1つのトランザクションとして実行するもの。同じ時に別のリクエストが同じデータを変えていれば、作業をやり直す。部屋の一覧には、登録した直後の部屋が載らないことがある。 |
  
--<!-- i18n-source: glossary.md sha256:eeb315ba3df894cc21b38e804a6f481619bc2e2cb073180973f5bd97c96841a1 -->
-+<!-- i18n-source: glossary.md sha256:62f30b2c4002eebfc789451b617159fe61b2cdb68a07b75ef4289c7f9fd7e4b0 -->
+-<!-- i18n-source: glossary.md sha256:3f386a1158e599817cb0badf41d331e62c55955d6635df2122707afe781e02d6 -->
++<!-- i18n-source: glossary.md sha256:277b065f32b7046346b1db23e687458f4afd3b2187ece54d633007abe9184b03 -->
 diff --git a/docs/contexts/facility/glossary.md b/docs/contexts/facility/glossary.md
 --- a/docs/contexts/facility/glossary.md
 +++ b/docs/contexts/facility/glossary.md
@@ -410,8 +410,8 @@ diff --git a/docs/generated/db/facility/README.md b/docs/generated/db/facility/R
  
  | Name | Columns | Comment | Type |
  | ---- | ------- | ------- | ---- |
--| [facility.rooms](facility.rooms.md) | 7 | Meeting rooms that can be booked. | BASE TABLE |
-+| [facility.rooms](facility.rooms.md) | 8 | Meeting rooms that can be booked. | BASE TABLE |
+-| [facility.rooms](facility.rooms.md) | 7 | Rooms that can be booked. | BASE TABLE |
++| [facility.rooms](facility.rooms.md) | 8 | Rooms that can be booked. | BASE TABLE |
  
  ## Relations
  

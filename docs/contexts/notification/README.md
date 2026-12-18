@@ -1,6 +1,6 @@
 # Notification
 
-Notification is responsible for telling the organizer of a meeting about their reservation: it sends a mail when a reservation is confirmed, when it is rescheduled, and when it is cancelled.
+Notification is responsible for telling the organizer of a reservation, the person who made the booking, about it: it sends a mail when a reservation is confirmed, when it is rescheduled, and when it is cancelled.
 It is not responsible for the reservations themselves: Reservation is, and Notification knows of them only what the events of Reservation carry.
 The words below are those of the [glossary](glossary.md).
 
@@ -36,7 +36,7 @@ The use case hands each mail to the port `Mailer`. The command `notification` ch
 | Variable | Use |
 |---|---|
 | `SMTP_ADDR` | The host and port of an SMTP server, such as `mailpit:1025`. When it is set, the adapter `smtp` speaks plain SMTP to that server, without authentication or TLS. The local system sets it, so its mail goes to Mailpit. When it is not set, the adapter `ses` sends the mail through Amazon SES, with `SendEmail` of the SES API v2. |
-| `MAIL_FROM` | The address that the mail comes from, such as `Meeting rooms <rooms@example.com>`. Both adapters need it. With SES, a verified identity of SES, such as the domain `example.com`, must cover it. |
+| `MAIL_FROM` | The address that the mail comes from, such as `Room booking <rooms@example.com>`. Both adapters need it. With SES, a verified identity of SES, such as the domain `example.com`, must cover it. |
 | `AWS_REGION` | The region of the queue, and of SES. ECS sets it. |
 
 Both adapters send the same mail: to one recipient, with the subject, and with the body in plain text in UTF-8.

@@ -247,7 +247,7 @@ diff --git a/backend/internal/notification/internal/app/reservations.go b/backen
  		To:      c.Organizer,
 -		Subject: "Reservation confirmed: " + instant(c.Start),
 +		Subject: "Reservation confirmed: " + instant(c.Start, zone),
- 		Body: "Your reservation of a meeting room is confirmed.\n\n" +
+ 		Body: "Your reservation of a room is confirmed.\n\n" +
 -			details(c.Booking) +
 +			details(c.Booking, zone) +
  			fmt.Sprintf("Attendees:   %d\n", c.Attendees),
@@ -260,7 +260,7 @@ diff --git a/backend/internal/notification/internal/app/reservations.go b/backen
  		To:      r.Organizer,
 -		Subject: "Reservation rescheduled: " + instant(r.Start),
 +		Subject: "Reservation rescheduled: " + instant(r.Start, zone),
- 		Body: "Your reservation of a meeting room is rescheduled.\n" +
+ 		Body: "Your reservation of a room is rescheduled.\n" +
  			"This period and these attendees replace the ones before.\n\n" +
 -			details(r.Booking) +
 +			details(r.Booking, zone) +
@@ -273,7 +273,7 @@ diff --git a/backend/internal/notification/internal/app/reservations.go b/backen
  		To:      c.Organizer,
 -		Subject: "Reservation cancelled: " + instant(c.Start),
 +		Subject: "Reservation cancelled: " + instant(c.Start, time.UTC),
- 		Body: "Your reservation of a meeting room is cancelled.\n" +
+ 		Body: "Your reservation of a room is cancelled.\n" +
  			"The room is free again for this period.\n\n" +
 -			details(c.Booking),
 +			details(c.Booking, time.UTC),
@@ -320,7 +320,7 @@ diff --git a/backend/internal/notification/internal/app/reservations_test.go b/b
 +		return Message{
 +			To:      "organizer@example.com",
 +			Subject: "Reservation confirmed: " + start + " " + zone,
-+			Body: "Your reservation of a meeting room is confirmed.\n" +
++			Body: "Your reservation of a room is confirmed.\n" +
 +				"\n" +
 +				details(zone, start, end) +
 +				"Attendees:   4\n",
@@ -330,7 +330,7 @@ diff --git a/backend/internal/notification/internal/app/reservations_test.go b/b
 +		return Message{
 +			To:      "organizer@example.com",
 +			Subject: "Reservation rescheduled: " + start + " " + zone,
-+			Body: "Your reservation of a meeting room is rescheduled.\n" +
++			Body: "Your reservation of a room is rescheduled.\n" +
 +				"This period and these attendees replace the ones before.\n" +
 +				"\n" +
 +				details(zone, start, end) +
@@ -359,7 +359,7 @@ diff --git a/backend/internal/notification/internal/app/reservations_test.go b/b
 -			want: Message{
 -				To:      "organizer@example.com",
 -				Subject: "Reservation confirmed: Fri, 20 Nov 2026 01:00 UTC",
--				Body: "Your reservation of a meeting room is confirmed.\n" +
+-				Body: "Your reservation of a room is confirmed.\n" +
 -					"\n" +
 -					"Reservation: 0193a6f0-7b5c-7e2a-9c3d-1f2e3d4c5b6a\n" +
 -					"Room:        0193a6f0-1a2b-7c3d-8e4f-5a6b7c8d9e0f\n" +
@@ -381,7 +381,7 @@ diff --git a/backend/internal/notification/internal/app/reservations_test.go b/b
 -			want: Message{
 -				To:      "organizer@example.com",
 -				Subject: "Reservation rescheduled: Fri, 20 Nov 2026 01:00 UTC",
--				Body: "Your reservation of a meeting room is rescheduled.\n" +
+-				Body: "Your reservation of a room is rescheduled.\n" +
 -					"This period and these attendees replace the ones before.\n" +
 -					"\n" +
 -					"Reservation: 0193a6f0-7b5c-7e2a-9c3d-1f2e3d4c5b6a\n" +
@@ -399,7 +399,7 @@ diff --git a/backend/internal/notification/internal/app/reservations_test.go b/b
  			want: Message{
  				To:      "organizer@example.com",
 @@ -63,10 +92,7 @@
- 				Body: "Your reservation of a meeting room is cancelled.\n" +
+ 				Body: "Your reservation of a room is cancelled.\n" +
  					"The room is free again for this period.\n" +
  					"\n" +
 -					"Reservation: 0193a6f0-7b5c-7e2a-9c3d-1f2e3d4c5b6a\n" +
@@ -669,7 +669,7 @@ diff --git a/docs/contexts/notification/README.ja.md b/docs/contexts/notificatio
  
  ワーカーは、コマンド `notification` である（TPL-0014）。ワーカーは、`EVENTS_QUEUE_URL` が指す SQS のキュー `notification-events` からイベントを読む。このキューには、Notification のルールが、この3種類のイベントをイベントバスから選んで送る。キューと、そのデッドレターキュー `notification-events-dlq` と、ルールは、モジュール `infra/modules/event-subscription` が作る。手元では `infra/local/main.tf` がこのモジュールを呼び、AWS ではユニット `infra/live/_units/contexts/notification.hcl` が呼ぶ。どちらも、発行元と種類を `infra/subscriptions/notification.gen.json` から読む。このファイルは、`internal/adapter/event/` のハンドラーが分岐に使う定数とともに、`make gen` が AsyncAPI 文書から書く（TPL-0031）。
  
-+確定のメールと変更のメールは、イベントが示すタイムゾーンで、会議室の時計の時刻として時間帯を書く。タイムゾーンを示さないイベントでは、時間帯を UTC で書く。Reservation がこのプロパティを加える前に発行したイベントがそれにあたる。Notification のタイムゾーンデータベースが知らないタイムゾーンでも、UTC で書く。
++確定のメールと変更のメールは、イベントが示すタイムゾーンで、部屋の時計の時刻として時間帯を書く。タイムゾーンを示さないイベントでは、時間帯を UTC で書く。Reservation がこのプロパティを加える前に発行したイベントがそれにあたる。Notification のタイムゾーンデータベースが知らないタイムゾーンでも、UTC で書く。
 +
  ほかの種類のイベントの処理は失敗する。この3種類のイベントでも、データが契約を破っているもの（主催者のアドレスがないものなど）の処理は失敗する。そうしたイベントはもう一度届き、最後の試行のあと、ブローカーが Notification のデッドレターキューに移す。人はそこでそのイベントを見つける（TPL-0031）。そこにあるほかの種類のイベントは、Notification のルールとコードが食い違っていることを示す。
  
@@ -678,8 +678,8 @@ diff --git a/docs/contexts/notification/README.ja.md b/docs/contexts/notificatio
  
  ## サンプルとしての制約
  
--- メールは、会議室を id で示し、時間帯を UTC で書く。イベントには会議室の名前もタイムゾーンも含まれないからである。製品では、それらを加えた新しいバージョンのイベントを発行するか、メールを送るたびに Facility へ問い合わせることになる。
-+- メールは、会議室を id で示す。イベントには会議室の名前が含まれないからである。製品では、名前をイベントに加えるか、メールを送るたびに Facility へ問い合わせることになる。
+-- メールは、部屋を id で示し、時間帯を UTC で書く。イベントには部屋の名前もタイムゾーンも含まれないからである。製品では、それらを加えた新しいバージョンのイベントを発行するか、メールを送るたびに Facility へ問い合わせることになる。
++- メールは、部屋を id で示す。イベントには部屋の名前が含まれないからである。製品では、名前をイベントに加えるか、メールを送るたびに Facility へ問い合わせることになる。
 +- 取り消しのメールは、時間帯を UTC で書く。`ReservationCancelled` はタイムゾーンを含まないからである。`ReservationConfirmed` や `ReservationRescheduled` と同じように、プロパティ `timeZone` を加えることになる。
  - 変更のメールは、変更のあとの時間帯と参加人数を書き、変更の前の値は書かない。イベントが変更の前の値を含まないからである。
  - アダプター `smtp` は、認証も TLS もない素の SMTP で送る。この送り方が通用するのは、手元の環境の Mailpit だけである。AWS では、メールは Amazon SES を通る。
@@ -688,8 +688,8 @@ diff --git a/docs/contexts/notification/README.ja.md b/docs/contexts/notificatio
  - Facility からは何も必要としない。
  - メールサーバーが要る。[メールの送り方](#メールの送り方)が説明するとおり、手元の環境では SMTP サーバー、AWS では Amazon SES である。
  
--<!-- i18n-source: README.md sha256:0b2df202da454ad2c113ef7193ba1bb234f922057180ad6cf58b6146641a2e55 -->
-+<!-- i18n-source: README.md sha256:5d4ecd54a85685f87097a5376f6a3abd5f3fdeac7780de3a6a5c5f745b34a717 -->
+-<!-- i18n-source: README.md sha256:4b09811bba36d944d3b2274e1d0b6377cd50bbe7f3f59cb3f0dd2061716827fc -->
++<!-- i18n-source: README.md sha256:3e79e344b60910fbff1393d116b7806dbf48e93fce15648f3b28249c05fd855b -->
 diff --git a/docs/contexts/notification/README.md b/docs/contexts/notification/README.md
 --- a/docs/contexts/notification/README.md
 +++ b/docs/contexts/notification/README.md
@@ -716,29 +716,29 @@ diff --git a/docs/contexts/notification/glossary.ja.md b/docs/contexts/notificat
 --- a/docs/contexts/notification/glossary.ja.md
 +++ b/docs/contexts/notification/glossary.ja.md
 @@ -13,13 +13,15 @@
- | `Booking` | 予約の内容 | Notification が知る予約の中身。予約の ID、会議室の ID、時間帯、主催者であり、Reservation のイベントが伝えるとおりである。 |
- | `Booking.Organizer` | 主催者 | 会議を主催する人のメールアドレス。メールはここに届く。 |
- | `Confirmation` | 確定 | 会議室が予約されたこと。新しい予約が、その時間帯に会議室を押さえる。参加人数も持つ。 |
-+| `Confirmation.TimeZone` | タイムゾーン | 会議室のタイムゾーン。人はその時計で時間帯を読む。Reservation がこれを加える前のイベントは、タイムゾーンを示さない。そのときメールは時間帯を UTC で書く。 |
- | `Rescheduling` | 変更 | 予約が変更されたこと。予約は、新しい時間帯に会議室を押さえる。参加人数も持つ。新しい値は、それまでの値に代わる。 |
-+| `Rescheduling.TimeZone` | タイムゾーン | 会議室のタイムゾーン。確定と同じである。 |
- | `Cancellation` | 取り消し | 予約が取り消され、その時間帯の会議室が空いたこと。 |
+ | `Booking` | 予約の内容 | Notification が知る予約の中身。予約の ID、部屋の ID、時間帯、主催者であり、Reservation のイベントが伝えるとおりである。 |
+ | `Booking.Organizer` | 主催者 | 予約をした人のメールアドレス。メールはここに届く。 |
+ | `Confirmation` | 確定 | 部屋が予約されたこと。新しい予約が、その時間帯に部屋を押さえる。参加人数も持つ。 |
++| `Confirmation.TimeZone` | タイムゾーン | 部屋のタイムゾーン。人はその時計で時間帯を読む。Reservation がこれを加える前のイベントは、タイムゾーンを示さない。そのときメールは時間帯を UTC で書く。 |
+ | `Rescheduling` | 変更 | 予約が変更されたこと。予約は、新しい時間帯に部屋を押さえる。参加人数も持つ。新しい値は、それまでの値に代わる。 |
++| `Rescheduling.TimeZone` | タイムゾーン | 部屋のタイムゾーン。確定と同じである。 |
+ | `Cancellation` | 取り消し | 予約が取り消され、その時間帯の部屋が空いたこと。 |
  | `Message` | メール | 1人に宛てた、プレーンテキストのメッセージ。 |
  | `Message.To` | 宛先 | メールを届けるメールアドレス。予約の主催者のアドレスである。 |
  | `Message.Subject` | 件名 | メールが何についてのものかを示す1行。予約の確定とその開始時刻などを書く。 |
--| `Message.Body` | 本文 | メールの文面。予約に何が起きたか、予約の id、会議室の id、UTC で書いた時間帯を書く。 |
-+| `Message.Body` | 本文 | メールの文面。予約に何が起きたか、予約の id、会議室の id、時間帯を書く。時間帯は、イベントがタイムゾーンを示すときは会議室の時計で、示さないときは UTC で書く。 |
+-| `Message.Body` | 本文 | メールの文面。予約に何が起きたか、予約の id、部屋の id、UTC で書いた時間帯を書く。 |
++| `Message.Body` | 本文 | メールの文面。予約に何が起きたか、予約の id、部屋の id、時間帯を書く。時間帯は、イベントがタイムゾーンを示すときは部屋の時計で、示さないときは UTC で書く。 |
  | `Mailer` | メーラー | メールをメールサーバーに渡すもの。手元の環境では SMTP で Mailpit に送り、AWS では Amazon SES を呼ぶ。 |
  | `Mailer.Send` | メールを送る | メールをメールサーバーに渡す。サーバーが受け取ったときに限り、メールは送ったことになる。 |
  
--<!-- i18n-source: glossary.md sha256:b2faa8906a583a82b8e3df56e7760cd557eb54f3b861ed6c935b4fa7f217b838 -->
-+<!-- i18n-source: glossary.md sha256:397d76bd05f3dbaa31ecfd3d95bc480d7cb483c02fec74d1e945d70f8078cd8f -->
+-<!-- i18n-source: glossary.md sha256:5c522633369bded4e5a428e022b76bb2bfc8e18c350bcbfbd4db8845e9b8d862 -->
++<!-- i18n-source: glossary.md sha256:07c4cfafe0e4be29ea563ec8e4b83839149559da04e448b7da42b7c972ce4860 -->
 diff --git a/docs/contexts/notification/glossary.md b/docs/contexts/notification/glossary.md
 --- a/docs/contexts/notification/glossary.md
 +++ b/docs/contexts/notification/glossary.md
 @@ -13,11 +13,13 @@
  | `Booking` | booking | What Notification knows of a reservation: its id, the id of its room, its period, and its organizer, as the events of Reservation tell them. |
- | `Booking.Organizer` | organizer | The email address of the person who organizes the meeting, to whom the mail goes. |
+ | `Booking.Organizer` | organizer | The email address of the person who made the booking, to whom the mail goes. |
  | `Confirmation` | confirmation | A room was booked: the new reservation holds it for its period, with this many attendees. |
 +| `Confirmation.TimeZone` | time zone | The time zone of the room, on whose clock people read the period. An event of before Reservation added it names none, and the mail then shows the period in UTC. |
  | `Rescheduling` | rescheduling | A reservation was rescheduled: it holds its room for its new period, with this many attendees, which replace the ones before. |
@@ -755,19 +755,19 @@ diff --git a/docs/contexts/reservation/glossary.ja.md b/docs/contexts/reservatio
 --- a/docs/contexts/reservation/glossary.ja.md
 +++ b/docs/contexts/reservation/glossary.ja.md
 @@ -14,10 +14,10 @@
- | `Period` | 時間帯 | 予約が会議室を押さえる時間。始まりを含み、終わりを含まないので、ある予約が終わる時刻に次の予約を始められる。 |
- | `Status` | 状態 | 予約が会議室を押さえているかどうか。確定か取り消しのどちらかである。 |
+ | `Period` | 時間帯 | 予約が部屋を押さえる時間。始まりを含み、終わりを含まないので、ある予約が終わる時刻に次の予約を始められる。 |
+ | `Status` | 状態 | 予約が部屋を押さえているかどうか。確定か取り消しのどちらかである。 |
  | `Event` | ドメインイベント | 予約に起きたことのうち、業務のほかの部分が応じうるもの。 |
--| `ReservationConfirmed` | 予約の確定 | 会議室が予約されたこと。新しい予約が、その時間帯と参加人数で会議室を押さえる。 |
--| `ReservationRescheduled` | 予約の変更 | 確定している予約が変更されたこと。予約は、新しい時間帯と参加人数で会議室を押さえる。 |
-+| `ReservationConfirmed` | 予約の確定 | 会議室が予約されたこと。新しい予約が、その時間帯と参加人数で会議室を押さえる。人が時間帯を読むときの時計として、会議室のタイムゾーンを示す。 |
-+| `ReservationRescheduled` | 予約の変更 | 確定している予約が変更されたこと。予約は、新しい時間帯と参加人数で会議室を押さえる。人が時間帯を読むときの時計として、会議室のタイムゾーンを示す。 |
- | `ReservationCancelled` | 予約の取り消し | 予約が取り消され、その時間帯の会議室が空いたこと。 |
+-| `ReservationConfirmed` | 予約の確定 | 部屋が予約されたこと。新しい予約が、その時間帯と参加人数で部屋を押さえる。 |
+-| `ReservationRescheduled` | 予約の変更 | 確定している予約が変更されたこと。予約は、新しい時間帯と参加人数で部屋を押さえる。 |
++| `ReservationConfirmed` | 予約の確定 | 部屋が予約されたこと。新しい予約が、その時間帯と参加人数で部屋を押さえる。人が時間帯を読むときの時計として、部屋のタイムゾーンを示す。 |
++| `ReservationRescheduled` | 予約の変更 | 確定している予約が変更されたこと。予約は、新しい時間帯と参加人数で部屋を押さえる。人が時間帯を読むときの時計として、部屋のタイムゾーンを示す。 |
+ | `ReservationCancelled` | 予約の取り消し | 予約が取り消され、その時間帯の部屋が空いたこと。 |
  | `Kind` | 業務エラーの種類 | リクエストが、予約のどの決まりに反するか。 |
  | `Error` | 業務エラー | 予約の決まりがリクエストを拒むこと。 |
  
--<!-- i18n-source: glossary.md sha256:5e8c31f284851af3f0918ab125d227d54595fc3c0de6dc27a73d39d17b7c244e -->
-+<!-- i18n-source: glossary.md sha256:ce9f01b4d1a6411f50b74013ed2b433443016834d2dc80c901343474c4388af3 -->
+-<!-- i18n-source: glossary.md sha256:f0def907e3c6569f4d098db2bacbe38a98202bc0ec025f658cd977be102f1567 -->
++<!-- i18n-source: glossary.md sha256:3a62dccdb5a6a966e9070ac32b2471ebe52a22e1cafe0a112d7c590c25088ee5 -->
 diff --git a/docs/contexts/reservation/glossary.md b/docs/contexts/reservation/glossary.md
 --- a/docs/contexts/reservation/glossary.md
 +++ b/docs/contexts/reservation/glossary.md

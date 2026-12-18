@@ -86,8 +86,8 @@ type booking struct {
 	RoomID        uuid.UUID `json:"roomId"`
 	StartsAt      time.Time `json:"startsAt"`
 	EndsAt        time.Time `json:"endsAt"`
-	// Organizer is the email address of the person who organizes the
-	// meeting.
+	// Organizer is the email address of the person who made the
+	// booking.
 	Organizer string `json:"organizerEmail"`
 }
 

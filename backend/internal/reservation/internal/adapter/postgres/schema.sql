@@ -74,7 +74,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE reservations TO reservation_runtim
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE idempotency_keys TO reservation_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE outbox TO reservation_runtime;
 
-COMMENT ON TABLE reservations IS 'Reservations of meeting rooms, confirmed and cancelled.';
+COMMENT ON TABLE reservations IS 'Reservations of rooms, confirmed and cancelled.';
 COMMENT ON COLUMN reservations.id IS 'The id of the reservation, a UUID version 7.';
 COMMENT ON COLUMN reservations.room_id IS 'The id of the room in the Facility context. No foreign key: the room lives in another context (TPL-0005).';
 COMMENT ON COLUMN reservations.starts_at IS 'When the reservation starts. The period includes this instant.';

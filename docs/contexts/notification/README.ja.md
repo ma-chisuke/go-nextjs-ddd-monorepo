@@ -1,6 +1,6 @@
 # Notification
 
-Notification は、会議の主催者に予約のことを知らせる役を受け持つ。予約が確定したとき、変更されたとき、取り消されたときに、メールを送る。
+Notification は、予約の主催者、つまり予約をした人に、その予約のことを知らせる役を受け持つ。予約が確定したとき、変更されたとき、取り消されたときに、メールを送る。
 予約そのものは受け持たない。それは Reservation が受け持ち、Notification は予約について、Reservation のイベントに含まれることだけを知る。
 以下の言葉は[用語集](glossary.ja.md)の言葉である。
 
@@ -21,7 +21,7 @@ Notification はイベントを発行しない。受け取るのは、[`contract
 
 | イベント | データの契約 | Notification がすること |
 |---|---|---|
-| `reservation.ReservationConfirmed.v1` | [`ReservationConfirmed.v1.json`](../../../contracts/events/reservation/ReservationConfirmed.v1.json) | 予約が確定したことを、時間帯と参加人数を添えて、メールで主催者に知らせる。Reservation は、会議室を予約したときにこのイベントを発行する。 |
+| `reservation.ReservationConfirmed.v1` | [`ReservationConfirmed.v1.json`](../../../contracts/events/reservation/ReservationConfirmed.v1.json) | 予約が確定したことを、時間帯と参加人数を添えて、メールで主催者に知らせる。Reservation は、部屋を予約したときにこのイベントを発行する。 |
 | `reservation.ReservationRescheduled.v1` | [`ReservationRescheduled.v1.json`](../../../contracts/events/reservation/ReservationRescheduled.v1.json) | 予約が変更されたことを、新しい時間帯と参加人数を添えて、メールで主催者に知らせる。新しい値は、それまでの値に代わるものである。 |
 | `reservation.ReservationCancelled.v1` | [`ReservationCancelled.v1.json`](../../../contracts/events/reservation/ReservationCancelled.v1.json) | 予約が取り消されたことを、メールで主催者に知らせる。 |
 
@@ -36,7 +36,7 @@ Notification はイベントを発行しない。受け取るのは、[`contract
 | 環境変数 | 用途 |
 |---|---|
 | `SMTP_ADDR` | SMTP サーバーのホストとポート。`mailpit:1025` など。設定されていれば、アダプター `smtp` が、認証も TLS もない素の SMTP でそのサーバーに送る。手元のシステムはこれを設定するので、そのメールは Mailpit に届く。設定されていなければ、アダプター `ses` が、SES API v2 の `SendEmail` で、Amazon SES を通してメールを送る。 |
-| `MAIL_FROM` | メールの差出人のアドレス。`Meeting rooms <rooms@example.com>` など。どちらのアダプターにも必要である。SES で送るときは、このアドレスが、SES で検証済みの ID（ドメイン `example.com` など）の範囲に入っていなければならない。 |
+| `MAIL_FROM` | メールの差出人のアドレス。`Room booking <rooms@example.com>` など。どちらのアダプターにも必要である。SES で送るときは、このアドレスが、SES で検証済みの ID（ドメイン `example.com` など）の範囲に入っていなければならない。 |
 | `AWS_REGION` | キューと SES のリージョン。ECS が設定する。 |
 
 どちらのアダプターも同じメールを送る。宛先は1つで、件名と、UTF-8 のプレーンテキストの本文を持つ。
@@ -60,7 +60,7 @@ AWS では、SDK は既定のエンドポイントで SES に接続する。タ�
 
 ## サンプルとしての制約
 
-- メールは、会議室を id で示し、時間帯を UTC で書く。イベントには会議室の名前もタイムゾーンも含まれないからである。製品では、それらを加えた新しいバージョンのイベントを発行するか、メールを送るたびに Facility へ問い合わせることになる。
+- メールは、部屋を id で示し、時間帯を UTC で書く。イベントには部屋の名前もタイムゾーンも含まれないからである。製品では、それらを加えた新しいバージョンのイベントを発行するか、メールを送るたびに Facility へ問い合わせることになる。
 - 変更のメールは、変更のあとの時間帯と参加人数を書き、変更の前の値は書かない。イベントが変更の前の値を含まないからである。
 - アダプター `smtp` は、認証も TLS もない素の SMTP で送る。この送り方が通用するのは、手元の環境の Mailpit だけである。AWS では、メールは Amazon SES を通る。
 - Notification は、どのメールがバウンスしたかも、どのメールを宛先の人が迷惑メールとして報告したかも知らない。知るには、これらのイベントを発行する SES の設定セットと、それを受け取る側が要る。
@@ -73,4 +73,4 @@ AWS では、SDK は既定のエンドポイントで SES に接続する。タ�
 - Facility からは何も必要としない。
 - メールサーバーが要る。[メールの送り方](#メールの送り方)が説明するとおり、手元の環境では SMTP サーバー、AWS では Amazon SES である。
 
-<!-- i18n-source: README.md sha256:0b2df202da454ad2c113ef7193ba1bb234f922057180ad6cf58b6146641a2e55 -->
+<!-- i18n-source: README.md sha256:4b09811bba36d944d3b2274e1d0b6377cd50bbe7f3f59cb3f0dd2061716827fc -->

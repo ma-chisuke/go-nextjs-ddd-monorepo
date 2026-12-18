@@ -5,8 +5,8 @@ import type { ReactNode } from "react";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: { default: "Meeting rooms", template: "%s · Meeting rooms" },
-  description: "Book a meeting room: the sample of go-nextjs-ddd-monorepo.",
+  title: { default: "Room booking", template: "%s · Room booking" },
+  description: "Book a room: the sample of go-nextjs-ddd-monorepo.",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
@@ -15,7 +15,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <body>
         <header className="site-header">
           <Link href="/" className="site-name">
-            Meeting rooms
+            Room booking
           </Link>
         </header>
         <main>{children}</main>

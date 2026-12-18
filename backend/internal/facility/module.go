@@ -1,4 +1,4 @@
-// Package facility is the Facility bounded context: meeting rooms and when
+// Package facility is the Facility bounded context: rooms and when
 // they can be used. See docs/contexts/facility/.
 //
 // This package wires the context together, and only cmd/facility uses it.

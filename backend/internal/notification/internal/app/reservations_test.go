@@ -29,7 +29,7 @@ func TestTheTextOfEachMail(t *testing.T) {
 			want: Message{
 				To:      "organizer@example.com",
 				Subject: "Reservation confirmed: Fri, 20 Nov 2026 01:00 UTC",
-				Body: "Your reservation of a meeting room is confirmed.\n" +
+				Body: "Your reservation of a room is confirmed.\n" +
 					"\n" +
 					"Reservation: 0193a6f0-7b5c-7e2a-9c3d-1f2e3d4c5b6a\n" +
 					"Room:        0193a6f0-1a2b-7c3d-8e4f-5a6b7c8d9e0f\n" +
@@ -44,7 +44,7 @@ func TestTheTextOfEachMail(t *testing.T) {
 			want: Message{
 				To:      "organizer@example.com",
 				Subject: "Reservation rescheduled: Fri, 20 Nov 2026 01:00 UTC",
-				Body: "Your reservation of a meeting room is rescheduled.\n" +
+				Body: "Your reservation of a room is rescheduled.\n" +
 					"This period and these attendees replace the ones before.\n" +
 					"\n" +
 					"Reservation: 0193a6f0-7b5c-7e2a-9c3d-1f2e3d4c5b6a\n" +
@@ -60,7 +60,7 @@ func TestTheTextOfEachMail(t *testing.T) {
 			want: Message{
 				To:      "organizer@example.com",
 				Subject: "Reservation cancelled: Fri, 20 Nov 2026 01:00 UTC",
-				Body: "Your reservation of a meeting room is cancelled.\n" +
+				Body: "Your reservation of a room is cancelled.\n" +
 					"The room is free again for this period.\n" +
 					"\n" +
 					"Reservation: 0193a6f0-7b5c-7e2a-9c3d-1f2e3d4c5b6a\n" +
