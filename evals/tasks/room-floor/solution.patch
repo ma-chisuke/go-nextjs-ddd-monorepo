@@ -1,7 +1,7 @@
 diff --git a/backend/internal/facility/internal/adapter/http/handler.go b/backend/internal/facility/internal/adapter/http/handler.go
 --- a/backend/internal/facility/internal/adapter/http/handler.go
 +++ b/backend/internal/facility/internal/adapter/http/handler.go
-@@ -92,6 +92,7 @@
+@@ -99,6 +99,7 @@
  		OpenFrom:  openFrom,
  		OpenUntil: openUntil,
  		TimeZone:  body.TimeZone,
@@ -9,7 +9,7 @@ diff --git a/backend/internal/facility/internal/adapter/http/handler.go b/backen
  	})
  	if err != nil {
  		return nil, toProblem(err)
-@@ -150,6 +151,7 @@
+@@ -157,6 +158,7 @@
  		OpenFrom:  room.OpenFrom.String(),
  		OpenUntil: room.OpenUntil.String(),
  		TimeZone:  room.TimeZone,
@@ -289,7 +289,7 @@ diff --git a/backend/internal/reservation/internal/adapter/facility/directory_te
 diff --git a/contracts/http/facility.openapi.yaml b/contracts/http/facility.openapi.yaml
 --- a/contracts/http/facility.openapi.yaml
 +++ b/contracts/http/facility.openapi.yaml
-@@ -218,10 +218,17 @@
+@@ -225,10 +225,17 @@
            minLength: 1
            maxLength: 64
            examples: [Asia/Tokyo]
@@ -308,7 +308,7 @@ diff --git a/contracts/http/facility.openapi.yaml b/contracts/http/facility.open
        properties:
          id:
            type: string
-@@ -241,6 +248,10 @@
+@@ -248,6 +255,10 @@
          timeZone:
            type: string
            description: The IANA time zone in which `openFrom` and `openUntil` are read.
@@ -345,8 +345,8 @@ diff --git a/docs/contexts/facility/README.ja.md b/docs/contexts/facility/README
  - フォームは、room-name-taken を名前についてのメッセージとして表示する。invalid-opening-hours は閉まる時刻の項目に、unknown-time-zone はタイムゾーンの項目に表示する（`registration.ts`）。ほかの problem は、title と detail をそのまま表示する。
  - 存在しない部屋では、`frontend/src/app/rooms/[roomId]/not-found.tsx` のページを表示する。
  
--<!-- i18n-source: README.md sha256:e626794e12bfc6b29adbacabc9135ac9cdb199c8938aac4f39c7fd4b08508ea4 -->
-+<!-- i18n-source: README.md sha256:561815fbf2c1c994940509757c988f9d5a1c19d53d969e62d48cf91018daa8d1 -->
+-<!-- i18n-source: README.md sha256:af3198fa82389e6e3253118aa911723c928bf271ed3b7726fcf9dba4a6dfcdbd -->
++<!-- i18n-source: README.md sha256:8aa038a15a9544002ccb69ee4bcd30685d1e3fcf1a8381ee4c9fd49c5b03d917 -->
 diff --git a/docs/contexts/facility/README.md b/docs/contexts/facility/README.md
 --- a/docs/contexts/facility/README.md
 +++ b/docs/contexts/facility/README.md

@@ -50,9 +50,7 @@ func newEnv(t *testing.T) env {
 	other.ID = domain.RoomID(otherRoomID)
 	e := env{store: &apptest.Store{}, rooms: apptest.NewRooms(room, other), clock: apptest.NewClock(now)}
 	reservations := app.New(e.store, e.store.Mapping(), e.rooms, e.clock, &apptest.IDs{})
-	// The API trusts the process of notification too, to show what a
-	// process may not do.
-	handler, err := reservationhttp.NewHandler(reservations, apitest.Verifier(t, "reservation", "notification"), slog.New(slog.DiscardHandler))
+	handler, err := reservationhttp.NewHandler(reservations, apitest.PublicKeys(t), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,16 +72,6 @@ func newReservation(from, until string) map[string]any {
 		"endsAt":    "2026-11-20T" + until + ":00+09:00",
 		"attendees": 4,
 	}
-}
-
-// processToken is a token of the process of notification for this API.
-func processToken(t *testing.T) apitest.Option {
-	t.Helper()
-	token, err := apitest.Signer(t, "notification").Process("reservation", apitoken.Lifetime)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return apitest.Bearer(token)
 }
 
 // same reports whether two answers describe the same reservation, the
@@ -275,22 +263,20 @@ func TestBookRoomRejections(t *testing.T) {
 	}
 }
 
-// A person books in their own name. The process of a context books nothing,
-// and neither does a person whose token names an address that a reservation
-// cannot keep: both get 403 with the problem forbidden, which does not
-// repeat the address.
+// A person books in their own name. A person whose token names an address
+// that a reservation cannot keep books nothing: 403 with the problem
+// forbidden, which does not repeat the address. No context is a caller of
+// this API, so no process reaches it (TestACallerThatTheDocumentDoesNotNameGets401),
+// and the use case refuses a process all the same (package app).
 func TestOnlyAPersonBooks(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	res := e.client.Do(http.MethodPost, "/reservations", newReservation("10:00", "11:00"), key("k1"), processToken(t))
-	wantProblem(t, res, "forbidden", http.StatusForbidden)
-
 	signer := apitest.Signer(t, apitoken.Web)
 	token, err := signer.Person("reservation", "ann", "ann at example.com", nil, apitoken.Lifetime)
 	if err != nil {
 		t.Fatal(err)
 	}
-	res = e.client.Do(http.MethodPost, "/reservations", newReservation("10:00", "11:00"), key("k2"), apitest.Bearer(token))
+	res := e.client.Do(http.MethodPost, "/reservations", newReservation("10:00", "11:00"), key("k1"), apitest.Bearer(token))
 	wantProblem(t, res, "forbidden", http.StatusForbidden)
 	if strings.Contains(string(res.Body), "ann at example.com") {
 		t.Errorf("the problem repeats the address:\n%s", res.Body)
@@ -437,7 +423,6 @@ func TestOnlyTheOrganizerChangesAReservation(t *testing.T) {
 	change := map[string]any{"attendees": 2}
 	bob := e.client.As("bob")
 	staff := e.client.As("sue", "staff")
-	process := processToken(t)
 	for _, who := range []struct {
 		name    string
 		client  *apitest.Client
@@ -446,7 +431,6 @@ func TestOnlyTheOrganizerChangesAReservation(t *testing.T) {
 	}{
 		{"another person", bob, nil, false},
 		{"a person of the staff", staff, nil, true},
-		{"the process of notification", e.client, []apitest.Option{process}, false},
 	} {
 		for _, version := range []string{etag, `"7"`} {
 			res := who.client.Do(http.MethodPatch, target, change, append([]apitest.Option{ifMatch(version)}, who.options...)...)
@@ -622,16 +606,10 @@ func TestRequestsOutsideTheDocument(t *testing.T) {
 	}
 }
 
-// TestEveryOperationNeedsAToken sends each operation without a token, and
-// with a token for another API; platform/httpserver tests each other reason
-// why a token is not valid.
-func TestEveryOperationNeedsAToken(t *testing.T) {
-	t.Parallel()
-	e := newEnv(t)
-	forFacility, err := apitest.Signer(t, apitoken.Web).Person("facility", apitest.PersonID, apitest.Email(apitest.PersonID), nil, apitoken.Lifetime)
-	if err != nil {
-		t.Fatal(err)
-	}
+// wantUnauthenticated sends each operation with the option, and checks that
+// the API answers 401 with the problem unauthenticated and changes nothing.
+func wantUnauthenticated(t *testing.T, e env, name string, option apitest.Option) {
+	t.Helper()
 	path := "/reservations/0193a6f0-7b5c-7e2a-9c3d-0000000000aa"
 	operations := []struct {
 		method, path string
@@ -644,27 +622,53 @@ func TestEveryOperationNeedsAToken(t *testing.T) {
 		{http.MethodPost, path + "/cancellation", nil},
 	}
 	for _, op := range operations {
-		for name, option := range map[string]apitest.Option{
-			"without a token":              apitest.WithoutToken(),
-			"with a token for another API": apitest.Bearer(forFacility),
-		} {
-			res := e.client.Do(op.method, op.path, op.body, option, apitest.Header("Idempotency-Key", "key-1"), apitest.Header("If-Match", `"1"`))
-			wantProblem(t, res, "unauthenticated", http.StatusUnauthorized)
-			if got := res.Header.Get("WWW-Authenticate"); got != "Bearer" {
-				t.Errorf("%s %s %s: got WWW-Authenticate %q, want Bearer", op.method, op.path, name, got)
-			}
+		res := e.client.Do(op.method, op.path, op.body, option, apitest.Header("Idempotency-Key", "key-1"), apitest.Header("If-Match", `"1"`))
+		wantProblem(t, res, "unauthenticated", http.StatusUnauthorized)
+		if got := res.Header.Get("WWW-Authenticate"); got != "Bearer" {
+			t.Errorf("%s %s %s: got WWW-Authenticate %q, want Bearer", op.method, op.path, name, got)
 		}
 	}
 	if len(e.store.Envelopes()) != 0 {
-		t.Error("a request without a valid token changed the reservations")
+		t.Errorf("a request %s changed the reservations", name)
 	}
+}
+
+// TestEveryOperationNeedsAToken sends each operation without a token, and
+// with a token for another API; platform/httpserver tests each other reason
+// why a token is not valid.
+func TestEveryOperationNeedsAToken(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	forFacility, err := apitest.Signer(t, apitoken.Web).Person("facility", apitest.PersonID, apitest.Email(apitest.PersonID), nil, apitoken.Lifetime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantUnauthenticated(t, e, "without a token", apitest.WithoutToken())
+	wantUnauthenticated(t, e, "with a token for another API", apitest.Bearer(forFacility))
+}
+
+// The API trusts the callers that x-callers of its document names, web
+// alone, and no other issuer (TPL-0033). A token of the process of facility,
+// with a key pair of its own, gets 401 on every operation, though it is
+// valid in every other respect.
+func TestACallerThatTheDocumentDoesNotNameGets401(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	token, err := apitest.Signer(t, "facility").Process("reservation", apitoken.Lifetime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if caller, err := apitest.Verifier(t, "reservation", "facility").Verify(token); err != nil || caller.ID != "facility" {
+		t.Fatalf("the token is not valid for an API that trusts facility: %+v, %v", caller, err)
+	}
+	wantUnauthenticated(t, e, "with a token of facility", apitest.Bearer(token))
 }
 
 func TestHealthCheck(t *testing.T) {
 	t.Parallel()
 	store := &apptest.Store{}
 	reservations := app.New(store, store.Mapping(), apptest.NewRooms(), apptest.NewClock(now), &apptest.IDs{})
-	handler, err := reservationhttp.NewHandler(reservations, apitest.Verifier(t, "reservation"), slog.New(slog.DiscardHandler))
+	handler, err := reservationhttp.NewHandler(reservations, apitest.PublicKeys(t), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}

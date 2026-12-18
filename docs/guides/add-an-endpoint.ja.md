@@ -69,7 +69,7 @@ Facility のようにドメイン層のない補完の文脈では、手順3を�
 
    確認：switch にその種類がない間（`lint-go` のリンター exhaustive）と、ページがない間（`problems_test.go` のテスト）、`make check` は失敗する。
 
-8. `internal/adapter/http/handler_test.go` で、`platform/apitest` のクライアントを通して操作をテストする。成功するリクエストと、操作が返しうる problem ごとのリクエストを送る。クライアントはすべてのリクエストに役割のない人のトークンを付け、`As(<id>, <roles>...)` は役割を持つ別の人のトークンを付けるクライアントを返す。役割を必要とする操作には、役割のない人と文脈のプロセス（`apitest.Bearer` とプロセスのトークン）を 403 で拒むことのテストを書く。Facility の `TestOnlyStaffRegistersARoom` がその例である。対象による決まりのある操作には、拒むことそれぞれを 403 で確かめるテストと、決まりが通す人それぞれのテストを書く。Reservation の `TestOnlyTheOrganizerChangesAReservation` がその例である。操作を `TestEveryOperationNeedsAToken` にも足す。このテストは、トークンなし（`apitest.WithoutToken()`）と、別の API に宛てたトークンで操作を送る。
+8. `internal/adapter/http/handler_test.go` で、`platform/apitest` のクライアントを通して操作をテストする。成功するリクエストと、操作が返しうる problem ごとのリクエストを送る。クライアントはすべてのリクエストに役割のない人のトークンを付け、`As(<id>, <roles>...)` は役割を持つ別の人のトークンを付けるクライアントを返す。役割を必要とする操作には、役割のない人と、文書の `x-callers` が名指す各文脈のプロセス（`apitest.Bearer` とプロセスのトークン）を 403 で拒むことのテストを書く。Facility の `TestOnlyStaffRegistersARoom` がその例である。ほかの文脈のプロセスは、操作が動く前に API が 401 で拒む（TPL-0033）。対象による決まりのある操作には、拒むことそれぞれを 403 で確かめるテストと、決まりが通す人それぞれのテストを書く。Reservation の `TestOnlyTheOrganizerChangesAReservation` がその例である。操作を `TestEveryOperationNeedsAToken` にも足す。このテストは、トークンなし（`apitest.WithoutToken()`）と、別の API に宛てたトークンで操作を送る。
 
    確認：`make check` がテストを実行する。クライアントはすべての応答を API の文書に照らして検証するので、文書にないステータス・欠けたヘッダー・形の違う本文は、テストを失敗させる。
 
@@ -91,4 +91,4 @@ Facility のようにドメイン層のない補完の文脈では、手順3を�
 
     確認：`test-api-fuzz` は、Schemathesis が文書から生成したリクエストを、チェックアウトからビルドした API に送る。送るのは、文書の例、各制約を両側から試すリクエスト、生成したリクエスト、それらを続けて送る一連のリクエストである。指摘は、文書が許さない答えか 5xx である。指摘の読み方、そのリクエストの送り直し方、どちらの側を直すかの決め方は、[API を変更する](api-changes.ja.md#文書から生成したリクエストで-api-を確かめる)にある。
 
-<!-- i18n-source: add-an-endpoint.md sha256:83d65f29f098ec2d90bc1880fdf432d5b03b6b7b94dd2aa3db35047e8abaa92d -->
+<!-- i18n-source: add-an-endpoint.md sha256:4f517d2ccec3e40efc4b086ccfdefe12b7d49ee57abb6ebaab4e3d256880918c -->

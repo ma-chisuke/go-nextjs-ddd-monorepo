@@ -71,14 +71,14 @@ The rules are as follows.
 **From Next.js to an API.**
 
 - For each call of an API, Next.js signs a token (a JWT) with a private key that the web tasks alone hold: the issuer `web`, the audience (the context), the id of the person, the email address of the person, the roles, and an end one minute ahead. Signing needs no network, so nothing caches a token.
-- An API document declares the token as its security scheme. `platform/httpserver` verifies the signature, the audience, and the end against the public keys of the issuers that the configuration of the service names, and answers 401 otherwise. The issuers are `web` and each context that calls the API. An identity provider joins the list when an API is opened to clients outside.
+- An API document declares the token as its security scheme. `platform/httpserver` verifies the signature, the audience, and the end against the public keys of the issuers that the API document names as its callers (TPL-0033), and answers 401 otherwise. The issuers are `web` and each context that calls the API. An identity provider joins the list when an API is opened to clients outside.
 - The algorithm is asymmetric, so that a service that can verify a token cannot make one. It is ES256, which a key in AWS KMS can sign with too, should a product move its keys there.
 - The keys are secrets of the environment. The modules `web` and `context-service` take a map of secrets, from a name to an ARN, and pass them to the tasks.
 
 **From one context to another.**
 
 - A context that calls the API of another context signs a token itself, with a private key that its tasks alone hold: the issuer is the name of the calling context, the audience the context that it calls, and the end one minute ahead. The token names no person: the API sees a process of the calling context.
-- The API that is called names the calling context among the issuers that it trusts, with its public keys, and its configuration says for each issuer whether it speaks for people or is a process of a context. The sample shows one such call: Reservation asks Facility about a room, as the issuer `reservation`.
+- The API that is called names the calling context among the issuers that it trusts, with its public keys, and the name of an issuer says whether it speaks for people, as `web` does, or is a process of a context. The sample shows one such call: Reservation asks Facility about a room, as the issuer `reservation`.
 - A context does not pass the token of a person on. That token names another audience, and a consumer of events and scheduled work have none.
 
 **Who may do what.**
@@ -174,6 +174,7 @@ The rules are as follows.
 - [Amazon Cognito user pools and AWS PrivateLink](https://docs.aws.amazon.com/cognito/latest/developerguide/vpc-interface-endpoints.html): which operations an interface endpoint serves, and that a user pool with a domain is not compatible with one. Read on 2026-12-10.
 - That AWS Emulator does not serve the endpoints of a user pool domain is a report of its users ([issue 63](https://github.com/aws/aws-emulator/issues/63)), read on 2026-12-10, and no statement of its documentation.
 - The rule for a call from one context to another was added on 2026-12-18, when the implementation met the call from Reservation to Facility, which the first text had not covered. Not chosen: passing the token of the person on, for the reasons that the rule names; and leaving the reading operations of Facility open, which would have shown no way for a call that must be protected, where a header that names the caller or a secret that every context shares comes first to mind.
+- The list of issuers was a variable of each service at first. Since 2026-12-18 it is the list of callers in the API document, which `make gen` writes into the code of the API, as TPL-0033 decides; the kind of an issuer follows from its name.
 - The email address in the token and the organizer as an id were added on 2026-12-18, when the implementation met the mails of Notification: Reservation needs the address of the organizer, and the token named the id and the roles alone. Not chosen: a field of the request that web fills in from the session, because an API would take the address of a person from a place that no signature covers; and telling people apart by the address, without an id, because a person whose address changes would lose their reservations. A reservation from before sign-in has no organizer id: the column allows none, no one reschedules such a reservation, and staff alone cancels it.
 - [Add tenants](../../guides/add-tenants.md) names where a product adds a tenant, and what to decide in each place.
 - The libraries are chosen with the implementation, by TPL-0023. The candidates on 2026-12-10: `openid-client` and `jose` for Next.js, `golang-jwt/jwt` for Go, and `mock-oauth2-server` as the stand-in.

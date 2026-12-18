@@ -41,6 +41,19 @@ x-aws-emulator: &aws-emulator
   AWS_ACCESS_KEY_ID: emulator
   AWS_SECRET_ACCESS_KEY: emulator
 
+# The public keys of every issuer of tokens of the local system (TPL-0030),
+# which tools/scripts/stack.sh makes on this machine and passes in the
+# variables LOCAL_API_TOKEN_PUBLIC_KEYS_<ISSUER>: web, and each context that
+# calls an API. Every API gets them all, and trusts the tokens of the callers
+# that its API document names in x-callers alone (TPL-0033); without the keys
+# of one of them, it refuses to start. Who calls whom is written there, not
+# here.
+x-api-token-keys: &api-token-keys
+  API_TOKEN_PUBLIC_KEYS_WEB: ${LOCAL_API_TOKEN_PUBLIC_KEYS_WEB:-}
+  # init:remove:begin
+  API_TOKEN_PUBLIC_KEYS_RESERVATION: ${LOCAL_API_TOKEN_PUBLIC_KEYS_RESERVATION:-}
+  # init:remove:end
+
 services:
   postgres:
     image: postgres:18.7@sha256:768da55bc59463b98ff61568830df30af8bd092a37cd58b96de65ce3ceb8b2a1
@@ -94,11 +107,10 @@ services:
   # The services connect as the runtime role of their context, whose password
   # is public on purpose (db/local.sql), and listen on the loopback address only.
   #
-  # An API trusts the issuers of tokens in API_TOKEN_ISSUERS, with the public
-  # keys of each, and a context that calls another API signs its tokens with
-  # its own private key (TPL-0030). tools/scripts/stack.sh makes the keys on
-  # this machine and passes them in the variables LOCAL_API_TOKEN_*; without
-  # them, an API refuses to start.
+  # An API takes the public keys of x-api-token-keys, and a context that calls
+  # another API signs its tokens with its own private key (TPL-0030).
+  # tools/scripts/stack.sh makes the keys on this machine and passes them in
+  # the variables LOCAL_API_TOKEN_*; without them, an API refuses to start.
   facility:
     <<: *context-service
     build:
@@ -107,11 +119,8 @@ services:
         CONTEXT: facility
     image: go-nextjs-ddd-monorepo/facility:local
     environment:
+      <<: *api-token-keys
       DATABASE_URL: postgres://facility_runtime:facility_runtime@postgres:5432/app?sslmode=disable
-      # The frontend for people, and Reservation, which asks for rooms.
-      API_TOKEN_ISSUERS: web:people,reservation:process
-      API_TOKEN_PUBLIC_KEYS_WEB: ${LOCAL_API_TOKEN_PUBLIC_KEYS_WEB:-}
-      API_TOKEN_PUBLIC_KEYS_RESERVATION: ${LOCAL_API_TOKEN_PUBLIC_KEYS_RESERVATION:-}
     ports:
       - 127.0.0.1:${FACILITY_PORT:-18081}:8080
     depends_on:
@@ -126,12 +135,11 @@ services:
         CONTEXT: reservation
     image: go-nextjs-ddd-monorepo/reservation:local
     environment:
+      <<: *api-token-keys
       DATABASE_URL: postgres://reservation_runtime:reservation_runtime@postgres:5432/app?sslmode=disable
       # Facility through the network of Compose, as another context would reach
       # it through the private network in AWS (TPL-0014).
       FACILITY_API_URL: http://facility:8080
-      API_TOKEN_ISSUERS: web:people
-      API_TOKEN_PUBLIC_KEYS_WEB: ${LOCAL_API_TOKEN_PUBLIC_KEYS_WEB:-}
       # The key with which it signs its calls to Facility.
       API_TOKEN_SIGNING_KEY: ${LOCAL_API_TOKEN_SIGNING_KEY_RESERVATION:-}
     ports:

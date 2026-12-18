@@ -5,9 +5,10 @@
 // The server of Next.js signs one for each call, as the issuer "web", for the
 // person of the session. A context that calls the API of another context
 // signs one of its own, as the issuer that is its name, for its process. The
-// API verifies the token against the public keys of the issuers that its
-// configuration names (Verifier), and platform/httpserver hands the verified
-// Caller to the operations through the context of the request.
+// API verifies the token against the public keys of its callers alone, the
+// issuers that its API document names in x-callers (Trust, TPL-0033), and
+// platform/httpserver hands the verified Caller to the operations through the
+// context of the request.
 //
 // The claims of a token:
 //
@@ -20,8 +21,9 @@
 //	roles  the roles of a person, a list of strings, empty for most people;
 //	       a token of a process has none
 //
-// The configuration of a service says for each issuer whether it speaks for
-// people or is the process of a context; a token cannot choose.
+// Whether an issuer speaks for people or is the process of a context follows
+// from its name (KindOf): web speaks for people, and a context calls as its
+// process. A token cannot choose.
 package apitoken
 
 import (

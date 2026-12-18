@@ -17,6 +17,7 @@ Follow `docs/guides/add-an-endpoint.md`. It has the steps, the files, and the ch
    - every status that the operation can answer is declared in the API document, and the API tests send a request for each problem;
    - each new kind of business error has a case in `problems.go` and a page `docs/problems/<slug>.md` with its translation;
    - each newly exported type of `domain` (or of `app` in a supporting context) has a row in both glossaries;
-   - the table of operations in the README of the context, and its translation, name the operation.
+   - the table of operations in the README of the context, and its translation, name the operation;
+   - a test of the refusal of a process sends the token of a context that `x-callers` of the document names; the API refuses any other context with 401 before the operation runs. A new caller of the API goes into `x-callers` with its client, never into a setting (TPL-0033).
 6. Run `make fmt`, then `make check`. Run `make lint-sqlc test-integration test-api-fuzz` too: they need Docker, take about a minute, and try the queries, the integration tests, and requests generated from the API document. Do not wait for `make check-all`: it takes ten minutes or more, and CI runs it.
 7. If a screen is to show the operation, continue with the skill `add-screen`.

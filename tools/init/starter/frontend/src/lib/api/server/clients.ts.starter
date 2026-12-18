@@ -11,7 +11,8 @@
 //
 // No context has an API yet. A context adds the function of its client here,
 // with the types that `make gen` writes from its API document, such as
-// contracts/http/ordering.openapi.yaml:
+// contracts/http/ordering.openapi.yaml, which names web in x-callers, so
+// that the API trusts the tokens of this server (TPL-0033):
 //
 //   import type { paths as OrderingPaths } from "../ordering.gen";
 //

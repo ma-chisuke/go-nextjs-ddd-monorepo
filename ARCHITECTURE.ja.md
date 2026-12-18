@@ -298,7 +298,7 @@ sequenceDiagram
 続いて、`Run` が1つのトランザクションで関数を実行する。関数は期間が空いていることを確かめ、トランザクションのストアを通して予約と冪等キーを加える。関数はさらに、予約の挿入が返したバージョンを添えて、ドメインイベントをポート `EventMapping` で統合イベントに詰め替える。最後に、イベントのストアを通してその封筒を送信箱に加える。その間にほかのリクエストが重なる予約を保存していれば、`schema.sql` の排他制約がこれを拒む。そのとき、トランザクションは何も保存しない。
 
 <!-- init:remove:end -->
-1. `cmd/<context>` は、設定を環境変数から読み（`platform/config`）、接続プールを開く（`platform/postgres`）。設定には、API が信頼するトークンの発行者と、その公開鍵も含まれる（`platform/apitoken`）。そして、`module.go` が組み立てたハンドラーを動かす（`platform/httpserver.Run`）。発行者がなければ、起動を拒む。
+1. `cmd/<context>` は、設定を環境変数から読み（`platform/config`）、接続プールを開く（`platform/postgres`）。設定には、API の呼び出し元の公開鍵も含まれる（`platform/apitoken`）。そして、`module.go` が組み立てたハンドラーを動かす（`platform/httpserver.Run`）。API が信頼するのは、API の文書の `x-callers` が名指す呼び出し元のトークンだけであり、ほかの発行者のトークンは信頼しない。`make gen` はその一覧を `adapter/http/callers.gen.go` に書き、ハンドラーはそこから検証器を作る（TPL-0033）。呼び出し元の鍵が欠けていれば、起動を拒む。
 2. `platform/httpserver.NewHandler` は、すべてのリクエストをアクセスログと panic からの回復で包み、ヘルスチェック `GET /healthz` には自分で答える。ヘルスチェックはトークンを必要とせず、API の文書の外にある。ほかのリクエストはすべて、`Authorization: Bearer` にトークンを必要とする。例外は、文書が開いていると示す操作（`security: []`）だけである。トークンは JWT であり、API が信頼する発行者がこの API に宛てて ES256 で署名し、まだ終わっていないものでなければならない。そうしたトークンがなければ、API は 401 と [unauthenticated](docs/problems/unauthenticated.ja.md) で答える。その detail は理由を示さず、理由はログに残る。そのあと、リクエストの残りを kin-openapi で API の文書に照らして検証する。文書が許さないリクエストには、文脈のコードが動く前に problem で答える。呼び出し元（ID、メールアドレス、役割を持つ人か、文脈のプロセス）は、リクエストのコンテキストを通って操作に届く。アクセスログはその種類と ID を記録し、アドレスは記録しない（TPL-0030）。
 3. `adapter/http/api.gen.go` の生成コードは、`http.ServeMux` の上でリクエストを振り分け、パラメーターと本文をデコードして生成された型に入れ、`adapter/http/handler.go` の操作を呼ぶ。操作は、リクエストの呼び出し元から操作者を作り（`apitoken.CallerFrom`）、操作者とそれらの型をユースケースの入力に詰め替えるだけで、ほかのことはしない。呼び出し元のないリクエストが操作に届くのは不具合であり、500 で応答する。
 4. 中核の文脈では、`app` のユースケースが、ドメインが必要とするものをポートを通して得る。新しい ID、時刻、ほかの文脈の答えもここに含む。次に、ポート `Transactions` を通して、1つのトランザクションで関数を実行する（TPL-0032）。関数は、トランザクションのストアを通して読み、ドメインを呼ぶ。ドメインは決まりを適用し、結果とそのドメインイベントを返す。関数は結果を保存し、詰め替えがドメインイベントから作った統合イベントも一緒に保存する。
@@ -507,7 +507,8 @@ flowchart LR
 | API の文書が許さないフロントエンドの呼び出しは、パス・パラメーター・本文のどれについても失敗する（TPL-0007 の層1） | TypeScript のコンパイラー。openapi-fetch が生成された `paths` から取る型で調べる（`lint-frontend-types`） | `make check` |
 | API の文書にない HTTP のルートはない（TPL-0007 の層3） | `lint-arch` のルール `arch/route-registration`。ルートを登録できるのは、生成コードと `platform/httpserver` だけである | `make check` |
 | API の文書に反するリクエストは、どのハンドラーにも届かない（TPL-0007） | `platform/httpserver` のリクエストの検証（kin-openapi） | 実行時 |
-| 有効なトークンのないリクエストは、どのハンドラーにも届かない。信頼する発行者のない API は起動しない（TPL-0030） | `platform/httpserver` と `platform/apitoken`（golang-jwt）。そのテストが、拒否の一つひとつを証明する | 実行時、`make check` |
+| 有効なトークンのないリクエストは、どのハンドラーにも届かない。文書が名指す呼び出し元の鍵が1つでも欠けた API は起動しない（TPL-0030） | `platform/httpserver` と `platform/apitoken`（golang-jwt）。そのテストが、拒否の一つひとつを証明する | 実行時、`make check` |
+| API が信頼するのは、文書の `x-callers` が名指す呼び出し元（web か、自分以外の文脈）のトークンだけである。API のクライアントを持つ文脈やフロントエンドは、その文書に名指され、名指された呼び出し元はどれもクライアントを持つ（TPL-0033） | `lint-contracts` のルール `callers/required`・`callers/unknown`・`callers/own`・`callers/duplicate`。`lint-callers` のルール `callers/not-named` と `callers/no-client`。生成した一覧には `gen-check-api`。各文脈の API のテストは、文書が名指さない発行者のトークンを拒むことを確かめる | `make check` |
 | API の文書のどの操作も、`security: []` と示さない限りトークンを必要とし、そのときは 401 で答える（TPL-0030） | Redocly CLI のルール `rule/token-required`、`rule/token-requirement`、`rule/token-answer`（`lint-contracts`） | `make check` |
 | 各応答は、ステータス・ヘッダー・本文のすべてで API の文書に合う。problem も例外ではない（TPL-0007 の層4） | API のテストのクライアント `platform/apitest`。すべての応答を kin-openapi で検証する | `make check` |
 | API の文書から生成したリクエストへの答えは、操作が宣言するステータスを持ち、文書が示すメディアタイプ・ヘッダー・本文を持つ。どのリクエストにも 5xx を返さず、文書が許すリクエストを読めないものや正しくないものとして拒まない（TPL-0007 の層5） | チェックアウトからビルドした API に対する Schemathesis（`test-api-fuzz`） | `make check-all` |
@@ -581,4 +582,4 @@ flowchart LR
 - `.trivyignore.yaml` の項目を人が承認していること（TPL-0024）
 - `equivalent-mutants.allow` の行が示す証明を、人が認めていること（TPL-0023）
 
-<!-- i18n-source: ARCHITECTURE.md sha256:d397f8a48582f138282759541dcd49d0d925bed331988b42867d93150eca2eb7 -->
+<!-- i18n-source: ARCHITECTURE.md sha256:74433050eae4864a522f315d0beda64bf0c5fa28015c56bac06707c833ab5718 -->

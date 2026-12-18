@@ -53,16 +53,27 @@ func Signer(tb testing.TB, issuer string) *apitoken.Signer {
 	return signer
 }
 
-// Verifier returns the verifier of the API of the context audience in a
-// test. It accepts the tokens of web, which speaks for people, and of each
-// context in processes, as processes, signed with the keys of Signer.
+// PublicKeys gives the public key of each issuer in the tests of this
+// process: that of the key pair with which Signer signs for the issuer. The
+// handler of an API takes them, and trusts the tokens of the callers that its
+// API document names alone (apitoken.Trust): a test cannot make it trust
+// another issuer, whose tokens Signer signs all the same.
+func PublicKeys(tb testing.TB) apitoken.PublicKeys {
+	tb.Helper()
+	return func(issuer string) ([]*ecdsa.PublicKey, error) {
+		return []*ecdsa.PublicKey{&keyOf(tb, issuer).PublicKey}, nil
+	}
+}
+
+// Verifier returns a verifier of the API of the context audience in a test,
+// for a stand-in of an API of another context or a handler of no context. It
+// accepts the tokens of web, which speaks for people, and of each context in
+// processes, as processes, signed with the keys of Signer. The handler of an
+// API of a context takes PublicKeys instead, and trusts the callers of its
+// API document.
 func Verifier(tb testing.TB, audience string, processes ...string) *apitoken.Verifier {
 	tb.Helper()
-	issuers := []apitoken.Issuer{{Name: apitoken.Web, Kind: apitoken.PeopleIssuer, Keys: []*ecdsa.PublicKey{&keyOf(tb, apitoken.Web).PublicKey}}}
-	for _, process := range processes {
-		issuers = append(issuers, apitoken.Issuer{Name: process, Kind: apitoken.ProcessIssuer, Keys: []*ecdsa.PublicKey{&keyOf(tb, process).PublicKey}})
-	}
-	verifier, err := apitoken.NewVerifier(audience, issuers...)
+	verifier, err := apitoken.Trust(audience, append([]string{apitoken.Web}, processes...), PublicKeys(tb))
 	if err != nil {
 		tb.Fatalf("apitest: %v", err)
 	}

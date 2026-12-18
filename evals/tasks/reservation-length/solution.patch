@@ -17,8 +17,8 @@ diff --git a/docs/contexts/reservation/README.ja.md b/docs/contexts/reservation/
  - 変更するフォームと取り消すフォームは、ページが表示したバージョンを `If-Match` で送る。precondition-failed か reservation-cancelled のときは、ページがメッセージと予約の今の状態を表示する（`changes.ts`）。
  - 人が対処できる problem の種類には、それぞれ専用の文言がある。関係する項目があれば、文言はその項目に出る（`problems.ts`）。ほかの problem は、title と detail をそのまま表示する。
  
--<!-- i18n-source: README.md sha256:b49cecbba9924b07579a57ce85c074f69f2360a3b342a90de0bcfb942198f772 -->
-+<!-- i18n-source: README.md sha256:87971ccd8052f2d4ce8835ea7dc707a17ddfc266fbe3ff5b63f22b619a503014 -->
+-<!-- i18n-source: README.md sha256:b6987b1d969bc87e3f84cc0335b6a659e7d56898977dbb9b45f7d120cc3022f3 -->
++<!-- i18n-source: README.md sha256:72f476ca38ca68d7c0120c56015d0a419c2434fc9cea9e79bbaef7f7d3592d59 -->
 diff --git a/docs/contexts/reservation/README.md b/docs/contexts/reservation/README.md
 --- a/docs/contexts/reservation/README.md
 +++ b/docs/contexts/reservation/README.md
@@ -38,7 +38,7 @@ diff --git a/docs/contexts/reservation/README.md b/docs/contexts/reservation/REA
 diff --git a/frontend/e2e/booking.spec.ts b/frontend/e2e/booking.spec.ts
 --- a/frontend/e2e/booking.spec.ts
 +++ b/frontend/e2e/booking.spec.ts
-@@ -96,6 +96,20 @@
+@@ -105,6 +105,20 @@
    await expect(page.getByRole("link", { name: "13:30 to 14:30" })).toHaveCount(0);
  });
  

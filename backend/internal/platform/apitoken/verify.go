@@ -9,8 +9,9 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 )
 
-// IssuerKind says what the tokens of an issuer stand for. The configuration
-// of the API that verifies them says it, never a token.
+// IssuerKind says what the tokens of an issuer stand for. It follows from
+// the name of the issuer (KindOf), never from a token, a document, or a
+// configuration.
 type IssuerKind string
 
 // The kinds of issuer.
@@ -24,12 +25,21 @@ const (
 	ProcessIssuer IssuerKind = "process"
 )
 
-// Issuer is an issuer whose tokens an API accepts.
+// KindOf returns what the tokens of the issuer with the name stand for: web
+// speaks for people, and every other issuer is a context that calls as its
+// process (TPL-0030, TPL-0033).
+func KindOf(issuer string) IssuerKind {
+	if issuer == Web {
+		return PeopleIssuer
+	}
+	return ProcessIssuer
+}
+
+// Issuer is an issuer whose tokens an API accepts. What its tokens stand for
+// follows from its name (KindOf).
 type Issuer struct {
 	// Name is the claim iss of its tokens: web, or the name of a context.
 	Name string
-	// Kind says what its tokens stand for.
-	Kind IssuerKind
 	// Keys are its public keys, one or two: a token signed by either is
 	// accepted, so that a key can be replaced without a gap.
 	Keys []*ecdsa.PublicKey
@@ -73,12 +83,32 @@ func NewVerifier(audience string, issuers ...Issuer) (*Verifier, error) {
 	}, nil
 }
 
+// Trust returns the verifier of the API of the context audience, which
+// accepts the tokens of its callers and of no other issuer: the names that
+// x-callers of its API document holds, which `make gen` writes into the code
+// of the API (TPL-0033). keys gives the public keys of each caller. It fails
+// with an error that names each caller without usable keys, so that no API
+// starts without the keys of a caller that its document names.
+func Trust(audience string, callers []string, keys PublicKeys) (*Verifier, error) {
+	issuers := make([]Issuer, 0, len(callers))
+	var errs []error
+	for _, name := range callers {
+		got, err := keys(name)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		issuers = append(issuers, Issuer{Name: name, Keys: got})
+	}
+	if len(errs) > 0 {
+		return nil, errors.Join(errs...)
+	}
+	return NewVerifier(audience, issuers...)
+}
+
 func (i Issuer) check() error {
 	if !issuerName.MatchString(i.Name) {
 		return fmt.Errorf("the issuer %q is not web or the name of a context", i.Name)
-	}
-	if i.Kind != PeopleIssuer && i.Kind != ProcessIssuer {
-		return fmt.Errorf("the issuer %s has the kind %q, not %s or %s", i.Name, i.Kind, PeopleIssuer, ProcessIssuer)
 	}
 	if len(i.Keys) == 0 || len(i.Keys) > mostKeys {
 		return fmt.Errorf("the issuer %s has %d keys, where one or two are needed", i.Name, len(i.Keys))
@@ -127,20 +157,17 @@ func (v *Verifier) Verify(token string) (Caller, error) {
 		return Caller{}, err
 	}
 	issuer := v.issuers[c.Issuer]
-	switch issuer.Kind {
-	case PeopleIssuer:
+	if KindOf(issuer.Name) == PeopleIssuer {
 		if c.Email == "" {
 			return Caller{}, errors.New("the token of a person names no email address")
 		}
 		roles := make([]string, 0, len(c.Roles))
 		return Caller{Kind: Person, ID: c.Subject, Email: c.Email, Roles: append(roles, c.Roles...)}, nil
-	case ProcessIssuer:
-		if c.Subject != issuer.Name {
-			return Caller{}, fmt.Errorf("the token of the process %s names another subject", issuer.Name)
-		}
-		return Caller{Kind: Process, ID: issuer.Name, Roles: []string{}}, nil
 	}
-	return Caller{}, fmt.Errorf("the issuer %s has no kind", issuer.Name)
+	if c.Subject != issuer.Name {
+		return Caller{}, fmt.Errorf("the token of the process %s names another subject", issuer.Name)
+	}
+	return Caller{Kind: Process, ID: issuer.Name, Roles: []string{}}, nil
 }
 
 // keys returns the public keys of the issuer of the token, which the parser

@@ -406,6 +406,27 @@ case_gen_check_api() {
   passes
 }
 
+# The callers of an API, which make gen writes next to its server from
+# x-callers of its document (TPL-0033): a list that a change of the document
+# left stale, then one that does not exist, then one of a context without an
+# API document.
+case_gen_check_api__callers() {
+  local doc=contracts/http/facility.openapi.yaml
+  local generated=backend/internal/facility/internal/adapter/http/callers.gen.go
+  local unwanted=backend/internal/notification/internal/adapter/http/callers.gen.go
+  run sed -i.orig -e '/^  - reservation$/d' "$doc"
+  fails "$generated:1: [gen/stale]"
+  run git checkout -q -- "$doc"
+  drop "$doc.orig"
+  drop "$generated"
+  fails "$doc:1: [gen/missing]"
+  run git checkout -q -- "$generated"
+  put "$unwanted" 'package http'
+  fails "$unwanted:1: [gen/no-document]"
+  drop "$unwanted"
+  passes
+}
+
 case_gen_check_sqlc() {
   # A query that changed without `make gen`.
   local queries=backend/internal/facility/internal/adapter/postgres/queries/rooms.sql
@@ -1461,6 +1482,8 @@ case_lint_db_docs() {
 # flow style, such as "[]"; nothing leaves it out. $3: "no-401" leaves out
 # the answer 401 of getRoom.
 # $4: the version of OpenAPI, 3.1.0 unless given.
+# Its callers, at its end so that the lines above keep their numbers, are
+# those of the document that it replaces (TPL-0033).
 good_openapi() {
   local root="
 security:
@@ -1532,6 +1555,9 @@ components:
     bearer:
       type: http
       scheme: bearer
+x-callers:
+  - web
+  - reservation
 EOF
 }
 
@@ -1578,6 +1604,73 @@ case_lint_contracts__tokens() {
   # pass without them.
   good_openapi no-root '' '' 3.0.3
   fails 'contracts/http/facility.openapi.yaml:1: [rule/openapi-3-1]'
+}
+
+# Who may call an API (TPL-0033): the root of its document has x-callers, a
+# list of at least one name, each name is web or a context of the
+# repository, a directory of backend/internal/, other than the context of the
+# document, and no name comes twice. Each case changes the real document of
+# Facility, whose list is web and reservation.
+case_lint_contracts__callers() {
+  local doc=contracts/http/facility.openapi.yaml list last
+  list=$(grep -n '^x-callers:$' "$COPY/$doc" | cut -d : -f 1)
+  last=$(grep -n '^  - reservation$' "$COPY/$doc" | cut -d : -f 1)
+  [ -n "$list" ] && [ -n "$last" ] || die "$doc has no list of web and reservation"
+  run sed -i.orig -e '/^x-callers:$/,/^  - reservation$/d' "$doc"
+  fails "$doc:1: [callers/required] the document names no callers"
+  run git checkout -q -- "$doc"
+  run sed -i.orig -e 's/^x-callers:$/x-callers: []/' -e '/^  - web$/d' -e '/^  - reservation$/d' "$doc"
+  fails "$doc:$list: [callers/required]"
+  run git checkout -q -- "$doc"
+  run sed -i.orig -e 's/^  - reservation$/  - billing/' "$doc"
+  fails "$doc:$last: [callers/unknown]"
+  run git checkout -q -- "$doc"
+  run sed -i.orig -e 's/^  - reservation$/  - facility/' "$doc"
+  fails "$doc:$last: [callers/own]"
+  run git checkout -q -- "$doc"
+  run sed -i.orig -e 's/^  - reservation$/  - web/' "$doc"
+  fails "$doc:$last: [callers/duplicate]"
+  run git checkout -q -- "$doc"
+  # A context without an API document may call one.
+  run sed -i.orig -e 's/^  - reservation$/  - notification/' "$doc"
+  passes
+  run git checkout -q -- "$doc"
+  drop "$doc.orig"
+  passes
+}
+
+# The callers that a document names agree with the clients of its API
+# (TPL-0033): Reservation has a client of Facility, generated from the
+# document of Facility, and the frontend imports the types of both APIs.
+case_lint_callers() {
+  local facility=contracts/http/facility.openapi.yaml
+  local reservation=contracts/http/reservation.openapi.yaml
+  local client=backend/internal/reservation/internal/adapter/facility/oapi-codegen.yaml
+  local clients=frontend/src/lib/api/server/clients.ts import web
+  import=$(grep -n 'from "../facility.gen"' "$COPY/$clients" | cut -d : -f 1)
+  web=$(grep -n '^  - web$' "$COPY/$reservation" | cut -d : -f 1)
+  [ -n "$import" ] && [ -n "$web" ] || die "$clients imports no types of Facility, or $reservation names no web"
+  # A context that calls an API that does not name it.
+  run sed -i.orig -e '/^  - reservation$/d' "$facility"
+  fails "$client:1: [callers/not-named] reservation has a client of the API of facility"
+  prints "Fix: add reservation to x-callers of $facility"
+  run git checkout -q -- "$facility"
+  # The frontend, which imports the types of an API that does not name web.
+  run sed -i.orig -e '/^  - web$/d' "$facility"
+  fails "$clients:$import: [callers/not-named]"
+  run git checkout -q -- "$facility"
+  # A context named without a client: Notification calls no API.
+  run sed -i.orig -e '/^  - web$/{p;s/web/notification/;}' "$reservation"
+  fails "$reservation:$((web + 1)): [callers/no-client] x-callers names notification"
+  run git checkout -q -- "$reservation"
+  # web named by an API that no module of the frontend calls.
+  web=$(grep -n '^  - web$' "$COPY/$facility" | cut -d : -f 1)
+  sed -e '/^  - reservation$/d' "$COPY/$facility" > "$COPY/contracts/http/billing.openapi.yaml"
+  fails "contracts/http/billing.openapi.yaml:$web: [callers/no-client] x-callers names web, and no module of frontend/src/ imports"
+  drop contracts/http/billing.openapi.yaml
+  drop "$facility.orig"
+  drop "$reservation.orig"
+  passes
 }
 
 # A small API document. $1: info.version. $2: the request property floor, as

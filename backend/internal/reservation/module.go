@@ -40,9 +40,11 @@ type Deps struct {
 	// FacilityAPIURL is the base URL of the Facility API, which tells the
 	// capacity and the opening hours of each room.
 	FacilityAPIURL string
-	// Verifier checks the token of each request: the issuers whose tokens
-	// the API accepts (TPL-0030).
-	Verifier *apitoken.Verifier
+	// PublicKeys gives the public keys of each caller that the API document
+	// names. The API trusts the tokens of those callers and of no other
+	// issuer, and does not start without the keys of each (TPL-0030,
+	// TPL-0033).
+	PublicKeys apitoken.PublicKeys
 	// Signer signs the token of each call to the Facility API, as the
 	// process of Reservation.
 	Signer *apitoken.Signer
@@ -61,7 +63,7 @@ func NewHandler(deps Deps) (http.Handler, error) {
 		app.ClockFunc(deps.Now),
 		app.IDGeneratorFunc(newReservationID),
 	)
-	return reservationhttp.NewHandler(reservations, deps.Verifier, deps.Logger)
+	return reservationhttp.NewHandler(reservations, deps.PublicKeys, deps.Logger)
 }
 
 // RelayDeps is what the relay of the outbox of Reservation needs from the

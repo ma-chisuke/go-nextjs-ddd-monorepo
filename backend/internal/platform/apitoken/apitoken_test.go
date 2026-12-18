@@ -8,6 +8,7 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -152,8 +153,8 @@ func TestKeysThatAreRefused(t *testing.T) {
 func TestASignerMakesTheTokensThatAVerifierAccepts(t *testing.T) {
 	web, reservation := newKey(t), newKey(t)
 	verifier, err := apitoken.NewVerifier("facility",
-		apitoken.Issuer{Name: apitoken.Web, Kind: apitoken.PeopleIssuer, Keys: []*ecdsa.PublicKey{&web.PublicKey}},
-		apitoken.Issuer{Name: "reservation", Kind: apitoken.ProcessIssuer, Keys: []*ecdsa.PublicKey{&reservation.PublicKey}},
+		apitoken.Issuer{Name: apitoken.Web, Keys: []*ecdsa.PublicKey{&web.PublicKey}},
+		apitoken.Issuer{Name: "reservation", Keys: []*ecdsa.PublicKey{&reservation.PublicKey}},
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -255,7 +256,7 @@ func TestAuthorizeGivesEachRequestANewTokenOfTheProcess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	verifier, err := apitoken.NewVerifier("facility", apitoken.Issuer{Name: "reservation", Kind: apitoken.ProcessIssuer, Keys: []*ecdsa.PublicKey{&key.PublicKey}})
+	verifier, err := apitoken.NewVerifier("facility", apitoken.Issuer{Name: "reservation", Keys: []*ecdsa.PublicKey{&key.PublicKey}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -296,30 +297,47 @@ func TestNewSignerAndNewVerifierRefuseWhatTheyCannotUse(t *testing.T) {
 	keys := []*ecdsa.PublicKey{&key.PublicKey}
 	for name, issuers := range map[string][]apitoken.Issuer{
 		"no issuer":        nil,
-		"a name":           {{Name: "Web", Kind: apitoken.PeopleIssuer, Keys: keys}},
-		"a kind":           {{Name: "web", Kind: "person", Keys: keys}},
-		"no key":           {{Name: "web", Kind: apitoken.PeopleIssuer}},
-		"three keys":       {{Name: "web", Kind: apitoken.PeopleIssuer, Keys: append(keys, keys[0], keys[0])}},
-		"a key of P-384":   {{Name: "web", Kind: apitoken.PeopleIssuer, Keys: []*ecdsa.PublicKey{&p384.PublicKey}}},
-		"a nil key":        {{Name: "web", Kind: apitoken.PeopleIssuer, Keys: []*ecdsa.PublicKey{nil}}},
-		"an issuer, twice": {{Name: "web", Kind: apitoken.PeopleIssuer, Keys: keys}, {Name: "web", Kind: apitoken.ProcessIssuer, Keys: keys}},
+		"a name":           {{Name: "Web", Keys: keys}},
+		"no key":           {{Name: "web"}},
+		"three keys":       {{Name: "web", Keys: append(keys, keys[0], keys[0])}},
+		"a key of P-384":   {{Name: "web", Keys: []*ecdsa.PublicKey{&p384.PublicKey}}},
+		"a nil key":        {{Name: "web", Keys: []*ecdsa.PublicKey{nil}}},
+		"an issuer, twice": {{Name: "web", Keys: keys}, {Name: "web", Keys: keys}},
 	} {
 		if _, err := apitoken.NewVerifier("facility", issuers...); err == nil {
 			t.Errorf("NewVerifier accepted %s", name)
 		}
 	}
-	if _, err := apitoken.NewVerifier("", apitoken.Issuer{Name: "web", Kind: apitoken.PeopleIssuer, Keys: keys}); err == nil {
+	if _, err := apitoken.NewVerifier("", apitoken.Issuer{Name: "web", Keys: keys}); err == nil {
 		t.Error("NewVerifier accepted no audience")
 	}
 }
 
-func TestReadVerifier(t *testing.T) {
-	web, webBefore, reservation := newKey(t), newKey(t), newKey(t)
-	verifier, err := apitoken.ReadVerifier(env(map[string]string{
-		apitoken.IssuersVariable:                   " web:people , reservation:process",
-		apitoken.PublicKeysVariable("web"):         strings.Join([]string{publicPEM(t, web), publicPEM(t, webBefore)}, "\n"),
-		apitoken.PublicKeysVariable("reservation"): publicPEM(t, reservation),
-	}), "facility")
+func TestTheKindOfAnIssuerFollowsFromItsName(t *testing.T) {
+	t.Parallel()
+	for issuer, want := range map[string]apitoken.IssuerKind{
+		"web":         apitoken.PeopleIssuer,
+		"reservation": apitoken.ProcessIssuer,
+		"webhooks":    apitoken.ProcessIssuer,
+	} {
+		if got := apitoken.KindOf(issuer); got != want {
+			t.Errorf("KindOf(%q) = %s, want %s", issuer, got, want)
+		}
+	}
+}
+
+// A verifier that trusts the callers of an API document with the keys of the
+// environment accepts the tokens of those callers, each as its kind, with
+// either of two keys, and no token of another issuer, though its keys are in
+// the environment too.
+func TestTrustAcceptsTheCallersAlone(t *testing.T) {
+	web, webBefore, reservation, notification := newKey(t), newKey(t), newKey(t), newKey(t)
+	keys := apitoken.ReadPublicKeys(env(map[string]string{
+		apitoken.PublicKeysVariable("web"):          strings.Join([]string{publicPEM(t, web), publicPEM(t, webBefore)}, "\n"),
+		apitoken.PublicKeysVariable("reservation"):  publicPEM(t, reservation),
+		apitoken.PublicKeysVariable("notification"): publicPEM(t, notification),
+	}))
+	verifier, err := apitoken.Trust("facility", []string{"reservation", "web"}, keys)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -340,44 +358,107 @@ func TestReadVerifier(t *testing.T) {
 			t.Errorf("a token of %s: got %+v, %v, want a %s", signer.issuer, caller, err, signer.want)
 		}
 	}
+	s, err := apitoken.NewSigner("notification", notification)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := s.Process("facility", apitoken.Lifetime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if caller, err := verifier.Verify(token); err == nil {
+		t.Errorf("the verifier accepted %+v, an issuer that is no caller", caller)
+	}
 	if got := apitoken.PublicKeysVariable("room-service"); got != "API_TOKEN_PUBLIC_KEYS_ROOM_SERVICE" {
 		t.Errorf("got the variable %s for the issuer room-service", got)
 	}
 }
 
-func TestReadVerifierNamesTheVariableThatIsWrong(t *testing.T) {
+// The kind that follows from the name of the issuer decides what its token
+// must hold: a token of web names the email address of its person, and a
+// token of a context names that context as its subject.
+func TestVerifyAsksEachKindForWhatItsTokensHold(t *testing.T) {
+	web, reservation := newKey(t), newKey(t)
+	keys := apitoken.ReadPublicKeys(env(map[string]string{
+		apitoken.PublicKeysVariable("web"):         publicPEM(t, web),
+		apitoken.PublicKeysVariable("reservation"): publicPEM(t, reservation),
+	}))
+	verifier, err := apitoken.Trust("facility", []string{"reservation", "web"}, keys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	sign := func(key *ecdsa.PrivateKey, issuer, subject string, email any) string {
+		t.Helper()
+		claims := jwt.MapClaims{"iss": issuer, "aud": "facility", "sub": subject, "iat": now.Unix(), "exp": now.Add(time.Minute).Unix()}
+		if email != nil {
+			claims["email"] = email
+		}
+		token, err := jwt.NewWithClaims(jwt.SigningMethodES256, claims).SignedString(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return token
+	}
+	for _, tt := range []struct {
+		name, token, want string
+	}{
+		{"a person without an email address", sign(web, "web", "person-1", nil), "names no email address"},
+		{"a person with an empty email address", sign(web, "web", "person-1", ""), "names no email address"},
+		{"a process that names another subject", sign(reservation, "reservation", "person-1", nil), "names another subject"},
+	} {
+		if caller, err := verifier.Verify(tt.token); err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%s: got %+v, %v, want an error that %s", tt.name, caller, err, tt.want)
+		}
+	}
+	person, err := verifier.Verify(sign(web, "web", "person-1", "person-1@example.com"))
+	if err != nil || person.Kind != apitoken.Person || person.ID != "person-1" || person.Email != "person-1@example.com" {
+		t.Errorf("a person: got %+v, %v", person, err)
+	}
+	process, err := verifier.Verify(sign(reservation, "reservation", "reservation", "someone@example.com"))
+	if err != nil || process.Kind != apitoken.Process || process.ID != "reservation" || process.Email != "" {
+		t.Errorf("a process: got %+v, %v", process, err)
+	}
+
+	// The error of a key that does not parse keeps its cause.
+	_, err = apitoken.ReadPublicKeys(env(map[string]string{apitoken.PublicKeysVariable("web"): "a key"}))("web")
+	if err == nil || errors.Unwrap(err) == nil {
+		t.Errorf("got %v, want an error that wraps why the key does not parse", err)
+	}
+}
+
+// Trust names each caller whose keys the environment lacks or holds wrong,
+// and the callers that no verifier takes.
+func TestTrustNamesEachCallerWithoutKeys(t *testing.T) {
 	key := publicPEM(t, newKey(t))
-	issuers, webKeys := apitoken.IssuersVariable, apitoken.PublicKeysVariable("web")
-	reservationKeys := apitoken.PublicKeysVariable("reservation")
+	webKeys, reservationKeys := apitoken.PublicKeysVariable("web"), apitoken.PublicKeysVariable("reservation")
 	tests := []struct {
 		name      string
+		callers   []string
 		variables map[string]string
 		want      []string
 	}{
-		{"no issuer", map[string]string{}, []string{"API_TOKEN_ISSUERS is not set"}},
-		{"blank", map[string]string{issuers: " "}, []string{"API_TOKEN_ISSUERS is not set"}},
-		{"an issuer without a kind", map[string]string{issuers: "web", webKeys: key},
-			[]string{`API_TOKEN_ISSUERS holds "web"`}},
-		{"an unknown kind", map[string]string{issuers: "web:person", webKeys: key},
-			[]string{`API_TOKEN_ISSUERS holds "web:person"`}},
-		{"an issuer in upper case", map[string]string{issuers: "Web:people", webKeys: key},
-			[]string{`API_TOKEN_ISSUERS holds "Web:people"`}},
-		{"an issuer without a key, and a key that does not parse",
-			map[string]string{issuers: "web:people,reservation:process", reservationKeys: "a key"},
-			[]string{"API_TOKEN_PUBLIC_KEYS_WEB is not set", "API_TOKEN_PUBLIC_KEYS_RESERVATION does not hold"}},
-		{"an issuer twice", map[string]string{issuers: "web:people,web:process", webKeys: key},
-			[]string{"API_TOKEN_ISSUERS", "named twice"}},
+		{"no caller", nil, map[string]string{webKeys: key}, []string{"no issuer"}},
+		{"a caller without a key, and a key that does not parse", []string{"web", "reservation"},
+			map[string]string{reservationKeys: "a key"},
+			[]string{"API_TOKEN_PUBLIC_KEYS_WEB is not set", "the issuer web", "API_TOKEN_PUBLIC_KEYS_RESERVATION does not hold"}},
+		{"a blank key", []string{"web"}, map[string]string{webKeys: " \n"}, []string{"API_TOKEN_PUBLIC_KEYS_WEB is not set"}},
+		{"a caller in upper case", []string{"Web"}, map[string]string{webKeys: key}, []string{`"Web"`}},
+		{"a caller twice", []string{"web", "web"}, map[string]string{webKeys: key}, []string{"web", "named twice"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := apitoken.ReadVerifier(env(tt.variables), "facility")
+			_, err := apitoken.Trust("facility", tt.callers, apitoken.ReadPublicKeys(env(tt.variables)))
 			if err == nil {
-				t.Fatal("ReadVerifier accepted the configuration")
+				t.Fatal("Trust accepted the callers")
 			}
 			for _, want := range tt.want {
 				if !strings.Contains(err.Error(), want) {
 					t.Errorf("the error does not say %q: %v", want, err)
 				}
+			}
+			if strings.Contains(err.Error(), "BEGIN") {
+				t.Errorf("the error repeats a key: %v", err)
 			}
 		})
 	}

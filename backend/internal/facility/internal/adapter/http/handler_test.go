@@ -34,7 +34,7 @@ func newClient(t *testing.T) *apitest.Client {
 func newClientOver(t *testing.T, fake *postgrestest.Fake) *apitest.Client {
 	t.Helper()
 	rooms := app.NewRooms(fake, func() time.Time { return registeredAt })
-	handler, err := facilityhttp.NewHandler(rooms, apitest.Verifier(t, "facility", "reservation"), slog.New(slog.DiscardHandler))
+	handler, err := facilityhttp.NewHandler(rooms, apitest.PublicKeys(t), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,6 +252,34 @@ func TestRequestsOutsideTheDocument(t *testing.T) {
 	}
 }
 
+// operation is a request of each operation of the API.
+type operation struct {
+	method, path string
+	body         any
+}
+
+// everyOperation holds a request of each operation of the API.
+func everyOperation() []operation {
+	return []operation{
+		{http.MethodPost, "/rooms", newRoom("Aoba")},
+		{http.MethodGet, "/rooms", nil},
+		{http.MethodGet, "/rooms/0193a6f0-7b5c-7e2a-9c3d-000000000001", nil},
+	}
+}
+
+// wantUnauthenticated sends each operation with the option, and checks that
+// the API answers 401 with the problem unauthenticated.
+func wantUnauthenticated(t *testing.T, client *apitest.Client, name string, option apitest.Option) {
+	t.Helper()
+	for _, op := range everyOperation() {
+		res := client.Do(op.method, op.path, op.body, option)
+		wantProblem(t, res, "unauthenticated", http.StatusUnauthorized)
+		if got := res.Header.Get("WWW-Authenticate"); got != "Bearer" {
+			t.Errorf("%s %s %s: got WWW-Authenticate %q, want Bearer", op.method, op.path, name, got)
+		}
+	}
+}
+
 // TestEveryOperationNeedsAToken sends each operation without a token, and
 // with a token for another API; platform/httpserver tests each other reason
 // why a token is not valid.
@@ -262,26 +290,25 @@ func TestEveryOperationNeedsAToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	operations := []struct {
-		method, path string
-		body         any
-	}{
-		{http.MethodPost, "/rooms", newRoom("Aoba")},
-		{http.MethodGet, "/rooms", nil},
-		{http.MethodGet, "/rooms/0193a6f0-7b5c-7e2a-9c3d-000000000001", nil},
+	wantUnauthenticated(t, client, "without a token", apitest.WithoutToken())
+	wantUnauthenticated(t, client, "with a token for another API", apitest.Bearer(forReservation))
+}
+
+// The API trusts the callers that x-callers of its document names, web and
+// reservation, and no other issuer (TPL-0033). A token of the process of
+// notification, with a key pair of its own, gets 401 on every operation,
+// though it is valid in every other respect.
+func TestACallerThatTheDocumentDoesNotNameGets401(t *testing.T) {
+	t.Parallel()
+	client := newClient(t)
+	token, err := apitest.Signer(t, "notification").Process("facility", apitoken.Lifetime)
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, op := range operations {
-		for name, option := range map[string]apitest.Option{
-			"without a token":              apitest.WithoutToken(),
-			"with a token for another API": apitest.Bearer(forReservation),
-		} {
-			res := client.Do(op.method, op.path, op.body, option)
-			wantProblem(t, res, "unauthenticated", http.StatusUnauthorized)
-			if got := res.Header.Get("WWW-Authenticate"); got != "Bearer" {
-				t.Errorf("%s %s %s: got WWW-Authenticate %q, want Bearer", op.method, op.path, name, got)
-			}
-		}
+	if caller, err := apitest.Verifier(t, "facility", "notification").Verify(token); err != nil || caller.ID != "notification" {
+		t.Fatalf("the token is not valid for an API that trusts notification: %+v, %v", caller, err)
 	}
+	wantUnauthenticated(t, client, "with a token of notification", apitest.Bearer(token))
 }
 
 // Only staff registers a room (TPL-0030). The API refuses anyone else with
@@ -354,7 +381,7 @@ func TestReservationReadsARoom(t *testing.T) {
 func TestHealthCheck(t *testing.T) {
 	t.Parallel()
 	rooms := app.NewRooms(&postgrestest.Fake{}, time.Now)
-	handler, err := facilityhttp.NewHandler(rooms, apitest.Verifier(t, "facility"), slog.New(slog.DiscardHandler))
+	handler, err := facilityhttp.NewHandler(rooms, apitest.PublicKeys(t), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}

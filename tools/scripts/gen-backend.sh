@@ -2,7 +2,7 @@
 # Generate the Go code of the backend from its sources of truth, or check
 # that the generated code is up to date.
 #
-# Usage: gen-backend.sh api  [--check]    oapi-codegen, from contracts/http/
+# Usage: gen-backend.sh api  [--check]    oapi-codegen and the callers, from contracts/http/
 #        gen-backend.sh sqlc [--check]    sqlc, from schema.sql and queries/
 #
 # api: every oapi-codegen.yaml generates the file that it names, next to
@@ -10,6 +10,9 @@
 #   backend/internal/<context>/internal/adapter/http/      the API of <context>
 #   backend/internal/<context>/internal/adapter/<other>/   the API of <other>,
 #                                                           as a client
+# Then the command callers of tools/ writes the callers that each API
+# document names in x-callers next to the server of its API, callers.gen.go,
+# from which the API builds the verifier of its tokens (TPL-0033).
 # sqlc: every sqlc.yaml generates next to itself.
 #
 # With --check nothing is written. A generated file that differs from what
@@ -61,6 +64,13 @@ gen_api() {
       (cd "$dir" && go tool -modfile="$root/tools/go.mod" oapi-codegen -config oapi-codegen.yaml "$root/$document")
     fi
   done < <(configs oapi-codegen.yaml)
+  # The callers of each API. The command prints its own findings, such as a
+  # list that is missing, or a generated file that is stale.
+  if [ "$check" = --check ]; then
+    (cd tools && go run ./cmd/callers -root "$root" gen-check) || status=1
+  else
+    (cd tools && go run ./cmd/callers -root "$root" gen) || status=1
+  fi
 }
 
 gen_sqlc() {

@@ -36,13 +36,13 @@ func verifier(t *testing.T, dir, audience string) *apitoken.Verifier {
 	keys := func(issuer string) map[string]string {
 		return map[string]string{apitoken.PublicKeysVariable(issuer): read(t, filepath.Join(dir, issuer+".pub.pem"))}
 	}
-	env := map[string]string{apitoken.IssuersVariable: "web:people,reservation:process"}
+	env := map[string]string{}
 	for _, issuer := range []string{"web", "reservation"} {
 		for k, v := range keys(issuer) {
 			env[k] = v
 		}
 	}
-	v, err := apitoken.ReadVerifier(func(k string) string { return env[k] }, audience)
+	v, err := apitoken.Trust(audience, []string{"web", "reservation"}, apitoken.ReadPublicKeys(func(k string) string { return env[k] }))
 	if err != nil {
 		t.Fatal(err)
 	}

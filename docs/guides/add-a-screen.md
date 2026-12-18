@@ -10,9 +10,9 @@ Next.js 16 differs from what you may know. Before you write a part, read its gui
 ## Steps
 
 1. Start from the API. If the screen needs an operation that the API of the context lacks, add it first ([Add an endpoint](add-an-endpoint.md)). `make gen` writes the types of every API document to `src/lib/api/<context>.gen.ts`.
-   For the first screen of a context, add its client to `src/lib/api/server/clients.ts`, in the form of `facilityApi`, with a variable for its base URL. Give the variable to the service `web` in `compose.yaml`, and to the target `frontend-dev` in `make/frontend.mk`.
+   For the first screen of a context, add its client to `src/lib/api/server/clients.ts`, in the form of `facilityApi`, with a variable for its base URL. Give the variable to the service `web` in `compose.yaml`, and to the target `frontend-dev` in `make/frontend.mk`. The API document names `web` in `x-callers` (TPL-0033); add it in the same commit if it does not, or the API refuses the tokens of the frontend with 401.
 
-   Check: `make check` runs `gen-check-api-ts`, which fails while the types are stale (`gen/stale`), missing (`gen/missing`), or have no document (`gen/no-document`).
+   Check: `make check` runs `gen-check-api-ts`, which fails while the types are stale (`gen/stale`), missing (`gen/missing`), or have no document (`gen/no-document`), and `lint-callers`, which fails on a module that imports the types of an API whose document does not name `web` (`callers/not-named`).
 
 2. Read the data on the server, in `src/features/<context>/server/<name>.ts`. The module imports `server-only`, calls the client of the context through `outcome` from `lib/api/server/outcome.ts`, and returns a `Result`: the value of the answer, or its problem. `outcome` turns an API that does not answer into a problem too, and waits for the request, so no data of the build reaches a static page. A function that a page and its `generateMetadata` both call is wrapped in `cache` of React, as `getRoom` is, so the API is asked once.
 
