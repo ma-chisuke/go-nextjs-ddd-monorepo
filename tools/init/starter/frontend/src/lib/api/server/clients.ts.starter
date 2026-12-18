@@ -4,6 +4,11 @@
 // module is server-only, and a client component that imports it fails the
 // build.
 //
+// Each request carries a new token of the person who signed in, for the API
+// that it goes to (TPL-0030, ../token.ts). The client reads the person
+// through currentPerson, so a call without a session sends the person to
+// sign in, as a page would.
+//
 // No context has an API yet. A context adds the function of its client here,
 // with the types that `make gen` writes from its API document, such as
 // contracts/http/ordering.openapi.yaml:
@@ -12,14 +17,18 @@
 //
 //   /** The client of the Ordering API. */
 //   export function orderingApi(): Client<OrderingPaths> {
-//     return client<OrderingPaths>("ORDERING_API_URL");
+//     return client<OrderingPaths>("ORDERING_API_URL", "ordering");
 //   }
 //
 // The guide docs/guides/add-a-screen.md follows a screen from this client to
 // the page.
 import "server-only";
 
-import createClient, { type Client } from "openapi-fetch";
+import createClient, { type Client, type Middleware } from "openapi-fetch";
+
+import { currentPerson } from "@/lib/session/server/session";
+
+import { signingKey, signToken } from "../token";
 
 // How long one call to an API may take. A page waits for its data, so an API
 // that hangs must not hang the page with it.
@@ -37,14 +46,48 @@ function baseUrl(variable: string): string {
   return value;
 }
 
+// The key with which this server signs the tokens, read once for the process
+// when the first call needs it. A key that cannot be read is forgotten, so
+// that each call says why it fails.
+let key: Promise<CryptoKey> | undefined;
+
+function webKey(): Promise<CryptoKey> {
+  if (key === undefined) {
+    const read = signingKey(process.env);
+    key = read;
+    read.catch(() => {
+      if (key === read) {
+        key = undefined;
+      }
+    });
+  }
+  return key;
+}
+
+// Gives each request a token of the person who signed in, for the API of the
+// context `audience`, in the header Authorization.
+function authorize(audience: string): Middleware {
+  return {
+    async onRequest({ request }) {
+      const person = await currentPerson();
+      const token = await signToken(person, audience, await webKey(), new Date());
+      request.headers.set("Authorization", `Bearer ${token}`);
+      return request;
+    },
+  };
+}
+
 /**
- * The client of the API whose base URL the environment variable holds. It is
- * exported only while no context has its client above: take `export` away
- * together with the line of this file in knip.jsonc.
+ * The client of the API of the context `audience`, whose base URL the
+ * environment variable holds. It is exported only while no context has its
+ * client above: take `export` away together with the line of this file in
+ * knip.jsonc.
  */
-export function client<Paths extends object>(variable: string): Client<Paths> {
-  return createClient<Paths>({
+export function client<Paths extends object>(variable: string, audience: string): Client<Paths> {
+  const api = createClient<Paths>({
     baseUrl: baseUrl(variable),
     fetch: (request) => fetch(request, { signal: AbortSignal.timeout(timeoutMs) }),
   });
+  api.use(authorize(audience));
+  return api;
 }

@@ -15,8 +15,7 @@
     "healthcheck.mjs",
     // The building blocks that the template gives the first feature and the
     // first scenario. Nothing imports them yet, or nothing uses all that they
-    // export: currentPerson of session.ts waits for the first page that calls
-    // an API, and most helpers of e2e/support.ts for the first scenario of a
+    // export: most helpers of e2e/support.ts wait for the first scenario of a
     // feature. knip does not look for the exports that nothing uses in an
     // entry: remove the line of a file when a feature or a scenario uses it,
     // so that knip watches the file again. knip then reports each export of
@@ -29,7 +28,6 @@
     "src/lib/components/field.tsx",
     "src/lib/components/problem-notice.tsx",
     "src/lib/components/use-focus-on-problem.ts",
-    "src/lib/session/server/session.ts",
     "e2e/support.ts",
   ],
   // tools/scripts/gen-frontend.sh runs the generator of those types, from

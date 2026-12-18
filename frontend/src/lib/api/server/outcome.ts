@@ -1,5 +1,6 @@
 import "server-only";
 
+import { unstable_rethrow } from "next/navigation";
 import { connection } from "next/server";
 
 import { isProblem, unavailable, type Result } from "@/lib/problem";
@@ -13,6 +14,9 @@ import { isProblem, unavailable, type Result } from "@/lib/problem";
  * The call waits for a request. The data of the contexts is live, and the
  * build has no API to ask: without this, a call that fails before it reaches
  * the network would be rendered into the static page at build time.
+ *
+ * What Next.js throws on purpose goes on, such as the redirect to sign in of
+ * a client that finds no session (clients.ts).
  */
 export async function outcome<Value>(
   service: string,
@@ -32,6 +36,7 @@ export async function outcome<Value>(
       problem: unavailable(service, new Error("The answer was not a problem (RFC 9457).")),
     };
   } catch (cause) {
+    unstable_rethrow(cause);
     return { ok: false, problem: unavailable(service, cause) };
   }
 }
