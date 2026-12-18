@@ -72,10 +72,12 @@ test("a form sent by a person who is no longer of the staff registers nothing, a
   // Another person, without the role, signs in in the same browser while
   // the form is open. The Server Function sends the form as that person, and
   // the Facility API refuses it.
+  // The sign-out sends the person back to the first page, which asks to sign
+  // in again.
   const other = await context.newPage();
   await other.goto("/");
   await other.getByRole("banner").getByRole("button", { name: "Sign out" }).click();
-  await signIn(other);
+  await signInAs(other, `${unique("e2e")}@example.com`);
   await other.close();
   await page.getByRole("button", { name: "Register the room" }).click();
   await expect(page.getByRole("main").getByRole("alert")).toContainText(
@@ -84,6 +86,6 @@ test("a form sent by a person who is no longer of the staff registers nothing, a
 
   // No room was registered: its name, which no two rooms share, is free.
   await page.getByRole("banner").getByRole("button", { name: "Sign out" }).click();
-  await signIn(page, "/", staff());
+  await signInAs(page, staff());
   await registerRoom(page, room);
 });
