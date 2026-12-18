@@ -44,9 +44,11 @@ type client struct {
 	// api is the context whose API the client calls.
 	api string
 	// path and line are where the client is: the configuration of
-	// oapi-codegen, or the import of the module.
+	// oapi-codegen, the import of the module, or the list of the frontend.
 	path string
 	line int
+	// listed is true for a list of the frontend.
+	listed bool
 }
 
 // Clients checks that the list of callers of each API document agrees with
@@ -54,11 +56,17 @@ type client struct {
 // generates one from the document: its adapter of that context holds an
 // oapi-codegen.yaml. The frontend has a client of an API when a module of
 // frontend/src/ imports the types generated from the document,
-// lib/api/<context>.gen.ts: the frontend generates them for every document,
-// and only a module that calls the API, or reads what it answers, imports
-// them. Each client must be named, and each name must have a client. A
-// document whose list Lint refuses is left to Lint, and a client of a context
-// without a document to the check of the generated code.
+// lib/api/<context>.gen.ts, or when it lists operations of the API,
+// lib/api/<context>.operations.yaml: only a module that calls the API, or
+// reads what it answers, imports the types. Each client must be named, and
+// each name must have a client that a context generates or a module of the
+// frontend imports. A document whose list Lint refuses is left to Lint, and
+// a client of a context without a document to the check of the generated
+// code.
+//
+// Clients also checks the list of the operations of each client (Lists): it
+// can be read, and it names operations of the document, each once; and the
+// frontend lists the operations of each API whose types a module imports.
 func Clients(fsys fs.FS) ([]finding.Finding, error) {
 	docs, err := Documents(fsys)
 	if err != nil {
@@ -82,12 +90,25 @@ func Clients(fsys fs.FS) ([]finding.Finding, error) {
 	if err != nil {
 		return nil, err
 	}
-	clients = append(clients, frontend...)
+	lists, err := Lists(fsys)
+	if err != nil {
+		return nil, err
+	}
+	findings := checkLists(docs, lists, frontend)
 
-	var findings []finding.Finding
+	clients = append(clients, frontend...)
+	for _, l := range lists {
+		if l.Caller == Web {
+			clients = append(clients, client{caller: Web, api: l.API, path: l.Path, line: l.Line, listed: true})
+		}
+	}
+	// A list of the frontend that no module uses is no client that a name
+	// needs.
 	has := map[[2]string]bool{}
 	for _, c := range clients {
-		has[[2]string{c.caller, c.api}] = true
+		if !c.listed {
+			has[[2]string{c.caller, c.api}] = true
+		}
 		doc, ok := valid[c.api]
 		if !ok || slices.Contains(doc.Names(), c.caller) {
 			continue
@@ -110,6 +131,12 @@ func Clients(fsys fs.FS) ([]finding.Finding, error) {
 // notNamed is the finding of a client whose caller the document of the API
 // does not name.
 func notNamed(c client, doc Document) finding.Finding {
+	if c.listed {
+		return newFinding(c.path, c.line, RuleNotNamed,
+			fmt.Sprintf("the frontend lists operations of the API of %s, and %s does not name web in %s, so the API refuses the tokens of the frontend with 401",
+				c.api, doc.Path, key),
+			fmt.Sprintf("add web to %s of %s, or remove the list", key, doc.Path))
+	}
 	if c.caller == Web {
 		return newFinding(c.path, c.line, RuleNotNamed,
 			fmt.Sprintf("the frontend imports the types of the API of %s, and %s does not name web in %s, so the API refuses the tokens of the frontend with 401",
@@ -129,8 +156,8 @@ func noClient(doc Document, c Caller) finding.Finding {
 		return newFinding(doc.Path, c.Line, RuleNoClient,
 			fmt.Sprintf("%s names web, and no module of %s/ imports the types of this API, %s",
 				key, frontendDir, fmt.Sprintf(typesFile, doc.Context)),
-			fmt.Sprintf("call the API from the frontend through a client of %s, as %s says, or take web out of %s",
-				clientsModule, screenGuide, key))
+			fmt.Sprintf("list the operations that the screens call in %s, and call them through a client of %s, as %s says, or take web out of %s",
+				fmt.Sprintf(frontendList, doc.Context), clientsModule, screenGuide, key))
 	}
 	return newFinding(doc.Path, c.Line, RuleNoClient,
 		fmt.Sprintf("%s names %s, and %s has no client of this API, %s",

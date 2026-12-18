@@ -13,7 +13,7 @@
 // client of the API, and the frontend when a module of it imports the types
 // of the API, is named, and each name has such a client. Each client lists
 // the operations of the API that its caller calls, and holds those alone
-// (lists.go). Generate writes the list of
+// (lists.go); Clients checks these lists too. Generate writes the list of
 // callers where the code of the API reads it, and Stale reports each
 // generated file that differs from what Generate would write. Documents,
 // ContextClients, and Lists give the lists of callers, the clients of the
@@ -104,6 +104,11 @@ type Document struct {
 	problem     string
 	problemRule string
 	problemLine int
+}
+
+// parsed tells whether the document is YAML that this package could read.
+func (d Document) parsed() bool {
+	return d.problemRule != RuleParse
 }
 
 // Caller is an entry of x-callers.

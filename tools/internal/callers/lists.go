@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"go.yaml.in/yaml/v4"
+
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/tools/internal/finding"
 )
 
 // A caller lists the operations of an API that it calls, by operationId, and
@@ -43,7 +45,8 @@ const (
 
 // Rule identifiers of the lists, which Clients checks.
 const (
-	RuleNoList = "callers/no-list"
+	RuleNoList           = "callers/no-list"
+	RuleUnknownOperation = "callers/unknown-operation"
 )
 
 // listName is the name of a list of the frontend: the name of the context
@@ -180,4 +183,70 @@ func missing(l List, keys string) string {
 	}
 	return fmt.Sprintf("%s has a client of the API of %s, and its configuration lists no operations in %s, so the client holds every operation of the API, "+
 		"and a change to any of them changes %s", l.Caller, l.API, keys, l.Caller)
+}
+
+// checkLists checks each list against the document of its API: the list can
+// be read, and names operations of the document, each once. The frontend has
+// a list of each API whose types a module imports. A list of an API without
+// a document that parses is left to the check of the generated code and to
+// lint-contracts.
+func checkLists(docs []Document, lists []List, imports []client) []finding.Finding {
+	parsed := map[string]Document{}
+	for _, doc := range docs {
+		if doc.parsed() {
+			parsed[doc.Context] = doc
+		}
+	}
+	var findings []finding.Finding
+	listed := map[string]bool{}
+	for _, l := range lists {
+		if l.Caller == Web {
+			listed[l.API] = true
+		}
+		if doc, ok := parsed[l.API]; ok {
+			findings = append(findings, checkList(l, doc)...)
+		}
+	}
+	for _, c := range imports {
+		if _, ok := parsed[c.api]; !ok || listed[c.api] {
+			continue
+		}
+		p := fmt.Sprintf(frontendList, c.api)
+		findings = append(findings, newFinding(c.path, c.line, RuleNoList,
+			fmt.Sprintf("the frontend imports the types of the API of %s, and does not list the operations of the API that it calls in %s, "+
+				"so make gen writes no types of the API", c.api, p),
+			fmt.Sprintf("list the operationIds that the screens call in %s of %s, as %s says", includeKey, p, screenGuide)))
+	}
+	return findings
+}
+
+// checkList checks one list against the document of its API.
+func checkList(l List, doc Document) []finding.Finding {
+	if l.problem != "" {
+		return []finding.Finding{newFinding(l.Path, l.problemLine, l.problemRule, l.problem, l.problemFix)}
+	}
+	var findings []finding.Finding
+	seen := map[string]bool{}
+	for _, op := range l.Operations {
+		switch {
+		case seen[op.ID]:
+			findings = append(findings, newFinding(l.Path, op.Line, RuleDuplicate,
+				fmt.Sprintf("%s lists %s twice", includeKey, op.ID), "list each operation once"))
+		case !slices.Contains(doc.Operations, op.ID):
+			findings = append(findings, newFinding(l.Path, op.Line, RuleUnknownOperation,
+				fmt.Sprintf("%s lists %q, and no operation of %s has that operationId (%s), so the client cannot call it",
+					includeKey, op.ID, doc.Path, knownOperations(doc.Operations)),
+				fmt.Sprintf("write the operationId as %s has it, or take %s out of the list", doc.Path, op.ID)))
+		}
+		seen[op.ID] = true
+	}
+	return findings
+}
+
+// knownOperations lists the operations of a document for a message.
+func knownOperations(ids []string) string {
+	if len(ids) == 0 {
+		return "it has none"
+	}
+	return "it has " + strings.Join(ids, ", ")
 }

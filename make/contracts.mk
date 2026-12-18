@@ -35,8 +35,11 @@ lint-contracts:
 # The callers that each API document names agree with the clients of the API:
 # each context that generates a client of it from the document, and the
 # frontend when a module of frontend/src imports the types generated from the
-# document, is named, and each name has such a client (TPL-0033). The check
-# reads every document and every client, whatever the scope.
+# document, is named, and each name has such a client (TPL-0033). Each client
+# lists the operations that it calls, by the operationIds of the document:
+# a context in the configuration of oapi-codegen of its client, the frontend
+# in frontend/src/lib/api/<context>.operations.yaml. The check reads every
+# document and every client, whatever the scope.
 CALLERS_SOURCES := "contracts/http/*" "*oapi-codegen.yaml" "frontend/src/*" $(CALLERS_TOOL)
 
 lint-callers:

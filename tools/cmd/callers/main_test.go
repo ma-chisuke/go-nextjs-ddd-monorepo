@@ -54,6 +54,8 @@ func TestRun(t *testing.T) {
 	good := repository(t, "web", "reservation")
 	unknown := repository(t, "web", "billing")
 	unnamed := repository(t, "web")
+	unlisted := repository(t, "web", "reservation")
+	write(t, unlisted, facilityClient, "package: facility\noutput: client.gen.go\noutput-options:\n  include-operation-ids: [getRooms]\n")
 	unreadable := repository(t, "web", "reservation")
 	write(t, unreadable, facilityOps, "include-operation-ids: [\n")
 	generated := repository(t, "web", "reservation")
@@ -71,6 +73,7 @@ func TestRun(t *testing.T) {
 		{"lint of a name that is no context", []string{"-root", unknown, "lint"}, exitFindings, facilityDoc + ":2: [callers/unknown]", ""},
 		{"clients that agree", []string{"-root", good, "clients"}, exitOK, "", ""},
 		{"a client that is not named", []string{"-root", unnamed, "clients"}, exitFindings, facilityClient + ":1: [callers/not-named]", ""},
+		{"a list of an operation that is not there", []string{"-root", unlisted, "clients"}, exitFindings, facilityClient + ":4: [callers/unknown-operation]", ""},
 		{
 			"the operations that the clients list", []string{"-root", good, "operations"}, exitOK,
 			"reservation facility getRoom\nweb facility listRooms\nweb facility getRoom\n", "",
