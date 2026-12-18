@@ -8,6 +8,7 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -370,6 +371,59 @@ func TestTrustAcceptsTheCallersAlone(t *testing.T) {
 	}
 	if got := apitoken.PublicKeysVariable("room-service"); got != "API_TOKEN_PUBLIC_KEYS_ROOM_SERVICE" {
 		t.Errorf("got the variable %s for the issuer room-service", got)
+	}
+}
+
+// The kind that follows from the name of the issuer decides what its token
+// must hold: a token of web names the email address of its person, and a
+// token of a context names that context as its subject.
+func TestVerifyAsksEachKindForWhatItsTokensHold(t *testing.T) {
+	web, reservation := newKey(t), newKey(t)
+	keys := apitoken.ReadPublicKeys(env(map[string]string{
+		apitoken.PublicKeysVariable("web"):         publicPEM(t, web),
+		apitoken.PublicKeysVariable("reservation"): publicPEM(t, reservation),
+	}))
+	verifier, err := apitoken.Trust("facility", []string{"reservation", "web"}, keys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	sign := func(key *ecdsa.PrivateKey, issuer, subject string, email any) string {
+		t.Helper()
+		claims := jwt.MapClaims{"iss": issuer, "aud": "facility", "sub": subject, "iat": now.Unix(), "exp": now.Add(time.Minute).Unix()}
+		if email != nil {
+			claims["email"] = email
+		}
+		token, err := jwt.NewWithClaims(jwt.SigningMethodES256, claims).SignedString(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return token
+	}
+	for _, tt := range []struct {
+		name, token, want string
+	}{
+		{"a person without an email address", sign(web, "web", "person-1", nil), "names no email address"},
+		{"a person with an empty email address", sign(web, "web", "person-1", ""), "names no email address"},
+		{"a process that names another subject", sign(reservation, "reservation", "person-1", nil), "names another subject"},
+	} {
+		if caller, err := verifier.Verify(tt.token); err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%s: got %+v, %v, want an error that %s", tt.name, caller, err, tt.want)
+		}
+	}
+	person, err := verifier.Verify(sign(web, "web", "person-1", "person-1@example.com"))
+	if err != nil || person.Kind != apitoken.Person || person.ID != "person-1" || person.Email != "person-1@example.com" {
+		t.Errorf("a person: got %+v, %v", person, err)
+	}
+	process, err := verifier.Verify(sign(reservation, "reservation", "reservation", "someone@example.com"))
+	if err != nil || process.Kind != apitoken.Process || process.ID != "reservation" || process.Email != "" {
+		t.Errorf("a process: got %+v, %v", process, err)
+	}
+
+	// The error of a key that does not parse keeps its cause.
+	_, err = apitoken.ReadPublicKeys(env(map[string]string{apitoken.PublicKeysVariable("web"): "a key"}))("web")
+	if err == nil || errors.Unwrap(err) == nil {
+		t.Errorf("got %v, want an error that wraps why the key does not parse", err)
 	}
 }
 
