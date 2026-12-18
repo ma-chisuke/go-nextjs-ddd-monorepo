@@ -27,13 +27,15 @@ type Deps struct {
 	Logger *slog.Logger
 	// Now gives the current time.
 	Now func() time.Time
-	// Verifier checks the token of each request: the issuers whose tokens
-	// the API accepts (TPL-0030).
-	Verifier *apitoken.Verifier
+	// PublicKeys gives the public keys of each caller that the API document
+	// names. The API trusts the tokens of those callers and of no other
+	// issuer, and does not start without the keys of each (TPL-0030,
+	// TPL-0033).
+	PublicKeys apitoken.PublicKeys
 }
 
 // NewHandler returns the HTTP handler of the Facility API.
 func NewHandler(deps Deps) (http.Handler, error) {
 	rooms := app.NewRooms(postgres.NewTransactions(deps.DB), deps.Now)
-	return facilityhttp.NewHandler(rooms, deps.Verifier, deps.Logger)
+	return facilityhttp.NewHandler(rooms, deps.PublicKeys, deps.Logger)
 }

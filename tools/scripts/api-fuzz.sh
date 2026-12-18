@@ -17,8 +17,9 @@
 #      above the ports that Docker Compose publishes. Each API gets the URL of
 #      every API, such as FACILITY_API_URL, as in Docker Compose. No relay
 #      runs: the APIs write their events to the outbox, and nothing reads it.
-#      Each API trusts the tokens of web, for people, and of each context, as
-#      a process (TPL-0030), and signs its own calls as its context, with key
+#      Each API gets the public keys of web and of every context, and trusts
+#      the tokens of the callers that its API document names alone (x-callers,
+#      TPL-0030, TPL-0033), and signs its own calls as its context, with key
 #      pairs that are made once and kept in .cache/api-fuzz/keys/,
 # init:remove:begin
 #      Then it registers rooms through the Facility API, and writes their ids
@@ -139,9 +140,18 @@ for context in "${contexts[@]}"; do
 done
 (cd backend && go build -o "$root/$bin/" "${packages[@]}")
 
-# The key pairs of the issuers of tokens: web, and every context.
+# The key pairs of the issuers of tokens: web, and every context, a directory
+# of backend/internal/ other than platform, with an API or without, so that
+# each API finds the keys of each caller that its document names.
 keys=$cache/keys
-"$bin/apitoken" keys -dir "$keys" web "${contexts[@]}"
+issuers=(web)
+for context in backend/internal/*/; do
+  context=$(basename "$context")
+  if [ "$context" != platform ]; then
+    issuers+=("$context")
+  fi
+done
+"$bin/apitoken" keys -dir "$keys" "${issuers[@]}"
 
 # The roles of the person of the tokens, separated by commas: those that the
 # operations of the documents need (TPL-0030).
@@ -216,7 +226,7 @@ wait_for_apis() {
 }
 
 start_apis() {
-  local context i urls=() trust=() issuers=web:people
+  local context issuer i urls=() trust=()
   ports=()
   for context in "${contexts[@]}"; do
     ports+=("$(free_port)")
@@ -224,16 +234,14 @@ start_apis() {
   for context in "${contexts[@]}"; do
     urls+=("$(printf '%s' "$context" | tr '[:lower:]' '[:upper:]')_API_URL=$(url_of "$context")")
   done
-  trust+=("$(public_keys_variable web)=$(cat "$keys/web.pub.pem")")
-  for context in "${contexts[@]}"; do
-    issuers+=",$context:process"
-    trust+=("$(public_keys_variable "$context")=$(cat "$keys/$context.pub.pem")")
+  for issuer in "${issuers[@]}"; do
+    trust+=("$(public_keys_variable "$issuer")=$(cat "$keys/$issuer.pub.pem")")
   done
   for i in "${!contexts[@]}"; do
     context=${contexts[$i]}
     rm -rf "${cache:?}/$context"
     mkdir -p "$cache/$context"
-    env "${urls[@]}" "${trust[@]}" API_TOKEN_ISSUERS="$issuers" \
+    env "${urls[@]}" "${trust[@]}" \
       API_TOKEN_SIGNING_KEY="$(cat "$keys/$context.pem")" \
       DATABASE_URL="postgres://${context}_runtime:${context}_runtime@$host:$port/$database?sslmode=disable" \
       HTTP_ADDR="127.0.0.1:${ports[$i]}" \

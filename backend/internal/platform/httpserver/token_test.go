@@ -45,8 +45,8 @@ func newTokenKeys(t *testing.T) tokenKeys {
 func (k tokenKeys) verifier(t *testing.T) *apitoken.Verifier {
 	t.Helper()
 	v, err := apitoken.NewVerifier("facility",
-		apitoken.Issuer{Name: apitoken.Web, Kind: apitoken.PeopleIssuer, Keys: []*ecdsa.PublicKey{&k.web.PublicKey, &k.webBefore.PublicKey}},
-		apitoken.Issuer{Name: "reservation", Kind: apitoken.ProcessIssuer, Keys: []*ecdsa.PublicKey{&k.reservation.PublicKey}},
+		apitoken.Issuer{Name: apitoken.Web, Keys: []*ecdsa.PublicKey{&k.web.PublicKey, &k.webBefore.PublicKey}},
+		apitoken.Issuer{Name: "reservation", Keys: []*ecdsa.PublicKey{&k.reservation.PublicKey}},
 	)
 	if err != nil {
 		t.Fatal(err)

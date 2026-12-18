@@ -8,12 +8,11 @@
 //	HTTP_ADDR          the address to listen on (default ":8080")
 //	LOG_LEVEL          debug, info, warn, or error (default "info")
 //
-// The tokens that the API accepts (TPL-0030), both required:
+// The tokens that the API accepts (TPL-0030, TPL-0033): those of the callers
+// that x-callers of contracts/http/facility.openapi.yaml names, and of no
+// other issuer. The public keys of each are required:
 //
-//	API_TOKEN_ISSUERS            the issuers whose tokens the API accepts, each
-//	                             with its kind, people or process, separated by
-//	                             commas: web:people,reservation:process
-//	API_TOKEN_PUBLIC_KEYS_<NAME> for each issuer, such as API_TOKEN_PUBLIC_KEYS_WEB:
+//	API_TOKEN_PUBLIC_KEYS_<NAME> for each caller, such as API_TOKEN_PUBLIC_KEYS_WEB:
 //	                             one or two public keys of P-256 in PEM
 //
 // With the argument healthcheck, it asks the service that runs on this host
@@ -52,10 +51,6 @@ func run(ctx context.Context, getenv func(string) string, stdout io.Writer) erro
 	if err := env.Err(); err != nil {
 		return err
 	}
-	verifier, err := apitoken.ReadVerifier(getenv, "facility")
-	if err != nil {
-		return err
-	}
 	logger, err := logging.New(stdout, logLevel, "facility")
 	if err != nil {
 		return err
@@ -66,7 +61,7 @@ func run(ctx context.Context, getenv func(string) string, stdout io.Writer) erro
 	}
 	defer db.Close()
 
-	handler, err := facility.NewHandler(facility.Deps{DB: db, Logger: logger, Now: time.Now, Verifier: verifier})
+	handler, err := facility.NewHandler(facility.Deps{DB: db, Logger: logger, Now: time.Now, PublicKeys: apitoken.ReadPublicKeys(getenv)})
 	if err != nil {
 		return err
 	}

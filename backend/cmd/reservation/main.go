@@ -11,12 +11,11 @@
 //	HTTP_ADDR          the address to listen on (default ":8080")
 //	LOG_LEVEL          debug, info, warn, or error (default "info")
 //
-// The tokens of the API (TPL-0030), all required:
+// The tokens of the API (TPL-0030, TPL-0033), all required. The API accepts
+// the tokens of the callers that x-callers of
+// contracts/http/reservation.openapi.yaml names, and of no other issuer:
 //
-//	API_TOKEN_ISSUERS            the issuers whose tokens the API accepts, each
-//	                             with its kind, people or process, separated by
-//	                             commas: web:people
-//	API_TOKEN_PUBLIC_KEYS_<NAME> for each issuer, such as API_TOKEN_PUBLIC_KEYS_WEB:
+//	API_TOKEN_PUBLIC_KEYS_<NAME> for each caller, such as API_TOKEN_PUBLIC_KEYS_WEB:
 //	                             one or two public keys of P-256 in PEM
 //	API_TOKEN_SIGNING_KEY        the private key with which Reservation signs the
 //	                             tokens of its calls to Facility, as the issuer
@@ -72,10 +71,6 @@ func run(ctx context.Context, getenv func(string) string, stdout io.Writer) erro
 	if err := env.Err(); err != nil {
 		return err
 	}
-	verifier, err := apitoken.ReadVerifier(getenv, "reservation")
-	if err != nil {
-		return err
-	}
 	signer, err := apitoken.ReadSigner(getenv, "reservation")
 	if err != nil {
 		return err
@@ -95,7 +90,7 @@ func run(ctx context.Context, getenv func(string) string, stdout io.Writer) erro
 		Logger:         logger,
 		Now:            time.Now,
 		FacilityAPIURL: facilityAPIURL,
-		Verifier:       verifier,
+		PublicKeys:     apitoken.ReadPublicKeys(getenv),
 		Signer:         signer,
 	})
 	if err != nil {

@@ -6,10 +6,12 @@ GEN_TARGETS += gen-api gen-sqlc
 CHECK_TARGETS += gen-check-api gen-check-sqlc
 
 BACKEND_GEN := tools/scripts/gen-backend.sh
-API_SOURCES := "contracts/http/*" "*oapi-codegen.yaml" "backend/*.gen.go" "tools/go.mod"
+API_SOURCES := "contracts/http/*" "*oapi-codegen.yaml" "backend/*.gen.go" "tools/go.mod" \
+	"tools/cmd/callers/*" "tools/internal/callers/*"
 SQLC_SOURCES := "*sqlc.yaml" "*schema.sql" "backend/*/queries/*.sql" "backend/*.gen.go"
 
-# Servers and clients, from contracts/http/ with oapi-codegen (TPL-0006).
+# Servers and clients, from contracts/http/ with oapi-codegen (TPL-0006), and
+# the callers of each API next to its server (TPL-0033).
 gen-api:
 	@$(BACKEND_GEN) api
 

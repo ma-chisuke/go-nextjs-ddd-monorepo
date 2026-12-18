@@ -1,7 +1,8 @@
 // Package http is the HTTP side of the Facility context: the code that
 // oapi-codegen generates from contracts/http/facility.openapi.yaml
-// (api.gen.go), the operations that implement its strict interface, and the
-// table from business error to problem.
+// (api.gen.go), the callers that the document names (callers.gen.go), the
+// operations that implement its strict interface, and the table from
+// business error to problem.
 package http
 
 import (
@@ -36,9 +37,15 @@ func Document() (*openapi3.T, error) {
 	return GetSwagger()
 }
 
-// NewHandler returns the HTTP handler of the Facility API, which accepts the
-// tokens that verifier accepts (TPL-0030).
-func NewHandler(rooms *app.Rooms, verifier *apitoken.Verifier, logger *slog.Logger) (http.Handler, error) {
+// NewHandler returns the HTTP handler of the Facility API. It accepts the
+// tokens of the callers that its API document names and of no other issuer,
+// with the public keys of each from keys, and fails when keys has none for a
+// caller, so that the API does not start (TPL-0030, TPL-0033).
+func NewHandler(rooms *app.Rooms, keys apitoken.PublicKeys, logger *slog.Logger) (http.Handler, error) {
+	verifier, err := apitoken.Trust(audience, callers, keys)
+	if err != nil {
+		return nil, err
+	}
 	doc, err := Document()
 	if err != nil {
 		return nil, err

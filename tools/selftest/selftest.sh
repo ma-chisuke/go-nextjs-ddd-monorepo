@@ -406,6 +406,27 @@ case_gen_check_api() {
   passes
 }
 
+# The callers of an API, which make gen writes next to its server from
+# x-callers of its document (TPL-0033): a list that a change of the document
+# left stale, then one that does not exist, then one of a context without an
+# API document.
+case_gen_check_api__callers() {
+  local doc=contracts/http/facility.openapi.yaml
+  local generated=backend/internal/facility/internal/adapter/http/callers.gen.go
+  local unwanted=backend/internal/notification/internal/adapter/http/callers.gen.go
+  run sed -i.orig -e '/^  - reservation$/d' "$doc"
+  fails "$generated:1: [gen/stale]"
+  run git checkout -q -- "$doc"
+  drop "$doc.orig"
+  drop "$generated"
+  fails "$doc:1: [gen/missing]"
+  run git checkout -q -- "$generated"
+  put "$unwanted" 'package http'
+  fails "$unwanted:1: [gen/no-document]"
+  drop "$unwanted"
+  passes
+}
+
 case_gen_check_sqlc() {
   # A query that changed without `make gen`.
   local queries=backend/internal/facility/internal/adapter/postgres/queries/rooms.sql

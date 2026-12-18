@@ -12,8 +12,9 @@
 // web, for the API of the client, as the server of Next.js sends one
 // (TPL-0030). PersonID has the email address Email(PersonID) and no roles;
 // the client of As sends the token of another person, with the address of
-// Email and roles. The handler of a test accepts these tokens when it
-// verifies them with Verifier; WithoutToken and Bearer send another.
+// Email and roles. The handler of an API accepts these tokens when it takes
+// the keys of PublicKeys, and its API document names web as a caller;
+// WithoutToken and Bearer send another.
 package apitest
 
 import (
