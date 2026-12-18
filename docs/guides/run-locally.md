@@ -247,18 +247,17 @@ To run an API with your own build, start it with `go run` against the local Post
 
 `make db-up` starts PostgreSQL alone and applies the schemas, if `make up` has not. In a Git worktree, `make db-server` starts it only if it does not run, and leaves a container that another checkout started alone.
 
-Start the API of a context as the runtime role of the context. In the local database, the password of a role is its name (`db/local.sql`). The API trusts the tokens of web with the public key of web in `.cache/api-token/`, which `make up` or `make api-token` makes:
+Start the API of a context as the runtime role of the context. In the local database, the password of a role is its name (`db/local.sql`). The API trusts the tokens of the callers that `x-callers` of its API document names, and of no other issuer (TPL-0033), and needs the public keys of each in `API_TOKEN_PUBLIC_KEYS_<CALLER>`; without them, it does not start. Those of web, and of each context that calls an API, are in `.cache/api-token/`, which `make up` or `make api-token` makes. For an API that web alone calls:
 
 ```sh
 cd backend
 DATABASE_URL='postgres://<context>_runtime:<context>_runtime@127.0.0.1:15432/app?sslmode=disable' \
-API_TOKEN_ISSUERS=web:people \
 API_TOKEN_PUBLIC_KEYS_WEB="$(cat ../.cache/api-token/web.pub.pem)" \
 HTTP_ADDR=127.0.0.1:8081 \
 mise exec -- go run ./cmd/<context>
 ```
 
-An API that calls the API of another context also reads the base URL of the other from the environment, and its own private key in `API_TOKEN_SIGNING_KEY`, as the same comment says. The API that it calls names it in `API_TOKEN_ISSUERS` as a process, such as `web:people,<caller>:process`, with its public key in `API_TOKEN_PUBLIC_KEYS_<CALLER>`. The tokens of [Call an API with a token](#call-an-api-with-a-token) work against these APIs too.
+An API that calls the API of another context also reads the base URL of the other from the environment, and its own private key in `API_TOKEN_SIGNING_KEY`, as the same comment says. The API that it calls names it in `x-callers` of its document, and gets its public key in `API_TOKEN_PUBLIC_KEYS_<CALLER>`. The tokens of [Call an API with a token](#call-an-api-with-a-token) work against these APIs too.
 
 To run a relay from its source, point it at the emulator with the environment of `tools/scripts/aws.sh`:
 
@@ -275,12 +274,11 @@ mise exec -- go run ./cmd/<context> relay
 Several relays can run on one outbox, so this one and the one of `make up` share the events. A worker that sends mail needs Mailpit over SMTP, which only the containers reach, so run it with `make up`.
 
 <!-- init:remove:begin -->
-With the samples, start Facility in one terminal. It trusts web, and Reservation as a process:
+With the samples, start Facility in one terminal. Its document names web and Reservation, so it needs the keys of both:
 
 ```sh
 cd backend
 DATABASE_URL='postgres://facility_runtime:facility_runtime@127.0.0.1:15432/app?sslmode=disable' \
-API_TOKEN_ISSUERS=web:people,reservation:process \
 API_TOKEN_PUBLIC_KEYS_WEB="$(cat ../.cache/api-token/web.pub.pem)" \
 API_TOKEN_PUBLIC_KEYS_RESERVATION="$(cat ../.cache/api-token/reservation.pub.pem)" \
 HTTP_ADDR=127.0.0.1:8081 \
@@ -293,7 +291,6 @@ In another terminal, start Reservation, and tell it where Facility is, and with 
 cd backend
 DATABASE_URL='postgres://reservation_runtime:reservation_runtime@127.0.0.1:15432/app?sslmode=disable' \
 FACILITY_API_URL=http://127.0.0.1:8081 \
-API_TOKEN_ISSUERS=web:people \
 API_TOKEN_PUBLIC_KEYS_WEB="$(cat ../.cache/api-token/web.pub.pem)" \
 API_TOKEN_SIGNING_KEY="$(cat ../.cache/api-token/reservation.pem)" \
 HTTP_ADDR=127.0.0.1:8082 \

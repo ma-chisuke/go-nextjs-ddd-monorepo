@@ -247,18 +247,17 @@ AWS Emulator は状態をメモリにしか持たず、起動のたびに新し�
 
 `make up` を実行していなければ、`make db-up` が PostgreSQL だけを起動し、スキーマを適用する。Git のワークツリーでは `make db-server` を使う。これは PostgreSQL が動いていないときだけ起動し、別のチェックアウトが起動したコンテナには手を触れない。
 
-文脈の API は、その文脈の実行時のロールで起動する。手元のデータベースでは、ロールのパスワードはロールの名前と同じである（`db/local.sql`）。API は、`.cache/api-token/` にある web の公開鍵で web のトークンを信頼する。この鍵は `make up` か `make api-token` が作る。
+文脈の API は、その文脈の実行時のロールで起動する。手元のデータベースでは、ロールのパスワードはロールの名前と同じである（`db/local.sql`）。API が信頼するのは、API の文書の `x-callers` が名指す呼び出し元のトークンだけであり、ほかの発行者のトークンは信頼しない（TPL-0033）。API は、呼び出し元ごとの公開鍵を `API_TOKEN_PUBLIC_KEYS_<CALLER>` に必要とし、それがなければ起動しない。web と、API を呼ぶ各文脈の公開鍵は `.cache/api-token/` にあり、`make up` か `make api-token` が作る。web だけが呼ぶ API なら、次のとおりである。
 
 ```sh
 cd backend
 DATABASE_URL='postgres://<context>_runtime:<context>_runtime@127.0.0.1:15432/app?sslmode=disable' \
-API_TOKEN_ISSUERS=web:people \
 API_TOKEN_PUBLIC_KEYS_WEB="$(cat ../.cache/api-token/web.pub.pem)" \
 HTTP_ADDR=127.0.0.1:8081 \
 mise exec -- go run ./cmd/<context>
 ```
 
-ほかの文脈の API を呼ぶ API は、その API のベース URL と、自分の秘密鍵の `API_TOKEN_SIGNING_KEY` も環境変数から読む。変数は、同じコメントにある。呼ばれる API は、呼ぶ文脈を `API_TOKEN_ISSUERS` にプロセスとして挙げる（たとえば `web:people,<caller>:process`）。その公開鍵は `API_TOKEN_PUBLIC_KEYS_<CALLER>` に置く。[トークンを付けて API を呼ぶ](#トークンを付けて-api-を呼ぶ)のトークンは、これらの API に対してもそのまま使える。
+ほかの文脈の API を呼ぶ API は、その API のベース URL と、自分の秘密鍵の `API_TOKEN_SIGNING_KEY` も環境変数から読む。変数は、同じコメントにある。呼ばれる API は、呼ぶ文脈を文書の `x-callers` で名指し、その公開鍵を `API_TOKEN_PUBLIC_KEYS_<CALLER>` で受け取る。[トークンを付けて API を呼ぶ](#トークンを付けて-api-を呼ぶ)のトークンは、これらの API に対してもそのまま使える。
 
 中継をソースから動かすには、`tools/scripts/aws.sh` の環境変数でエミュレーターに向ける。
 
@@ -275,12 +274,11 @@ mise exec -- go run ./cmd/<context> relay
 1つの送信箱の上で複数の中継が動けるので、この中継と `make up` の中継はイベントを分け合う。メールを送るワーカーは Mailpit に SMTP で送る必要があり、そこに届くのはコンテナだけなので、そのワーカーは `make up` で動かす。
 
 <!-- init:remove:begin -->
-見本では、1つ目のターミナルで Facility を起動する。Facility は、web と、プロセスとしての Reservation を信頼する。
+見本では、1つ目のターミナルで Facility を起動する。Facility の文書は web と Reservation を名指すので、両方の鍵が要る。
 
 ```sh
 cd backend
 DATABASE_URL='postgres://facility_runtime:facility_runtime@127.0.0.1:15432/app?sslmode=disable' \
-API_TOKEN_ISSUERS=web:people,reservation:process \
 API_TOKEN_PUBLIC_KEYS_WEB="$(cat ../.cache/api-token/web.pub.pem)" \
 API_TOKEN_PUBLIC_KEYS_RESERVATION="$(cat ../.cache/api-token/reservation.pub.pem)" \
 HTTP_ADDR=127.0.0.1:8081 \
@@ -293,7 +291,6 @@ mise exec -- go run ./cmd/facility
 cd backend
 DATABASE_URL='postgres://reservation_runtime:reservation_runtime@127.0.0.1:15432/app?sslmode=disable' \
 FACILITY_API_URL=http://127.0.0.1:8081 \
-API_TOKEN_ISSUERS=web:people \
 API_TOKEN_PUBLIC_KEYS_WEB="$(cat ../.cache/api-token/web.pub.pem)" \
 API_TOKEN_SIGNING_KEY="$(cat ../.cache/api-token/reservation.pem)" \
 HTTP_ADDR=127.0.0.1:8082 \
@@ -352,4 +349,4 @@ AWS Emulator のバージョンを更新する Renovate のルールはまだな
 2. `EMULATOR_VERSION` と、2つのチェックサム `EMULATOR_SHA256_ARM64` と `EMULATOR_SHA256_AMD64` を変える。各パッケージ（`aarch64` 用と `x86_64` 用）のチェックサムは、`curl --location <パッケージの URL> | shasum -a 256` で得る。パッケージの URL は、Dockerfile の `RUN` 命令にある。
 3. `make up` でイメージをビルドしてエミュレーターのコンテナを作り直し、`make test-integration smoke rehearse-infra` を実行する。新しいバージョンがテンプレートの頼る動きを続けているかは、次のものでわかる。エミュレーターを呼ぶ結合テスト（`platform/awsevents` や Amazon SES へのアダプターのものなど）、スモークテスト、リハーサルである。パッケージがチェックサムや AWS の署名に合わなければ、ビルドが失敗する。
 
-<!-- i18n-source: run-locally.md sha256:41fa57ab76cd69531504014b6f2c9c58b4087a2f210319cdd6e29f2a2d93e55d -->
+<!-- i18n-source: run-locally.md sha256:d3edd2fa669bdd704c41f59e27bce1039b75f34a30e8438d0efd6c6586a4d2bd -->
