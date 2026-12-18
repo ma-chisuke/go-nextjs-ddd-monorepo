@@ -125,7 +125,11 @@ var sampleDirectories = []string{
 	"frontend/src/lib/api/reservation.gen.ts",
 	"frontend/src/lib/api/reservation.operations.yaml",
 	// The units of the samples, each by its path: a project keeps the units
-	// of its own contexts in the same directories.
+	// of its own contexts in the same directories. With the samples, the APIs
+	// that they may call go too; those of web come from a starter file.
+	"infra/callers/facility.gen.json",
+	"infra/callers/notification.gen.json",
+	"infra/callers/reservation.gen.json",
 	"infra/live/_units/contexts/facility.hcl",
 	"infra/live/_units/contexts/notification.hcl",
 	"infra/live/_units/contexts/reservation.hcl",

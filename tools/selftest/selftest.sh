@@ -427,6 +427,28 @@ case_gen_check_api__callers() {
   passes
 }
 
+# The APIs that each caller may call, which make gen writes for the units of
+# infra/live/ from x-callers of the API documents (TPL-0033): a list that a
+# caller taken out of x-callers left stale, then one that does not exist,
+# then one of a caller that is neither web nor a context.
+case_gen_check_api__apis() {
+  local doc=contracts/http/facility.openapi.yaml
+  local generated=infra/callers/reservation.gen.json
+  local web=infra/callers/web.gen.json
+  local unwanted=infra/callers/billing.gen.json
+  run sed -i.orig -e '/^  - reservation$/d' "$doc"
+  fails "$generated:1: [gen/stale] the generated file is not what the generator writes from x-callers of the API documents in contracts/http/"
+  run git checkout -q -- "$doc"
+  drop "$doc.orig"
+  drop "$web"
+  fails "$web:1: [gen/missing] the unit of web in infra/live/ reads from this file the APIs that it may call"
+  run git checkout -q -- "$web"
+  run cp "$web" "$unwanted"
+  fails "$unwanted:1: [gen/no-document] nothing generates this file: billing is neither web nor a context"
+  drop "$unwanted"
+  passes
+}
+
 # The client of Facility in Reservation holds the operations that its
 # configuration lists (TPL-0033): a list that changed without make gen leaves
 # the client stale.

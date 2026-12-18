@@ -15,7 +15,10 @@
 # (TPL-0033); lint-callers checks the list.
 # Then the command callers of tools/ writes the callers that each API
 # document names in x-callers next to the server of its API, callers.gen.go,
-# from which the API builds the verifier of its tokens (TPL-0033).
+# from which the API builds the verifier of its tokens, and the APIs that web
+# and each context may call into infra/callers/<caller>.gen.json, from which
+# the unit of the caller lets the calls through the security groups
+# (TPL-0033).
 # sqlc: every sqlc.yaml generates next to itself.
 #
 # With --check nothing is written. A generated file that differs from what

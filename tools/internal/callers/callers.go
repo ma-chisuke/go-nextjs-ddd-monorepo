@@ -14,8 +14,10 @@
 // of the API, is named, and each name has such a client. Each client lists
 // the operations of the API that its caller calls, and holds those alone
 // (lists.go); Clients checks these lists too. Generate writes the list of
-// callers where the code of the API reads it, and Stale reports each
-// generated file that differs from what Generate would write. Documents,
+// callers where the code of the API reads it, and for web and each context
+// the APIs that it may call, where the units of the infrastructure read them
+// to let the calls through the security groups (generate.go); Stale reports
+// each generated file that differs from what Generate would write. Documents,
 // ContextClients, and Lists give the lists of callers, the clients of the
 // contexts, and the operations that each caller uses to other checks and
 // generators, such as the rule of lint-arch that keeps a synchronous call one
