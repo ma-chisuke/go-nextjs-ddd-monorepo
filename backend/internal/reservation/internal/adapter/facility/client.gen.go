@@ -218,7 +218,8 @@ type ClientInterface interface {
 
 	// ListRooms List rooms
 	//
-	// Lists rooms in the order of their names, one page at a time.
+	// Lists rooms in the order of their names, one page at a time. It needs
+	// no role: every person, and the process of a context, lists the rooms.
 	//
 	// Corresponds with GET /rooms (the `ListRooms` operationId).
 	ListRooms(ctx context.Context, params *ListRoomsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -226,6 +227,10 @@ type ClientInterface interface {
 	// RegisterRoomWithBody Register a room
 	//
 	// Registers a room. The name of a room is unique.
+	//
+	// Only a person with the role `staff` registers a room. The API answers
+	// anyone else, a person without the role or the process of a context,
+	// with 403 and the problem `forbidden`.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -236,6 +241,10 @@ type ClientInterface interface {
 	//
 	// Registers a room. The name of a room is unique.
 	//
+	// Only a person with the role `staff` registers a room. The API answers
+	// anyone else, a person without the role or the process of a context,
+	// with 403 and the problem `forbidden`.
+	//
 	// Takes a body of the `application/json` content type.
 	//
 	// Corresponds with POST /rooms (the `RegisterRoom` operationId).
@@ -243,7 +252,8 @@ type ClientInterface interface {
 
 	// GetRoom Get a room
 	//
-	// Returns one room.
+	// Returns one room. It needs no role: every person, and the process of a
+	// context, reads a room.
 	//
 	// Corresponds with GET /rooms/{roomId} (the `GetRoom` operationId).
 	GetRoom(ctx context.Context, roomId RoomId, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -251,7 +261,8 @@ type ClientInterface interface {
 
 // ListRooms List rooms
 //
-// Lists rooms in the order of their names, one page at a time.
+// Lists rooms in the order of their names, one page at a time. It needs
+// no role: every person, and the process of a context, lists the rooms.
 //
 // Corresponds with GET /rooms (the `ListRooms` operationId).
 func (c *Client) ListRooms(ctx context.Context, params *ListRoomsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -269,6 +280,10 @@ func (c *Client) ListRooms(ctx context.Context, params *ListRoomsParams, reqEdit
 // RegisterRoomWithBody Register a room
 //
 // Registers a room. The name of a room is unique.
+//
+// Only a person with the role `staff` registers a room. The API answers
+// anyone else, a person without the role or the process of a context,
+// with 403 and the problem `forbidden`.
 //
 // Takes any type of body and a specified content type.
 //
@@ -289,6 +304,10 @@ func (c *Client) RegisterRoomWithBody(ctx context.Context, contentType string, b
 //
 // Registers a room. The name of a room is unique.
 //
+// Only a person with the role `staff` registers a room. The API answers
+// anyone else, a person without the role or the process of a context,
+// with 403 and the problem `forbidden`.
+//
 // Takes a body of the `application/json` content type.
 //
 // Corresponds with POST /rooms (the `RegisterRoom` operationId).
@@ -306,7 +325,8 @@ func (c *Client) RegisterRoom(ctx context.Context, body RegisterRoomJSONRequestB
 
 // GetRoom Get a room
 //
-// Returns one room.
+// Returns one room. It needs no role: every person, and the process of a
+// context, reads a room.
 //
 // Corresponds with GET /rooms/{roomId} (the `GetRoom` operationId).
 func (c *Client) GetRoom(ctx context.Context, roomId RoomId, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -507,7 +527,8 @@ type ClientWithResponsesInterface interface {
 
 	// ListRoomsWithResponse List rooms
 	//
-	// Lists rooms in the order of their names, one page at a time.
+	// Lists rooms in the order of their names, one page at a time. It needs
+	// no role: every person, and the process of a context, lists the rooms.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -518,6 +539,10 @@ type ClientWithResponsesInterface interface {
 	//
 	// Registers a room. The name of a room is unique.
 	//
+	// Only a person with the role `staff` registers a room. The API answers
+	// anyone else, a person without the role or the process of a context,
+	// with 403 and the problem `forbidden`.
+	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with POST /rooms (the `RegisterRoom` operationId).
@@ -527,6 +552,10 @@ type ClientWithResponsesInterface interface {
 	//
 	// Registers a room. The name of a room is unique.
 	//
+	// Only a person with the role `staff` registers a room. The API answers
+	// anyone else, a person without the role or the process of a context,
+	// with 403 and the problem `forbidden`.
+	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with POST /rooms (the `RegisterRoom` operationId).
@@ -534,7 +563,8 @@ type ClientWithResponsesInterface interface {
 
 	// GetRoomWithResponse Get a room
 	//
-	// Returns one room.
+	// Returns one room. It needs no role: every person, and the process of a
+	// context, reads a room.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -637,6 +667,8 @@ type RegisterRoomResponse struct {
 	ApplicationproblemJSON400 *Problem
 	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
 	ApplicationproblemJSON401 *Unauthenticated
+	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
+	ApplicationproblemJSON403 *Problem
 	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
 	ApplicationproblemJSON409 *Problem
 	// ApplicationproblemJSON415 the response for an HTTP 415 `application/problem+json` response
@@ -664,6 +696,11 @@ func (r RegisterRoomResponse) GetApplicationproblemJSON400() *Problem {
 // GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
 func (r RegisterRoomResponse) GetApplicationproblemJSON401() *Unauthenticated {
 	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
+func (r RegisterRoomResponse) GetApplicationproblemJSON403() *Problem {
+	return r.ApplicationproblemJSON403
 }
 
 // GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
@@ -800,7 +837,8 @@ func (r GetRoomResponse) ContentType() string {
 
 // ListRoomsWithResponse List rooms
 //
-// Lists rooms in the order of their names, one page at a time.
+// Lists rooms in the order of their names, one page at a time. It needs
+// no role: every person, and the process of a context, lists the rooms.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -817,6 +855,10 @@ func (c *ClientWithResponses) ListRoomsWithResponse(ctx context.Context, params 
 //
 // Registers a room. The name of a room is unique.
 //
+// Only a person with the role `staff` registers a room. The API answers
+// anyone else, a person without the role or the process of a context,
+// with 403 and the problem `forbidden`.
+//
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
 // Corresponds with POST /rooms (the `RegisterRoom` operationId).
@@ -832,6 +874,10 @@ func (c *ClientWithResponses) RegisterRoomWithBodyWithResponse(ctx context.Conte
 //
 // Registers a room. The name of a room is unique.
 //
+// Only a person with the role `staff` registers a room. The API answers
+// anyone else, a person without the role or the process of a context,
+// with 403 and the problem `forbidden`.
+//
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
 // Corresponds with POST /rooms (the `RegisterRoom` operationId).
@@ -845,7 +891,8 @@ func (c *ClientWithResponses) RegisterRoomWithResponse(ctx context.Context, body
 
 // GetRoomWithResponse Get a room
 //
-// Returns one room.
+// Returns one room. It needs no role: every person, and the process of a
+// context, reads a room.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -959,6 +1006,13 @@ func ParseRegisterRoomResponse(rsp *http.Response) (*RegisterRoomResponse, error
 			return nil, err
 		}
 		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
 		var dest Problem

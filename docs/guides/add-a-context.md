@@ -27,7 +27,8 @@ The models named here belong to the sample contexts of the template, Facility, R
    - `module.go`, with `Deps` and `NewHandler`. The `NewHandler` of an API returns its `http.Handler`; that of a worker returns an `event.Handler` (`platform/event`), as in Notification;
    - `internal/app/`: the use cases and the business errors, and the ports and the in-memory fakes in `app/apptest/`, in a core context and in a supporting context that has a port, such as the `Mailer` of Notification;
    - `internal/domain/`, in a core context only;
-   - `internal/adapter/http/`, in a context with an API: `oapi-codegen.yaml` unchanged, `handler.go`, `problems.go`, and `problems_test.go`;
+   - the type `Actor` of the context, in `domain/actor.go`, or in `app/actor.go` in a context without a domain layer: who runs a use case, a person with an id and roles or the process of a context (TPL-0030). Each use case takes it as the field `Actor` of its input;
+   - `internal/adapter/http/`, in a context with an API: `oapi-codegen.yaml` unchanged, `handler.go`, whose function `actor` builds the actor of the use cases from the caller of the request, `problems.go`, and `problems_test.go`;
    - `internal/adapter/postgres/`: `schema.sql`, `queries/`, and `sqlc.yaml`, whose settings `database`, `analyzer`, and `rules`, and the rule `no-unfiltered-write` at its end, stay as they are, because `lint-sqlc` relies on them;
    - in a context that publishes events, what Reservation has for them (TPL-0013):
      - `RelayDeps` and `NewRelay` in `module.go`, which build the relay of `platform/outbox` over the outbox of the context;
@@ -37,7 +38,7 @@ The models named here belong to the sample contexts of the template, Facility, R
 
    Leave out the generated `*.gen.go` files, and run `make gen`. For a context with an API, `gen-backend.sh` finds its API document from the directory `adapter/http/` and the name of the context, and `gen-frontend.sh` writes the TypeScript types of the API for the frontend, `frontend/src/lib/api/<context>.gen.ts`. To give the context screens, follow [Add a screen](add-a-screen.md).
    To call the API of another context, add `internal/adapter/<other>/oapi-codegen.yaml` with `client: true` and `models: true`, as in Reservation's `adapter/facility/`. `make gen` reads `contracts/http/<other>.openapi.yaml` for it. The client signs a token of the process of the context for each call, with `WithRequestEditorFn(signer.Authorize("<other>"))`, as `adapter/facility/directory.go` does; `module.go` takes the `*apitoken.Signer` in its `Deps` (TPL-0030).
-   A worker reads the data of each event in its handler in `internal/adapter/event/`, its anticorruption layer, as Notification does. Its use case records the `factid` of each event that it handled in the inbox of the context, a table of its `schema.sql`, in the transaction of its effect, because delivery is at least once and a fact can come in two versions of its event (TPL-0013, TPL-0031). [Change an event](event-changes.md#subscribe-to-events) shows the two forms of the inbox. A worker that stores personal data from its events also deletes it in time, through `NewPruner` in `module.go` ([Keep personal data for a limited time](event-changes.md#keep-personal-data-for-a-limited-time)).
+   A worker reads the data of each event in its handler in `internal/adapter/event/`, its anticorruption layer, as Notification does, and calls the use case as the process of its context, `app.ProcessActor("<context>")` or `domain.ProcessActor("<context>")`; so does the job of `NewPruner`. Its use case records the `factid` of each event that it handled in the inbox of the context, a table of its `schema.sql`, in the transaction of its effect, because delivery is at least once and a fact can come in two versions of its event (TPL-0013, TPL-0031). [Change an event](event-changes.md#subscribe-to-events) shows the two forms of the inbox. A worker that stores personal data from its events also deletes it in time, through `NewPruner` in `module.go` ([Keep personal data for a limited time](event-changes.md#keep-personal-data-for-a-limited-time)).
    For a core context, add its `internal/domain` and `internal/app` to `MUTATION_PACKAGES` in `make/go.mk`, so that `test-mutation` checks that their tests notice a change to the code ([Mutation tests](mutation-tests.md)).
 
    Check: `make check`. `lint-arch` derives every rule from the directories, so the new context needs no configuration.
@@ -125,6 +126,7 @@ The models named here belong to the sample contexts of the template, Facility, R
 | An operation in `handler.go` | The compiler, in `lint-go` and `test-go` |
 | Generated code that is current | `gen-check-api`, `gen-check-sqlc`, `gen-check-api-ts` (`gen/missing` for the TypeScript types of a new API document), `gen-check-events` (`gen/missing` for the subscription of a new consumer) |
 | A row of the glossary, or a glossary | `lint-arch` (`arch/glossary`) |
+| The actor in the input of a use case | `lint-arch` (`arch/actor-input`) |
 | A translation | `lint-i18n` |
 | A problem for a kind of business error, or its page | `lint-go` (exhaustive), and the test in `problems_test.go` |
 | The block of `sqlc.yaml` that prepares the queries | `lint-sqlc` (`sqlc/no-db-prepare`) |

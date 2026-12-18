@@ -73,6 +73,10 @@ func TestMessages(t *testing.T) {
 			"\t\t_ = h.mapping.Messages()\n\t\treturn h.tx.Run(ctx, save)\n\t})\n"),
 		platformEvent + "/event.go": envelopeFile,
 		bookingApp + "/notify.go":   reader("func size(e event.Envelope) int { return len(e.Data) }"),
+		bookingApp + "/cancel.go": "package app\n\nimport \"context\"\n\n" +
+			"func (b *Book) Cancel(ctx context.Context, room string) error { return nil }\n",
+		platformAPIToken + "/apitoken.go": apitokenFile,
+		bookingApp + "/caller.go":         goFileImporting("app", imp(platformAPIToken)),
 	} {
 		writeFile(t, dir, name, content)
 	}
@@ -110,12 +114,12 @@ func TestMessages(t *testing.T) {
 		RuleGlossary: bookingGlossary + ":5: [arch/glossary] the exported type `Status` (booking.go:17) is not in the " +
 			"glossary. Fix: add a row for `Status` to glossary.md and to its translation: the identifier, the term of the " +
 			"business, and what it means. See TPL-0003.",
-		RuleTransactionPort: bookingApp + "/holds.go:21: [arch/transaction-port] a function that Holds.Hold runs in a " +
+		RuleTransactionPort: bookingApp + "/holds.go:22: [arch/transaction-port] a function that Holds.Hold runs in a " +
 			"transaction uses h.mapping, whose type Mapping is a port and not one of the stores of the transaction. Fix: " +
 			"the function runs again after each conflict and holds its transaction open while it runs, so it touches the " +
 			"database alone: call the port before Run or ReadStale, hand the answer to the function, and read again " +
 			"inside the function, through its stores, what the decision rests on. See TPL-0032.",
-		RuleTransactionNested: bookingApp + "/holds.go:22: [arch/transaction-nested] a function that Holds.Hold runs in " +
+		RuleTransactionNested: bookingApp + "/holds.go:23: [arch/transaction-nested] a function that Holds.Hold runs in " +
 			"a transaction uses h.tx, whose type Transactions is the port of the transactions, and so starts a second " +
 			"transaction. Fix: do the work of the transaction inside its function, through the stores that it receives; " +
 			"a use case that needs two transactions runs them one after the other, not one inside the other. " +
@@ -130,6 +134,19 @@ func TestMessages(t *testing.T) {
 			"integration event. Fix: read the data in adapter/event/, the one place of a context that knows the shape of an " +
 			"event: the handler of a consumer translates it into an input of the use case in the words of the context, and " +
 			"the mapping of a publisher writes it. See TPL-0031.",
+		RuleActorInput: bookingApp + "/cancel.go:5: [arch/actor-input] the use case Book.Cancel takes string after its " +
+			"context, which is no struct of the module; a use case is an exported function of app, or an exported method " +
+			"of an exported type of app, whose first parameter is a context.Context. Fix: give the use case one input " +
+			"after its context, a struct whose field Actor has the type Actor of the domain of the context (of app in a " +
+			"context without a domain layer): the operation of adapter/http builds it from apitoken.CallerFrom, a " +
+			"consumer of events or scheduled work as the process of the context; a function that is no use case takes " +
+			"no context, or is not exported. See TPL-0030.",
+		RuleActorContext: bookingApp + "/caller.go:4: [arch/actor-context] the app layer imports " + platformAPIToken +
+			", which carries the caller of a request in a context; the domain and app read neither the actor nor any " +
+			"other value from a context. Fix: take the actor as the field Actor of the input of the use case, which the " +
+			"adapter that calls it builds: the operation of adapter/http from apitoken.CallerFrom, a consumer of events " +
+			"or scheduled work as the process of the context; pass anything else that the use case needs in its input " +
+			"as well. See TPL-0030.",
 	}
 	for rule, text := range want {
 		if got[rule] != text {

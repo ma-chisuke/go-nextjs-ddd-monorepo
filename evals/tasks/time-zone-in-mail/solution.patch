@@ -15,23 +15,25 @@ diff --git a/backend/cmd/notification/main.go b/backend/cmd/notification/main.go
 diff --git a/backend/internal/notification/internal/adapter/event/events.go b/backend/internal/notification/internal/adapter/event/events.go
 --- a/backend/internal/notification/internal/adapter/event/events.go
 +++ b/backend/internal/notification/internal/adapter/event/events.go
-@@ -62,13 +62,13 @@
- 		if err := read(e.Data, &c); err != nil {
- 			return err
- 		}
--		return notifier.NotifyConfirmation(ctx, e.Fact(), app.Confirmation{Booking: c.translate(), Attendees: c.Attendees})
-+		return notifier.NotifyConfirmation(ctx, e.Fact(), app.Confirmation{Booking: c.translate(), Attendees: c.Attendees, TimeZone: c.location()})
+@@ -69,7 +69,7 @@
+ 		return notifier.NotifyConfirmation(ctx, app.NotifyConfirmationInput{
+ 			Actor:        process,
+ 			Fact:         e.Fact(),
+-			Confirmation: app.Confirmation{Booking: c.translate(), Attendees: c.Attendees},
++			Confirmation: app.Confirmation{Booking: c.translate(), Attendees: c.Attendees, TimeZone: c.location()},
+ 		})
  	case reservationReservationRescheduledV1:
  		var r rescheduling
- 		if err := read(e.Data, &r); err != nil {
- 			return err
- 		}
--		return notifier.NotifyRescheduling(ctx, e.Fact(), app.Rescheduling{Booking: r.translate(), Attendees: r.Attendees})
-+		return notifier.NotifyRescheduling(ctx, e.Fact(), app.Rescheduling{Booking: r.translate(), Attendees: r.Attendees, TimeZone: r.location()})
+@@ -79,7 +79,7 @@
+ 		return notifier.NotifyRescheduling(ctx, app.NotifyReschedulingInput{
+ 			Actor:        process,
+ 			Fact:         e.Fact(),
+-			Rescheduling: app.Rescheduling{Booking: r.translate(), Attendees: r.Attendees},
++			Rescheduling: app.Rescheduling{Booking: r.translate(), Attendees: r.Attendees, TimeZone: r.location()},
+ 		})
  	case reservationReservationCancelledV1:
  		var c cancellation
- 		if err := read(e.Data, &c); err != nil {
-@@ -95,6 +95,7 @@
+@@ -111,6 +111,7 @@
  // was booked, and the new reservation holds it for its period.
  type confirmation struct {
  	booking
@@ -39,7 +41,7 @@ diff --git a/backend/internal/notification/internal/adapter/event/events.go b/ba
  
  	Attendees int `json:"attendees"`
  }
-@@ -104,10 +105,33 @@
+@@ -120,10 +121,33 @@
  // its new attendees. The data holds the whole reservation after the change.
  type rescheduling struct {
  	booking
@@ -76,7 +78,7 @@ diff --git a/backend/internal/notification/internal/adapter/event/events.go b/ba
 diff --git a/backend/internal/notification/internal/adapter/event/events_test.go b/backend/internal/notification/internal/adapter/event/events_test.go
 --- a/backend/internal/notification/internal/adapter/event/events_test.go
 +++ b/backend/internal/notification/internal/adapter/event/events_test.go
-@@ -45,6 +45,16 @@
+@@ -46,6 +46,16 @@
  	booking app.Booking
  	// attendees is those of a confirmation or a rescheduling.
  	attendees int
@@ -93,24 +95,21 @@ diff --git a/backend/internal/notification/internal/adapter/event/events_test.go
  }
  
  // notifier records the calls of the use cases, and answers each with err.
-@@ -59,14 +69,14 @@
- func (n *notifier) NotifyConfirmation(_ context.Context, fact platformevent.Fact, c app.Confirmation) error {
- 	n.mu.Lock()
- 	defer n.mu.Unlock()
--	n.calls = append(n.calls, call{useCase: "NotifyConfirmation", fact: fact, booking: c.Booking, attendees: c.Attendees})
-+	n.calls = append(n.calls, call{useCase: "NotifyConfirmation", fact: fact, booking: c.Booking, attendees: c.Attendees, timeZone: zoneName(c.TimeZone)})
- 	return n.err
+@@ -58,11 +68,11 @@
+ var _ event.Notifier = (*notifier)(nil)
+ 
+ func (n *notifier) NotifyConfirmation(_ context.Context, in app.NotifyConfirmationInput) error {
+-	return n.record(call{useCase: "NotifyConfirmation", actor: in.Actor, fact: in.Fact, booking: in.Confirmation.Booking, attendees: in.Confirmation.Attendees})
++	return n.record(call{useCase: "NotifyConfirmation", actor: in.Actor, fact: in.Fact, booking: in.Confirmation.Booking, attendees: in.Confirmation.Attendees, timeZone: zoneName(in.Confirmation.TimeZone)})
  }
  
- func (n *notifier) NotifyRescheduling(_ context.Context, fact platformevent.Fact, r app.Rescheduling) error {
- 	n.mu.Lock()
- 	defer n.mu.Unlock()
--	n.calls = append(n.calls, call{useCase: "NotifyRescheduling", fact: fact, booking: r.Booking, attendees: r.Attendees})
-+	n.calls = append(n.calls, call{useCase: "NotifyRescheduling", fact: fact, booking: r.Booking, attendees: r.Attendees, timeZone: zoneName(r.TimeZone)})
- 	return n.err
+ func (n *notifier) NotifyRescheduling(_ context.Context, in app.NotifyReschedulingInput) error {
+-	return n.record(call{useCase: "NotifyRescheduling", actor: in.Actor, fact: in.Fact, booking: in.Rescheduling.Booking, attendees: in.Rescheduling.Attendees})
++	return n.record(call{useCase: "NotifyRescheduling", actor: in.Actor, fact: in.Fact, booking: in.Rescheduling.Booking, attendees: in.Rescheduling.Attendees, timeZone: zoneName(in.Rescheduling.TimeZone)})
  }
  
-@@ -104,16 +114,39 @@
+ func (n *notifier) NotifyCancellation(_ context.Context, in app.NotifyCancellationInput) error {
+@@ -103,16 +113,39 @@
  		Organizer:   "organizer@example.com",
  	}
  	tests := []struct {
@@ -154,16 +153,16 @@ diff --git a/backend/internal/notification/internal/adapter/event/events_test.go
  			t.Parallel()
  			e := envelope(t, tt.eventType, tt.data)
  			calls, err := handle(t, e)
-@@ -122,7 +155,7 @@
+@@ -124,7 +157,7 @@
+ 			if !got.actor.IsProcess() || got.actor.ID() != "notification" {
+ 				t.Errorf("the use case runs as %+v, want the process of notification", got.actor)
  			}
- 			got, want := calls[0], tt.want
- 			want.fact = platformevent.Fact{ID: e.FactID, EventID: e.ID, EventType: tt.eventType}
 -			if got.useCase != want.useCase || got.fact != want.fact || got.attendees != want.attendees ||
 +			if got.useCase != want.useCase || got.fact != want.fact || got.attendees != want.attendees || got.timeZone != want.timeZone ||
  				got.booking.Reservation != want.booking.Reservation || got.booking.Room != want.booking.Room ||
  				!got.booking.Start.Equal(want.booking.Start) || !got.booking.End.Equal(want.booking.End) ||
  				got.booking.Organizer != want.booking.Organizer {
-@@ -164,6 +197,7 @@
+@@ -166,6 +199,7 @@
  				RoomID         uuid.UUID `json:"roomId"`
  				StartsAt       time.Time `json:"startsAt"`
  				OrganizerEmail string    `json:"organizerEmail"`
@@ -171,7 +170,7 @@ diff --git a/backend/internal/notification/internal/adapter/event/events_test.go
  			}
  			if err := json.Unmarshal(example, &want); err != nil {
  				t.Fatal(err)
-@@ -178,6 +212,9 @@
+@@ -180,6 +214,9 @@
  				!got.Start.Equal(want.StartsAt) {
  				t.Errorf("%s, example %d: the handler passed %+v, want the reservation, the room, the start, and the organizer of the example", eventType, i, got)
  			}
@@ -497,7 +496,7 @@ diff --git a/backend/internal/reservation/internal/adapter/postgres/outbox_integ
  	newID := app.IDGeneratorFunc(func() (domain.ReservationID, error) {
  		id, err := uuid.NewV7()
  		return domain.ReservationID(id), err
-@@ -592,7 +595,7 @@
+@@ -593,7 +596,7 @@
  	}
  	// PostgreSQL keeps jsonb in a form of its own, so the data comes back
  	// with the same members in another order.
@@ -509,7 +508,7 @@ diff --git a/backend/internal/reservation/internal/adapter/postgres/outbox_integ
 diff --git a/backend/internal/reservation/internal/app/reservations_test.go b/backend/internal/reservation/internal/app/reservations_test.go
 --- a/backend/internal/reservation/internal/app/reservations_test.go
 +++ b/backend/internal/reservation/internal/app/reservations_test.go
-@@ -74,7 +74,7 @@
+@@ -76,7 +76,7 @@
  func confirmedEvent(id domain.ReservationID, period domain.Period) domain.Event {
  	return domain.ReservationConfirmed{
  		Reservation: id, Room: roomA.ID, Period: period, Attendees: 4,
@@ -518,7 +517,7 @@ diff --git a/backend/internal/reservation/internal/app/reservations_test.go b/ba
  	}
  }
  
-@@ -83,7 +83,7 @@
+@@ -85,7 +85,7 @@
  func rescheduledEvent(id domain.ReservationID, period domain.Period, attendees int32) domain.Event {
  	return domain.ReservationRescheduled{
  		Reservation: id, Room: roomA.ID, Period: period, Attendees: attendees,
@@ -688,8 +687,8 @@ diff --git a/docs/contexts/notification/README.ja.md b/docs/contexts/notificatio
  - Facility からは何も必要としない。
  - メールサーバーが要る。[メールの送り方](#メールの送り方)が説明するとおり、手元の環境では SMTP サーバー、AWS では Amazon SES である。
  
--<!-- i18n-source: README.md sha256:4b09811bba36d944d3b2274e1d0b6377cd50bbe7f3f59cb3f0dd2061716827fc -->
-+<!-- i18n-source: README.md sha256:3e79e344b60910fbff1393d116b7806dbf48e93fce15648f3b28249c05fd855b -->
+-<!-- i18n-source: README.md sha256:d050b72f87ec0792f3f4ed32434e1644b635f5df38e605c8bb8a985563cc41af -->
++<!-- i18n-source: README.md sha256:f6b4224781ca2b926e33bb4e4517d7de307ead1d2732301c6fa7f2a1113efd79 -->
 diff --git a/docs/contexts/notification/README.md b/docs/contexts/notification/README.md
 --- a/docs/contexts/notification/README.md
 +++ b/docs/contexts/notification/README.md
@@ -715,7 +714,7 @@ diff --git a/docs/contexts/notification/README.md b/docs/contexts/notification/R
 diff --git a/docs/contexts/notification/glossary.ja.md b/docs/contexts/notification/glossary.ja.md
 --- a/docs/contexts/notification/glossary.ja.md
 +++ b/docs/contexts/notification/glossary.ja.md
-@@ -13,13 +13,15 @@
+@@ -20,13 +20,15 @@
  | `Booking` | 予約の内容 | Notification が知る予約の中身。予約の ID、部屋の ID、時間帯、主催者であり、Reservation のイベントが伝えるとおりである。 |
  | `Booking.Organizer` | 主催者 | 予約をした人のメールアドレス。メールはここに届く。 |
  | `Confirmation` | 確定 | 部屋が予約されたこと。新しい予約が、その時間帯に部屋を押さえる。参加人数も持つ。 |
@@ -731,12 +730,12 @@ diff --git a/docs/contexts/notification/glossary.ja.md b/docs/contexts/notificat
  | `Mailer` | メーラー | メールをメールサーバーに渡すもの。手元の環境では SMTP で Mailpit に送り、AWS では Amazon SES を呼ぶ。 |
  | `Mailer.Send` | メールを送る | メールをメールサーバーに渡す。サーバーが受け取ったときに限り、メールは送ったことになる。 |
  
--<!-- i18n-source: glossary.md sha256:5c522633369bded4e5a428e022b76bb2bfc8e18c350bcbfbd4db8845e9b8d862 -->
-+<!-- i18n-source: glossary.md sha256:07c4cfafe0e4be29ea563ec8e4b83839149559da04e448b7da42b7c972ce4860 -->
+-<!-- i18n-source: glossary.md sha256:84bd2ecb57c79caca2c4614563348ac0ea30b65e6deb6c2620c64c846c603de4 -->
++<!-- i18n-source: glossary.md sha256:cee7584360b5ce27eae39c0a942e04a5340d3e08514472e867a064687ed1397e -->
 diff --git a/docs/contexts/notification/glossary.md b/docs/contexts/notification/glossary.md
 --- a/docs/contexts/notification/glossary.md
 +++ b/docs/contexts/notification/glossary.md
-@@ -13,11 +13,13 @@
+@@ -20,11 +20,13 @@
  | `Booking` | booking | What Notification knows of a reservation: its id, the id of its room, its period, and its organizer, as the events of Reservation tell them. |
  | `Booking.Organizer` | organizer | The email address of the person who made the booking, to whom the mail goes. |
  | `Confirmation` | confirmation | A room was booked: the new reservation holds it for its period, with this many attendees. |
@@ -754,7 +753,7 @@ diff --git a/docs/contexts/notification/glossary.md b/docs/contexts/notification
 diff --git a/docs/contexts/reservation/glossary.ja.md b/docs/contexts/reservation/glossary.ja.md
 --- a/docs/contexts/reservation/glossary.ja.md
 +++ b/docs/contexts/reservation/glossary.ja.md
-@@ -14,10 +14,10 @@
+@@ -14,11 +14,11 @@
  | `Period` | 時間帯 | 予約が部屋を押さえる時間。始まりを含み、終わりを含まないので、ある予約が終わる時刻に次の予約を始められる。 |
  | `Status` | 状態 | 予約が部屋を押さえているかどうか。確定か取り消しのどちらかである。 |
  | `Event` | ドメインイベント | 予約に起きたことのうち、業務のほかの部分が応じうるもの。 |
@@ -765,9 +764,10 @@ diff --git a/docs/contexts/reservation/glossary.ja.md b/docs/contexts/reservatio
  | `ReservationCancelled` | 予約の取り消し | 予約が取り消され、その時間帯の部屋が空いたこと。 |
  | `Kind` | 業務エラーの種類 | リクエストが、予約のどの決まりに反するか。 |
  | `Error` | 業務エラー | 予約の決まりがリクエストを拒むこと。 |
+ | `Actor` | アクター | ユースケースを実行する者。サインインした人（ID と役割を持つ）か、文脈のプロセスである。 |
  
--<!-- i18n-source: glossary.md sha256:f0def907e3c6569f4d098db2bacbe38a98202bc0ec025f658cd977be102f1567 -->
-+<!-- i18n-source: glossary.md sha256:3a62dccdb5a6a966e9070ac32b2471ebe52a22e1cafe0a112d7c590c25088ee5 -->
+-<!-- i18n-source: glossary.md sha256:3f1ce2cce1a7f002ee48870f126ba93ab56ae0fd635b88ff0e2341488bc8f960 -->
++<!-- i18n-source: glossary.md sha256:5575c067d1499d91ef163d07d2897bf5f8eaf183c5ff054306acdadb93685a08 -->
 diff --git a/docs/contexts/reservation/glossary.md b/docs/contexts/reservation/glossary.md
 --- a/docs/contexts/reservation/glossary.md
 +++ b/docs/contexts/reservation/glossary.md

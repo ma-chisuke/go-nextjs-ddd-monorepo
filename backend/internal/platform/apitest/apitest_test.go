@@ -1,6 +1,7 @@
 package apitest_test
 
 import (
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -72,5 +73,43 @@ func TestTheClientSendsATokenOfAPerson(t *testing.T) {
 	}
 	if res := client.Do(http.MethodGet, "/things/lamp", nil, apitest.Bearer(mine)); res.Status != http.StatusOK {
 		t.Errorf("with a token of another person: got %d, want 200", res.Status)
+	}
+}
+
+// The client sends the token of PersonID, who has no roles, and the client of
+// As the token of the person that it names, with the roles.
+func TestTheClientOfAsSendsAnotherPerson(t *testing.T) {
+	doc, err := openapi3.NewLoader().LoadFromFile("testdata/things.openapi.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var seen []apitoken.Caller
+	h, err := httpserver.NewHandler(doc, apitest.Verifier(t, "things"), slog.New(slog.DiscardHandler), func(mux *http.ServeMux) {
+		mux.HandleFunc("GET /things/lamp", func(w http.ResponseWriter, r *http.Request) {
+			caller, _ := apitoken.CallerFrom(r.Context())
+			seen = append(seen, caller)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"name":"lamp"}`))
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := apitest.New(t, doc, h, "things")
+	client.Do(http.MethodGet, "/things/lamp", nil)
+	client.As("someone", "staff", "auditor").Do(http.MethodGet, "/things/lamp", nil)
+	client.Do(http.MethodGet, "/things/lamp", nil)
+	want := []string{
+		string(apitoken.Person) + " " + apitest.PersonID + " []",
+		string(apitoken.Person) + " someone [staff auditor]",
+		string(apitoken.Person) + " " + apitest.PersonID + " []",
+	}
+	if len(seen) != len(want) {
+		t.Fatalf("the handler saw %d requests, want %d", len(seen), len(want))
+	}
+	for i, caller := range seen {
+		if got := fmt.Sprintf("%s %s %v", caller.Kind, caller.ID, caller.Roles); got != want[i] {
+			t.Errorf("request %d came from %s, want %s", i+1, got, want[i])
+		}
 	}
 }

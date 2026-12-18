@@ -249,3 +249,7 @@ Use these Japanese terms. The table grows when a new term appears; add the term 
 | audience (of a token) | 宛先 |
 | caller (of an API) | 呼び出し元 |
 | verifier (of tokens) | 検証器 |
+| actor (who runs a use case) | アクター |
+| role (of a person, such as staff) | 役割 |
+| process (of a context, as the caller of an API or the actor of a use case) | プロセス |
+| staff (the role, and the people who have it) | スタッフ |

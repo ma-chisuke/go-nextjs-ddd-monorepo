@@ -2,7 +2,7 @@
 openapi: 3.1.0
 info:
   title: Facility API
-  version: 0.3.0
+  version: 0.4.0
   summary: Rooms and when they can be used.
   description: |
     The Facility context registers rooms and answers what a room can
@@ -25,7 +25,12 @@ paths:
     post:
       operationId: registerRoom
       summary: Register a room
-      description: Registers a room. The name of a room is unique.
+      description: |
+        Registers a room. The name of a room is unique.
+
+        Only a person with the role `staff` registers a room. The API answers
+        anyone else, a person without the role or the process of a context,
+        with 403 and the problem `forbidden`.
       tags: [rooms]
       requestBody:
         required: true
@@ -51,6 +56,8 @@ paths:
           $ref: "#/components/responses/Problem"
         "401":
           $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Problem"
         "409":
           $ref: "#/components/responses/Problem"
         "415":
@@ -62,7 +69,9 @@ paths:
     get:
       operationId: listRooms
       summary: List rooms
-      description: Lists rooms in the order of their names, one page at a time.
+      description: |
+        Lists rooms in the order of their names, one page at a time. It needs
+        no role: every person, and the process of a context, lists the rooms.
       tags: [rooms]
       parameters:
         - $ref: "#/components/parameters/Limit"
@@ -86,7 +95,9 @@ paths:
     get:
       operationId: getRoom
       summary: Get a room
-      description: Returns one room.
+      description: |
+        Returns one room. It needs no role: every person, and the process of a
+        context, reads a room.
       tags: [rooms]
       parameters:
         - $ref: "#/components/parameters/RoomId"

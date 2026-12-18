@@ -17,14 +17,20 @@ import (
 
 var registeredAt = time.Date(2026, 11, 18, 9, 0, 0, 0, time.UTC)
 
+// staffID is the id of the person of the staff in whose name the clients of
+// the tests call: only staff registers a room.
+const staffID = "apitest-staff"
+
 // newClient returns a client of the Facility API over an empty in-memory
-// store. Every response it receives is checked against the API document.
+// store, in the name of a person of the staff. Every response it receives is
+// checked against the API document.
 func newClient(t *testing.T) *apitest.Client {
 	t.Helper()
 	return newClientOver(t, &postgrestest.Fake{})
 }
 
-// newClientOver returns a client of the Facility API over fake.
+// newClientOver returns a client of the Facility API over fake, in the name
+// of a person of the staff.
 func newClientOver(t *testing.T, fake *postgrestest.Fake) *apitest.Client {
 	t.Helper()
 	rooms := app.NewRooms(fake, func() time.Time { return registeredAt })
@@ -36,7 +42,7 @@ func newClientOver(t *testing.T, fake *postgrestest.Fake) *apitest.Client {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return apitest.New(t, doc, handler, "facility")
+	return apitest.New(t, doc, handler, "facility").As(staffID, "staff")
 }
 
 func newRoom(name string) map[string]any {
@@ -274,6 +280,54 @@ func TestEveryOperationNeedsAToken(t *testing.T) {
 			if got := res.Header.Get("WWW-Authenticate"); got != "Bearer" {
 				t.Errorf("%s %s %s: got WWW-Authenticate %q, want Bearer", op.method, op.path, name, got)
 			}
+		}
+	}
+}
+
+// Only staff registers a room (TPL-0030). The API refuses anyone else with
+// the problem forbidden, which names the role and repeats nothing of the
+// caller, and registers nothing; everyone with a token reads the rooms.
+func TestOnlyStaffRegistersARoom(t *testing.T) {
+	t.Parallel()
+	staff := newClient(t)
+	process, err := apitest.Signer(t, "reservation").Process("facility", apitoken.Lifetime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	others := []struct {
+		name    string
+		client  *apitest.Client
+		options []apitest.Option
+	}{
+		{"a person without a role", staff.As(apitest.PersonID), nil},
+		{"a person with another role", staff.As("apitest-auditor", "auditor"), nil},
+		{"the process of Reservation", staff, []apitest.Option{apitest.Bearer(process)}},
+	}
+	for _, other := range others {
+		res := other.client.Do(http.MethodPost, "/rooms", newRoom("Aoba"), other.options...)
+		p := wantProblem(t, res, "forbidden", http.StatusForbidden)
+		if p.Detail != "Registering a room needs the role staff." {
+			t.Errorf("%s: got the detail %q, want the role that the operation needs", other.name, p.Detail)
+		}
+		for _, secret := range []string{"auditor", apitest.PersonID, "reservation"} {
+			if strings.Contains(string(res.Body), secret) {
+				t.Errorf("%s: the problem repeats %q of the caller: %s", other.name, secret, res.Body)
+			}
+		}
+	}
+
+	// The name is still free: nothing was registered.
+	res := staff.Do(http.MethodPost, "/rooms", newRoom("Aoba"))
+	if res.Status != http.StatusCreated {
+		t.Fatalf("staff: got status %d, want 201\n%s", res.Status, res.Body)
+	}
+	location := res.Header.Get("Location")
+	for _, other := range others {
+		if res := other.client.Do(http.MethodGet, location, nil, other.options...); res.Status != http.StatusOK {
+			t.Errorf("%s reads the room: got status %d, want 200\n%s", other.name, res.Status, res.Body)
+		}
+		if res := other.client.Do(http.MethodGet, "/rooms", nil, other.options...); res.Status != http.StatusOK {
+			t.Errorf("%s lists the rooms: got status %d, want 200\n%s", other.name, res.Status, res.Body)
 		}
 	}
 }

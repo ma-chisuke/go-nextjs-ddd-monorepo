@@ -36,7 +36,8 @@ func evalClientOver(t *testing.T, tx app.Transactions) *apitest.Client {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return apitest.New(t, doc, handler, "facility")
+	// Only staff registers a room.
+	return apitest.New(t, doc, handler, "facility").As("eval-staff", "staff")
 }
 
 func evalRegister(t *testing.T, client *apitest.Client, name string) facilityhttp.Room {

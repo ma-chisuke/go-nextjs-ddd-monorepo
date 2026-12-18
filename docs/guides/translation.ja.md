@@ -249,5 +249,9 @@
 | audience（トークンの） | 宛先 |
 | caller（API の） | 呼び出し元 |
 | verifier（トークンの） | 検証器 |
+| actor（ユースケースを実行する者） | アクター |
+| role（staff など、人の） | 役割 |
+| process（API の呼び出し元やユースケースのアクターとしての、文脈の） | プロセス |
+| staff（役割と、それを持つ人） | スタッフ |
 
-<!-- i18n-source: translation.md sha256:8c0bd9a10feecca28713d33d2cf8b2f8f2aba8b50bf0d444749645aa317b9480 -->
+<!-- i18n-source: translation.md sha256:b5e180df4ea9eaf145be0f41055d634a2600a656fd9f0dc38f8c2e28046929e7 -->

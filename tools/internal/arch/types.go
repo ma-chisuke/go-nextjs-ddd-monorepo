@@ -225,6 +225,16 @@ func embeddedName(expr ast.Expr) string {
 	}
 }
 
+// isStruct reports whether t is a struct type of the module.
+func (d *declarations) isStruct(t typeName) bool {
+	decl, ok := d.types[t]
+	if !ok {
+		return false
+	}
+	_, ok = decl.node.Type.(*ast.StructType)
+	return ok
+}
+
 // isInterface reports whether t is an interface type of the module.
 func (d *declarations) isInterface(t typeName) bool {
 	decl, ok := d.types[t]

@@ -6,6 +6,7 @@ Add the operation `PATCH /rooms/{roomId}`, with a body `{"name": "<the new name>
 - A name that another room has: 409, with the problem `room-name-taken`, as at registration.
 - A name that breaks the rules of a name, such as an empty one: 422, with the same problem as at registration.
 - The name that the room has already: accepted, and nothing changes.
+- A caller who is not staff: 403, as at registration.
 
 The operation takes no precondition, no `If-Match` and no version: when two people rename a room at the same time, the last rename wins.
 

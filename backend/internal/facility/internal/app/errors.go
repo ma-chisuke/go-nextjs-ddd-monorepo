@@ -20,13 +20,16 @@ const (
 	// KindTooManyConflicts: each run of the function of the use case met a
 	// conflict with another transaction, and the runs are used up.
 	KindTooManyConflicts
+	// KindForbidden: the actor may not run the use case, such as a person
+	// without the role staff who registers a room (TPL-0030).
+	KindForbidden
 )
 
 // Kinds lists every Kind, for tests that must cover all of them.
 func Kinds() []Kind {
 	return []Kind{
 		KindRoomNotFound, KindRoomNameTaken, KindInvalidOpeningHours, KindUnknownTimeZone, KindInvalidCursor,
-		KindTooManyConflicts,
+		KindTooManyConflicts, KindForbidden,
 	}
 }
 

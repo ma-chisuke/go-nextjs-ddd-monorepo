@@ -41,6 +41,7 @@ func envelope(t *testing.T, eventType, data string) platformevent.Envelope {
 // call is one call of a use case.
 type call struct {
 	useCase string
+	actor   app.Actor
 	fact    platformevent.Fact
 	booking app.Booking
 	// attendees is those of a confirmation or a rescheduling.
@@ -56,24 +57,22 @@ type notifier struct {
 
 var _ event.Notifier = (*notifier)(nil)
 
-func (n *notifier) NotifyConfirmation(_ context.Context, fact platformevent.Fact, c app.Confirmation) error {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	n.calls = append(n.calls, call{useCase: "NotifyConfirmation", fact: fact, booking: c.Booking, attendees: c.Attendees})
-	return n.err
+func (n *notifier) NotifyConfirmation(_ context.Context, in app.NotifyConfirmationInput) error {
+	return n.record(call{useCase: "NotifyConfirmation", actor: in.Actor, fact: in.Fact, booking: in.Confirmation.Booking, attendees: in.Confirmation.Attendees})
 }
 
-func (n *notifier) NotifyRescheduling(_ context.Context, fact platformevent.Fact, r app.Rescheduling) error {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	n.calls = append(n.calls, call{useCase: "NotifyRescheduling", fact: fact, booking: r.Booking, attendees: r.Attendees})
-	return n.err
+func (n *notifier) NotifyRescheduling(_ context.Context, in app.NotifyReschedulingInput) error {
+	return n.record(call{useCase: "NotifyRescheduling", actor: in.Actor, fact: in.Fact, booking: in.Rescheduling.Booking, attendees: in.Rescheduling.Attendees})
 }
 
-func (n *notifier) NotifyCancellation(_ context.Context, fact platformevent.Fact, c app.Cancellation) error {
+func (n *notifier) NotifyCancellation(_ context.Context, in app.NotifyCancellationInput) error {
+	return n.record(call{useCase: "NotifyCancellation", actor: in.Actor, fact: in.Fact, booking: in.Cancellation.Booking})
+}
+
+func (n *notifier) record(c call) error {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	n.calls = append(n.calls, call{useCase: "NotifyCancellation", fact: fact, booking: c.Booking})
+	n.calls = append(n.calls, c)
 	return n.err
 }
 
@@ -87,7 +86,7 @@ func handle(t *testing.T, e platformevent.Envelope) ([]call, error) {
 }
 
 // Each event that Notification reads reaches its use case, in the words of
-// Notification, with its fact.
+// Notification, with its fact, as the process of Notification.
 func TestTheHandlerCallsTheUseCaseOfTheType(t *testing.T) {
 	t.Parallel()
 	// Times with an offset, which the handler passes on as instants.
@@ -122,6 +121,9 @@ func TestTheHandlerCallsTheUseCaseOfTheType(t *testing.T) {
 			}
 			got, want := calls[0], tt.want
 			want.fact = platformevent.Fact{ID: e.FactID, EventID: e.ID, EventType: tt.eventType}
+			if !got.actor.IsProcess() || got.actor.ID() != "notification" {
+				t.Errorf("the use case runs as %+v, want the process of notification", got.actor)
+			}
 			if got.useCase != want.useCase || got.fact != want.fact || got.attendees != want.attendees ||
 				got.booking.Reservation != want.booking.Reservation || got.booking.Room != want.booking.Room ||
 				!got.booking.Start.Equal(want.booking.Start) || !got.booking.End.Equal(want.booking.End) ||

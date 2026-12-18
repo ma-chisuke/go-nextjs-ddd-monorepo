@@ -38,6 +38,11 @@ var (
 	// (platform/apitoken). The problem never says what is wrong with the
 	// token; the log of the API does.
 	Unauthenticated = Type{Slug: "unauthenticated", Title: "The request has no valid token", Status: http.StatusUnauthorized}
+	// Forbidden: the caller, whom a valid token names, may not do what the
+	// request asks, such as a person without the role that the operation
+	// needs (TPL-0030). The detail says what the operation needs; the
+	// problem never repeats the token or the roles of the caller.
+	Forbidden = Type{Slug: "forbidden", Title: "The caller may not do this", Status: http.StatusForbidden}
 	// MalformedRequest: the request cannot be read, for example broken JSON.
 	MalformedRequest = Type{Slug: "malformed-request", Title: "The request cannot be read", Status: http.StatusBadRequest}
 	// NotFound: no operation or resource answers to the URL.
@@ -62,7 +67,7 @@ var (
 // CommonTypes lists the kinds above, for the test that every kind has a page.
 func CommonTypes() []Type {
 	return []Type{
-		Unauthenticated, MalformedRequest, NotFound, MethodNotAllowed, PreconditionFailed, TooManyConflicts,
+		Unauthenticated, Forbidden, MalformedRequest, NotFound, MethodNotAllowed, PreconditionFailed, TooManyConflicts,
 		UnsupportedMediaType, ValidationError, PreconditionRequired, InternalError,
 	}
 }

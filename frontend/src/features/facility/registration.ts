@@ -1,7 +1,9 @@
-// The form that registers a room: what it holds, how a Server Function reads
-// it, and what the screen says about each problem of the Facility API. Pure
-// logic, so that the unit tests run it without Next.js (make test-frontend).
-// See docs/contexts/facility/ for the rules of a room.
+// The form that registers a room: who gets it, what it holds, how a Server
+// Function reads it, and what the screen says about each problem of the
+// Facility API. Pure logic, so that the unit tests run it without Next.js
+// (make test-frontend). See docs/contexts/facility/ for the rules of a room.
+// Only staff registers a room: the screen offers the form to staff alone, and
+// the API refuses anyone else with the problem forbidden all the same.
 
 import {
   formText,
@@ -37,6 +39,20 @@ export interface RegistrationState {
 
 /** The state of a form that nobody has submitted yet. */
 export const blankRegistration: RegistrationState = { fieldErrors: {} };
+
+/** The role of the people who run the rooms, as the Facility API names it. */
+const staffRole = "staff";
+
+/** Whether the person who signed in may register a room: only staff may. */
+export function mayRegisterRooms(person: { roles: readonly string[] }): boolean {
+  return person.roles.includes(staffRole);
+}
+
+/** What the screen says to a person who may not register a room, instead of the form. */
+export const registrationRefused: Notice = {
+  title: "Only staff registers rooms.",
+  detail: `Registering a room needs the role ${staffRole}, which you do not have. If you run rooms, ask for the role where you sign in, then sign in again.`,
+};
 
 // The limits of the API document.
 const longestName = 100;
@@ -96,6 +112,8 @@ export function readRegistration(
  */
 export function registrationProblem(problem: Problem, values: RoomValues): RegistrationState {
   switch (problemKind(problem)) {
+    case "forbidden":
+      return { values, fieldErrors: {}, notice: registrationRefused };
     case "room-name-taken":
       return {
         values,

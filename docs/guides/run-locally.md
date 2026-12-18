@@ -97,8 +97,8 @@ The keys of the local system are in `.cache/api-token/`: `<issuer>.pem`, the pri
 
 The frontend is the only service that a browser needs. Its server calls the APIs, and the browser talks to it alone (TPL-0014).
 
-1. Open <http://127.0.0.1:13000>, and [sign in](#sign-in). The first screen lists the rooms of Facility.
-2. Choose "Register a room", and register a room with a name, a capacity, its opening hours, and a time zone. The page of the new room follows: the room, its reservations on one day in its time zone, and a form that books it.
+1. Open <http://127.0.0.1:13000>, and [sign in](#sign-in) with an address that begins with `staff`, such as `staff-1@example.com`: only staff registers a room. The first screen lists the rooms of Facility.
+2. Choose "Register a room", which the screen offers to staff alone, and register a room with a name, a capacity, its opening hours, and a time zone. The page of the new room follows: the room, its reservations on one day in its time zone, and a form that books it.
 3. Choose "Next day", fill in the period, the attendees, and the email of the organizer, and choose "Book the room". The page of the reservation follows, with forms that reschedule and cancel it.
 4. Reschedule the reservation, then cancel it. Each form sends the version of the reservation that the page shows. A change from a page that is out of date, such as a second tab, gets a notice, and the page shows the reservation as it is now.
 
@@ -108,16 +108,16 @@ The mail of these changes reaches Mailpit, as [See the mail](#see-the-mail) desc
 
 Each call carries a new token of the person `someone` ([Call an API with a token](#call-an-api-with-a-token)).
 
-1. Register a room in Facility:
+1. Register a room in Facility, as a person with the role `staff` (`ROLES=staff`), because only staff registers a room:
 
    ```sh
    curl -i -X POST http://127.0.0.1:18081/rooms \
-     -H "Authorization: Bearer $(make -s api-token API=facility)" \
+     -H "Authorization: Bearer $(make -s api-token API=facility ROLES=staff)" \
      -H 'Content-Type: application/json' \
      -d '{"name":"Aoba","capacity":8,"openFrom":"09:00","openUntil":"18:00","timeZone":"Asia/Tokyo"}'
    ```
 
-   The answer is `201 Created`, with the room in the body and its URL in `Location`. Keep its id:
+   The answer is `201 Created`, with the room in the body and its URL in `Location`. Without `ROLES=staff`, it is `403 Forbidden` with the problem [forbidden](../problems/forbidden.md). Keep the id of the room:
 
    ```sh
    room=<the id of the room>

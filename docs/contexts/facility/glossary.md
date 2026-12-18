@@ -14,8 +14,12 @@ Facility has no domain layer (TPL-0003), so the identifiers belong to its `app` 
 | `Room.TimeZone` | time zone | The IANA time zone, such as `Asia/Tokyo`, in which the opening time and the closing time of a room are read. |
 | `TimeOfDay` | time of day | A time on a 24-hour clock, in hours and minutes, without a date. |
 | `Rooms` | room use cases | The use cases about rooms: register a room, get one room, and list the rooms. |
-| `Rooms.RegisterRoom` | register a room | Add a room, with its name, its capacity, its opening and closing times, and its time zone. |
-| `RegisterRoomInput` | room registration | What the registration of a room needs. |
+| `Rooms.RegisterRoom` | register a room | Add a room, with its name, its capacity, its opening and closing times, and its time zone. Only staff registers a room. |
+| `RegisterRoomInput` | room registration | What the registration of a room needs, with the actor who registers it. |
+| `GetRoomInput` | room lookup | What getting one room needs: the actor who asks, and the id of the room. |
+| `ListRoomsInput` | room listing | What listing the rooms needs: the actor who asks, the size of the page, and where the page starts. |
 | `Error` | business error | The error of a request that Facility understood, but that a rule of Facility rejects. |
 | `Kind` | kind of business error | The rule that rejected a request. The API answers each kind with a problem of its own. |
+| `Actor` | actor | Who runs a use case: a person who signed in, with an id and roles, or the process of a context, such as Reservation when it asks for a room. |
+| `RoleStaff` | staff | The role of the people who run the rooms. Only staff registers a room; every person, and the process of a context, reads the rooms. |
 | `Transactions` | transactions | What runs the work of a use case on the database as one transaction, and runs it again when another request changed the same data at the same moment. A list of rooms may lack a room that was registered a moment ago. |

@@ -35,6 +35,8 @@ func problemType(kind app.Kind) problem.Type {
 		return invalidCursor
 	case app.KindTooManyConflicts:
 		return problem.TooManyConflicts
+	case app.KindForbidden:
+		return problem.Forbidden
 	}
 	return problem.InternalError
 }

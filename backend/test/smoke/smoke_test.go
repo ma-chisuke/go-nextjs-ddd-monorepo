@@ -35,6 +35,7 @@ import (
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/apitest"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/apitoken"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/httpserver"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/problem"
 )
 
 // contracts is the directory of the API documents, from this package.
@@ -67,14 +68,25 @@ func TestBookARoomAcrossTheServices(t *testing.T) {
 	res = facility.Do(http.MethodGet, "/rooms", nil, apitest.Bearer(forReservation))
 	status(t, "list the rooms of Facility with a token for Reservation", res, http.StatusUnauthorized)
 
-	res = facility.Do(http.MethodPost, "/rooms", map[string]any{
+	// Only staff registers a room (TPL-0030): the client of the test is a
+	// person without roles, and gets 403 with the problem forbidden.
+	newRoom := map[string]any{
 		"name":      "Smoke test " + run,
 		"capacity":  6,
 		"openFrom":  "08:00",
 		"openUntil": "20:00",
 		"timeZone":  "UTC",
-	})
-	status(t, "register a room in Facility", res, http.StatusCreated)
+	}
+	res = facility.Do(http.MethodPost, "/rooms", newRoom)
+	status(t, "register a room in Facility as a person without the role staff", res, http.StatusForbidden)
+	var refusal problem.Problem
+	res.JSON(t, &refusal)
+	if !strings.HasSuffix(refusal.Type, "/forbidden.md") {
+		t.Fatalf("the refusal is the problem %q, want forbidden\n%s", refusal.Type, res.Body)
+	}
+
+	res = facility.As("smoke-staff-"+run, "staff").Do(http.MethodPost, "/rooms", newRoom)
+	status(t, "register a room in Facility as a person of the staff", res, http.StatusCreated)
 	var room struct {
 		ID string `json:"id"`
 	}

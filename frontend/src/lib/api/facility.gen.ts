@@ -13,13 +13,18 @@ export interface paths {
         };
         /**
          * List rooms
-         * @description Lists rooms in the order of their names, one page at a time.
+         * @description Lists rooms in the order of their names, one page at a time. It needs
+         *     no role: every person, and the process of a context, lists the rooms.
          */
         get: operations["listRooms"];
         put?: never;
         /**
          * Register a room
          * @description Registers a room. The name of a room is unique.
+         *
+         *     Only a person with the role `staff` registers a room. The API answers
+         *     anyone else, a person without the role or the process of a context,
+         *     with 403 and the problem `forbidden`.
          */
         post: operations["registerRoom"];
         delete?: never;
@@ -37,7 +42,8 @@ export interface paths {
         };
         /**
          * Get a room
-         * @description Returns one room.
+         * @description Returns one room. It needs no role: every person, and the process of a
+         *     context, reads a room.
          */
         get: operations["getRoom"];
         put?: never;
@@ -236,6 +242,7 @@ export interface operations {
             };
             400: components["responses"]["Problem"];
             401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
             415: components["responses"]["Problem"];
             422: components["responses"]["Problem"];

@@ -229,7 +229,7 @@ func TestOldMailsAreDeleted(t *testing.T) {
 	limit := time.Date(2001, time.January, 15, 0, 0, 0, 0, time.UTC)
 	old, kept := sentAt(limit.Add(-time.Second)), sentAt(limit)
 
-	n, err := app.DeleteMails(t.Context(), db, limit)
+	n, err := app.NewRetention(db).DeleteMails(t.Context(), app.DeleteMailsInput{Actor: app.ProcessActor("notification"), Before: limit})
 	if err != nil {
 		t.Fatal(err)
 	}

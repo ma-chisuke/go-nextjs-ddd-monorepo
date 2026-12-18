@@ -6,6 +6,7 @@ package http
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 
@@ -54,8 +55,27 @@ func NewHandler(rooms *app.Rooms, verifier *apitoken.Verifier, logger *slog.Logg
 	})
 }
 
+// actor returns who sends the request: the caller that its verified token
+// names, as the actor of the use cases (TPL-0030). Every operation of the
+// Facility API needs a token, so a request without a caller is a bug of the
+// server, and answers 500.
+func actor(ctx context.Context) (app.Actor, error) {
+	caller, ok := apitoken.CallerFrom(ctx)
+	if !ok {
+		return app.Actor{}, errors.New("the request reached an operation without a verified caller")
+	}
+	if caller.Kind == apitoken.Process {
+		return app.ProcessActor(caller.ID), nil
+	}
+	return app.PersonActor(caller.ID, caller.Roles), nil
+}
+
 // RegisterRoom implements the operation registerRoom.
 func (h *operations) RegisterRoom(ctx context.Context, request RegisterRoomRequestObject) (RegisterRoomResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
 	body := request.Body
 	openFrom, err := app.ParseTimeOfDay(body.OpenFrom)
 	if err != nil {
@@ -66,6 +86,7 @@ func (h *operations) RegisterRoom(ctx context.Context, request RegisterRoomReque
 		return nil, problem.Invalid("openUntil is not a time of day.", problem.InvalidParam{Pointer: "/openUntil", Detail: err.Error()})
 	}
 	room, err := h.rooms.RegisterRoom(ctx, app.RegisterRoomInput{
+		Actor:     who,
 		Name:      body.Name,
 		Capacity:  body.Capacity,
 		OpenFrom:  openFrom,
@@ -83,7 +104,11 @@ func (h *operations) RegisterRoom(ctx context.Context, request RegisterRoomReque
 
 // GetRoom implements the operation getRoom.
 func (h *operations) GetRoom(ctx context.Context, request GetRoomRequestObject) (GetRoomResponseObject, error) {
-	room, err := h.rooms.GetRoom(ctx, request.RoomId)
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	room, err := h.rooms.GetRoom(ctx, app.GetRoomInput{Actor: who, Room: request.RoomId})
 	if err != nil {
 		return nil, toProblem(err)
 	}
@@ -92,15 +117,18 @@ func (h *operations) GetRoom(ctx context.Context, request GetRoomRequestObject) 
 
 // ListRooms implements the operation listRooms.
 func (h *operations) ListRooms(ctx context.Context, request ListRoomsRequestObject) (ListRoomsResponseObject, error) {
-	var limit int32 = defaultLimit
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	in := app.ListRoomsInput{Actor: who, Limit: defaultLimit}
 	if request.Params.Limit != nil {
-		limit = *request.Params.Limit
+		in.Limit = *request.Params.Limit
 	}
-	cursor := ""
 	if request.Params.Cursor != nil {
-		cursor = *request.Params.Cursor
+		in.Cursor = *request.Params.Cursor
 	}
-	rooms, next, err := h.rooms.ListRooms(ctx, limit, cursor)
+	rooms, next, err := h.rooms.ListRooms(ctx, in)
 	if err != nil {
 		return nil, toProblem(err)
 	}

@@ -7,7 +7,7 @@ The words below are those of the [glossary](glossary.md).
 ## Kind of subdomain
 
 Supporting. Sending a mail when something happened is needed, but it does not set the product apart, and Notification has one rule of its own: each fact sends its mail once.
-So Notification is a transaction script (TPL-0003): it has no `domain` package. Its handler in `internal/adapter/event/` reads each event and calls a use case in `internal/app/`, which calls the queries that sqlc generates and hands the mail to a mailer (TPL-0031).
+So Notification is a transaction script (TPL-0003): it has no `domain` package. Its handler in `internal/adapter/event/` reads each event and calls a use case in `internal/app/` as the process of Notification (TPL-0030), which calls the queries that sqlc generates and hands the mail to a mailer (TPL-0031).
 It is not a generic subdomain, because the texts and the choice of the events to tell are its own; only the delivery of the mail is generic, and the mail server does that.
 
 ## Public API
@@ -54,7 +54,7 @@ Most refusals end when a person fixes the account or the identity. The events ca
 - Two deliveries of one fact at the same moment send one mail, as one envelope or as two: the second record waits for the transaction of the first, and finds the record after its commit.
 - When the mail fails, the record rolls back, and the event comes again later.
 - A mail is sent twice when the commit of its record fails after the mail went out. The event comes again and finds no record. Delivery at least once cannot avoid this without the help of the mail server, which would have to recognize the mail when it comes again. Notification keeps the window short: once the mail is sent, the commit no longer stops at the deadline of the delivery.
-- Notification keeps the address of the organizer for 14 days in each place, as `x-personal-data-retention-days` of its AsyncAPI document declares (TPL-0031). Its queue and its dead-letter queue drop a message 14 days after it was sent. The worker deletes a row of `notifications` 14 days after its mail was sent; it looks at its start and then once an hour. An event that waited in a queue gets its row late, so an address can stay for 28 days in all.
+- Notification keeps the address of the organizer for 14 days in each place, as `x-personal-data-retention-days` of its AsyncAPI document declares (TPL-0031). Its queue and its dead-letter queue drop a message 14 days after it was sent. The worker deletes a row of `notifications` 14 days after its mail was sent, with the use case `Retention.DeleteMails`, as the process of Notification; it looks at its start and then once an hour. An event that waited in a queue gets its row late, so an address can stay for 28 days in all.
 - A fact whose row is gone sends its mail again if its event still comes. The row outlives the message that brought it. Another message of the same fact outlives the row only if it was sent later, such as one that a person moved back from the dead-letter queue, and then waited until the row was gone.
 - Events can arrive out of order, for example the cancellation of a reservation before its confirmation. Notification sends each mail as it comes and does not compare the events of one reservation, so the organizer can get the mails in the order in which they arrived.
 

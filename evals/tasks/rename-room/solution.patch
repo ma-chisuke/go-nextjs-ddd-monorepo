@@ -1,13 +1,17 @@
 diff --git a/backend/internal/facility/internal/adapter/http/handler.go b/backend/internal/facility/internal/adapter/http/handler.go
 --- a/backend/internal/facility/internal/adapter/http/handler.go
 +++ b/backend/internal/facility/internal/adapter/http/handler.go
-@@ -90,6 +90,15 @@
+@@ -115,6 +115,19 @@
  	return GetRoom200JSONResponse(roomResponse(room)), nil
  }
  
 +// RenameRoom implements the operation renameRoom.
 +func (h *operations) RenameRoom(ctx context.Context, request RenameRoomRequestObject) (RenameRoomResponseObject, error) {
-+	room, err := h.rooms.RenameRoom(ctx, request.RoomId, request.Body.Name)
++	who, err := actor(ctx)
++	if err != nil {
++		return nil, err
++	}
++	room, err := h.rooms.RenameRoom(ctx, app.RenameRoomInput{Actor: who, Room: request.RoomId, Name: request.Body.Name})
 +	if err != nil {
 +		return nil, toProblem(err)
 +	}
@@ -16,11 +20,11 @@ diff --git a/backend/internal/facility/internal/adapter/http/handler.go b/backen
 +
  // ListRooms implements the operation listRooms.
  func (h *operations) ListRooms(ctx context.Context, request ListRoomsRequestObject) (ListRoomsResponseObject, error) {
- 	var limit int32 = defaultLimit
+ 	who, err := actor(ctx)
 diff --git a/backend/internal/facility/internal/adapter/http/handler_test.go b/backend/internal/facility/internal/adapter/http/handler_test.go
 --- a/backend/internal/facility/internal/adapter/http/handler_test.go
 +++ b/backend/internal/facility/internal/adapter/http/handler_test.go
-@@ -192,6 +192,111 @@
+@@ -198,6 +198,136 @@
  	wantProblem(t, client.Do(http.MethodGet, "/rooms/not-a-uuid", nil), "validation-error", http.StatusUnprocessableEntity)
  }
  
@@ -129,10 +133,35 @@ diff --git a/backend/internal/facility/internal/adapter/http/handler_test.go b/b
 +	wantProblem(t, res, "unsupported-media-type", http.StatusUnsupportedMediaType)
 +}
 +
++// Only staff renames a room, as only staff registers one.
++func TestOnlyStaffRenamesARoom(t *testing.T) {
++	t.Parallel()
++	staff := newClient(t)
++	var registered facilityhttp.Room
++	staff.Do(http.MethodPost, "/rooms", newRoom("Aoba")).JSON(t, &registered)
++	process, err := apitest.Signer(t, "reservation").Process("facility", apitoken.Lifetime)
++	if err != nil {
++		t.Fatal(err)
++	}
++	target := "/rooms/" + registered.Id.String()
++	rename := map[string]any{"name": "Birch"}
++	p := wantProblem(t, staff.As(apitest.PersonID).Do(http.MethodPatch, target, rename), "forbidden", http.StatusForbidden)
++	if p.Detail != "Renaming a room needs the role staff." {
++		t.Errorf("got the detail %q, want the role that the operation needs", p.Detail)
++	}
++	wantProblem(t, staff.Do(http.MethodPatch, target, rename, apitest.Bearer(process)), "forbidden", http.StatusForbidden)
++
++	var got facilityhttp.Room
++	staff.Do(http.MethodGet, target, nil).JSON(t, &got)
++	if got != registered {
++		t.Errorf("got %+v after the refused renames, want the room as it was %+v", got, registered)
++	}
++}
++
  func TestListRoomsInPages(t *testing.T) {
  	t.Parallel()
  	client := newClient(t)
-@@ -263,6 +368,7 @@
+@@ -269,6 +399,7 @@
  		{http.MethodPost, "/rooms", newRoom("Aoba")},
  		{http.MethodGet, "/rooms", nil},
  		{http.MethodGet, "/rooms/0193a6f0-7b5c-7e2a-9c3d-000000000001", nil},
@@ -187,26 +216,39 @@ diff --git a/backend/internal/facility/internal/adapter/postgres/queries/rooms.s
 diff --git a/backend/internal/facility/internal/app/rooms.go b/backend/internal/facility/internal/app/rooms.go
 --- a/backend/internal/facility/internal/app/rooms.go
 +++ b/backend/internal/facility/internal/app/rooms.go
-@@ -116,6 +116,29 @@
+@@ -131,6 +131,42 @@
  	return roomFrom(row), nil
  }
  
++// RenameRoomInput is what RenameRoom needs.
++type RenameRoomInput struct {
++	// Actor is who renames the room: a person of the staff.
++	Actor Actor
++	// Room is the id of the room.
++	Room uuid.UUID
++	// Name is the new name.
++	Name string
++}
++
 +// RenameRoom gives the room with the given id a new name, and changes nothing
-+// else about it. No other room may have the name; the room may keep the name
-+// that it has. It takes no version: of two renames at the same time, the
-+// last one wins.
-+func (r *Rooms) RenameRoom(ctx context.Context, id uuid.UUID, name string) (Room, error) {
++// else about it. Only staff renames a room. No other room may have the name;
++// the room may keep the name that it has. It takes no version: of two renames
++// at the same time, the last one wins.
++func (r *Rooms) RenameRoom(ctx context.Context, in RenameRoomInput) (Room, error) {
++	if !in.Actor.HasRole(RoleStaff) {
++		return Room{}, newError(KindForbidden, "Renaming a room needs the role "+RoleStaff+".")
++	}
 +	var row postgres.Room
 +	err := r.tx.Run(ctx, func(q postgres.Querier) error {
 +		var err error
-+		row, err = q.UpdateRoomName(ctx, postgres.UpdateRoomNameParams{ID: id, Name: name})
++		row, err = q.UpdateRoomName(ctx, postgres.UpdateRoomNameParams{ID: in.Room, Name: in.Name})
 +		return err
 +	})
 +	if errors.Is(err, pgx.ErrNoRows) {
-+		return Room{}, newError(KindRoomNotFound, fmt.Sprintf("no room has the id %s", id))
++		return Room{}, newError(KindRoomNotFound, fmt.Sprintf("no room has the id %s", in.Room))
 +	}
 +	if postgres.IsUniqueViolation(err, "rooms_name_key") {
-+		return Room{}, newError(KindRoomNameTaken, fmt.Sprintf("a room named %q exists", name))
++		return Room{}, newError(KindRoomNameTaken, fmt.Sprintf("a room named %q exists", in.Name))
 +	}
 +	if err != nil {
 +		return Room{}, fmt.Errorf("rename room: %w", conflicts(err))
@@ -228,7 +270,7 @@ diff --git a/backend/internal/facility/internal/app/rooms_integration_test.go b/
  	"github.com/jackc/pgx/v5/pgxpool"
  
  	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/facility/internal/adapter/postgres"
-@@ -70,6 +71,44 @@
+@@ -73,6 +74,44 @@
  	wantKind(t, err, app.KindRoomNameTaken)
  }
  
@@ -241,7 +283,7 @@ diff --git a/backend/internal/facility/internal/app/rooms_integration_test.go b/
 +	if err != nil {
 +		t.Fatal(err)
 +	}
-+	renamed, err := rooms.RenameRoom(ctx, created.ID, prefix+"Aoba")
++	renamed, err := rooms.RenameRoom(ctx, app.RenameRoomInput{Actor: staff, Room: created.ID, Name: prefix + "Aoba"})
 +	if err != nil {
 +		t.Fatal(err)
 +	}
@@ -250,23 +292,23 @@ diff --git a/backend/internal/facility/internal/app/rooms_integration_test.go b/
 +	if renamed != want {
 +		t.Errorf("got %+v, want the registered room with the new name %+v", renamed, want)
 +	}
-+	if got, err := rooms.GetRoom(ctx, created.ID); err != nil || got != want {
++	if got, err := rooms.GetRoom(ctx, app.GetRoomInput{Actor: staff, Room: created.ID}); err != nil || got != want {
 +		t.Errorf("got %+v and %v after the rename, want %+v", got, err, want)
 +	}
 +
 +	// The room may keep its name, and the unique constraint refuses the name
 +	// of another room, which frees the old name.
-+	if _, err := rooms.RenameRoom(ctx, created.ID, prefix+"Aoba"); err != nil {
++	if _, err := rooms.RenameRoom(ctx, app.RenameRoomInput{Actor: staff, Room: created.ID, Name: prefix + "Aoba"}); err != nil {
 +		t.Errorf("renaming the room to its own name: %v", err)
 +	}
 +	other, err := rooms.RegisterRoom(ctx, input(prefix+"Aoab"))
 +	if err != nil {
 +		t.Fatalf("registering a room under the old name: %v", err)
 +	}
-+	_, err = rooms.RenameRoom(ctx, other.ID, prefix+"Aoba")
++	_, err = rooms.RenameRoom(ctx, app.RenameRoomInput{Actor: staff, Room: other.ID, Name: prefix + "Aoba"})
 +	wantKind(t, err, app.KindRoomNameTaken)
 +
-+	_, err = rooms.RenameRoom(ctx, uuid.Must(uuid.NewV7()), prefix+"Cedar")
++	_, err = rooms.RenameRoom(ctx, app.RenameRoomInput{Actor: staff, Room: uuid.Must(uuid.NewV7()), Name: prefix + "Cedar"})
 +	wantKind(t, err, app.KindRoomNotFound)
 +}
 +
@@ -276,7 +318,7 @@ diff --git a/backend/internal/facility/internal/app/rooms_integration_test.go b/
 diff --git a/contracts/http/facility.openapi.yaml b/contracts/http/facility.openapi.yaml
 --- a/contracts/http/facility.openapi.yaml
 +++ b/contracts/http/facility.openapi.yaml
-@@ -107,6 +107,44 @@
+@@ -118,6 +118,50 @@
            $ref: "#/components/responses/Problem"
          "500":
            $ref: "#/components/responses/Problem"
@@ -288,6 +330,10 @@ diff --git a/contracts/http/facility.openapi.yaml b/contracts/http/facility.open
 +        nothing else about it. A room may be renamed to the name that it has.
 +        The operation takes no precondition: when two requests rename a room
 +        at the same time, the last one wins.
++
++        Only a person with the role `staff` renames a room. The API answers
++        anyone else, a person without the role or the process of a context,
++        with 403 and the problem `forbidden`.
 +      tags: [rooms]
 +      parameters:
 +        - $ref: "#/components/parameters/RoomId"
@@ -308,6 +354,8 @@ diff --git a/contracts/http/facility.openapi.yaml b/contracts/http/facility.open
 +          $ref: "#/components/responses/Problem"
 +        "401":
 +          $ref: "#/components/responses/Unauthenticated"
++        "403":
++          $ref: "#/components/responses/Problem"
 +        "404":
 +          $ref: "#/components/responses/Problem"
 +        "409":
@@ -321,7 +369,7 @@ diff --git a/contracts/http/facility.openapi.yaml b/contracts/http/facility.open
  components:
    securitySchemes:
      bearer:
-@@ -206,6 +244,18 @@
+@@ -217,6 +261,18 @@
            minLength: 1
            maxLength: 64
            examples: [Asia/Tokyo]
@@ -344,60 +392,86 @@ diff --git a/docs/contexts/facility/README.ja.md b/docs/contexts/facility/README
 --- a/docs/contexts/facility/README.ja.md
 +++ b/docs/contexts/facility/README.ja.md
 @@ -20,6 +20,7 @@
- | `POST /rooms`（`registerRoom`） | 部屋を登録し、201 と、`Location` に入れたその URL で答える | [room-name-taken](../../problems/room-name-taken.ja.md)、[invalid-opening-hours](../../problems/invalid-opening-hours.ja.md)、[unknown-time-zone](../../problems/unknown-time-zone.ja.md) |
+ | `POST /rooms`（`registerRoom`） | 部屋を登録し、201 と、`Location` に入れたその URL で答える。登録できるのはスタッフだけである | [forbidden](../../problems/forbidden.ja.md)、[room-name-taken](../../problems/room-name-taken.ja.md)、[invalid-opening-hours](../../problems/invalid-opening-hours.ja.md)、[unknown-time-zone](../../problems/unknown-time-zone.ja.md) |
  | `GET /rooms`（`listRooms`） | 部屋を名前の順に、1ページずつ一覧する | [invalid-cursor](../../problems/invalid-cursor.ja.md) |
  | `GET /rooms/{roomId}`（`getRoom`） | 1つの部屋を返す | [room-not-found](../../problems/room-not-found.ja.md) |
-+| `PATCH /rooms/{roomId}`（`renameRoom`） | 部屋に新しい名前を付け、その部屋で答える。2つの要求が同時に名前を変えると、後の要求の名前が残る | [room-not-found](../../problems/room-not-found.ja.md)、[room-name-taken](../../problems/room-name-taken.ja.md) |
++| `PATCH /rooms/{roomId}`（`renameRoom`） | 部屋に新しい名前を付け、その部屋で答える。2つの要求が同時に名前を変えると、後の要求の名前が残る。名前を変えられるのはスタッフだけである | [forbidden](../../problems/forbidden.ja.md)、[room-not-found](../../problems/room-not-found.ja.md)、[room-name-taken](../../problems/room-name-taken.ja.md) |
  
  どの操作も、すべての API に共通する problem で答えることもある。有効なトークンのないリクエストには [unauthenticated](../../problems/unauthenticated.ja.md) で答える。ほかは [malformed-request](../../problems/malformed-request.ja.md)・[validation-error](../../problems/validation-error.ja.md)・[unsupported-media-type](../../problems/unsupported-media-type.ja.md)・[not-found](../../problems/not-found.ja.md)・[method-not-allowed](../../problems/method-not-allowed.ja.md)・[internal-error](../../problems/internal-error.ja.md) である。
  この API に届くのはプライベートなネットワークからだけであり（TPL-0014）、どの操作も、誰が呼ぶかを示すトークンを必要とする（TPL-0030）。API は、`API_TOKEN_ISSUERS` が挙げる発行者を、`API_TOKEN_PUBLIC_KEYS_<ISSUER>` の公開鍵で信頼する。発行者は、人の代わりに呼ぶ web と、部屋を問い合わせるプロセスとしての Reservation である。ほかのリクエストには 401 で答える。
-@@ -54,4 +55,4 @@
+@@ -31,7 +32,7 @@
+ 
+ ## 決まり
+ 
+-- 部屋を登録するのは、スタッフ（役割 `staff` を持つ人）だけである。ユースケースはほかの何よりも先に役割を確かめ、API は、役割を持たない人と文脈のプロセスに forbidden（403）で答える。部屋を読むことは、どの人にも、文脈のプロセスにもできる。
++- 部屋を登録するのも、部屋の名前を変えるのも、スタッフ（役割 `staff` を持つ人）だけである。ユースケースはほかの何よりも先に役割を確かめ、API は、役割を持たない人と文脈のプロセスに forbidden（403）で答える。部屋を読むことは、どの人にも、文脈のプロセスにもできる。
+ - 部屋には、ほかのどの部屋とも違う名前がある。
+ - 定員は 1 から 1000 までの整数である。
+ - 開く時刻は閉まる時刻より早い。そのため、日付をまたいで開いている部屋はない。
+@@ -57,4 +58,4 @@
  - フォームは、room-name-taken を名前についてのメッセージとして表示する。invalid-opening-hours は閉まる時刻の項目に、unknown-time-zone はタイムゾーンの項目に表示する（`registration.ts`）。ほかの problem は、title と detail をそのまま表示する。
  - 存在しない部屋では、`frontend/src/app/rooms/[roomId]/not-found.tsx` のページを表示する。
  
--<!-- i18n-source: README.md sha256:f133893724a756aa9579e4cf88902ac6725ab909789eb8208c4ac20fdbcafb53 -->
-+<!-- i18n-source: README.md sha256:5be50228fccc03d9a3b028a6f3af1ed2d65704864216cbc6e101de7179d337b5 -->
+-<!-- i18n-source: README.md sha256:e626794e12bfc6b29adbacabc9135ac9cdb199c8938aac4f39c7fd4b08508ea4 -->
++<!-- i18n-source: README.md sha256:080c5a0a3985f0ae348f26d22565b83669f765b99397b8cc5464266373682499 -->
 diff --git a/docs/contexts/facility/README.md b/docs/contexts/facility/README.md
 --- a/docs/contexts/facility/README.md
 +++ b/docs/contexts/facility/README.md
 @@ -20,6 +20,7 @@
- | `POST /rooms` (`registerRoom`) | Registers a room, and answers 201 with its URL in `Location` | [room-name-taken](../../problems/room-name-taken.md), [invalid-opening-hours](../../problems/invalid-opening-hours.md), [unknown-time-zone](../../problems/unknown-time-zone.md) |
+ | `POST /rooms` (`registerRoom`) | Registers a room, and answers 201 with its URL in `Location`. Only staff may | [forbidden](../../problems/forbidden.md), [room-name-taken](../../problems/room-name-taken.md), [invalid-opening-hours](../../problems/invalid-opening-hours.md), [unknown-time-zone](../../problems/unknown-time-zone.md) |
  | `GET /rooms` (`listRooms`) | Lists the rooms in the order of their names, a page at a time | [invalid-cursor](../../problems/invalid-cursor.md) |
  | `GET /rooms/{roomId}` (`getRoom`) | Returns one room | [room-not-found](../../problems/room-not-found.md) |
-+| `PATCH /rooms/{roomId}` (`renameRoom`) | Gives a room a new name, and answers with the room. The last of two renames at the same time wins | [room-not-found](../../problems/room-not-found.md), [room-name-taken](../../problems/room-name-taken.md) |
++| `PATCH /rooms/{roomId}` (`renameRoom`) | Gives a room a new name, and answers with the room. The last of two renames at the same time wins. Only staff may | [forbidden](../../problems/forbidden.md), [room-not-found](../../problems/room-not-found.md), [room-name-taken](../../problems/room-name-taken.md) |
  
  Every operation can also answer with the problems that every API shares: [unauthenticated](../../problems/unauthenticated.md), [malformed-request](../../problems/malformed-request.md), [validation-error](../../problems/validation-error.md), [unsupported-media-type](../../problems/unsupported-media-type.md), [not-found](../../problems/not-found.md), [method-not-allowed](../../problems/method-not-allowed.md), and [internal-error](../../problems/internal-error.md).
  Only the private network reaches the API (TPL-0014), and every operation needs a token that says who calls (TPL-0030). The API trusts the issuers that `API_TOKEN_ISSUERS` names, with the public keys in `API_TOKEN_PUBLIC_KEYS_<ISSUER>`: web, which speaks for people, and Reservation, whose process asks for rooms. It answers any other request with 401.
+@@ -31,7 +32,7 @@
+ 
+ ## Rules
+ 
+-- Only staff, a person with the role `staff`, registers a room. The use case checks the role before anything else, and the API answers a person without it, and the process of a context, with forbidden (403). Every person, and the process of a context, reads the rooms.
++- Only staff, a person with the role `staff`, registers or renames a room. The use case checks the role before anything else, and the API answers a person without it, and the process of a context, with forbidden (403). Every person, and the process of a context, reads the rooms.
+ - A room has a name that no other room has.
+ - Its capacity is a whole number from 1 to 1000.
+ - Its opening time is earlier than its closing time, so no room is open across midnight.
 diff --git a/docs/contexts/facility/glossary.ja.md b/docs/contexts/facility/glossary.ja.md
 --- a/docs/contexts/facility/glossary.ja.md
 +++ b/docs/contexts/facility/glossary.ja.md
-@@ -13,11 +13,12 @@
+@@ -13,15 +13,17 @@
  | `Room.OpenUntil` | 閉まる時刻 | 部屋を使える終わりの時刻。開く時刻より遅いので、日付をまたいで開いている部屋はない。 |
  | `Room.TimeZone` | タイムゾーン | 部屋の開く時刻と閉まる時刻を読むときの、IANA のタイムゾーン（`Asia/Tokyo` など）。 |
  | `TimeOfDay` | 時刻 | 24 時間制の時と分で表す、日付を持たない時刻。 |
 -| `Rooms` | 部屋のユースケース | 部屋についてのユースケースをまとめたもの。部屋を登録する、1つの部屋を取得する、部屋の一覧を返す、の3つがある。 |
 +| `Rooms` | 部屋のユースケース | 部屋についてのユースケースをまとめたもの。部屋を登録する、1つの部屋を取得する、部屋の一覧を返す、部屋の名前を変える、の4つがある。 |
- | `Rooms.RegisterRoom` | 部屋を登録する | 名前、定員、開く時刻と閉まる時刻、タイムゾーンを決めて、部屋を加える。 |
- | `RegisterRoomInput` | 部屋の登録内容 | 部屋を登録するのに要るもの。 |
-+| `Rooms.RenameRoom` | 部屋の名前を変える | ほかのどの部屋も持たない新しい名前を部屋に付け、ほかは何も変えない。2つの変更が同時に来たら、後の変更が残る。 |
+ | `Rooms.RegisterRoom` | 部屋を登録する | 名前、定員、開く時刻と閉まる時刻、タイムゾーンを決めて、部屋を加える。部屋を登録するのはスタッフだけである。 |
+ | `RegisterRoomInput` | 部屋の登録内容 | 部屋を登録するのに要るもの。登録するアクターを含む。 |
+ | `GetRoomInput` | 部屋の取得内容 | 1つの部屋を取得するのに要るもの。尋ねるアクターと、部屋の ID である。 |
+ | `ListRoomsInput` | 部屋の一覧の取得内容 | 部屋の一覧を返すのに要るもの。尋ねるアクター、ページの大きさ、ページの始まる位置である。 |
++| `Rooms.RenameRoom` | 部屋の名前を変える | ほかのどの部屋も持たない新しい名前を部屋に付け、ほかは何も変えない。名前を変えるのはスタッフだけである。2つの変更が同時に来たら、後の変更が残る。 |
++| `RenameRoomInput` | 部屋の名前の変更内容 | 部屋の名前を変えるのに要るもの。変えるアクター、部屋の ID、新しい名前である。 |
  | `Error` | 業務エラー | Facility が理解したが、Facility の規則が拒んだリクエストのエラー。 |
  | `Kind` | 業務エラーの種類 | リクエストを拒んだ規則。API は種類ごとに別の problem を返す。 |
+ | `Actor` | アクター | ユースケースを実行する者。サインインした人（ID と役割を持つ）か、文脈のプロセスである。部屋を尋ねるときの Reservation は、文脈のプロセスにあたる。 |
+ | `RoleStaff` | スタッフ | 部屋を運営する人の役割。部屋を登録するのはスタッフだけである。部屋を読むことは、どの人にも、文脈のプロセスにもできる。 |
  | `Transactions` | トランザクション | ユースケースのデータベースへの作業を1つのトランザクションとして実行するもの。同じ時に別のリクエストが同じデータを変えていれば、作業をやり直す。部屋の一覧には、登録した直後の部屋が載らないことがある。 |
  
--<!-- i18n-source: glossary.md sha256:3f386a1158e599817cb0badf41d331e62c55955d6635df2122707afe781e02d6 -->
-+<!-- i18n-source: glossary.md sha256:c85575befd9c63578ad6767af5c8064f85b337a6da069c725159285562a067ce -->
+-<!-- i18n-source: glossary.md sha256:5f1e6ad87c34a6e8f37983b9ade731586a5f1d781830fbcb1e0e0a0b2712ea00 -->
++<!-- i18n-source: glossary.md sha256:61248f072e6079104be0cabfaa23b78c0429aa028d09cbea9a3cc0a54ee43dfb -->
 diff --git a/docs/contexts/facility/glossary.md b/docs/contexts/facility/glossary.md
 --- a/docs/contexts/facility/glossary.md
 +++ b/docs/contexts/facility/glossary.md
-@@ -13,9 +13,10 @@
+@@ -13,11 +13,13 @@
  | `Room.OpenUntil` | closing time | The time of day until which a room can be used. It is later than the opening time, so no room is open across midnight. |
  | `Room.TimeZone` | time zone | The IANA time zone, such as `Asia/Tokyo`, in which the opening time and the closing time of a room are read. |
  | `TimeOfDay` | time of day | A time on a 24-hour clock, in hours and minutes, without a date. |
 -| `Rooms` | room use cases | The use cases about rooms: register a room, get one room, and list the rooms. |
 +| `Rooms` | room use cases | The use cases about rooms: register a room, get one room, list the rooms, and rename a room. |
- | `Rooms.RegisterRoom` | register a room | Add a room, with its name, its capacity, its opening and closing times, and its time zone. |
- | `RegisterRoomInput` | room registration | What the registration of a room needs. |
-+| `Rooms.RenameRoom` | rename a room | Give a room a new name, which no other room has, and change nothing else about it. Of two renames at the same time, the last one wins. |
+ | `Rooms.RegisterRoom` | register a room | Add a room, with its name, its capacity, its opening and closing times, and its time zone. Only staff registers a room. |
+ | `RegisterRoomInput` | room registration | What the registration of a room needs, with the actor who registers it. |
+ | `GetRoomInput` | room lookup | What getting one room needs: the actor who asks, and the id of the room. |
+ | `ListRoomsInput` | room listing | What listing the rooms needs: the actor who asks, the size of the page, and where the page starts. |
++| `Rooms.RenameRoom` | rename a room | Give a room a new name, which no other room has, and change nothing else about it. Only staff renames a room. Of two renames at the same time, the last one wins. |
++| `RenameRoomInput` | room renaming | What renaming a room needs: the actor who renames it, the id of the room, and the new name. |
  | `Error` | business error | The error of a request that Facility understood, but that a rule of Facility rejects. |
  | `Kind` | kind of business error | The rule that rejected a request. The API answers each kind with a problem of its own. |
- | `Transactions` | transactions | What runs the work of a use case on the database as one transaction, and runs it again when another request changed the same data at the same moment. A list of rooms may lack a room that was registered a moment ago. |
+ | `Actor` | actor | Who runs a use case: a person who signed in, with an id and roles, or the process of a context, such as Reservation when it asks for a room. |

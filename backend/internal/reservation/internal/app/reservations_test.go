@@ -22,6 +22,8 @@ var (
 	roomA  = domain.Room{ID: domain.RoomID{0xa}, Capacity: 8, Hours: hours(9, 18), TimeZone: tokyo}
 	roomB  = domain.Room{ID: domain.RoomID{0xb}, Capacity: 4, Hours: hours(9, 18), TimeZone: tokyo}
 	nobody = domain.RoomID{0xff}
+	// ann is the person who calls the use cases.
+	ann = domain.PersonActor("ann", nil)
 	// now is 10:00 in Tokyo on 18 November 2026.
 	now = at(18, 10, 0)
 )
@@ -57,7 +59,7 @@ func newFixture(t *testing.T) fixture {
 // booking returns the input of a booking of room A for the period, under a
 // key of its own.
 func booking(key string, period domain.Period) app.BookRoomInput {
-	return app.BookRoomInput{IdempotencyKey: key, Room: roomA.ID, Period: period, Attendees: 4, Organizer: "organizer@example.com"}
+	return app.BookRoomInput{Actor: ann, IdempotencyKey: key, Room: roomA.ID, Period: period, Attendees: 4, Organizer: "organizer@example.com"}
 }
 
 func (f fixture) book(t *testing.T, key string, period domain.Period) app.Versioned {
@@ -121,7 +123,7 @@ func TestBookRoom(t *testing.T) {
 		booked.Reservation.Period() != on(10, 11) || booked.Reservation.Status() != domain.StatusConfirmed {
 		t.Errorf("the booking is not the requested one: %+v", booked)
 	}
-	got, err := f.uc.GetReservation(t.Context(), booked.Reservation.ID())
+	got, err := f.uc.GetReservation(t.Context(), app.GetReservationInput{Actor: ann, Reservation: booked.Reservation.ID()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +155,7 @@ func TestBookRoomIdempotently(t *testing.T) {
 	}
 
 	// The same holds after the reservation changed.
-	cancelled, err := f.uc.CancelReservation(t.Context(), first.Reservation.ID(), first.Version)
+	cancelled, err := f.uc.CancelReservation(t.Context(), app.CancelReservationInput{Actor: ann, Reservation: first.Reservation.ID(), Read: first.Version})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +163,7 @@ func TestBookRoomIdempotently(t *testing.T) {
 	if again != cancelled {
 		t.Errorf("got %+v, want the reservation of the first request as it is now, %+v", again, cancelled)
 	}
-	page, _, err := f.uc.ListReservations(t.Context(), app.ListReservationsInput{Limit: 10})
+	page, _, err := f.uc.ListReservations(t.Context(), app.ListReservationsInput{Actor: ann, Limit: 10})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -375,7 +377,7 @@ func TestBookRoomWhenFacilitySaysNo(t *testing.T) {
 func TestGetReservationThatDoesNotExist(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	_, err := f.uc.GetReservation(t.Context(), apptest.ID(42))
+	_, err := f.uc.GetReservation(t.Context(), app.GetReservationInput{Actor: ann, Reservation: apptest.ID(42)})
 	wantAppKind(t, err, app.KindReservationNotFound)
 }
 
@@ -390,6 +392,7 @@ func TestRescheduleReservation(t *testing.T) {
 	// A longer period that overlaps the old one: a reservation never stands
 	// in its own way.
 	moved, err := f.uc.RescheduleReservation(t.Context(), app.RescheduleReservationInput{
+		Actor:       ann,
 		Reservation: id, Read: 1, End: &start,
 	})
 	if err != nil {
@@ -400,6 +403,7 @@ func TestRescheduleReservation(t *testing.T) {
 	}
 
 	moved, err = f.uc.RescheduleReservation(t.Context(), app.RescheduleReservationInput{
+		Actor:       ann,
 		Reservation: id, Read: 2, Start: &start, End: &end, Attendees: &attendees,
 	})
 	if err != nil {
@@ -413,26 +417,26 @@ func TestRescheduleReservation(t *testing.T) {
 	// names an older one is refused before the rules apply: the client reads
 	// the reservation again first.
 	tooMany := int32(9)
-	_, err = f.uc.RescheduleReservation(t.Context(), app.RescheduleReservationInput{Reservation: id, Read: 2, Attendees: &attendees})
+	_, err = f.uc.RescheduleReservation(t.Context(), app.RescheduleReservationInput{Actor: ann, Reservation: id, Read: 2, Attendees: &attendees})
 	wantAppKind(t, err, app.KindVersionMismatch)
-	_, err = f.uc.RescheduleReservation(t.Context(), app.RescheduleReservationInput{Reservation: id, Read: 2, Attendees: &tooMany})
+	_, err = f.uc.RescheduleReservation(t.Context(), app.RescheduleReservationInput{Actor: ann, Reservation: id, Read: 2, Attendees: &tooMany})
 	wantAppKind(t, err, app.KindVersionMismatch)
 	// Another reservation holds 14:00 to 15:00.
 	later := at(20, 15, 0)
-	_, err = f.uc.RescheduleReservation(t.Context(), app.RescheduleReservationInput{Reservation: id, Read: 3, End: &later})
+	_, err = f.uc.RescheduleReservation(t.Context(), app.RescheduleReservationInput{Actor: ann, Reservation: id, Read: 3, End: &later})
 	wantAppKind(t, err, app.KindRoomAlreadyBooked)
 	// The rules of a booking apply.
-	_, err = f.uc.RescheduleReservation(t.Context(), app.RescheduleReservationInput{Reservation: id, Read: 3, Attendees: &tooMany})
+	_, err = f.uc.RescheduleReservation(t.Context(), app.RescheduleReservationInput{Actor: ann, Reservation: id, Read: 3, Attendees: &tooMany})
 	wantDomainKind(t, err, domain.KindOverCapacity)
 	// A reservation that does not exist.
-	_, err = f.uc.RescheduleReservation(t.Context(), app.RescheduleReservationInput{Reservation: apptest.ID(42), Read: 1})
+	_, err = f.uc.RescheduleReservation(t.Context(), app.RescheduleReservationInput{Actor: ann, Reservation: apptest.ID(42), Read: 1})
 	wantAppKind(t, err, app.KindReservationNotFound)
 	// Facility does not answer. A client that read an old version learns it
 	// all the same: the reservation is read before Facility is asked.
 	f.rooms.Fail(app.ErrRoomsUnavailable)
-	_, err = f.uc.RescheduleReservation(t.Context(), app.RescheduleReservationInput{Reservation: id, Read: 3, Attendees: &attendees})
+	_, err = f.uc.RescheduleReservation(t.Context(), app.RescheduleReservationInput{Actor: ann, Reservation: id, Read: 3, Attendees: &attendees})
 	wantAppKind(t, err, app.KindFacilityUnavailable)
-	_, err = f.uc.RescheduleReservation(t.Context(), app.RescheduleReservationInput{Reservation: id, Read: 2, Attendees: &attendees})
+	_, err = f.uc.RescheduleReservation(t.Context(), app.RescheduleReservationInput{Actor: ann, Reservation: id, Read: 2, Attendees: &attendees})
 	wantAppKind(t, err, app.KindVersionMismatch)
 
 	// Each rescheduling is an event of its own, with the new period and
@@ -501,7 +505,7 @@ func TestAFunctionRunsAgainAfterAConflict(t *testing.T) {
 	var moved app.Versioned
 	var err error
 	n := runs(f.store, func() {
-		moved, err = f.uc.RescheduleReservation(t.Context(), app.RescheduleReservationInput{Reservation: id, Read: 1, Attendees: &attendees})
+		moved, err = f.uc.RescheduleReservation(t.Context(), app.RescheduleReservationInput{Actor: ann, Reservation: id, Read: 1, Attendees: &attendees})
 	})
 	if err != nil || moved.Version != 2 || moved.Reservation.Attendees() != 6 || n != 3 {
 		t.Errorf("got %+v and %v after %d runs, want version 2 with 6 attendees after 3 runs", moved, err, n)
@@ -509,7 +513,9 @@ func TestAFunctionRunsAgainAfterAConflict(t *testing.T) {
 
 	f.store.Meanwhile(nothing)
 	var cancelled app.Versioned
-	n = runs(f.store, func() { cancelled, err = f.uc.CancelReservation(t.Context(), id, 2) })
+	n = runs(f.store, func() {
+		cancelled, err = f.uc.CancelReservation(t.Context(), app.CancelReservationInput{Actor: ann, Reservation: id, Read: 2})
+	})
 	if err != nil || cancelled.Version != 3 || cancelled.Reservation.Status() != domain.StatusCancelled || n != 2 {
 		t.Errorf("got %+v and %v after %d runs, want version 3, cancelled, after 2 runs", cancelled, err, n)
 	}
@@ -540,7 +546,7 @@ func TestABookingThatMeetsAnotherRunsAgain(t *testing.T) {
 	if n != 3 {
 		t.Errorf("the booking ran %d functions, want 3: the look for the key, and two runs of the booking", n)
 	}
-	page, _, err := f.uc.ListReservations(t.Context(), app.ListReservationsInput{Limit: 10})
+	page, _, err := f.uc.ListReservations(t.Context(), app.ListReservationsInput{Actor: ann, Limit: 10})
 	if err != nil || len(page) != 1 || page[0].ID() != other.ID() {
 		t.Errorf("got %v and %v, want the other reservation alone", page, err)
 	}
@@ -560,7 +566,7 @@ func TestChangeInARace(t *testing.T) {
 
 	f.store.Meanwhile(rescheduled(t.Context(), f.store, id, 6))
 	n := runs(f.store, func() {
-		_, err := f.uc.CancelReservation(t.Context(), id, 1)
+		_, err := f.uc.CancelReservation(t.Context(), app.CancelReservationInput{Actor: ann, Reservation: id, Read: 1})
 		wantAppKind(t, err, app.KindVersionMismatch)
 	})
 	if n != 2 {
@@ -570,7 +576,7 @@ func TestChangeInARace(t *testing.T) {
 	attendees := int32(2)
 	f.store.Meanwhile(rescheduled(t.Context(), f.store, id, 7))
 	n = runs(f.store, func() {
-		_, err := f.uc.RescheduleReservation(t.Context(), app.RescheduleReservationInput{Reservation: id, Read: 2, Attendees: &attendees})
+		_, err := f.uc.RescheduleReservation(t.Context(), app.RescheduleReservationInput{Actor: ann, Reservation: id, Read: 2, Attendees: &attendees})
 		wantAppKind(t, err, app.KindVersionMismatch)
 	})
 	if n != 3 {
@@ -582,7 +588,7 @@ func TestChangeInARace(t *testing.T) {
 	later := f.book(t, "k2", on(12, 13))
 	start := at(20, 10, 0)
 	_, err := racingUseCases(f.store, &apptest.IDs{}, false).RescheduleReservation(t.Context(),
-		app.RescheduleReservationInput{Reservation: later.Reservation.ID(), Read: 1, Start: &start})
+		app.RescheduleReservationInput{Actor: ann, Reservation: later.Reservation.ID(), Read: 1, Start: &start})
 	wantAppKind(t, err, app.KindRoomAlreadyBooked)
 
 	// Only the changes of the other client are stored.
@@ -614,7 +620,7 @@ func TestTooManyConflicts(t *testing.T) {
 		t.Errorf("the booking ran %d functions, want the look for the key and %d runs of the booking", n, apptest.Tries)
 	}
 	wantEvents(t, f.store)
-	_, err := f.uc.GetReservation(t.Context(), apptest.ID(1))
+	_, err := f.uc.GetReservation(t.Context(), app.GetReservationInput{Actor: ann, Reservation: apptest.ID(1)})
 	wantAppKind(t, err, app.KindReservationNotFound)
 }
 
@@ -624,10 +630,10 @@ func TestCancelReservation(t *testing.T) {
 	booked := f.book(t, "k1", on(10, 11))
 	id := booked.Reservation.ID()
 
-	_, err := f.uc.CancelReservation(t.Context(), id, 2)
+	_, err := f.uc.CancelReservation(t.Context(), app.CancelReservationInput{Actor: ann, Reservation: id, Read: 2})
 	wantAppKind(t, err, app.KindVersionMismatch)
 
-	cancelled, err := f.uc.CancelReservation(t.Context(), id, 1)
+	cancelled, err := f.uc.CancelReservation(t.Context(), app.CancelReservationInput{Actor: ann, Reservation: id, Read: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -637,12 +643,12 @@ func TestCancelReservation(t *testing.T) {
 	// The period is free again.
 	f.book(t, "k2", on(10, 11))
 
-	_, err = f.uc.CancelReservation(t.Context(), id, 2)
+	_, err = f.uc.CancelReservation(t.Context(), app.CancelReservationInput{Actor: ann, Reservation: id, Read: 2})
 	wantDomainKind(t, err, domain.KindReservationCancelled)
 	attendees := int32(2)
-	_, err = f.uc.RescheduleReservation(t.Context(), app.RescheduleReservationInput{Reservation: id, Read: 2, Attendees: &attendees})
+	_, err = f.uc.RescheduleReservation(t.Context(), app.RescheduleReservationInput{Actor: ann, Reservation: id, Read: 2, Attendees: &attendees})
 	wantDomainKind(t, err, domain.KindReservationCancelled)
-	_, err = f.uc.CancelReservation(t.Context(), apptest.ID(42), 1)
+	_, err = f.uc.CancelReservation(t.Context(), app.CancelReservationInput{Actor: ann, Reservation: apptest.ID(42), Read: 1})
 	wantAppKind(t, err, app.KindReservationNotFound)
 
 	wantEvents(t, f.store,
@@ -659,7 +665,7 @@ func TestCancelReservationTooLate(t *testing.T) {
 	f := newFixture(t)
 	booked := f.book(t, "k1", on(10, 11))
 	f.clock.Set(at(20, 9, 31))
-	_, err := f.uc.CancelReservation(t.Context(), booked.Reservation.ID(), 1)
+	_, err := f.uc.CancelReservation(t.Context(), app.CancelReservationInput{Actor: ann, Reservation: booked.Reservation.ID(), Read: 1})
 	wantDomainKind(t, err, domain.KindCancellationTooLate)
 	wantEvents(t, f.store, confirmedEvent(booked.Reservation.ID(), on(10, 11)))
 }
@@ -709,11 +715,11 @@ func TestListReservations(t *testing.T) {
 		in   app.ListReservationsInput
 		want string
 	}{
-		{"all, two at a time", app.ListReservationsInput{Limit: 2}, "[0a@09 0b@09 0a@10 0a@12 0a@15]"},
-		{"one room", app.ListReservationsInput{Room: &room, Limit: 3}, "[0a@09 0a@10 0a@12 0a@15]"},
+		{"all, two at a time", app.ListReservationsInput{Actor: ann, Limit: 2}, "[0a@09 0b@09 0a@10 0a@12 0a@15]"},
+		{"one room", app.ListReservationsInput{Actor: ann, Room: &room, Limit: 3}, "[0a@09 0a@10 0a@12 0a@15]"},
 		// The reservation from 9:00 to 10:00 ends when the window starts,
 		// and the one from 15:00 starts when it ends.
-		{"a window", app.ListReservationsInput{From: &from, To: &to, Limit: 1}, "[0a@10 0a@12]"},
+		{"a window", app.ListReservationsInput{Actor: ann, From: &from, To: &to, Limit: 1}, "[0a@10 0a@12]"},
 	}
 	for _, tt := range tests {
 		if got := fmt.Sprint(list(tt.in)); got != tt.want {
@@ -722,17 +728,17 @@ func TestListReservations(t *testing.T) {
 	}
 
 	// The last page has no cursor, even when it is full.
-	page, next, err := f.uc.ListReservations(t.Context(), app.ListReservationsInput{Limit: 5})
+	page, next, err := f.uc.ListReservations(t.Context(), app.ListReservationsInput{Actor: ann, Limit: 5})
 	if err != nil || len(page) != 5 || next != "" {
 		t.Errorf("got %d reservations, the cursor %q, and the error %v; want all 5 and no cursor", len(page), next, err)
 	}
 	// A limit below 1 lists one reservation a page.
-	page, next, err = f.uc.ListReservations(t.Context(), app.ListReservationsInput{Limit: 0})
+	page, next, err = f.uc.ListReservations(t.Context(), app.ListReservationsInput{Actor: ann, Limit: 0})
 	if err != nil || len(page) != 1 || next == "" {
 		t.Errorf("got %d reservations, the cursor %q, and the error %v; want 1 and a cursor", len(page), next, err)
 	}
 
-	_, _, err = f.uc.ListReservations(t.Context(), app.ListReservationsInput{Limit: 2, Cursor: "not-a-cursor"})
+	_, _, err = f.uc.ListReservations(t.Context(), app.ListReservationsInput{Actor: ann, Limit: 2, Cursor: "not-a-cursor"})
 	wantAppKind(t, err, app.KindInvalidCursor)
 	// A cursor is base64url text. One with a character outside that alphabet
 	// is refused, even when the text before the character decodes to a
@@ -745,7 +751,7 @@ func TestListReservations(t *testing.T) {
 	for len(raw)%3 != 0 {
 		raw = append(raw, ' ')
 	}
-	_, _, err = f.uc.ListReservations(t.Context(), app.ListReservationsInput{Limit: 2, Cursor: base64.RawURLEncoding.EncodeToString(raw) + "*"})
+	_, _, err = f.uc.ListReservations(t.Context(), app.ListReservationsInput{Actor: ann, Limit: 2, Cursor: base64.RawURLEncoding.EncodeToString(raw) + "*"})
 	wantAppKind(t, err, app.KindInvalidCursor)
 }
 
@@ -770,7 +776,7 @@ func TestListReservationsAsksForOneMore(t *testing.T) {
 		return st
 	}}
 	uc := app.New(store, store.Mapping(), apptest.NewRooms(roomA), apptest.NewClock(now), &apptest.IDs{})
-	if _, _, err := uc.ListReservations(t.Context(), app.ListReservationsInput{Limit: 2}); err != nil {
+	if _, _, err := uc.ListReservations(t.Context(), app.ListReservationsInput{Actor: ann, Limit: 2}); err != nil {
 		t.Fatal(err)
 	}
 	if len(queries) != 1 || queries[0].Limit != 3 {
@@ -880,7 +886,7 @@ func TestFailuresOfTheStore(t *testing.T) {
 		call   func(ctx context.Context, uc *app.Reservations, booked app.Versioned) error
 	}{
 		{"get", "Get", func(ctx context.Context, uc *app.Reservations, booked app.Versioned) error {
-			_, err := uc.GetReservation(ctx, booked.Reservation.ID())
+			_, err := uc.GetReservation(ctx, app.GetReservationInput{Actor: ann, Reservation: booked.Reservation.ID()})
 			return err
 		}},
 		{"look for the key of a booking", "Find", func(ctx context.Context, uc *app.Reservations, _ app.Versioned) error {
@@ -908,35 +914,35 @@ func TestFailuresOfTheStore(t *testing.T) {
 			return err
 		}},
 		{"load a rescheduling", "Get", func(ctx context.Context, uc *app.Reservations, booked app.Versioned) error {
-			_, err := uc.RescheduleReservation(ctx, app.RescheduleReservationInput{Reservation: booked.Reservation.ID(), Read: 1, Attendees: &attendees})
+			_, err := uc.RescheduleReservation(ctx, app.RescheduleReservationInput{Actor: ann, Reservation: booked.Reservation.ID(), Read: 1, Attendees: &attendees})
 			return err
 		}},
 		{"check a rescheduling for overlaps", "Overlaps", func(ctx context.Context, uc *app.Reservations, booked app.Versioned) error {
-			_, err := uc.RescheduleReservation(ctx, app.RescheduleReservationInput{Reservation: booked.Reservation.ID(), Read: 1, Attendees: &attendees})
+			_, err := uc.RescheduleReservation(ctx, app.RescheduleReservationInput{Actor: ann, Reservation: booked.Reservation.ID(), Read: 1, Attendees: &attendees})
 			return err
 		}},
 		{"update a rescheduling", "Update", func(ctx context.Context, uc *app.Reservations, booked app.Versioned) error {
-			_, err := uc.RescheduleReservation(ctx, app.RescheduleReservationInput{Reservation: booked.Reservation.ID(), Read: 1, Attendees: &attendees})
+			_, err := uc.RescheduleReservation(ctx, app.RescheduleReservationInput{Actor: ann, Reservation: booked.Reservation.ID(), Read: 1, Attendees: &attendees})
 			return err
 		}},
 		{"add the events of a rescheduling", "AddEvents", func(ctx context.Context, uc *app.Reservations, booked app.Versioned) error {
-			_, err := uc.RescheduleReservation(ctx, app.RescheduleReservationInput{Reservation: booked.Reservation.ID(), Read: 1, Attendees: &attendees})
+			_, err := uc.RescheduleReservation(ctx, app.RescheduleReservationInput{Actor: ann, Reservation: booked.Reservation.ID(), Read: 1, Attendees: &attendees})
 			return err
 		}},
 		{"load a cancellation", "Get", func(ctx context.Context, uc *app.Reservations, booked app.Versioned) error {
-			_, err := uc.CancelReservation(ctx, booked.Reservation.ID(), 1)
+			_, err := uc.CancelReservation(ctx, app.CancelReservationInput{Actor: ann, Reservation: booked.Reservation.ID(), Read: 1})
 			return err
 		}},
 		{"update a cancellation", "Update", func(ctx context.Context, uc *app.Reservations, booked app.Versioned) error {
-			_, err := uc.CancelReservation(ctx, booked.Reservation.ID(), 1)
+			_, err := uc.CancelReservation(ctx, app.CancelReservationInput{Actor: ann, Reservation: booked.Reservation.ID(), Read: 1})
 			return err
 		}},
 		{"add the events of a cancellation", "AddEvents", func(ctx context.Context, uc *app.Reservations, booked app.Versioned) error {
-			_, err := uc.CancelReservation(ctx, booked.Reservation.ID(), 1)
+			_, err := uc.CancelReservation(ctx, app.CancelReservationInput{Actor: ann, Reservation: booked.Reservation.ID(), Read: 1})
 			return err
 		}},
 		{"list", "List", func(ctx context.Context, uc *app.Reservations, _ app.Versioned) error {
-			_, _, err := uc.ListReservations(ctx, app.ListReservationsInput{Limit: 1})
+			_, _, err := uc.ListReservations(ctx, app.ListReservationsInput{Actor: ann, Limit: 1})
 			return err
 		}},
 	}
@@ -953,7 +959,7 @@ func TestFailuresOfTheStore(t *testing.T) {
 			// The transaction rolled back what the use case wrote before the
 			// failure: the store holds the first booking alone, unchanged.
 			wantEvents(t, f.store, confirmedEvent(booked.Reservation.ID(), on(10, 11)))
-			page, _, err := f.uc.ListReservations(t.Context(), app.ListReservationsInput{Limit: 10})
+			page, _, err := f.uc.ListReservations(t.Context(), app.ListReservationsInput{Actor: ann, Limit: 10})
 			if err != nil || len(page) != 1 || page[0] != booked.Reservation {
 				t.Errorf("the store holds %+v (%v), want the first booking alone, as it was", page, err)
 			}
@@ -974,7 +980,7 @@ func TestOverlapsAreRefusedBeforeAWrite(t *testing.T) {
 	wantAppKind(t, err, app.KindRoomAlreadyBooked)
 
 	start := at(20, 11, 0)
-	_, err = broken("Update").useCases(f).RescheduleReservation(t.Context(), app.RescheduleReservationInput{Reservation: later.Reservation.ID(), Read: 1, Start: &start})
+	_, err = broken("Update").useCases(f).RescheduleReservation(t.Context(), app.RescheduleReservationInput{Actor: ann, Reservation: later.Reservation.ID(), Read: 1, Start: &start})
 	wantAppKind(t, err, app.KindRoomAlreadyBooked)
 }
 
@@ -989,11 +995,11 @@ func TestEachEventCarriesTheVersionOfItsChange(t *testing.T) {
 	id := booked.Reservation.ID()
 	attendees := int32(6)
 	f.store.Meanwhile(nothing)
-	if _, err := f.uc.RescheduleReservation(t.Context(), app.RescheduleReservationInput{Reservation: id, Read: 1, Attendees: &attendees}); err != nil {
+	if _, err := f.uc.RescheduleReservation(t.Context(), app.RescheduleReservationInput{Actor: ann, Reservation: id, Read: 1, Attendees: &attendees}); err != nil {
 		t.Fatal(err)
 	}
 	f.store.Meanwhile(nothing)
-	if _, err := f.uc.CancelReservation(t.Context(), id, 2); err != nil {
+	if _, err := f.uc.CancelReservation(t.Context(), app.CancelReservationInput{Actor: ann, Reservation: id, Read: 2}); err != nil {
 		t.Fatal(err)
 	}
 	var sequences []string
@@ -1023,11 +1029,11 @@ func TestAFailingMappingStoresNothing(t *testing.T) {
 			return err
 		},
 		"reschedule": func() error {
-			_, err := f.uc.RescheduleReservation(t.Context(), app.RescheduleReservationInput{Reservation: id, Read: 1, Attendees: &attendees})
+			_, err := f.uc.RescheduleReservation(t.Context(), app.RescheduleReservationInput{Actor: ann, Reservation: id, Read: 1, Attendees: &attendees})
 			return err
 		},
 		"cancel": func() error {
-			_, err := f.uc.CancelReservation(t.Context(), id, 1)
+			_, err := f.uc.CancelReservation(t.Context(), app.CancelReservationInput{Actor: ann, Reservation: id, Read: 1})
 			return err
 		},
 	} {
@@ -1038,7 +1044,7 @@ func TestAFailingMappingStoresNothing(t *testing.T) {
 		}
 	}
 	wantEvents(t, f.store, confirmedEvent(id, on(10, 11)))
-	page, _, err := f.uc.ListReservations(t.Context(), app.ListReservationsInput{Limit: 10})
+	page, _, err := f.uc.ListReservations(t.Context(), app.ListReservationsInput{Actor: ann, Limit: 10})
 	if err != nil || len(page) != 1 || page[0] != booked.Reservation {
 		t.Errorf("the store holds %+v (%v), want the first booking alone, as it was", page, err)
 	}
@@ -1109,7 +1115,7 @@ func TestTimesAfterTheYear9999(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _, err = f.uc.ListReservations(t.Context(), app.ListReservationsInput{Limit: 1})
+	_, _, err = f.uc.ListReservations(t.Context(), app.ListReservationsInput{Actor: ann, Limit: 1})
 	wantJSONFailure(err)
 	wantEvents(t, f.store)
 }

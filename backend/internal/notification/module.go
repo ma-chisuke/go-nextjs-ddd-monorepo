@@ -64,8 +64,11 @@ func NewHandler(deps Deps) (event.Handler, error) {
 // The AsyncAPI document of Notification declares how long that is, and the
 // queues follow the same number (TPL-0031). It needs DB, Logger, and Now.
 func NewPruner(deps Deps) *retention.Pruner {
+	mails := app.NewRetention(deps.DB)
+	// The process of Notification deletes the mails (TPL-0030).
+	process := app.ProcessActor("notification")
 	return retention.NewPruner(func(ctx context.Context, before time.Time) (int64, error) {
-		return app.DeleteMails(ctx, deps.DB, before)
+		return mails.DeleteMails(ctx, app.DeleteMailsInput{Actor: process, Before: before})
 	}, eventadapter.PersonalDataRetention, deps.Logger, deps.Now)
 }
 
