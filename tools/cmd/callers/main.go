@@ -1,5 +1,6 @@
 // Command callers checks who may call the API of each bounded context, and
-// writes it where the code of the API reads it (TPL-0033). The API document
+// writes it where the code of the API and the infrastructure read it
+// (TPL-0033). The API document
 // of a context, contracts/http/<context>.openapi.yaml, names its callers in
 // x-callers, and each client of an API lists the operations that its caller
 // calls. The rules are in package tools/internal/callers, and
@@ -18,8 +19,10 @@
 // contexts, and the imports of the generated types in the frontend; and that
 // the list of the operations of each client names operations of the
 // document. gen writes the list of each API into the code of its context,
-// and gen-check writes nothing, and reports each file that differs from what
-// gen would write. operations prints each operation that a list names, one
+// and the APIs that web and each context may call into
+// infra/callers/<caller>.gen.json, from which the unit of the caller creates
+// the rules of the security groups for those calls; gen-check writes
+// nothing, and reports each file that differs from what gen would write. operations prints each operation that a list names, one
 // line each: the caller, the API, and the operationId, separated by spaces;
 // tools/scripts/gen-frontend.sh cuts the API documents down to those of web.
 //
@@ -44,7 +47,8 @@ const usage = "usage: callers [-root dir] <command>\n" +
 	"commands:\n" +
 	"  lint       check the list of callers, x-callers, of every API document\n" +
 	"  clients    check that the callers that each API document names and the clients of the API agree\n" +
-	"  gen        write the list of callers of each API into the code of its context\n" +
+	"  gen        write the list of callers of each API into the code of its context,\n" +
+	"             and the APIs that each caller may call into infra/callers/\n" +
 	"  gen-check  report the files that differ from what gen writes\n" +
 	"  operations print the operations that each client lists: caller, API, operationId\n"
 

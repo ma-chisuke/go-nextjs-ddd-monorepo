@@ -9,12 +9,11 @@
 # environment and connects to a task of that context, so no load balancer and
 # no DNS record stand in front of an API. Only the web front end has a public
 # entry, in a module of its own.
-
-locals {
-  # The port on which every process of every context listens: HTTP_ADDR of
-  # the services, by default (backend/internal/platform/httpserver).
-  service_port = 8080
-}
+#
+# Who may call an API is no part of this module: the unit of each caller
+# lets its own group reach the group of each API that it may call, as the
+# document of that API names it (TPL-0033; the modules context-service and
+# web).
 
 # The tasks run on Fargate (the module context-service), so the cluster has
 # no instances to manage. Services that name no namespace of their own use
@@ -49,8 +48,10 @@ module "event_bus" {
 # The services ---------------------------------------------------------------
 
 # Every task of every service joins this group, besides the group of its
-# context. It lets a task call the API of another context, and reach AWS
-# through the endpoints of the VPC; nothing outside the VPC.
+# context (the module context-service) or of the web front end (the module
+# web). It lets a task reach AWS through the endpoints of the VPC, and
+# nothing else: no rule of it names port 8080, on which the APIs listen, so
+# that joining it lets no task call an API, and nothing outside the VPC.
 resource "aws_security_group" "services" {
   name        = "${var.environment}-services"
   description = "Every task of every service of the environment."
@@ -59,27 +60,6 @@ resource "aws_security_group" "services" {
   tags = {
     Name = "${var.environment}-services"
   }
-}
-
-# Service Connect: the proxy in the task of a client connects to the proxy in
-# a task of the server on the container port, which is the port that the
-# server listens on.
-resource "aws_vpc_security_group_ingress_rule" "services_from_services" {
-  security_group_id            = aws_security_group.services.id
-  description                  = "The APIs of the contexts, from the proxies of other tasks."
-  referenced_security_group_id = aws_security_group.services.id
-  from_port                    = local.service_port
-  to_port                      = local.service_port
-  ip_protocol                  = "tcp"
-}
-
-resource "aws_vpc_security_group_egress_rule" "services_to_services" {
-  security_group_id            = aws_security_group.services.id
-  description                  = "The APIs of the contexts, through the proxy of the task."
-  referenced_security_group_id = aws_security_group.services.id
-  from_port                    = local.service_port
-  to_port                      = local.service_port
-  ip_protocol                  = "tcp"
 }
 
 # Amazon ECR, CloudWatch Logs, Secrets Manager, the ECS agent, EventBridge,

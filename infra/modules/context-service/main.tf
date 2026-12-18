@@ -10,8 +10,9 @@
 # Nothing here can be reached from outside the VPC: no task gets a public
 # address, no service is behind a load balancer, and no variable could add
 # either. Other contexts call the API through ECS Service Connect, at
-# http://<name>:8080, the address that it has in Docker Compose too. Only the
-# web front end has a public entry, in a module of its own.
+# http://<name>:8080, the address that it has in Docker Compose too, and only
+# those that its API document names reach it (TPL-0033). Only the web front
+# end has a public entry, in a module of its own.
 
 locals {
   # The port on which every process listens: HTTP_ADDR of the services, by
@@ -166,9 +167,13 @@ module "subscription" {
 
 # Network -------------------------------------------------------------------
 
-# The group of the context: what its tasks reach beyond what every task
-# reaches (the group of the services, from the module platform). So far, that
-# is the database.
+# The group of the context, which its API and its workers share: what its
+# tasks reach beyond what every task reaches (the group of the services, from
+# the module platform), which is the database and the APIs that the context
+# calls, and, for a context with an API, who reaches it. No rule of this
+# module lets anything into this group: the unit of each caller of the API
+# adds the rule for that caller (the rules of `calls` below, in the unit of
+# the caller).
 resource "aws_security_group" "this" {
   name        = "${var.environment}-${var.name}"
   description = "The tasks of the context ${var.name}."
@@ -196,6 +201,36 @@ resource "aws_vpc_security_group_ingress_rule" "database" {
   referenced_security_group_id = aws_security_group.this.id
   from_port                    = 5432
   to_port                      = 5432
+  ip_protocol                  = "tcp"
+}
+
+# The APIs that the context may call, and only those: the APIs whose
+# documents name it in x-callers, which `make gen` writes for the unit of the
+# context (TPL-0033). The context creates both rules of each call, as it
+# creates both rules of the database: the unit of an API is applied before
+# the units of its callers, which read its address, so it cannot know their
+# groups. The proxy of Service Connect in the task of the caller connects to
+# the proxy in a task of the API on the container port, 8080, and no other
+# port is needed between the tasks.
+resource "aws_vpc_security_group_egress_rule" "calls" {
+  for_each = var.calls
+
+  security_group_id            = aws_security_group.this.id
+  description                  = "The API of the context ${each.key}."
+  referenced_security_group_id = each.value
+  from_port                    = local.port
+  to_port                      = local.port
+  ip_protocol                  = "tcp"
+}
+
+resource "aws_vpc_security_group_ingress_rule" "calls" {
+  for_each = var.calls
+
+  security_group_id            = each.value
+  description                  = "The API, from the tasks of the context ${var.name}."
+  referenced_security_group_id = aws_security_group.this.id
+  from_port                    = local.port
+  to_port                      = local.port
   ip_protocol                  = "tcp"
 }
 
@@ -405,9 +440,10 @@ resource "aws_ecs_service" "this" {
     rollback = true
   }
 
-  # Every process is a client of Service Connect, so it can call the API of
-  # any context by name. The API also serves under the name of the context:
-  # the other services reach it at http://<name>:8080.
+  # Every process is a client of Service Connect, so it resolves the name of
+  # every API in the namespace; the rules of `calls` let it reach those that
+  # its context may call alone. The API also serves under the name of the
+  # context: its callers reach it at http://<name>:8080.
   service_connect_configuration {
     enabled   = true
     namespace = var.namespace_arn

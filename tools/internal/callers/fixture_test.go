@@ -23,9 +23,14 @@ const (
 	// The lists of the operations of the frontend.
 	facilityOperations    = "frontend/src/lib/api/facility.operations.yaml"
 	reservationOperations = "frontend/src/lib/api/reservation.operations.yaml"
-	// The lists that Generate writes.
-	facilityList    = "backend/internal/facility/internal/adapter/http/callers.gen.go"
-	reservationList = "backend/internal/reservation/internal/adapter/http/callers.gen.go"
+	// The lists that Generate writes: the callers of each API, and the APIs
+	// of each caller.
+	facilityList     = "backend/internal/facility/internal/adapter/http/callers.gen.go"
+	reservationList  = "backend/internal/reservation/internal/adapter/http/callers.gen.go"
+	facilityAPIs     = "infra/callers/facility.gen.json"
+	notificationAPIs = "infra/callers/notification.gen.json"
+	reservationAPIs  = "infra/callers/reservation.gen.json"
+	webAPIs          = "infra/callers/web.gen.json"
 	// The modules of the frontend that import the generated types.
 	clientsPath = "frontend/src/lib/api/server/clients.ts"
 	roomsModule = "frontend/src/features/facility/server/rooms.ts"

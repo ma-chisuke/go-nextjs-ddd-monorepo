@@ -2,6 +2,7 @@ package callers
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"go/format"
@@ -20,15 +21,22 @@ import (
 // next to the server that oapi-codegen generates in adapter/http: the API
 // builds the verifier of its tokens from it (TPL-0030, TPL-0033). Generate
 // writes it for each context with an API document and that server.
-//
-// Another output, such as a list for the infrastructure, is one more pattern
-// here and one more file in generated.
 const listFile = contextsDir + "/%s/internal/adapter/" + serverAdapter + "/callers.gen.go"
 
+// apisFile holds the APIs that a caller may call, for web and for each
+// context of the repository: the contexts whose API documents name it in
+// x-callers. The unit of the caller in infra/live/ reads it, and creates the
+// rules of the security groups that let its tasks reach those APIs and let
+// the APIs accept them, and no other (TPL-0033). A caller that may call no
+// API has the file too, with an empty list, so that every unit reads its
+// file in the same way.
+const apisFile = "infra/callers/%s.gen.json"
+
 // Generate writes the files that follow from the list of callers of each API
-// document into root, and removes those of a context that has no API
-// document, or no server of it, any more. It writes nothing when a document
-// has a finding of Lint, and returns the findings.
+// document into root, and removes those that nothing generates any more: the
+// list of a context that has no API document, or no server of it, and the
+// APIs of a caller that is neither web nor a context. It writes nothing when
+// a document has a finding of Lint, and returns the findings.
 func Generate(root *os.Root) ([]finding.Finding, error) {
 	wanted, findings, err := generated(root.FS())
 	if err != nil || len(findings) > 0 {
@@ -64,18 +72,16 @@ func Stale(fsys fs.FS) ([]finding.Finding, error) {
 		return findings, err
 	}
 	for _, p := range sortedKeys(wanted) {
-		document := wanted[p].document
+		file := wanted[p]
 		content, err := fs.ReadFile(fsys, p)
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
-			findings = append(findings, newFinding(document, 1, RuleMissing,
-				fmt.Sprintf("the API has its server in %s, and %s, which follows from this document, does not exist", path.Dir(p), p),
-				"run make gen"))
+			findings = append(findings, newFinding(file.missingAt, 1, RuleMissing, file.missing, "run make gen"))
 		case err != nil:
 			return nil, err
-		case !bytes.Equal(content, wanted[p].content):
+		case !bytes.Equal(content, file.content):
 			findings = append(findings, newFinding(p, 1, RuleStale,
-				"the generated file is not what the generator writes from "+document, "run make gen"))
+				"the generated file is not what the generator writes from "+file.source, "run make gen"))
 		}
 	}
 	existing, err := existingFiles(fsys)
@@ -84,18 +90,21 @@ func Stale(fsys fs.FS) ([]finding.Finding, error) {
 	}
 	for _, p := range existing {
 		if _, ok := wanted[p]; !ok {
-			findings = append(findings, newFinding(p, 1, RuleNoDocument,
-				"nothing generates this file: its context has no API document, or no server of it in adapter/"+serverAdapter,
-				"run make gen"))
+			findings = append(findings, newFinding(p, 1, RuleNoDocument, unwanted(p), "run make gen"))
 		}
 	}
 	return findings, nil
 }
 
-// generatedFile is a file that follows from an API document.
+// generatedFile is a file that follows from the API documents.
 type generatedFile struct {
-	document string
-	content  []byte
+	// source names what the file follows from.
+	source string
+	// missingAt and missing are the place and the message of the finding for
+	// a file that does not exist.
+	missingAt string
+	missing   string
+	content   []byte
 }
 
 // generated returns every file that Generate writes, by its path, or the
@@ -130,14 +139,74 @@ func generated(fsys fs.FS) (map[string]generatedFile, []finding.Finding, error) 
 		if err != nil {
 			return nil, nil, err
 		}
-		files[fmt.Sprintf(listFile, doc.Context)] = generatedFile{document: doc.Path, content: content}
+		p := fmt.Sprintf(listFile, doc.Context)
+		files[p] = generatedFile{
+			source:    doc.Path,
+			missingAt: doc.Path,
+			missing:   fmt.Sprintf("the API has its server in %s, and %s, which follows from this document, does not exist", path.Dir(p), p),
+			content:   content,
+		}
+	}
+	for caller, apis := range callable(docs, contexts) {
+		content, err := apisJSON(caller, apis)
+		if err != nil {
+			return nil, nil, err
+		}
+		p := fmt.Sprintf(apisFile, caller)
+		files[p] = generatedFile{
+			source:    key + " of the API documents in " + documentsDir + "/",
+			missingAt: p,
+			missing:   fmt.Sprintf("the unit of %s in infra/live/ reads from this file the APIs that it may call, and the file does not exist", caller),
+			content:   content,
+		}
 	}
 	return files, nil, nil
 }
 
+// callable returns the APIs that web and each context may call, by the
+// caller: the contexts whose documents name the caller in x-callers, sorted.
+// A document counts when its context is a context of the repository: until
+// the context has its directory, it has no unit, and no group that a rule
+// could name.
+func callable(docs []Document, contexts []string) map[string][]string {
+	apis := map[string][]string{Web: {}}
+	for _, c := range contexts {
+		apis[c] = []string{}
+	}
+	for _, doc := range docs {
+		if !slices.Contains(contexts, doc.Context) {
+			continue
+		}
+		for _, name := range doc.Names() {
+			apis[name] = append(apis[name], doc.Context)
+		}
+	}
+	for _, list := range apis {
+		slices.Sort(list)
+	}
+	return apis
+}
+
 // existingFiles returns the files of fsys at the paths that Generate writes.
 func existingFiles(fsys fs.FS) ([]string, error) {
-	return fs.Glob(fsys, fmt.Sprintf(listFile, "*"))
+	var files []string
+	for _, pattern := range []string{listFile, apisFile} {
+		matches, err := fs.Glob(fsys, fmt.Sprintf(pattern, "*"))
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, matches...)
+	}
+	return files, nil
+}
+
+// unwanted says why nothing generates the file at p, one of existingFiles.
+func unwanted(p string) string {
+	if path.Dir(p) == path.Dir(apisFile) {
+		caller := strings.TrimSuffix(path.Base(p), strings.TrimPrefix(apisFile, path.Dir(apisFile)+"/%s"))
+		return fmt.Sprintf("nothing generates this file: %s is neither web nor a context of this repository, a directory of %s/", caller, contextsDir)
+	}
+	return "nothing generates this file: its context has no API document, or no server of it in adapter/" + serverAdapter
 }
 
 // packageOf returns the package that the configuration of oapi-codegen
@@ -173,6 +242,23 @@ const audience = %q
 var callers = []string{%s}
 `, doc.Path, pkg, doc.Context, strings.Join(quoted, ", "))
 	return format.Source([]byte(source))
+}
+
+// apisJSON is what the unit of a caller reads: the APIs that it may call, by
+// the name of their context. Terraform leaves the comment out.
+func apisJSON(caller string, apis []string) ([]byte, error) {
+	data, err := json.MarshalIndent(struct {
+		Comment string   `json:"$comment"`
+		APIs    []string `json:"apis"`
+	}{
+		Comment: fmt.Sprintf("Generated by make gen from %s of the API documents in %s/: the APIs whose documents name %s (TPL-0033); do not edit.",
+			key, documentsDir, caller),
+		APIs: apis,
+	}, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	return append(data, '\n'), nil
 }
 
 // sortedKeys returns the keys of m in order.

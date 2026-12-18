@@ -15,10 +15,11 @@ The APIs of the contexts are private, and no load balancer stands in front of th
 A context calls another through ECS Service Connect, by the name of the other context, at the address that it has in Docker Compose too, such as `http://facility:8080` for Facility, a sample context of the template.
 ECS adds a proxy to each task of a service that enables Service Connect. The proxy resolves the name in the namespace of the environment and connects to a task of that context, in round robin, with retries and passive health checks.
 
-The security group `<environment>-services` allows only the traffic that every task needs:
+The security group `<environment>-services` allows only the traffic that every task needs: HTTPS to the security group of the interface endpoints and to the prefix list of Amazon S3, outputs of the module [network](../network/README.md). The tasks reach AWS through them.
 
-- TCP on 8080, the port of every process, from and to the tasks of the group. The proxy of a client connects to the proxy of the server on the container port, which is the port that the server listens on.
-- HTTPS to the security group of the interface endpoints and to the prefix list of Amazon S3, outputs of the module [network](../network/README.md). The tasks reach AWS through them.
+No rule of the group names port 8080, the port of every process, so joining it lets no task call an API.
+A caller reaches an API through the rules between the group of the caller and the group of the API, which the unit of the caller creates for each API whose document names it in `x-callers` (TPL-0033): the input `calls` of the modules [context-service](../context-service/README.md) and [web](../web/README.md).
+The proxy of a client connects to the proxy of the server on the container port, which is the port that the server listens on, so those rules are the only rules that a call between tasks needs.
 
 No rule names an address range, so a task cannot reach anything outside the VPC.
 A context adds what it needs alone, such as its database, in the security group of its own (the module [context-service](../context-service/README.md)).
@@ -59,8 +60,6 @@ The tests in `tests/` plan the module against a mock of the AWS provider, so `ma
 | [aws_service_discovery_http_namespace.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/service_discovery_http_namespace) | resource |
 | [aws_vpc_security_group_egress_rule.services_to_endpoints](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/vpc_security_group_egress_rule) | resource |
 | [aws_vpc_security_group_egress_rule.services_to_s3](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/vpc_security_group_egress_rule) | resource |
-| [aws_vpc_security_group_egress_rule.services_to_services](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/vpc_security_group_egress_rule) | resource |
-| [aws_vpc_security_group_ingress_rule.services_from_services](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/vpc_security_group_ingress_rule) | resource |
 
 ## Inputs
 
@@ -81,5 +80,5 @@ The tests in `tests/` plan the module against a mock of the AWS provider, so `ma
 | cluster\_name | The name of the ECS cluster. |
 | event\_bus | The name and the ARN of the event bus that carries the integration events of every context. |
 | namespace\_arn | The ARN of the namespace of AWS Cloud Map in which the services find each other through ECS Service Connect. |
-| services\_security\_group\_id | The ID of the security group that every task of every service joins: it may call the APIs of the contexts, and reach AWS through the endpoints of the VPC. |
+| services\_security\_group\_id | The ID of the security group that every task of every service joins: it may reach AWS through the endpoints of the VPC, and call no API. A caller reaches an API through the rules between its own group and the group of the API (TPL-0033). |
 <!-- END_TF_DOCS -->

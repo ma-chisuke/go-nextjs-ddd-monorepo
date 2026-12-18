@@ -441,6 +441,7 @@ The diagram leaves out the task that prepares the database before each deploymen
 <!-- init:remove:end -->
 - Each process of `compose.yaml` runs as an ECS service, from the same image and with the same command: the API of a context is the service `<context>`, and each worker the service `<context>-<worker>` ([Processes](#processes)). The services of a context share one task execution role and one task role, and the task role allows only what the context calls (TPL-0014).
 - Only the load balancer of the module `web` can be reached from the internet. The APIs have no load balancer and no public address: a service calls an API through ECS Service Connect at `http://<context>:8080`, the address that it has in Docker Compose (TPL-0014).
+- Each context has a security group of its own, which its API and its workers share, and the web tasks have theirs. The API of a context accepts port 8080 from the groups of the callers that `x-callers` of its document names, and from no other, so a task of web or of a context, its relay and its worker included, reaches only the APIs whose documents name web or that context (TPL-0033). The group that every task joins, from the unit `platform`, reaches the endpoints of the VPC alone.
 - The private subnets have no route to the internet. The tasks reach the AWS services through VPC endpoints, and no security group names an address range outside the VPC (TPL-0014).
 - Each service gets `DATABASE_URL` from the secret of its runtime role in Secrets Manager, and `DATABASE_READ_URL`, the reader endpoint, while the cluster has a reader (TPL-0032). The cluster is Aurora Serverless v2 from 0 ACU in stg, and two provisioned instances in prd (TPL-0016).
 - The unit `platform` creates the event bus, and the unit of each consuming context its queue, its dead-letter queue, and its rule, with the modules that the local environment applies too (TPL-0013).
@@ -456,11 +457,12 @@ The diagram leaves out the task that prepares the database before each deploymen
 | `registry` | `registry` | A repository in Amazon ECR for each image: one for each context, `web`, and `db` |
 | `database` | `database` | The Aurora cluster, the secrets of the roles of each context, and the task that prepares the database |
 | `platform` | `platform` | The ECS cluster, the namespace of Service Connect, the event bus (`event-bus`), and the security group of the services |
-| `contexts/<context>` | `context-service` | The services, the roles, the logs, and the subscription (`event-subscription`) of one context |
-| `web` | `web` | The service of Next.js, the public load balancer, its certificate, and its DNS record |
+| `contexts/<context>` | `context-service` | The services, the roles, the logs, the security group, and the subscription (`event-subscription`) of one context, and the rules that let it call the APIs that it may call |
+| `web` | `web` | The service of Next.js, the public load balancer, its certificate, its DNS record, and the rules that let the server call the APIs that it may call |
 
 - Every `infra/live/<environment>/<unit>/terragrunt.hcl` is the same file. What a unit creates is in `infra/live/_units/<unit>.hcl`, what an environment is in its `env.hcl`, and what all share in `infra/live/system.hcl`, such as the list of contexts.
 - `infra/live/root.hcl` gives every unit its state in S3, a provider that accepts only the account of its environment, and the providers of `infra/live/providers.hcl` with the checksums of `providers.lock.hcl`.
+- `infra/callers/<caller>.gen.json` holds the APIs that `web` and each context may call, which `make gen` writes from `x-callers` of the API documents (TPL-0033). The unit of the caller reads its file, takes the group of each API from the unit of that context, on which it depends for the address of the API already, and creates both rules of each call: the egress of its own group and the ingress on the group of the API. So the unit of an API needs nothing of its callers, and is applied before them.
 
 ### A deployment
 
@@ -487,6 +489,7 @@ On a pull request, the workflow `Plan` runs `make infra-plan` for stg and for pr
 
 <!-- init:remove:begin -->
 In the samples, Notification is the one consuming context: the unit `contexts/notification` and `infra/local/` create its subscription.
+The unit `contexts/reservation` lets Reservation call Facility, and the unit `web` lets the server call both APIs; the group of Notification accepts nothing on 8080.
 
 <!-- init:remove:end -->
 ## Rules and what enforces them
@@ -553,6 +556,7 @@ Each rule below holds because a check fails when a change breaks it.
 | What a person does in a browser works, from a screen to what the change causes, and a refused change shows in the words of the screen (TPL-0008, TPL-0017) | `make e2e`: the scenarios of `frontend/e2e/`, with Playwright in Chromium, against the local system | `make check-all` |
 | No API of a context can be reached from outside the VPC (TPL-0014) | The tests of `infra/modules/context-service` (`validate-terraform`); Trivy, which accepts a public load balancer in `infra/modules/web/main.tf` alone (`scan-config`, `.trivyignore.yaml`) | `make check`, `make check-all` |
 | No task sends to an address range outside the VPC (TPL-0014) | Trivy, check AWS-0104 (`scan-config`); the tests of the modules | `make check`, `make check-all` |
+| The API of a context accepts port 8080 from the security groups of the callers that its document names, and from no other, and no rule of the group that every task joins names that port (TPL-0033) | The lists in `infra/callers/`, which `gen-check-api` holds to `x-callers`; the tests of `infra/modules/context-service`, `web`, and `platform` (`validate-terraform`); `rehearse-infra`, which compares every rule on 8080 of the groups of the tasks, as the units of stg applied them, with those lists | `make check`, `make check-all` |
 | A deployment restarts only the contexts that changed (TPL-0014) | The tag of each image, a hash of its sources (`tools/scripts/images.sh`); `lint-arch` rule `arch/context-import`, which keeps the sources of a context complete | `make check` |
 | stg and prd have the same units, every `terragrunt.hcl` is the same file, every `env.hcl` sets the same keys, and every context has a unit (TPL-0015) | `lint-infra-live` | `make check` |
 | Every unit builds and validates, with the outputs of the other units mocked (TPL-0015) | `validate-live` | `make check-all` |

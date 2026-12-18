@@ -19,12 +19,13 @@ A unit is a directory with a `terragrunt.hcl`; it has one Terraform state, and T
 | `registry` | `registry` | The image repositories |
 | `database` | `database` | The Aurora cluster, the secrets of the roles of each context, and the task that prepares the database |
 | `platform` | `platform` | The ECS cluster, the Service Connect namespace, the event bus, and the security group of the services |
-| `contexts/<context>` | `context-service` | The services, the roles, the logs, and the event subscription of one context |
-| `web` | `web` | The server of Next.js and the public load balancer |
+| `contexts/<context>` | `context-service` | The services, the roles, the logs, the security group, and the event subscription of one context, and the rules of the calls that it may make |
+| `web` | `web` | The server of Next.js, the public load balancer, and the rules of the calls that the server may make |
 
 - What differs between the environments is in `infra/live/<environment>/env.hcl`, and nowhere else. Every `terragrunt.hcl` is the same file, and `make check` fails when the two trees differ (`lint-infra-live`).
 - What all environments share is in `infra/live/system.hcl`: the name of the system, the repository on GitHub, and the list of contexts.
 - The versions of the providers are in `infra/live/providers.hcl`, with their checksums in `providers.lock.hcl`. After a change to the versions, run `make infra-lock`.
+- Who may call an API is `x-callers` of its document (TPL-0033). `make gen` writes the APIs that `web` and each context may call into `infra/callers/<caller>.gen.json`, and the unit of the caller creates the rules of the security groups from it: the API of a context accepts port 8080 from the groups of its callers alone. The group of the services, which every task joins, reaches the endpoints of the VPC and calls no API.
 
 ## Prepare an account
 
@@ -82,6 +83,7 @@ A pull request from a fork gets no plan: GitHub gives it no token.
 | The units of a new context | `infra/live/_units/contexts/<context>.hcl`, the same `terragrunt.hcl` in each environment, and `contexts` in `system.hcl` | [Add a context](add-a-context.md) |
 | The version of a provider | `infra/live/providers.hcl` | `make infra-lock` |
 | What the tasks may reach outside AWS | `nat_gateways` of the unit `network`, and a rule in the security group of the context | See the README of `infra/modules/network` |
+| Who may call an API | `x-callers` of the API document, with the client of the caller | `make gen`, which writes `infra/callers/`; [Depend on another context](depend-on-a-context.md) |
 
 ## Without an AWS account
 
@@ -89,14 +91,16 @@ Three checks run the environments without an account, and CI runs them on every 
 
 - `make validate-terraform` validates each module and runs its tests (`tests/*.tftest.hcl`), which plan against a mock of the AWS provider.
 - `make validate-live` runs `terraform validate` in every unit, as Terragrunt builds it, with the outputs of the other units mocked (`infra/live/mocks.hcl`). One environment stands for all, because they have the same units. It needs no Docker.
-- `make rehearse-infra` applies the units of stg to AWS Emulator, in the order of a deployment, and plans the units of prd against it. A module that does not apply, a unit that reads an output that another unit does not have, or a value of an `env.hcl` that a module rejects fails here.
+- `make rehearse-infra` applies the units of stg to AWS Emulator, in the order of a deployment, and plans the units of prd against it. A module that does not apply, a unit that reads an output that another unit does not have, or a value of an `env.hcl` that a module rejects fails here. It then compares every rule on port 8080 of the security groups of the tasks of stg with `infra/callers/`, and fails on a call that a list names and no rule lets through, and on a rule that no list names (`rehearse/callers`).
 
 The rehearsal is not a deployment. The emulator keeps what Terraform creates and starts no task, so it pushes no image and prepares no database, and three inputs differ from AWS: the emulator knows Aurora PostgreSQL up to version 17, it lacks the endpoint of the API of Amazon SES, and it never issues a certificate, so the rehearsal requests one itself and hands it to the unit `web`.
+The emulator keeps the rules of the security groups and enforces none, so the rehearsal proves which rules the units create, not that a task reaches an API or is refused.
 `make test-db-image` covers the task that prepares the database: it builds the image and runs it against the local PostgreSQL.
 
 ## What the first apply must confirm
 
 - **The start of a task.** Pulling the image through the endpoints, reading the secret of the database, and resolving the name of another context, such as `http://<context>:8080`, through Service Connect.
+- **The security groups between the tasks.** That a caller reaches the API that its list names on port 8080, through the proxies of Service Connect, and that a task of a context that the document does not name, such as the worker of Notification calling Facility, gets no connection. The emulator enforces no rule.
 - **The endpoint of the API of Amazon SES.** Its service name, `email`, follows the documentation of SES, which does not spell the name out ([README of the module](../../infra/modules/network/README.md)).
 - **The subjects of the tokens.** Whether AWS accepts the subject of a pull request and of an Environment in the form that the roles expect ([README of the module](../../infra/modules/github-oidc/README.md)).
 - **The plan with the read-only role.** Whether `ReadOnlyAccess` is enough to refresh every resource, the versions of the secrets in particular.

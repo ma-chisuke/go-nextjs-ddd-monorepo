@@ -10,19 +10,21 @@
 
 テンプレートの 3 つの文脈では、次のようになる。
 
-| 文脈 | `api` | `workers` | `publishes_events` | `subscription` |
-|---|---|---|---|---|
-| Facility | `{}` | | | |
-| Reservation | `{}` | `{ relay = { command = ["relay"] } }` | `true` | |
-| Notification | | `{ worker = { command = [] } }` | | `/contexts/reservation` の、予約の確定と取り消し |
+| 文脈 | `api` | `workers` | `publishes_events` | `subscription` | `calls` |
+|---|---|---|---|---|---|
+| Facility | `{}` | | | | |
+| Reservation | `{}` | `{ relay = { command = ["relay"] } }` | `true` | | `facility` |
+| Notification | | `{ worker = { command = [] } }` | | `/contexts/reservation` の、予約の確定と取り消し | |
 
 ## 外から届かない作り
 
 このモジュールが作るものには、VPC の外から届かない。どの変数を変えても、それは変わらない。タスクはパブリック IP アドレスを持たず、どのサービスもロードバランサーの後ろに置かず、セキュリティグループはアドレス範囲を指定しない。
 `tests/` のテストがこれを確かめる。公開の入口を作るのが Web フロントエンドのモジュールだけであることは、レビューで確かめる。
 
-- すべてのタスクは非公開サブネットで動き、2 つのセキュリティグループに加わる。1 つはモジュール [platform](../platform/README.md) が作るサービスのグループ、もう 1 つは文脈のグループ `<environment>-<name>` である。文脈のグループからは、データベースのセキュリティグループの PostgreSQL（5432）に届く。モジュールは、その接続を受け入れるルールもデータベースのグループに足す。
-- すべてのサービスで ECS Service Connect を有効にする。そのため、どのプロセスも、別の文脈の API を `http://facility:8080` のように名前で呼べる。Docker Compose の中でも同じアドレスである。API のサービスは、文脈の名前とポート `http`（8080）で、呼ばれる側にもなる。
+- すべてのタスクは非公開サブネットで動き、2 つのセキュリティグループに加わる。1 つはモジュール [platform](../platform/README.md) が作るサービスのグループで、VPC のエンドポイントを通じて AWS に届く。もう 1 つは文脈のグループ `<environment>-<name>` で、文脈の API とワーカーが共有する。文脈のグループからは、データベースのセキュリティグループの PostgreSQL（5432）に届く。モジュールは、その接続を受け入れるルールもデータベースのグループに足す。
+- すべてのサービスで ECS Service Connect を有効にする。そのため、どのプロセスも、別の文脈の API の名前を `http://facility:8080` のように解決できる。Docker Compose の中でも同じアドレスである。API のサービスは、文脈の名前とポート `http`（8080）で、呼ばれる側にもなる。
+- プロセスが届くのは、`calls` の API だけである（TPL-0033）。モジュールは、`calls` の API ごとに、文脈のグループからその API のグループの 8080 への送信を許す。その API のグループには、この送信を受け入れるルールを足す。文脈のユニットは、`infra/callers/<name>.gen.json` が挙げる API を渡す。このファイルは、`make gen` が API の文書の `x-callers` から書く。ある API がここに載るのは、その API の文書がこの文脈を名指すときである。
+- モジュールのどのルールも、自身の文脈のグループに何も入れない。文脈の API が 8080 で受け入れるのは、呼び出し元のグループだけである。呼び出し元ごとのルールは、その呼び出し元のユニットが足すからである。API のない文脈は、8080 で何も受け入れない。
 - これより多くの通信（AWS の外のサービスの呼び出しなど）が要る文脈は、自身のグループ（`security_group_id`）にルールを足す。
 
 ## 設定とシークレット
@@ -58,4 +60,4 @@ AWS にはまだ適用していない。AWS Emulator は、モジュール netwo
 
 入力、出力、リソースの一覧は、terraform-docs がコードから[英語版](README.md)に書き出す。コードの中の説明は英語なので、一覧は英語版だけにある。
 
-<!-- i18n-source: README.md sha256:32263d5c1ac7b3fb69ac0783938e70a32b0e4da08c59da41ec2a611924770757 -->
+<!-- i18n-source: README.md sha256:5d1e15ecf173b87797c0c9e81132e947b7d6ec0f9f09c595f340154fca90ea4b -->

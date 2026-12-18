@@ -66,8 +66,28 @@ variable "subnet_ids" {
 }
 
 variable "services_security_group_id" {
-  description = "The ID of the security group that every task of every service joins: `services_security_group_id` of the module platform."
+  description = "The ID of the security group that every task of every service joins, through which it reaches AWS: `services_security_group_id` of the module platform."
   type        = string
+}
+
+variable "calls" {
+  description = <<-EOT
+    The APIs of other contexts that the processes of this context may call, by the name of their context, each with the ID of the security group of that context: `security_group_id` of its unit, such as `{ facility = "sg-0123456789abcdef0" }`.
+    The unit passes the APIs that `infra/callers/<name>.gen.json` lists: `make gen` writes it from `x-callers` of the API documents, and an API is there when its document names this context (TPL-0033).
+    For each, the module lets the group of this context send to port 8080 of the group of that API, and the group of that API accept port 8080 from the group of this context. No other rule lets a task of this context reach an API, or a task of another context reach the API of this one.
+  EOT
+  type        = map(string)
+  default     = {}
+
+  validation {
+    condition     = alltrue([for name in keys(var.calls) : can(regex("^[a-z][a-z0-9]*(-[a-z0-9]+)*$", name))])
+    error_message = "Name each API by its context, in lowercase letters, digits, and single hyphens, such as facility."
+  }
+
+  validation {
+    condition     = !contains(keys(var.calls), var.name)
+    error_message = "A context does not call its own API."
+  }
 }
 
 variable "database" {

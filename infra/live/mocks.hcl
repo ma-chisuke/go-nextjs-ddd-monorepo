@@ -44,6 +44,13 @@ locals {
     }
   }
 
-  # A context with an API answers at this address (infra/modules/context-service).
-  api_urls = { for context in local.system.contexts : context => "http://${context}:8080" }
+  # The unit of a context, as the unit of a caller of its API reads it: the
+  # address at which the API answers, and the group that accepts the caller
+  # (infra/modules/context-service). Each context has a group of its own.
+  contexts = {
+    for context in local.system.contexts : context => {
+      api_url           = "http://${context}:8080"
+      security_group_id = "sg-${substr(sha256(context), 0, 17)}"
+    }
+  }
 }

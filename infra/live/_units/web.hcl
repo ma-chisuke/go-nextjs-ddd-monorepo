@@ -9,6 +9,10 @@ locals {
   # The tag of the image: a hash of what the image is built from, so a
   # deployment restarts the server only when the frontend changed.
   image_tag = run_cmd("--terragrunt-quiet", "${get_repo_root()}/tools/scripts/images.sh", "tag", "web")
+
+  # The APIs that the server may call: those whose documents name web in
+  # x-callers. `make gen` writes the file (TPL-0033).
+  calls = jsondecode(file("${get_repo_root()}/infra/callers/web.gen.json")).apis
 }
 
 terraform {
@@ -37,22 +41,19 @@ dependency "platform" {
 }
 # init:remove:begin
 
-# The APIs that the server calls. Their units are applied first.
+# The APIs that the server calls, for their addresses and their groups.
+# Their units are applied first.
 dependency "facility" {
   config_path = "../contexts/facility"
 
-  mock_outputs = {
-    api_url = local.mocks.api_urls["facility"]
-  }
+  mock_outputs                            = local.mocks.contexts["facility"]
   mock_outputs_allowed_terraform_commands = ["init", "validate", "plan"]
 }
 
 dependency "reservation" {
   config_path = "../contexts/reservation"
 
-  mock_outputs = {
-    api_url = local.mocks.api_urls["reservation"]
-  }
+  mock_outputs                            = local.mocks.contexts["reservation"]
   mock_outputs_allowed_terraform_commands = ["init", "validate", "plan"]
 }
 # init:remove:end
@@ -71,6 +72,12 @@ inputs = merge(
     vpc_id            = dependency.network.outputs.vpc_id
     public_subnet_ids = dependency.network.outputs.public_subnet_ids
     subnet_ids        = dependency.network.outputs.private_subnet_ids
+
+    # The group of each API that the server may call, from the unit of that
+    # context, which this unit names as a dependency: the module lets the
+    # server reach those APIs on 8080 and each of them accept it, and nothing
+    # else (TPL-0033).
+    calls = { for api in local.calls : api => dependency[api].outputs.security_group_id }
 
     domain_name         = local.env.domain_name
     hosted_zone_id      = local.env.hosted_zone_id
