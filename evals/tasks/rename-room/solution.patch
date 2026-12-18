@@ -1,7 +1,7 @@
 diff --git a/backend/internal/facility/internal/adapter/http/handler.go b/backend/internal/facility/internal/adapter/http/handler.go
 --- a/backend/internal/facility/internal/adapter/http/handler.go
 +++ b/backend/internal/facility/internal/adapter/http/handler.go
-@@ -115,6 +115,19 @@
+@@ -122,6 +122,19 @@
  	return GetRoom200JSONResponse(roomResponse(room)), nil
  }
  
@@ -161,14 +161,14 @@ diff --git a/backend/internal/facility/internal/adapter/http/handler_test.go b/b
  func TestListRoomsInPages(t *testing.T) {
  	t.Parallel()
  	client := newClient(t)
-@@ -269,6 +399,7 @@
+@@ -264,6 +394,7 @@
  		{http.MethodPost, "/rooms", newRoom("Aoba")},
  		{http.MethodGet, "/rooms", nil},
  		{http.MethodGet, "/rooms/0193a6f0-7b5c-7e2a-9c3d-000000000001", nil},
 +		{http.MethodPatch, "/rooms/0193a6f0-7b5c-7e2a-9c3d-000000000001", map[string]any{"name": "Birch"}},
  	}
- 	for _, op := range operations {
- 		for name, option := range map[string]apitest.Option{
+ }
+ 
 diff --git a/backend/internal/facility/internal/adapter/postgres/postgrestest/fake.go b/backend/internal/facility/internal/adapter/postgres/postgrestest/fake.go
 --- a/backend/internal/facility/internal/adapter/postgres/postgrestest/fake.go
 +++ b/backend/internal/facility/internal/adapter/postgres/postgrestest/fake.go
@@ -318,7 +318,7 @@ diff --git a/backend/internal/facility/internal/app/rooms_integration_test.go b/
 diff --git a/contracts/http/facility.openapi.yaml b/contracts/http/facility.openapi.yaml
 --- a/contracts/http/facility.openapi.yaml
 +++ b/contracts/http/facility.openapi.yaml
-@@ -118,6 +118,50 @@
+@@ -125,6 +125,50 @@
            $ref: "#/components/responses/Problem"
          "500":
            $ref: "#/components/responses/Problem"
@@ -369,7 +369,7 @@ diff --git a/contracts/http/facility.openapi.yaml b/contracts/http/facility.open
  components:
    securitySchemes:
      bearer:
-@@ -218,6 +262,18 @@
+@@ -225,6 +269,18 @@
            minLength: 1
            maxLength: 64
            examples: [Asia/Tokyo]
@@ -398,7 +398,7 @@ diff --git a/docs/contexts/facility/README.ja.md b/docs/contexts/facility/README
 +| `PATCH /rooms/{roomId}`（`renameRoom`） | 部屋に新しい名前を付け、その部屋で答える。2つの要求が同時に名前を変えると、後の要求の名前が残る。名前を変えられるのはスタッフだけである | [forbidden](../../problems/forbidden.ja.md)、[room-not-found](../../problems/room-not-found.ja.md)、[room-name-taken](../../problems/room-name-taken.ja.md) |
  
  どの操作も、すべての API に共通する problem で答えることもある。有効なトークンのないリクエストには [unauthenticated](../../problems/unauthenticated.ja.md) で答える。ほかは [malformed-request](../../problems/malformed-request.ja.md)・[validation-error](../../problems/validation-error.ja.md)・[unsupported-media-type](../../problems/unsupported-media-type.ja.md)・[not-found](../../problems/not-found.ja.md)・[method-not-allowed](../../problems/method-not-allowed.ja.md)・[internal-error](../../problems/internal-error.ja.md) である。
- この API に届くのはプライベートなネットワークからだけであり（TPL-0014）、どの操作も、誰が呼ぶかを示すトークンを必要とする（TPL-0030）。API は、`API_TOKEN_ISSUERS` が挙げる発行者を、`API_TOKEN_PUBLIC_KEYS_<ISSUER>` の公開鍵で信頼する。発行者は、人の代わりに呼ぶ web と、部屋を問い合わせるプロセスとしての Reservation である。ほかのリクエストには 401 で答える。
+ この API に届くのはプライベートなネットワークからだけであり（TPL-0014）、どの操作も、誰が呼ぶかを示すトークンを必要とする（TPL-0030）。API は、文書の `x-callers` が名指す呼び出し元を、`API_TOKEN_PUBLIC_KEYS_<ISSUER>` の公開鍵で信頼する。呼び出し元は、人の代わりに呼ぶ web と、部屋を問い合わせるプロセスとしての Reservation である（TPL-0033）。ほかの発行者のトークンを含め、ほかのリクエストには 401 で答える。
 @@ -31,7 +32,7 @@
  
  ## 決まり
@@ -412,8 +412,8 @@ diff --git a/docs/contexts/facility/README.ja.md b/docs/contexts/facility/README
  - フォームは、room-name-taken を名前についてのメッセージとして表示する。invalid-opening-hours は閉まる時刻の項目に、unknown-time-zone はタイムゾーンの項目に表示する（`registration.ts`）。ほかの problem は、title と detail をそのまま表示する。
  - 存在しない部屋では、`frontend/src/app/rooms/[roomId]/not-found.tsx` のページを表示する。
  
--<!-- i18n-source: README.md sha256:e626794e12bfc6b29adbacabc9135ac9cdb199c8938aac4f39c7fd4b08508ea4 -->
-+<!-- i18n-source: README.md sha256:080c5a0a3985f0ae348f26d22565b83669f765b99397b8cc5464266373682499 -->
+-<!-- i18n-source: README.md sha256:af3198fa82389e6e3253118aa911723c928bf271ed3b7726fcf9dba4a6dfcdbd -->
++<!-- i18n-source: README.md sha256:79792760365f6ea3e780cc4e1d0d41cd1f5b7a98659798664386865c59c02b5a -->
 diff --git a/docs/contexts/facility/README.md b/docs/contexts/facility/README.md
 --- a/docs/contexts/facility/README.md
 +++ b/docs/contexts/facility/README.md
@@ -424,7 +424,7 @@ diff --git a/docs/contexts/facility/README.md b/docs/contexts/facility/README.md
 +| `PATCH /rooms/{roomId}` (`renameRoom`) | Gives a room a new name, and answers with the room. The last of two renames at the same time wins. Only staff may | [forbidden](../../problems/forbidden.md), [room-not-found](../../problems/room-not-found.md), [room-name-taken](../../problems/room-name-taken.md) |
  
  Every operation can also answer with the problems that every API shares: [unauthenticated](../../problems/unauthenticated.md), [malformed-request](../../problems/malformed-request.md), [validation-error](../../problems/validation-error.md), [unsupported-media-type](../../problems/unsupported-media-type.md), [not-found](../../problems/not-found.md), [method-not-allowed](../../problems/method-not-allowed.md), and [internal-error](../../problems/internal-error.md).
- Only the private network reaches the API (TPL-0014), and every operation needs a token that says who calls (TPL-0030). The API trusts the issuers that `API_TOKEN_ISSUERS` names, with the public keys in `API_TOKEN_PUBLIC_KEYS_<ISSUER>`: web, which speaks for people, and Reservation, whose process asks for rooms. It answers any other request with 401.
+ Only the private network reaches the API (TPL-0014), and every operation needs a token that says who calls (TPL-0030). The API trusts the callers that `x-callers` of its document names, with the public keys in `API_TOKEN_PUBLIC_KEYS_<ISSUER>`: web, which speaks for people, and Reservation, whose process asks for rooms (TPL-0033). It answers any other request, a token of another issuer included, with 401.
 @@ -31,7 +32,7 @@
  
  ## Rules

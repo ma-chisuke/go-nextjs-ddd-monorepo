@@ -22,12 +22,12 @@ diff --git a/docs/guides/run-locally.ja.md b/docs/guides/run-locally.ja.md
  ## キューを見る
  
  `mise.toml` は、デプロイのために AWS のコマンドラインツール `aws` を固定している。mise が有効なシェルで（または各コマンドの前に `mise exec --` を付けて）、`tools/scripts/aws.sh` が出力する環境変数を読み込めば、`aws` をエミュレーターに向けられる。
-@@ -352,4 +366,4 @@
+@@ -349,4 +363,4 @@
  2. `EMULATOR_VERSION` と、2つのチェックサム `EMULATOR_SHA256_ARM64` と `EMULATOR_SHA256_AMD64` を変える。各パッケージ（`aarch64` 用と `x86_64` 用）のチェックサムは、`curl --location <パッケージの URL> | shasum -a 256` で得る。パッケージの URL は、Dockerfile の `RUN` 命令にある。
  3. `make up` でイメージをビルドしてエミュレーターのコンテナを作り直し、`make test-integration smoke rehearse-infra` を実行する。新しいバージョンがテンプレートの頼る動きを続けているかは、次のものでわかる。エミュレーターを呼ぶ結合テスト（`platform/awsevents` や Amazon SES へのアダプターのものなど）、スモークテスト、リハーサルである。パッケージがチェックサムや AWS の署名に合わなければ、ビルドが失敗する。
  
--<!-- i18n-source: run-locally.md sha256:41fa57ab76cd69531504014b6f2c9c58b4087a2f210319cdd6e29f2a2d93e55d -->
-+<!-- i18n-source: run-locally.md sha256:276c37a972281a9cae3da6837177bd7e5c6c33385735356b5a6c14193e17503c -->
+-<!-- i18n-source: run-locally.md sha256:d3edd2fa669bdd704c41f59e27bce1039b75f34a30e8438d0efd6c6586a4d2bd -->
++<!-- i18n-source: run-locally.md sha256:94308e2f4e7a59948e48e37a1e0e167d602bc7888d31f0fcf0836a9475459081 -->
 diff --git a/docs/guides/run-locally.md b/docs/guides/run-locally.md
 --- a/docs/guides/run-locally.md
 +++ b/docs/guides/run-locally.md
