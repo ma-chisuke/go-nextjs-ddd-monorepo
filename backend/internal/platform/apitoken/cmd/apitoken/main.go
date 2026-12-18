@@ -7,12 +7,12 @@
 //	    For each issuer without keys in DIR, write DIR/ISSUER.pem, the
 //	    private key in PKCS#8, which only its owner reads, and
 //	    DIR/ISSUER.pub.pem, the public key. Keys that exist stay.
-//	apitoken sign -key FILE -issuer NAME -audience CONTEXT [-person ID]
-//	    [-roles A,B] [-lifetime DURATION]
+//	apitoken sign -key FILE -issuer NAME -audience CONTEXT
+//	    [-person ID -email ADDRESS [-roles A,B]] [-lifetime DURATION]
 //	    Print a token for the API of CONTEXT, signed with the private key in
-//	    FILE as the issuer NAME: of the person ID, with the roles, if -person
-//	    is given, else of the process of the issuer. It ends after DURATION,
-//	    a minute unless given.
+//	    FILE as the issuer NAME: of the person ID, with the email address
+//	    ADDRESS and the roles, if -person is given, else of the process of
+//	    the issuer. It ends after DURATION, a minute unless given.
 package main
 
 import (
@@ -33,7 +33,7 @@ func main() {
 }
 
 const usage = "usage: apitoken keys -dir DIR ISSUER...\n" +
-	"       apitoken sign -key FILE -issuer NAME -audience CONTEXT [-person ID] [-roles A,B] [-lifetime DURATION]"
+	"       apitoken sign -key FILE -issuer NAME -audience CONTEXT [-person ID -email ADDRESS [-roles A,B]] [-lifetime DURATION]"
 
 // run runs the command with the arguments after its name, and returns the
 // exit code.
@@ -169,6 +169,7 @@ func sign(args []string, stdout, stderr io.Writer) error {
 	issuer := flags.String("issuer", "", "the name of the issuer, such as web")
 	audience := flags.String("audience", "", "the context whose API the token is for")
 	person := flags.String("person", "", "the id of the person; without it, the token is of the process of the issuer")
+	email := flags.String("email", "", "the email address of the person, which a token of a person needs")
 	roles := flags.String("roles", "", "the roles of the person, separated by commas")
 	lifetime := flags.Duration("lifetime", apitoken.Lifetime, "how long the token lasts")
 	if err := flags.Parse(args); err != nil {
@@ -177,8 +178,11 @@ func sign(args []string, stdout, stderr io.Writer) error {
 	if *keyFile == "" || *issuer == "" || *audience == "" || flags.NArg() > 0 {
 		return usageError{errors.New("sign needs -key, -issuer, and -audience, and takes no other argument")}
 	}
-	if *person == "" && *roles != "" {
-		return usageError{errors.New("-roles are the roles of a person; give -person too")}
+	if *person == "" && (*roles != "" || *email != "") {
+		return usageError{errors.New("-email and -roles belong to a person; give -person too")}
+	}
+	if *person != "" && *email == "" {
+		return usageError{errors.New("a token of a person names the email address of the person; give -email too")}
 	}
 	text, err := os.ReadFile(filepath.Clean(*keyFile))
 	if err != nil {
@@ -196,7 +200,7 @@ func sign(args []string, stdout, stderr io.Writer) error {
 	if *person == "" {
 		token, err = signer.Process(*audience, *lifetime)
 	} else {
-		token, err = signer.Person(*audience, *person, split(*roles), *lifetime)
+		token, err = signer.Person(*audience, *person, *email, split(*roles), *lifetime)
 	}
 	if err != nil {
 		return err

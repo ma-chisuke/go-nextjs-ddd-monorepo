@@ -61,7 +61,7 @@ func TestBookARoomAcrossTheServices(t *testing.T) {
 	// No API of the system answers a request without a valid token.
 	res := facility.Do(http.MethodGet, "/rooms", nil, apitest.WithoutToken())
 	status(t, "list the rooms of Facility without a token", res, http.StatusUnauthorized)
-	forReservation, err := signer(t).Person("reservation", apitest.PersonID, nil, apitoken.Lifetime)
+	forReservation, err := signer(t).Person("reservation", apitest.PersonID, apitest.Email(apitest.PersonID), nil, apitoken.Lifetime)
 	if err != nil {
 		t.Fatal(err)
 	}

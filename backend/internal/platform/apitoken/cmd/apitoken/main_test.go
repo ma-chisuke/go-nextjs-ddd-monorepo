@@ -139,10 +139,10 @@ func TestSignSignsATokenThatTheAPIAccepts(t *testing.T) {
 		args []string
 		want apitoken.Caller
 	}{
-		{"a person", []string{"-key", filepath.Join(dir, "web.pem"), "-issuer", "web", "-audience", "facility", "-person", "someone"},
-			apitoken.Caller{Kind: apitoken.Person, ID: "someone", Roles: []string{}}},
-		{"a person with roles", []string{"-key", filepath.Join(dir, "web.pem"), "-issuer", "web", "-audience", "facility", "-person", "staff-1", "-roles", " staff, ,auditor", "-lifetime", "1h"},
-			apitoken.Caller{Kind: apitoken.Person, ID: "staff-1", Roles: []string{"staff", "auditor"}}},
+		{"a person", []string{"-key", filepath.Join(dir, "web.pem"), "-issuer", "web", "-audience", "facility", "-person", "someone", "-email", "someone@example.com"},
+			apitoken.Caller{Kind: apitoken.Person, ID: "someone", Email: "someone@example.com", Roles: []string{}}},
+		{"a person with roles", []string{"-key", filepath.Join(dir, "web.pem"), "-issuer", "web", "-audience", "facility", "-person", "staff-1", "-email", "staff-1@example.com", "-roles", " staff, ,auditor", "-lifetime", "1h"},
+			apitoken.Caller{Kind: apitoken.Person, ID: "staff-1", Email: "staff-1@example.com", Roles: []string{"staff", "auditor"}}},
 		{"the process of a context", []string{"-key", filepath.Join(dir, "reservation.pem"), "-issuer", "reservation", "-audience", "facility"},
 			apitoken.Caller{Kind: apitoken.Process, ID: "reservation", Roles: []string{}}},
 	}
@@ -160,7 +160,7 @@ func TestSignSignsATokenThatTheAPIAccepts(t *testing.T) {
 			if err != nil {
 				t.Fatalf("the API refused the token: %v", err)
 			}
-			if caller.Kind != tt.want.Kind || caller.ID != tt.want.ID || !slices.Equal(caller.Roles, tt.want.Roles) {
+			if caller.Kind != tt.want.Kind || caller.ID != tt.want.ID || caller.Email != tt.want.Email || !slices.Equal(caller.Roles, tt.want.Roles) {
 				t.Errorf("the token names %+v, want %+v", caller, tt.want)
 			}
 			if _, err := verifier(t, dir, "reservation").Verify(strings.TrimSpace(out)); err == nil {
@@ -188,6 +188,8 @@ func TestSignRefusesWhatItCannotSign(t *testing.T) {
 		{"no audience", []string{"-key", key, "-issuer", "web", "-audience", "", "-person", "x"}, 2, "sign needs -key, -issuer, and -audience"},
 		{"an argument more", []string{"-key", key, "-issuer", "web", "-audience", "facility", "more"}, 2, "takes no other argument"},
 		{"roles without a person", []string{"-key", key, "-issuer", "web", "-audience", "facility", "-roles", "staff"}, 2, "give -person too"},
+		{"an address without a person", []string{"-key", key, "-issuer", "web", "-audience", "facility", "-email", "someone@example.com"}, 2, "give -person too"},
+		{"a person without an address", []string{"-key", key, "-issuer", "web", "-audience", "facility", "-person", "someone"}, 2, "give -email too"},
 		{"a key that is missing", []string{"-key", filepath.Join(dir, "none.pem"), "-issuer", "web", "-audience", "facility"}, 1, "none.pem"},
 		{"a public key", []string{"-key", filepath.Join(dir, "web.pub.pem"), "-issuer", "web", "-audience", "facility"}, 1, `web.pub.pem: no PEM block "PRIVATE KEY"`},
 		{"an issuer that is no name", []string{"-key", key, "-issuer", "Web", "-audience", "facility"}, 1, `the issuer "Web"`},

@@ -19,11 +19,13 @@ down: ## Stop the local system; the data of PostgreSQL stays (db-down deletes it
 	@$(STACK) down
 
 # A token for a request with curl to an API of the local system, which web
-# signs for a person, as the frontend does (TPL-0030). It lasts a minute,
-# unless LIFETIME says otherwise, such as 10m:
+# signs for a person, as the frontend does (TPL-0030): the person someone,
+# unless PERSON names another, with the email address <person>@example.com,
+# unless EMAIL gives another. It lasts a minute, unless LIFETIME says
+# otherwise, such as 10m:
 #   curl -H "Authorization: Bearer $(make -s api-token API=facility)" http://127.0.0.1:18081/rooms
-api-token: ## Print a token for an API of the local system: make api-token API=<context> [PERSON=<id>] [ROLES=<a,b>]
-	@LIFETIME="$(LIFETIME)" $(STACK) token "$(API)" "$(PERSON)" "$(ROLES)"
+api-token: ## Print a token for an API of the local system: make api-token API=<context> [PERSON=<id>] [EMAIL=<address>] [ROLES=<a,b>]
+	@LIFETIME="$(LIFETIME)" $(STACK) token "$(API)" "$(PERSON)" "$(ROLES)" "$(EMAIL)"
 
 # The smoke test of backend/test/smoke: a scenario across the APIs over real
 # HTTP, with every response checked against the API documents, and the mail

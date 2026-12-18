@@ -151,10 +151,11 @@ roles=""
 roles=staff
 # init:remove:end
 
-# token <context> <lifetime>: a token of the person for the API of the
-# context, as the frontend signs one.
+# token <context> <lifetime>: a token of the person api-fuzz, with an email
+# address, for the API of the context, as the frontend signs one.
 token() {
-  "$bin/apitoken" sign -key "$keys/web.pem" -issuer web -audience "$1" -person api-fuzz -roles "$roles" -lifetime "$2"
+  "$bin/apitoken" sign -key "$keys/web.pem" -issuer web -audience "$1" \
+    -person api-fuzz -email api-fuzz@example.com -roles "$roles" -lifetime "$2"
 }
 
 # The variable of the public keys of an issuer, as package apitoken names it.

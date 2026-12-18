@@ -489,7 +489,7 @@ func TestRequestsOutsideTheDocument(t *testing.T) {
 func TestEveryOperationNeedsAToken(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	forFacility, err := apitest.Signer(t, apitoken.Web).Person("facility", apitest.PersonID, nil, apitoken.Lifetime)
+	forFacility, err := apitest.Signer(t, apitoken.Web).Person("facility", apitest.PersonID, apitest.Email(apitest.PersonID), nil, apitoken.Lifetime)
 	if err != nil {
 		t.Fatal(err)
 	}

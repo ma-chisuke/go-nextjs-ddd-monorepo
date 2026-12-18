@@ -60,14 +60,14 @@ func TestTheClientSendsATokenOfAPerson(t *testing.T) {
 	if res := client.Do(http.MethodGet, "/things/lamp", nil, apitest.WithoutToken()); res.Status != http.StatusUnauthorized {
 		t.Errorf("without a token: got %d, want 401", res.Status)
 	}
-	other, err := apitest.Signer(t, apitoken.Web).Person("lamps", apitest.PersonID, nil, apitoken.Lifetime)
+	other, err := apitest.Signer(t, apitoken.Web).Person("lamps", apitest.PersonID, apitest.Email(apitest.PersonID), nil, apitoken.Lifetime)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if res := client.Do(http.MethodGet, "/things/lamp", nil, apitest.Bearer(other)); res.Status != http.StatusUnauthorized {
 		t.Errorf("with a token for another API: got %d, want 401", res.Status)
 	}
-	mine, err := apitest.Signer(t, apitoken.Web).Person("things", "someone", []string{"staff"}, apitoken.Lifetime)
+	mine, err := apitest.Signer(t, apitoken.Web).Person("things", "someone", "someone@example.com", []string{"staff"}, apitoken.Lifetime)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +77,8 @@ func TestTheClientSendsATokenOfAPerson(t *testing.T) {
 }
 
 // The client sends the token of PersonID, who has no roles, and the client of
-// As the token of the person that it names, with the roles.
+// As the token of the person that it names, with the roles; each person has
+// the address of Email.
 func TestTheClientOfAsSendsAnotherPerson(t *testing.T) {
 	doc, err := openapi3.NewLoader().LoadFromFile("testdata/things.openapi.yaml")
 	if err != nil {
@@ -100,15 +101,15 @@ func TestTheClientOfAsSendsAnotherPerson(t *testing.T) {
 	client.As("someone", "staff", "auditor").Do(http.MethodGet, "/things/lamp", nil)
 	client.Do(http.MethodGet, "/things/lamp", nil)
 	want := []string{
-		string(apitoken.Person) + " " + apitest.PersonID + " []",
-		string(apitoken.Person) + " someone [staff auditor]",
-		string(apitoken.Person) + " " + apitest.PersonID + " []",
+		string(apitoken.Person) + " " + apitest.PersonID + " apitest-person@example.com []",
+		string(apitoken.Person) + " someone someone@example.com [staff auditor]",
+		string(apitoken.Person) + " " + apitest.PersonID + " apitest-person@example.com []",
 	}
 	if len(seen) != len(want) {
 		t.Fatalf("the handler saw %d requests, want %d", len(seen), len(want))
 	}
 	for i, caller := range seen {
-		if got := fmt.Sprintf("%s %s %v", caller.Kind, caller.ID, caller.Roles); got != want[i] {
+		if got := fmt.Sprintf("%s %s %s %v", caller.Kind, caller.ID, caller.Email, caller.Roles); got != want[i] {
 			t.Errorf("request %d came from %s, want %s", i+1, got, want[i])
 		}
 	}

@@ -16,6 +16,7 @@
 //	sub    the id of the person, or the name of the calling context
 //	iat    when the token was signed
 //	exp    when it ends, one minute after iat
+//	email  the email address of a person; a token of a process has none
 //	roles  the roles of a person, a list of strings, empty for most people;
 //	       a token of a process has none
 //
@@ -68,6 +69,10 @@ type Caller struct {
 	// ID is the id of the person (the claim sub), or the name of the
 	// context whose process calls.
 	ID string
+	// Email is the email address of a person (the claim email), never
+	// empty. A process has none: an address in its token means nothing. It
+	// is personal data: no log names it.
+	Email string
 	// Roles are the roles of a person, none for most people. A process has
 	// none: roles in its token mean nothing.
 	Roles []string

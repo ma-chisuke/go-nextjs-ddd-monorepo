@@ -13,6 +13,13 @@ import (
 // of the issuer web.
 const PersonID = "apitest-person"
 
+// Email returns the email address of the person with the id in the tokens of
+// a client: the id at example.com, a domain that no mail reaches (RFC 2606).
+// The person PersonID has the address Email(PersonID).
+func Email(person string) string {
+	return person + "@example.com"
+}
+
 // The private key of each issuer in the tests of this process, made when a
 // test first asks for it.
 var (

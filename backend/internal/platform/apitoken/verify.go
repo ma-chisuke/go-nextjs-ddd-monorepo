@@ -16,10 +16,11 @@ type IssuerKind string
 // The kinds of issuer.
 const (
 	// PeopleIssuer speaks for people, as web does: sub is the id of a person,
-	// and roles are the roles of that person.
+	// email the email address of that person, and roles the roles.
 	PeopleIssuer IssuerKind = "people"
 	// ProcessIssuer is a context that calls the API itself: its tokens stand
-	// for its process, sub is its name, and they give nobody a role.
+	// for its process, sub is its name, and they give nobody an address or a
+	// role.
 	ProcessIssuer IssuerKind = "process"
 )
 
@@ -93,6 +94,7 @@ func (i Issuer) check() error {
 // claims are the claims that a verified token must have.
 type claims struct {
 	jwt.RegisteredClaims
+	Email string   `json:"email"`
 	Roles []string `json:"roles"`
 }
 
@@ -116,7 +118,9 @@ func (c claims) Validate() error {
 // with a key of an issuer that the verifier knows; when its audience is the
 // one of the verifier, and no other; when exp is there and has not passed,
 // and iat, if there, does not lie ahead (both with Leeway); and when it names
-// a subject. A token of a process names its own context as its subject.
+// a subject. A token of a person names the email address of the person, and
+// a token of a process its own context as its subject. No error holds the
+// address either: it is personal data, and the log outlives the request.
 func (v *Verifier) Verify(token string) (Caller, error) {
 	var c claims
 	if _, err := v.parser.ParseWithClaims(token, &c, v.keys); err != nil {
@@ -125,8 +129,11 @@ func (v *Verifier) Verify(token string) (Caller, error) {
 	issuer := v.issuers[c.Issuer]
 	switch issuer.Kind {
 	case PeopleIssuer:
+		if c.Email == "" {
+			return Caller{}, errors.New("the token of a person names no email address")
+		}
 		roles := make([]string, 0, len(c.Roles))
-		return Caller{Kind: Person, ID: c.Subject, Roles: append(roles, c.Roles...)}, nil
+		return Caller{Kind: Person, ID: c.Subject, Email: c.Email, Roles: append(roles, c.Roles...)}, nil
 	case ProcessIssuer:
 		if c.Subject != issuer.Name {
 			return Caller{}, fmt.Errorf("the token of the process %s names another subject", issuer.Name)
