@@ -20,6 +20,9 @@ const (
 	facilityServer    = "backend/internal/facility/internal/adapter/http/oapi-codegen.yaml"
 	reservationServer = "backend/internal/reservation/internal/adapter/http/oapi-codegen.yaml"
 	facilityClient    = "backend/internal/reservation/internal/adapter/facility/oapi-codegen.yaml"
+	// The lists of the operations of the frontend.
+	facilityOperations    = "frontend/src/lib/api/facility.operations.yaml"
+	reservationOperations = "frontend/src/lib/api/reservation.operations.yaml"
 	// The lists that Generate writes.
 	facilityList    = "backend/internal/facility/internal/adapter/http/callers.gen.go"
 	reservationList = "backend/internal/reservation/internal/adapter/http/callers.gen.go"
@@ -30,13 +33,45 @@ const (
 
 // document returns an API document whose x-callers, on line 5, is the YAML
 // after the key: "\n  - web" for a list of web, its first entry on line 6. An
-// empty list leaves the key out.
+// empty list leaves the key out. Its operations are those of Facility, and
+// one without an operationId.
 func document(list string) string {
 	doc := "openapi: 3.1.0\ninfo:\n  title: An API\n  version: 0.1.0\nsecurity:\n  - bearer: []\n"
 	if list != "" {
 		doc = strings.Replace(doc, "security:", "x-callers:"+list+"\nsecurity:", 1)
 	}
-	return doc + "paths: {}\n"
+	return doc + operationsYAML
+}
+
+// operationsYAML are the paths of document: registerRoom, listRooms, and
+// getRoom, in this order, with the parameters of a path, and an operation
+// without an operationId.
+const operationsYAML = "paths:\n" +
+	"  /rooms:\n" +
+	"    parameters: []\n" +
+	"    get:\n" +
+	"      operationId: listRooms\n" +
+	"    post:\n" +
+	"      operationId: registerRoom\n" +
+	"  /rooms/{roomId}:\n" +
+	"    get:\n" +
+	"      operationId: getRoom\n" +
+	"    delete:\n" +
+	"      summary: No operationId.\n"
+
+// clientSettings is the configuration of oapi-codegen of a client, on lines
+// 1 to 4, without its list.
+const clientSettings = "package: facility\noutput: client.gen.go\ngenerate:\n  client: true\n"
+
+// operationList returns a list of the operations: at the root for a list of
+// the frontend, its key on line 1 and its first entry on line 2; or under
+// output-options for the client of a context, on line 1, its key on line 2,
+// and its first entry on line 3.
+func operationList(frontend bool, ids ...string) string {
+	if frontend {
+		return "include-operation-ids:" + list(ids...) + "\n"
+	}
+	return "output-options:" + strings.ReplaceAll("\ninclude-operation-ids:"+list(ids...), "\n", "\n  ") + "\n"
 }
 
 // list writes the names as the YAML of x-callers, one entry on each line.
@@ -58,7 +93,7 @@ func sample() map[string]string {
 		reservationDoc:    document(list("web")),
 		facilityServer:    "package: http\noutput: api.gen.go\n",
 		reservationServer: "package: http\noutput: api.gen.go\n",
-		facilityClient:    "package: facility\noutput: client.gen.go\ngenerate:\n  client: true\n",
+		facilityClient:    clientSettings + operationList(false, "getRoom"),
 		"backend/internal/notification/module.go":        "package notification\n",
 		"backend/internal/platform/apitoken/apitoken.go": "package apitoken\n",
 		clientsPath: strings.Join([]string{
@@ -73,6 +108,8 @@ func sample() map[string]string {
 			``,
 		}, "\n"),
 		roomsModule:                            "import type { components } from \"@/lib/api/facility.gen\";\n",
+		facilityOperations:                     operationList(true, "registerRoom", "listRooms", "getRoom"),
+		reservationOperations:                  operationList(true, "listRooms"),
 		"frontend/src/lib/api/facility.gen.ts": "export interface paths {}\n",
 		"frontend/src/lib/api/billing.gen.ts":  "import type { x } from \"./ordering.gen\";\n",
 	}

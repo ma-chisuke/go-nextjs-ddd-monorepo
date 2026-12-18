@@ -14,22 +14,27 @@ const (
 	facilityList   = "backend/internal/facility/internal/adapter/http/callers.gen.go"
 	facilityClient = "backend/internal/reservation/internal/adapter/facility/oapi-codegen.yaml"
 	clientsModule  = "frontend/src/lib/api/server/clients.ts"
+	facilityOps    = "frontend/src/lib/api/facility.operations.yaml"
 )
 
-// document is an API document whose x-callers holds the names.
+// document is an API document whose x-callers holds the names, with the
+// operations listRooms and getRoom.
 func document(names ...string) string {
-	return "openapi: 3.1.0\nx-callers: [" + strings.Join(names, ", ") + "]\npaths: {}\n"
+	return "openapi: 3.1.0\nx-callers: [" + strings.Join(names, ", ") + "]\n" +
+		"paths:\n  /rooms:\n    get:\n      operationId: listRooms\n" +
+		"  /rooms/{roomId}:\n    get:\n      operationId: getRoom\n"
 }
 
 // repository writes the files into a new directory: Facility, whose
-// document names the callers, Reservation with a client of it, and the
-// frontend, which imports its types.
+// document names the callers, Reservation with a client of getRoom, and the
+// frontend, which lists listRooms and getRoom, and imports their types.
 func repository(t *testing.T, callers ...string) string {
 	t.Helper()
 	dir := t.TempDir()
 	write(t, dir, facilityDoc, document(callers...))
 	write(t, dir, facilityServer, "package: http\noutput: api.gen.go\n")
-	write(t, dir, facilityClient, "package: facility\noutput: client.gen.go\n")
+	write(t, dir, facilityClient, "package: facility\noutput: client.gen.go\noutput-options:\n  include-operation-ids: [getRoom]\n")
+	write(t, dir, facilityOps, "include-operation-ids:\n  - listRooms\n  - getRoom\n")
 	write(t, dir, clientsModule, "import type { paths } from \"../facility.gen\";\n")
 	return dir
 }
@@ -49,6 +54,10 @@ func TestRun(t *testing.T) {
 	good := repository(t, "web", "reservation")
 	unknown := repository(t, "web", "billing")
 	unnamed := repository(t, "web")
+	unlisted := repository(t, "web", "reservation")
+	write(t, unlisted, facilityClient, "package: facility\noutput: client.gen.go\noutput-options:\n  include-operation-ids: [getRooms]\n")
+	unreadable := repository(t, "web", "reservation")
+	write(t, unreadable, facilityOps, "include-operation-ids: [\n")
 	generated := repository(t, "web", "reservation")
 	if code := run([]string{"-root", generated, "gen"}, &bytes.Buffer{}, &bytes.Buffer{}); code != exitOK {
 		t.Fatalf("gen exited with %d", code)
@@ -64,6 +73,13 @@ func TestRun(t *testing.T) {
 		{"lint of a name that is no context", []string{"-root", unknown, "lint"}, exitFindings, facilityDoc + ":2: [callers/unknown]", ""},
 		{"clients that agree", []string{"-root", good, "clients"}, exitOK, "", ""},
 		{"a client that is not named", []string{"-root", unnamed, "clients"}, exitFindings, facilityClient + ":1: [callers/not-named]", ""},
+		{"a list of an operation that is not there", []string{"-root", unlisted, "clients"}, exitFindings, facilityClient + ":4: [callers/unknown-operation]", ""},
+		{
+			"the operations that the clients list", []string{"-root", good, "operations"}, exitOK,
+			"reservation facility getRoom\nweb facility listRooms\nweb facility getRoom\n", "",
+		},
+		{"no operations of a list that cannot be read", []string{"-root", unreadable, "operations"}, exitOK, "reservation facility getRoom\n", ""},
+		{"the operations of a root that does not exist", []string{"-root", filepath.Join(good, "nothing"), "operations"}, exitError, "", "callers: operations:"},
 		{"a list that gen did not write", []string{"-root", good, "gen-check"}, exitFindings, facilityDoc + ":1: [gen/missing]", ""},
 		{"the list that gen wrote", []string{"-root", generated, "gen-check"}, exitOK, "", ""},
 		{"gen from a wrong list", []string{"-root", unknown, "gen"}, exitFindings, "[callers/unknown]", ""},

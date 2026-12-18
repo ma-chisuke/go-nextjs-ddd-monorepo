@@ -1,0 +1,10 @@
+# The operations of the Facility API that the frontend calls, by operationId,
+# and no other (TPL-0033). `make gen` writes facility.gen.ts from
+# contracts/http/facility.openapi.yaml cut down to these and the types that
+# they use, so a change to another operation changes nothing of the
+# frontend, and a screen that calls another operation fails the type check.
+# Add an operation here before a screen calls it, and run `make gen`.
+include-operation-ids:
+  - registerRoom
+  - listRooms
+  - getRoom

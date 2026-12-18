@@ -11,7 +11,7 @@
 
 | コマンド | 使いどころ |
 |---|---|
-| `make gen` | 各 `contracts/http/<context>.openapi.yaml` から `src/lib/api/<context>.gen.ts` を生成し直す（openapi-typescript）。 |
+| `make gen` | `src/lib/api/<context>.operations.yaml` が並べる操作の型 `src/lib/api/<context>.gen.ts` を、`contracts/http/<context>.openapi.yaml` から生成し直す（Redocly CLI と openapi-typescript）。 |
 | `make test-frontend` | 単体テスト `src/**/*.test.ts` を Node のテストランナーで実行する。 |
 | `make frontend-dev` | `make up` が起動した手元のシステムの API と OpenID Connect プロバイダーの代役に対して、`next dev` を <http://127.0.0.1:3000> で動かす。 |
 | `make up` | 手元のシステムを起動する。フロントエンドは <http://127.0.0.1:13000> にある。 |
@@ -30,7 +30,7 @@
 | 文脈のフォームのサーバー関数 | `features/<context>/actions.ts`（`"use server"`） |
 | 純粋なロジック（フォームの読み取り、problem の種類ごとの文言） | `features/<context>/*.ts`。隣に `*.test.ts` を置く |
 | 文脈のコンポーネント | `features/<context>/components/` |
-| API のクライアントと `outcome`、problem、フォームの入力、タイムゾーンの中の時刻、共有のコンポーネント | `lib/api/server/`、`lib/problem.ts`、`lib/input.ts`、`lib/zoned-time.ts`、`lib/components/` |
+| API のクライアントと `outcome`、フロントエンドが呼ぶ各文脈の API の操作（`operationId` で並べる）、problem、フォームの入力、タイムゾーンの中の時刻、共有のコンポーネント | `lib/api/server/`、`lib/api/<context>.operations.yaml`、`lib/problem.ts`、`lib/input.ts`、`lib/zoned-time.ts`、`lib/components/` |
 | クライアントが API の呼び出しごとに署名する人のトークン。鍵は `API_TOKEN_SIGNING_KEY` にある | `lib/api/token.ts`。`lib/api/server/clients.ts` がこれで署名する |
 | OpenID Connect でのサインインとセッション。純粋なロジックは `lib/session/` に、`currentPerson` とプロバイダーの呼び出しは `lib/session/server/` に置く | `lib/session/`、`app/auth/`、`proxy.ts` |
 
@@ -41,7 +41,7 @@
 - `boundaries/dependencies`：機能はほかの機能を import せず、`lib` は機能を import しない。それらを組み合わせるのはページである。（TPL-0003）
 - `no-restricted-syntax`：`server/` の下のモジュールは `server-only` を import し、クライアントコンポーネントは `server/` の下のモジュールを import しない。API を呼ぶのは Next.js のサーバーだけである。（TPL-0014）
 - `gen-check-api-ts`：`src/lib/api/*.gen.ts` は `make gen` が書く内容と同じである。手で編集しない。（TPL-0006、TPL-0007）
-- `lint-frontend-types`：API の文書が許さない呼び出しや、存在しないルートへのリンクがあると `tsc` が失敗する。（TPL-0007）
+- `lint-frontend-types`：API の文書が許さない呼び出しや、存在しないルートへのリンクがあると `tsc` が失敗する。（TPL-0007）フロントエンドは、API について呼ぶ操作を並べる。並べる先は `src/lib/api/<context>.operations.yaml` で、項目は文書の `operationId` である。その API の型はそれらの操作だけを持つので、一覧にない操作を呼んでも `tsc` が失敗する。画面が呼ぶ前に操作を一覧へ足し、`make gen` を実行する。一覧は `lint-callers` が調べる（`callers/no-list`・`callers/unknown-operation`・`callers/duplicate`）。（TPL-0033）
 - `lint-frontend-unused`：どこからも使われていないファイル・export・依存を置かない。
 - `test-frontend` と、`make check-all` の `e2e`・`test-mutation-frontend`：純粋なロジックには、そのどの変更にも気づく単体テストがある。画面の振る舞いはブラウザーでテストする。（TPL-0023）
 - `lint-new-pages`：`page.tsx` を足す変更は、`e2e/` のシナリオを足すか変える。（TPL-0023）
@@ -57,4 +57,4 @@
 - すでにあるページに足す新しいフォームには、`e2e/` のシナリオがある。ページの表示を変えるだけなら、ロジックの単体テストがあればよく、そのためのシナリオは要らない。
 - CSS は `app/globals.css` の素の CSS で書き、コンポーネントライブラリも日付のライブラリも使わない。既知の制限は、ガイド[画面を足す](../docs/guides/add-a-screen.ja.md#既知の制限)にある。
 
-<!-- i18n-source: AGENTS.md sha256:c7356507d838029503c44f9dab0896d3c8d83b27cbf4840f5268147026b7d470 -->
+<!-- i18n-source: AGENTS.md sha256:312d40c95dc253ece2cd6240977d9279b3af44e13068b6eab9cfaefc0686159b -->

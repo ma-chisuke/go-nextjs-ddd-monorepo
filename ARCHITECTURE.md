@@ -8,6 +8,7 @@ The sample bounded contexts of the template, Facility, Reservation, and Notifica
 
 - Each context is built from `backend/cmd/<context>` into an image of its own. The contexts share no code but `backend/internal/platform/`, and no data: each sees only its own schema.
 - A context that needs what another holds asks the API of the other over HTTP, through a client that oapi-codegen generates from the API document of the other. An adapter of its own, `adapter/<other>`, translates the answer into its own types, so no type of the other context reaches its use cases or its domain (TPL-0005).
+- The configuration of that client lists the operations that the context calls, by `operationId`, and the client holds those alone, so a change to another operation of the other API changes nothing of the context. The frontend lists the operations that it calls of each API in the same way, and its types hold those alone. So the lists say who calls which operation (TPL-0033).
 - A context that another context calls does not call a context itself, so a request waits for one other context at most; the web server is no context in this rule. A context that needs more keeps a copy that the events of the other feed (TPL-0033).
 - A context tells the others what happened through integration events (TPL-0013), and does not know which contexts consume them. [The path of an event](#the-path-of-an-event) follows one from the change to what a consumer does with it.
 - A context without an API runs as a worker (TPL-0014). A worker that consumes events reads them from the queue of its context.
@@ -47,7 +48,7 @@ flowchart LR
 | [Reservation](docs/contexts/reservation/README.md) | Core | Booking, rescheduling, and cancelling a room, without overlaps | API: `contracts/http/reservation.openapi.yaml`; the events that it publishes: `contracts/events/reservation.asyncapi.yaml` |
 | [Notification](docs/contexts/notification/README.md) | Supporting | Mail to the organizer when a reservation is confirmed, rescheduled, or cancelled | No API; the events that it consumes: `contracts/events/notification.asyncapi.yaml` |
 
-- Reservation needs the capacity, the opening hours, and the time zone of a room for each booking. It asks Facility over HTTP, through a client that oapi-codegen generates from Facility's API document. Its adapter `adapter/facility` translates the answer into Reservation's own `domain.Room`. When Facility fails, or does not answer within 3 seconds, the booking fails with status 503 and a `Retry-After` header. Reservation asks once for each request, before the transaction of the use case, and Facility, which Reservation calls, calls no context.
+- Reservation needs the capacity, the opening hours, and the time zone of a room for each booking. It asks Facility over HTTP, through a client that oapi-codegen generates from Facility's API document, which holds the one operation that its configuration lists, `getRoom`. Its adapter `adapter/facility` translates the answer into Reservation's own `domain.Room`. When Facility fails, or does not answer within 3 seconds, the booking fails with status 503 and a `Retry-After` header. Reservation asks once for each request, before the transaction of the use case, and Facility, which Reservation calls, calls no context.
 - Reservation tells Notification about bookings, reschedules, and cancellations through integration events, and does not know that Notification exists. The path of an event follows one from the booking to the mail.
 - Notification has no API. It is a worker that reads the events for it from its own queue, and sends mail.
 - The frontend shows Facility and Reservation, with one feature for each.
@@ -101,7 +102,8 @@ backend/internal/<context>/
         ├── event/     the code of events (TPL-0031): in a context that publishes, the mapping from domain events
         │              to integration events, behind a port of app; in a context that consumes, the handler, which
         │              reads the data of each event and calls a use case in the words of the context
-        └── <other>/   the client generated from the API document of another context, and the adapter over it
+        └── <other>/   the client generated from the API document of another context, of the operations that
+                       its oapi-codegen.yaml lists, and the adapter over it
 ```
 
 A core context holds the rules that the product exists for, in a domain model with ports and adapters.
@@ -137,7 +139,7 @@ backend/internal/reservation/    core: a domain model with ports and adapters
         │                        envelopes of a change to the outbox (events.go), and the outbox (outbox.go)
         ├── event/               the mapping from domain events to integration events, behind the port EventMapping:
         │                        the only code that knows the published contract of Reservation
-        └── facility/            the client generated from Facility's API document, and RoomDirectory over it
+        └── facility/            the client of getRoom generated from Facility's API document, and RoomDirectory over it
 
 backend/internal/facility/       supporting: transaction scripts
 ├── module.go
@@ -188,7 +190,8 @@ frontend/src/
 │   │                            with its unit tests in <name>.test.ts
 │   └── components/              server components, and the forms as client components
 ├── lib/
-│   ├── api/                     <context>.gen.ts: the types that openapi-typescript generates from each API document
+│   ├── api/                     <context>.operations.yaml: the operations that the frontend calls of an API;
+│   │                            <context>.gen.ts: their types, which openapi-typescript generates from its document
 │   ├── api/server/              the clients of the APIs (openapi-fetch), and outcome; server-only
 │   ├── problem.ts               problems: their kind, and the messages for the fields of a form
 │   ├── input.ts, zoned-time.ts  the values of a form; dates and times of day in a time zone
@@ -498,12 +501,13 @@ Each rule below holds because a check fails when a change breaks it.
 | Dependencies point inward, from `adapter` to `app` to `domain`, and adapters do not import each other (TPL-0004) | `lint-arch` rule `arch/layer` | `make check` |
 | The domain does no I/O and reads no clock (TPL-0004) | `lint-arch` rules `arch/domain-purity`, an allow-list of standard library packages, and `arch/domain-clock`, against `time.Now` and the like | `make check` |
 | Each operation of an API document has a handler with the right types (TPL-0006) | The Go compiler, through the strict server interface that oapi-codegen generates | `make check` |
-| Generated code is what the generators write from the sources now (TPL-0007, layer 2) | `gen-check-api` for oapi-codegen, `gen-check-sqlc` for sqlc, `gen-check-api-ts` for openapi-typescript | `make check` |
+| Generated code is what the generators write from the sources now (TPL-0007, layer 2) | `gen-check-api` for oapi-codegen, `gen-check-sqlc` for sqlc, `gen-check-api-ts` for openapi-typescript, on each API document that Redocly CLI cut down to the operations that the frontend lists | `make check` |
 | A call of the frontend that the API document does not allow fails, in its path, its parameters, or its body (TPL-0007, layer 1) | The TypeScript compiler, on the types that openapi-fetch takes from the generated `paths` (`lint-frontend-types`) | `make check` |
 | No HTTP route exists outside the API document (TPL-0007, layer 3) | `lint-arch` rule `arch/route-registration`: only generated code and `platform/httpserver` register routes | `make check` |
 | A request that breaks the API document reaches no handler (TPL-0007) | The request validation of `platform/httpserver`, with kin-openapi | Run time |
 | A request without a valid token reaches no handler, and an API without the keys of each caller that its document names does not start (TPL-0030) | `platform/httpserver` and `platform/apitoken`, with golang-jwt; their tests prove each refusal | Run time, `make check` |
 | An API trusts the tokens of the callers that `x-callers` of its document names, web or a context other than its own, and of no other issuer; a context or the frontend that has a client of an API is named in its document, and each name has a client (TPL-0033) | `lint-contracts`, rules `callers/required`, `callers/unknown`, `callers/own`, and `callers/duplicate`; `lint-callers`, rules `callers/not-named` and `callers/no-client`; `gen-check-api` for the generated list; the API tests of each context, which refuse a token of an issuer that the document does not name | `make check` |
+| A client holds the operations that its caller lists by the `operationId`s of the API document, and no other, and the frontend calls no operation that it does not list (TPL-0033) | The list of each client, `output-options.include-operation-ids` of its `oapi-codegen.yaml` or `frontend/src/lib/api/<context>.operations.yaml`; `lint-callers`, rules `callers/no-list`, `callers/unknown-operation`, and `callers/duplicate`; `gen-check-api` and `gen-check-api-ts` for the generated clients and types; the TypeScript compiler, for a call of an operation that the list of the frontend does not name (`lint-frontend-types`) | `make check` |
 | A context that another context calls does not call a context itself (TPL-0033) | `lint-arch` rule `arch/one-step`, for each client `adapter/<other>/oapi-codegen.yaml` of a context whose API document names a context in `x-callers`; it reads both through `tools/internal/callers` | `make check` |
 | Every operation of an API document needs the token, unless it says `security: []`, and answers 401 when it does (TPL-0030) | Redocly CLI, rules `rule/token-required`, `rule/token-requirement`, and `rule/token-answer` (`lint-contracts`) | `make check` |
 | Each response matches the API document: its status, its headers, and its body, problems included (TPL-0007, layer 4) | `platform/apitest`, the client of the API tests, which validates every response with kin-openapi | `make check` |

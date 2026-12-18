@@ -11,7 +11,7 @@ Before you write code, read the guide for it under `node_modules/next/dist/docs/
 
 | Command | Use |
 |---|---|
-| `make gen` | Regenerate `src/lib/api/<context>.gen.ts` from each `contracts/http/<context>.openapi.yaml` (openapi-typescript). |
+| `make gen` | Regenerate `src/lib/api/<context>.gen.ts`, the types of the operations that `src/lib/api/<context>.operations.yaml` lists, from `contracts/http/<context>.openapi.yaml` (Redocly CLI and openapi-typescript). |
 | `make test-frontend` | Run the unit tests, `src/**/*.test.ts`, on the test runner of Node. |
 | `make frontend-dev` | Run `next dev` at <http://127.0.0.1:3000> against the APIs and the stand-in provider of OpenID Connect of the local system that `make up` started. |
 | `make up` | Start the local system; the frontend is at <http://127.0.0.1:13000>. |
@@ -30,7 +30,7 @@ Before you write code, read the guide for it under `node_modules/next/dist/docs/
 | The Server Functions of the forms of a context | `features/<context>/actions.ts` (`"use server"`) |
 | Pure logic: reading a form, the words for each kind of problem | `features/<context>/*.ts`, with `*.test.ts` next to it |
 | The components of a context | `features/<context>/components/` |
-| The API clients and `outcome`, problems, form input, times in a time zone, shared components | `lib/api/server/`, `lib/problem.ts`, `lib/input.ts`, `lib/zoned-time.ts`, `lib/components/` |
+| The API clients and `outcome`, the operations that the frontend calls of the API of each context, by `operationId`, problems, form input, times in a time zone, shared components | `lib/api/server/`, `lib/api/<context>.operations.yaml`, `lib/problem.ts`, `lib/input.ts`, `lib/zoned-time.ts`, `lib/components/` |
 | The token of the person that a client signs for each call of an API, with the key in `API_TOKEN_SIGNING_KEY` | `lib/api/token.ts`; `lib/api/server/clients.ts` signs with it |
 | The sign-in with OpenID Connect and the session: pure logic in `lib/session/`, and `currentPerson` and the calls to the provider in `lib/session/server/` | `lib/session/`, `app/auth/`, `proxy.ts` |
 
@@ -41,7 +41,7 @@ A module with unit tests imports nothing of Next.js, and imports other modules b
 - `boundaries/dependencies`: a feature never imports another feature, and `lib` never imports a feature; a page composes them. (TPL-0003)
 - `no-restricted-syntax`: a module under `server/` imports `server-only`, and a client component imports no module under `server/`. Only the server of Next.js calls the APIs. (TPL-0014)
 - `gen-check-api-ts`: `src/lib/api/*.gen.ts` is what `make gen` writes. Do not edit it. (TPL-0006, TPL-0007)
-- `lint-frontend-types`: a call that the API document does not allow, or a link to a route that does not exist, fails `tsc`. (TPL-0007)
+- `lint-frontend-types`: a call that the API document does not allow, or a link to a route that does not exist, fails `tsc`. (TPL-0007) The frontend lists each operation that it calls of an API, by an `operationId` of the document, in `src/lib/api/<context>.operations.yaml`, and the types of the API hold those alone, so a call of an operation that the list does not name fails `tsc` too: add the operation to the list before a screen calls it, and run `make gen`. `lint-callers` checks the lists (`callers/no-list`, `callers/unknown-operation`, `callers/duplicate`). (TPL-0033)
 - `lint-frontend-unused`: no file, export, or dependency that nothing uses.
 - `test-frontend`, and `e2e` and `test-mutation-frontend` in `make check-all`: pure logic has unit tests that notice each change to it; what a screen does is tested in a browser. (TPL-0023)
 - `lint-new-pages`: a change that adds a `page.tsx` adds or changes a scenario of `e2e/`. (TPL-0023)

@@ -16,6 +16,7 @@
 ## クライアントを変更に追従させる
 
 API の文書を変えたあと、`make gen` が契約の両側のコードを生成し直す。一方は、文脈の Go のサーバーとほかの文脈のクライアントである（oapi-codegen）。もう一方は、フロントエンドの TypeScript の型 `frontend/src/lib/api/<context>.gen.ts` である（openapi-typescript）。
+クライアントとフロントエンドの型が持つのは、呼び出し元が `operationId` で並べた操作だけである。文脈が並べる先は、クライアントの `oapi-codegen.yaml` の `output-options.include-operation-ids` である。フロントエンドが並べる先は、`frontend/src/lib/api/<context>.operations.yaml` である（TPL-0033）。そのため、ある操作を変えて変わるのはその操作を並べた呼び出し元だけであり、追従すべき呼び出し元は一覧からわかる。
 するとフロントエンドの型チェックが、型に合わなくなった画面のコードを挙げる。`lint-frontend-types` は、パス・パラメーター・本文を文書がもう許さない呼び出しと、なくなった答えの部分を使う箇所のそれぞれで失敗する。
 互換性を壊す変更は、それらの画面を同じプルリクエストで直す。画面が変わった API と合わせて動くかは、`make e2e` でわかる。
 
@@ -100,4 +101,4 @@ contracts/http/facility.openapi.yaml:82: [schemathesis/status_code_conformance] 
 
 チェックをすべての操作について止めることはしない。道具が誤って出す指摘は、その操作についてだけ設定を変え、理由を隣に書く。
 
-<!-- i18n-source: api-changes.md sha256:afc73d4c6a2cfa466192baf64c66367e8d0683a617c6be6d4770def879219c4c -->
+<!-- i18n-source: api-changes.md sha256:c48d56becc7314031aac850b9e875aa0a32fc61c686d082ab9e789dc3e101542 -->

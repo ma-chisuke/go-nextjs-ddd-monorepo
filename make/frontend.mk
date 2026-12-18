@@ -14,15 +14,19 @@ FRONTEND_BIN := $(CURDIR)/frontend/node_modules/.bin
 FRONTEND_GEN := tools/scripts/gen-frontend.sh
 FRONTEND_TS := "frontend/*.ts" "frontend/*.tsx" "frontend/*.mts" "frontend/*.cts"
 FRONTEND_JS := "frontend/*.js" "frontend/*.jsx" "frontend/*.mjs" "frontend/*.cjs"
-API_TS_SOURCES := "contracts/http/*" "frontend/src/lib/api/*" "frontend/package.json" "tools/scripts/gen-frontend.sh"
+API_TS_SOURCES := "contracts/http/*" "frontend/src/lib/api/*" "frontend/package.json" "tools/scripts/gen-frontend.sh" \
+	"tools/cmd/callers/*" "tools/internal/callers/*"
 
 # No usage data leaves the machine.
 export NEXT_TELEMETRY_DISABLED := 1
 
 .PHONY: frontend-dev frontend-types
 
-# The types of every API, from contracts/http/ with openapi-typescript
-# (TPL-0006): frontend/src/lib/api/<context>.gen.ts.
+# The types of each API that the frontend calls, from contracts/http/ with
+# openapi-typescript (TPL-0006): frontend/src/lib/api/<context>.gen.ts holds
+# the operations that frontend/src/lib/api/<context>.operations.yaml lists,
+# and no other; Redocly CLI cuts the document down to them (TPL-0033). See
+# tools/scripts/gen-frontend.sh.
 gen-api-ts:
 	@$(FRONTEND_GEN) api
 

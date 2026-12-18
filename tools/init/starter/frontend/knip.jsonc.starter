@@ -4,8 +4,9 @@
 // https://knip.dev/reference/configuration
 {
   "$schema": "https://unpkg.com/knip@6/schema-jsonc.json",
-  // The types generated from the OpenAPI contracts cover the whole contract,
-  // and a page uses only part of it.
+  // The types generated from the OpenAPI contracts cover each operation that
+  // the frontend lists, with all that it accepts and answers, and a page uses
+  // only part of it.
   "ignore": ["src/lib/api/**/*.gen.ts"],
   "entry": [
     // The unit tests, which the test runner of Node finds by this pattern

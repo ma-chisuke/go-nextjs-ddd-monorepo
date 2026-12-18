@@ -16,6 +16,7 @@ The check compares with the merge base of `origin/main`, or of `CHECK_BASE` when
 ## Follow the change in the clients
 
 After a change to an API document, `make gen` regenerates the code on both sides of the contract: the Go server of the context and the clients of other contexts (oapi-codegen), and the TypeScript types of the frontend, `frontend/src/lib/api/<context>.gen.ts` (openapi-typescript).
+A client and the types of the frontend hold only the operations that their caller lists, by `operationId`: a context in `output-options.include-operation-ids` of the `oapi-codegen.yaml` of its client, the frontend in `frontend/src/lib/api/<context>.operations.yaml` (TPL-0033). So a change to an operation changes the callers that list it, and no other, and the lists say which callers to follow.
 The type check of the frontend then names the code of the screens that no longer fits the types: `lint-frontend-types` fails at each call whose path, parameters, or body the document no longer allows, and at each use of a part of an answer that is gone.
 A breaking change updates those screens in the same pull request. `make e2e` shows whether the screens still work with the changed API.
 

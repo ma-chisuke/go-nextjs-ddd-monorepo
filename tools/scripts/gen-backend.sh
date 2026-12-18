@@ -10,6 +10,9 @@
 #   backend/internal/<context>/internal/adapter/http/      the API of <context>
 #   backend/internal/<context>/internal/adapter/<other>/   the API of <other>,
 #                                                           as a client
+# A client holds the operations that its configuration lists under
+# output-options, in include-operation-ids, and the types that they use
+# (TPL-0033); lint-callers checks the list.
 # Then the command callers of tools/ writes the callers that each API
 # document names in x-callers next to the server of its API, callers.gen.go,
 # from which the API builds the verifier of its tokens (TPL-0033).
@@ -58,7 +61,7 @@ gen_api() {
       tmp=$(mktemp)
       sed "s|^output: .*|output: $tmp.go|" "$config" > "$tmp.yaml"
       (cd "$dir" && go tool -modfile="$root/tools/go.mod" oapi-codegen -config "$tmp.yaml" "$root/$document")
-      cmp -s "$tmp.go" "$dir/$output" || stale "$dir/$output" "$document"
+      cmp -s "$tmp.go" "$dir/$output" || stale "$dir/$output" "$document and $config"
       rm -f "$tmp" "$tmp.yaml" "$tmp.go"
     else
       (cd "$dir" && go tool -modfile="$root/tools/go.mod" oapi-codegen -config oapi-codegen.yaml "$root/$document")

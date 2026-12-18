@@ -21,7 +21,7 @@ func TestClients(t *testing.T) {
 		{
 			"the frontend with a client that the document does not name",
 			map[string]string{facilityDoc: document(list("reservation"))},
-			[]string{roomsModule + ":1: [callers/not-named]", clientsPath + ":5: [callers/not-named]"},
+			[]string{roomsModule + ":1: [callers/not-named]", facilityOperations + ":1: [callers/not-named]", clientsPath + ":5: [callers/not-named]"},
 		},
 		{
 			"a context named without a client",
@@ -35,6 +35,22 @@ func TestClients(t *testing.T) {
 				roomsModule: "",
 			},
 			[]string{reservationDoc + ":6: [callers/no-client]"},
+		},
+		{
+			// A list that no module uses is not the client of web.
+			"web named with a list that no module uses",
+			map[string]string{
+				clientsPath: "import type { paths } from \"../facility.gen\";\n",
+			},
+			[]string{reservationDoc + ":6: [callers/no-client]"},
+		},
+		{
+			"a list of the frontend for an API that does not name web",
+			map[string]string{
+				reservationDoc: document(list("notification")),
+				clientsPath:    "import type { paths } from \"../facility.gen\";\n",
+			},
+			[]string{reservationDoc + ":6: [callers/no-client]", reservationOperations + ":1: [callers/not-named]"},
 		},
 		{
 			"a document without a client",
@@ -102,6 +118,7 @@ func TestClientsOfTheFrontend(t *testing.T) {
 		"frontend/src/app/rooms/page.tsx:1: [callers/not-named]",
 		"frontend/src/app/rooms/page.tsx:2: [callers/not-named]",
 		roomsModule + ":1: [callers/not-named]",
+		facilityOperations + ":1: [callers/not-named]",
 		clientsPath + ":5: [callers/not-named]",
 		"frontend/src/lib/api/server/other.mjs:1: [callers/not-named]",
 	}
@@ -110,8 +127,12 @@ func TestClientsOfTheFrontend(t *testing.T) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 	for _, f := range findings {
-		if !strings.Contains(f.Message, "the frontend imports the types of the API of facility") ||
-			!strings.Contains(f.Fix, "add web to x-callers of "+facilityDoc) {
+		what, fix := "the frontend imports the types of the API of facility", "or remove the import"
+		if f.Path == facilityOperations {
+			what, fix = "the frontend lists operations of the API of facility", "or remove the list"
+		}
+		if !strings.Contains(f.Message, what) || !strings.Contains(f.Fix, "add web to x-callers of "+facilityDoc) ||
+			!strings.Contains(f.Fix, fix) {
 			t.Errorf("got %q", f.String())
 		}
 	}
@@ -136,8 +157,9 @@ func TestClientsSayWhatToDo(t *testing.T) {
 			"and contracts/http/facility.openapi.yaml does not name reservation in x-callers, so the API refuses the tokens of reservation with 401. " +
 			"Fix: add reservation to x-callers of contracts/http/facility.openapi.yaml, or remove the client. See TPL-0033.",
 		"contracts/http/reservation.openapi.yaml:6: [callers/no-client] x-callers names web, and no module of frontend/src/ imports the types of this API, " +
-			"frontend/src/lib/api/reservation.gen.ts. Fix: call the API from the frontend through a client of frontend/src/lib/api/server/clients.ts, " +
-			"as docs/guides/add-a-screen.md says, or take web out of x-callers. See TPL-0033.",
+			"frontend/src/lib/api/reservation.gen.ts. Fix: list the operations that the screens call in frontend/src/lib/api/reservation.operations.yaml, " +
+			"and call them through a client of frontend/src/lib/api/server/clients.ts, as docs/guides/add-a-screen.md says, or take web out of x-callers. " +
+			"See TPL-0033.",
 		"contracts/http/reservation.openapi.yaml:7: [callers/no-client] x-callers names notification, and notification has no client of this API, " +
 			"backend/internal/notification/internal/adapter/reservation/oapi-codegen.yaml. Fix: give notification its client, " +
 			"as docs/guides/add-a-context.md says, or take notification out of x-callers. See TPL-0033.",

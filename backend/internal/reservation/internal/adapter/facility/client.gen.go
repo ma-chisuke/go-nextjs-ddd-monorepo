@@ -4,7 +4,6 @@
 package facility
 
 import (
-	"bytes"
 	"context"
 	"io"
 	"net/http"
@@ -23,36 +22,6 @@ type InvalidParam struct {
 
 	// Pointer A JSON Pointer (RFC 6901) to the part of the request body, or the name of a parameter.
 	Pointer string `json:"pointer"`
-}
-
-// NewRoom What is needed to register a room.
-type NewRoom struct {
-	// Capacity The largest number of people the room holds.
-	//
-	// Examples: 8
-	Capacity int32 `json:"capacity"`
-
-	// Name The name that people use for the room. It has no NUL character
-	// (U+0000), which the API cannot store.
-	//
-	//
-	// Examples: Aoba
-	Name string `json:"name"`
-
-	// OpenFrom A time of day in hours and minutes, on a 24-hour clock.
-	//
-	// Examples: 09:00
-	OpenFrom TimeOfDay `json:"openFrom"`
-
-	// OpenUntil A time of day in hours and minutes, on a 24-hour clock.
-	//
-	// Examples: 09:00
-	OpenUntil TimeOfDay `json:"openUntil"`
-
-	// TimeZone The IANA time zone in which `openFrom` and `openUntil` are read.
-	//
-	// Examples: Asia/Tokyo
-	TimeZone string `json:"timeZone"`
 }
 
 // Problem A problem, as RFC 9457 describes.
@@ -104,43 +73,16 @@ type Room struct {
 	TimeZone string `json:"timeZone"`
 }
 
-// RoomPage One page of rooms.
-type RoomPage struct {
-	// Items The rooms of this page.
-	Items []Room `json:"items"`
-
-	// NextCursor The cursor of the next page, or null on the last page.
-	NextCursor *string `json:"nextCursor"`
-}
-
 // TimeOfDay A time of day in hours and minutes, on a 24-hour clock.
 //
 // Examples: 09:00
 type TimeOfDay = string
-
-// Cursor defines model for Cursor.
-type Cursor = string
-
-// Limit defines model for Limit.
-type Limit = int32
 
 // RoomId defines model for RoomId.
 type RoomId = openapi_types.UUID
 
 // Unauthenticated A problem, as RFC 9457 describes.
 type Unauthenticated = Problem
-
-// ListRoomsParams defines parameters for ListRooms.
-type ListRoomsParams struct {
-	// Limit The largest number of items in the page.
-	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
-
-	// Cursor The `nextCursor` of the page before. Leave it out for the first page.
-	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
-}
-
-// RegisterRoomJSONRequestBody defines body for RegisterRoom for application/json ContentType.
-type RegisterRoomJSONRequestBody = NewRoom
 
 // RequestEditorFn is the function signature for the RequestEditor callback function
 type RequestEditorFn func(ctx context.Context, req *http.Request) error
@@ -216,40 +158,6 @@ func WithRequestEditorFn(fn RequestEditorFn) ClientOption {
 // The interface specification for the client above.
 type ClientInterface interface {
 
-	// ListRooms List rooms
-	//
-	// Lists rooms in the order of their names, one page at a time. It needs
-	// no role: every person, and the process of a context, lists the rooms.
-	//
-	// Corresponds with GET /rooms (the `ListRooms` operationId).
-	ListRooms(ctx context.Context, params *ListRoomsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// RegisterRoomWithBody Register a room
-	//
-	// Registers a room. The name of a room is unique.
-	//
-	// Only a person with the role `staff` registers a room. The API answers
-	// anyone else, a person without the role or the process of a context,
-	// with 403 and the problem `forbidden`.
-	//
-	// Takes any type of body and a specified content type.
-	//
-	// Corresponds with POST /rooms (the `RegisterRoom` operationId).
-	RegisterRoomWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// RegisterRoom Register a room
-	//
-	// Registers a room. The name of a room is unique.
-	//
-	// Only a person with the role `staff` registers a room. The API answers
-	// anyone else, a person without the role or the process of a context,
-	// with 403 and the problem `forbidden`.
-	//
-	// Takes a body of the `application/json` content type.
-	//
-	// Corresponds with POST /rooms (the `RegisterRoom` operationId).
-	RegisterRoom(ctx context.Context, body RegisterRoomJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
-
 	// GetRoom Get a room
 	//
 	// Returns one room. It needs no role: every person, and the process of a
@@ -257,70 +165,6 @@ type ClientInterface interface {
 	//
 	// Corresponds with GET /rooms/{roomId} (the `GetRoom` operationId).
 	GetRoom(ctx context.Context, roomId RoomId, reqEditors ...RequestEditorFn) (*http.Response, error)
-}
-
-// ListRooms List rooms
-//
-// Lists rooms in the order of their names, one page at a time. It needs
-// no role: every person, and the process of a context, lists the rooms.
-//
-// Corresponds with GET /rooms (the `ListRooms` operationId).
-func (c *Client) ListRooms(ctx context.Context, params *ListRoomsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewListRoomsRequest(c.Server, params)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-// RegisterRoomWithBody Register a room
-//
-// Registers a room. The name of a room is unique.
-//
-// Only a person with the role `staff` registers a room. The API answers
-// anyone else, a person without the role or the process of a context,
-// with 403 and the problem `forbidden`.
-//
-// Takes any type of body and a specified content type.
-//
-// Corresponds with POST /rooms (the `RegisterRoom` operationId).
-func (c *Client) RegisterRoomWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewRegisterRoomRequestWithBody(c.Server, contentType, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-// RegisterRoom Register a room
-//
-// Registers a room. The name of a room is unique.
-//
-// Only a person with the role `staff` registers a room. The API answers
-// anyone else, a person without the role or the process of a context,
-// with 403 and the problem `forbidden`.
-//
-// Takes a body of the `application/json` content type.
-//
-// Corresponds with POST /rooms (the `RegisterRoom` operationId).
-func (c *Client) RegisterRoom(ctx context.Context, body RegisterRoomJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewRegisterRoomRequest(c.Server, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
 }
 
 // GetRoom Get a room
@@ -339,112 +183,6 @@ func (c *Client) GetRoom(ctx context.Context, roomId RoomId, reqEditors ...Reque
 		return nil, err
 	}
 	return c.Client.Do(req)
-}
-
-// NewListRoomsRequest constructs an http.Request for the ListRooms method
-func NewListRoomsRequest(server string, params *ListRoomsParams) (*http.Request, error) {
-	var err error
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := "/rooms"
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	if params != nil {
-		// queryValues collects non-styled parameters (passthrough, JSON)
-		// that are safe to round-trip through url.Values.Encode().
-		queryValues := queryURL.Query()
-		// rawQueryFragments collects pre-encoded query fragments from
-		// styled parameters, preserving literal commas as delimiters
-		// per the OpenAPI spec (e.g. "color=blue,black,brown").
-		var rawQueryFragments []string
-
-		if params.Limit != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int32"}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if params.Cursor != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "cursor", *params.Cursor, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if encoded := queryValues.Encode(); encoded != "" {
-			rawQueryFragments = append(rawQueryFragments, encoded)
-		}
-		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
-	}
-
-	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
-// NewRegisterRoomRequest calls the generic RegisterRoom builder with application/json body
-func NewRegisterRoomRequest(server string, body RegisterRoomJSONRequestBody) (*http.Request, error) {
-	var bodyReader io.Reader
-	buf, err := runtime.JSONMarshal(body)
-	if err != nil {
-		return nil, err
-	}
-	bodyReader = bytes.NewReader(buf)
-	return NewRegisterRoomRequestWithBody(server, "application/json", bodyReader)
-}
-
-// NewRegisterRoomRequestWithBody constructs an http.Request for the RegisterRoom method, with any body, and a specified content type
-func NewRegisterRoomRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
-	var err error
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := "/rooms"
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
-	if err != nil {
-		return nil, err
-	}
-
-	req.Header.Add("Content-Type", contentType)
-
-	return req, nil
 }
 
 // NewGetRoomRequest constructs an http.Request for the GetRoom method
@@ -525,42 +263,6 @@ func WithBaseURL(baseURL string) ClientOption {
 // ClientWithResponsesInterface is the interface specification for the client with responses above.
 type ClientWithResponsesInterface interface {
 
-	// ListRoomsWithResponse List rooms
-	//
-	// Lists rooms in the order of their names, one page at a time. It needs
-	// no role: every person, and the process of a context, lists the rooms.
-	//
-	// Returns a wrapper object for the known response body format(s).
-	//
-	// Corresponds with GET /rooms (the `ListRooms` operationId).
-	ListRoomsWithResponse(ctx context.Context, params *ListRoomsParams, reqEditors ...RequestEditorFn) (*ListRoomsResponse, error)
-
-	// RegisterRoomWithBodyWithResponse Register a room
-	//
-	// Registers a room. The name of a room is unique.
-	//
-	// Only a person with the role `staff` registers a room. The API answers
-	// anyone else, a person without the role or the process of a context,
-	// with 403 and the problem `forbidden`.
-	//
-	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
-	//
-	// Corresponds with POST /rooms (the `RegisterRoom` operationId).
-	RegisterRoomWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RegisterRoomResponse, error)
-
-	// RegisterRoomWithResponse Register a room
-	//
-	// Registers a room. The name of a room is unique.
-	//
-	// Only a person with the role `staff` registers a room. The API answers
-	// anyone else, a person without the role or the process of a context,
-	// with 403 and the problem `forbidden`.
-	//
-	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
-	//
-	// Corresponds with POST /rooms (the `RegisterRoom` operationId).
-	RegisterRoomWithResponse(ctx context.Context, body RegisterRoomJSONRequestBody, reqEditors ...RequestEditorFn) (*RegisterRoomResponse, error)
-
 	// GetRoomWithResponse Get a room
 	//
 	// Returns one room. It needs no role: every person, and the process of a
@@ -570,186 +272,6 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with GET /rooms/{roomId} (the `GetRoom` operationId).
 	GetRoomWithResponse(ctx context.Context, roomId RoomId, reqEditors ...RequestEditorFn) (*GetRoomResponse, error)
-}
-
-// ListRoomsResponse401Headers the declared response headers of an HTTP 401 response for ListRooms
-type ListRoomsResponse401Headers struct {
-	WWWAuthenticate string
-}
-
-type ListRoomsResponse struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	// JSON200 the response for an HTTP 200 `application/json` response
-	JSON200 *RoomPage
-	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
-	ApplicationproblemJSON400 *Problem
-	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
-	ApplicationproblemJSON401 *Unauthenticated
-	// ApplicationproblemJSON422 the response for an HTTP 422 `application/problem+json` response
-	ApplicationproblemJSON422 *Problem
-	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
-	ApplicationproblemJSON500 *Problem
-	// Headers401 the parsed response headers for an HTTP 401 response
-	Headers401 *ListRoomsResponse401Headers
-}
-
-// GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r ListRoomsResponse) GetJSON200() *RoomPage {
-	return r.JSON200
-}
-
-// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
-func (r ListRoomsResponse) GetApplicationproblemJSON400() *Problem {
-	return r.ApplicationproblemJSON400
-}
-
-// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
-func (r ListRoomsResponse) GetApplicationproblemJSON401() *Unauthenticated {
-	return r.ApplicationproblemJSON401
-}
-
-// GetApplicationproblemJSON422 returns the response for an HTTP 422 `application/problem+json` response
-func (r ListRoomsResponse) GetApplicationproblemJSON422() *Problem {
-	return r.ApplicationproblemJSON422
-}
-
-// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
-func (r ListRoomsResponse) GetApplicationproblemJSON500() *Problem {
-	return r.ApplicationproblemJSON500
-}
-
-// GetBody returns the raw response body bytes
-func (r ListRoomsResponse) GetBody() []byte {
-	return r.Body
-}
-
-// Status returns HTTPResponse.Status
-func (r ListRoomsResponse) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r ListRoomsResponse) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r ListRoomsResponse) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
-// RegisterRoomResponse201Headers the declared response headers of an HTTP 201 response for RegisterRoom
-type RegisterRoomResponse201Headers struct {
-	Location string
-}
-
-// RegisterRoomResponse401Headers the declared response headers of an HTTP 401 response for RegisterRoom
-type RegisterRoomResponse401Headers struct {
-	WWWAuthenticate string
-}
-
-type RegisterRoomResponse struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	// JSON201 the response for an HTTP 201 `application/json` response
-	JSON201 *Room
-	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
-	ApplicationproblemJSON400 *Problem
-	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
-	ApplicationproblemJSON401 *Unauthenticated
-	// ApplicationproblemJSON403 the response for an HTTP 403 `application/problem+json` response
-	ApplicationproblemJSON403 *Problem
-	// ApplicationproblemJSON409 the response for an HTTP 409 `application/problem+json` response
-	ApplicationproblemJSON409 *Problem
-	// ApplicationproblemJSON415 the response for an HTTP 415 `application/problem+json` response
-	ApplicationproblemJSON415 *Problem
-	// ApplicationproblemJSON422 the response for an HTTP 422 `application/problem+json` response
-	ApplicationproblemJSON422 *Problem
-	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
-	ApplicationproblemJSON500 *Problem
-	// Headers201 the parsed response headers for an HTTP 201 response
-	Headers201 *RegisterRoomResponse201Headers
-	// Headers401 the parsed response headers for an HTTP 401 response
-	Headers401 *RegisterRoomResponse401Headers
-}
-
-// GetJSON201 returns the response for an HTTP 201 `application/json` response
-func (r RegisterRoomResponse) GetJSON201() *Room {
-	return r.JSON201
-}
-
-// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
-func (r RegisterRoomResponse) GetApplicationproblemJSON400() *Problem {
-	return r.ApplicationproblemJSON400
-}
-
-// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
-func (r RegisterRoomResponse) GetApplicationproblemJSON401() *Unauthenticated {
-	return r.ApplicationproblemJSON401
-}
-
-// GetApplicationproblemJSON403 returns the response for an HTTP 403 `application/problem+json` response
-func (r RegisterRoomResponse) GetApplicationproblemJSON403() *Problem {
-	return r.ApplicationproblemJSON403
-}
-
-// GetApplicationproblemJSON409 returns the response for an HTTP 409 `application/problem+json` response
-func (r RegisterRoomResponse) GetApplicationproblemJSON409() *Problem {
-	return r.ApplicationproblemJSON409
-}
-
-// GetApplicationproblemJSON415 returns the response for an HTTP 415 `application/problem+json` response
-func (r RegisterRoomResponse) GetApplicationproblemJSON415() *Problem {
-	return r.ApplicationproblemJSON415
-}
-
-// GetApplicationproblemJSON422 returns the response for an HTTP 422 `application/problem+json` response
-func (r RegisterRoomResponse) GetApplicationproblemJSON422() *Problem {
-	return r.ApplicationproblemJSON422
-}
-
-// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
-func (r RegisterRoomResponse) GetApplicationproblemJSON500() *Problem {
-	return r.ApplicationproblemJSON500
-}
-
-// GetBody returns the raw response body bytes
-func (r RegisterRoomResponse) GetBody() []byte {
-	return r.Body
-}
-
-// Status returns HTTPResponse.Status
-func (r RegisterRoomResponse) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r RegisterRoomResponse) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r RegisterRoomResponse) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
 }
 
 // GetRoomResponse401Headers the declared response headers of an HTTP 401 response for GetRoom
@@ -835,60 +357,6 @@ func (r GetRoomResponse) ContentType() string {
 	return ""
 }
 
-// ListRoomsWithResponse List rooms
-//
-// Lists rooms in the order of their names, one page at a time. It needs
-// no role: every person, and the process of a context, lists the rooms.
-//
-// Returns a wrapper object for the known response body format(s).
-//
-// Corresponds with GET /rooms (the `ListRooms` operationId).
-func (c *ClientWithResponses) ListRoomsWithResponse(ctx context.Context, params *ListRoomsParams, reqEditors ...RequestEditorFn) (*ListRoomsResponse, error) {
-	rsp, err := c.ListRooms(ctx, params, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseListRoomsResponse(rsp)
-}
-
-// RegisterRoomWithBodyWithResponse Register a room
-//
-// Registers a room. The name of a room is unique.
-//
-// Only a person with the role `staff` registers a room. The API answers
-// anyone else, a person without the role or the process of a context,
-// with 403 and the problem `forbidden`.
-//
-// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
-//
-// Corresponds with POST /rooms (the `RegisterRoom` operationId).
-func (c *ClientWithResponses) RegisterRoomWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RegisterRoomResponse, error) {
-	rsp, err := c.RegisterRoomWithBody(ctx, contentType, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseRegisterRoomResponse(rsp)
-}
-
-// RegisterRoomWithResponse Register a room
-//
-// Registers a room. The name of a room is unique.
-//
-// Only a person with the role `staff` registers a room. The API answers
-// anyone else, a person without the role or the process of a context,
-// with 403 and the problem `forbidden`.
-//
-// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
-//
-// Corresponds with POST /rooms (the `RegisterRoom` operationId).
-func (c *ClientWithResponses) RegisterRoomWithResponse(ctx context.Context, body RegisterRoomJSONRequestBody, reqEditors ...RequestEditorFn) (*RegisterRoomResponse, error) {
-	rsp, err := c.RegisterRoom(ctx, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseRegisterRoomResponse(rsp)
-}
-
 // GetRoomWithResponse Get a room
 //
 // Returns one room. It needs no role: every person, and the process of a
@@ -903,171 +371,6 @@ func (c *ClientWithResponses) GetRoomWithResponse(ctx context.Context, roomId Ro
 		return nil, err
 	}
 	return ParseGetRoomResponse(rsp)
-}
-
-// ParseListRoomsResponse parses an HTTP response from a ListRoomsWithResponse call
-func ParseListRoomsResponse(rsp *http.Response) (*ListRoomsResponse, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &ListRoomsResponse{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest RoomPage
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest Problem
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.ApplicationproblemJSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest Unauthenticated
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.ApplicationproblemJSON401 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
-		var dest Problem
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.ApplicationproblemJSON422 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
-		var dest Problem
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.ApplicationproblemJSON500 = &dest
-
-	}
-
-	switch {
-	case rsp.StatusCode == 401:
-		var headers ListRoomsResponse401Headers
-		if values := rsp.Header.Values("WWW-Authenticate"); len(values) > 0 {
-			var value string
-			if err := runtime.BindStyledParameterWithOptions("simple", "WWW-Authenticate", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			}
-			headers.WWWAuthenticate = value
-		}
-		response.Headers401 = &headers
-	}
-
-	return response, nil
-}
-
-// ParseRegisterRoomResponse parses an HTTP response from a RegisterRoomWithResponse call
-func ParseRegisterRoomResponse(rsp *http.Response) (*RegisterRoomResponse, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &RegisterRoomResponse{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
-		var dest Room
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON201 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest Problem
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.ApplicationproblemJSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest Unauthenticated
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.ApplicationproblemJSON401 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest Problem
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.ApplicationproblemJSON403 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest Problem
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.ApplicationproblemJSON409 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 415:
-		var dest Problem
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.ApplicationproblemJSON415 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
-		var dest Problem
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.ApplicationproblemJSON422 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
-		var dest Problem
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.ApplicationproblemJSON500 = &dest
-
-	}
-
-	switch {
-	case rsp.StatusCode == 201:
-		var headers RegisterRoomResponse201Headers
-		if values := rsp.Header.Values("Location"); len(values) > 0 {
-			var value string
-			if err := runtime.BindStyledParameterWithOptions("simple", "Location", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: "uri-reference"}); err != nil {
-				return nil, err
-			}
-			headers.Location = value
-		}
-		response.Headers201 = &headers
-	case rsp.StatusCode == 401:
-		var headers RegisterRoomResponse401Headers
-		if values := rsp.Header.Values("WWW-Authenticate"); len(values) > 0 {
-			var value string
-			if err := runtime.BindStyledParameterWithOptions("simple", "WWW-Authenticate", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			}
-			headers.WWWAuthenticate = value
-		}
-		response.Headers401 = &headers
-	}
-
-	return response, nil
 }
 
 // ParseGetRoomResponse parses an HTTP response from a GetRoomWithResponse call
