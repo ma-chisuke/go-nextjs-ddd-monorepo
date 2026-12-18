@@ -68,8 +68,9 @@ func (o Organizer) Email() string { return o.email }
 // isEmailAddress reports whether s has at most LongestEmail characters, and
 // one @ between characters that are neither @, nor white space, nor U+0000.
 func isEmailAddress(s string) bool {
-	local, domain, found := strings.Cut(s, "@")
-	return found && local != "" && domain != "" && !strings.Contains(domain, "@") &&
+	// Without @, Cut leaves the domain empty.
+	local, domain, _ := strings.Cut(s, "@")
+	return local != "" && domain != "" && !strings.Contains(domain, "@") &&
 		utf8.RuneCountInString(s) <= LongestEmail &&
 		!strings.ContainsFunc(s, func(r rune) bool { return r == 0 || unicode.IsSpace(r) })
 }
