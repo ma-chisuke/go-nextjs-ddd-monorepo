@@ -178,7 +178,7 @@ AWS でのサインイン：
 
 - [Amazon Cognito のユーザープールと AWS PrivateLink](https://docs.aws.amazon.com/cognito/latest/developerguide/vpc-interface-endpoints.html)：インターフェースエンドポイントが扱う操作と、ドメインを持つユーザープールがエンドポイントと両立しないこと。2026-12-10 に読んだ。
 - AWS Emulator がユーザープールのドメインのエンドポイントを提供しないことは、利用者の報告（[issue 63](https://github.com/aws/aws-emulator/issues/63)）による。2026-12-10 に読んだもので、公式の文書の記述ではない。
-- 文脈から別の文脈への呼び出しの決まりは、2026-12-18 に加えた。実装が Reservation から Facility への呼び出しに行き当たったが、最初の本文はこれを扱っていなかった。選ばなかった案は2つある。1つは人のトークンを次へ渡す案で、理由は決まりに書いたとおりである。もう1つは Facility の読み取りの操作を開いたままにする案である。この案は、守るべき呼び出しのやり方を示さない。そのため、呼び手を示すヘッダーや、すべての文脈で共有するシークレットが真っ先に選ばれてしまう。
+- 文脈から別の文脈への呼び出しの決まりは、2026-12-18 に加えた。実装が Reservation から Facility への呼び出しに行き当たったが、最初の本文はこれを扱っていなかった。選ばなかった案は2つある。1つは人のトークンを次へ渡す案で、理由は決まりに書いたとおりである。もう1つは Facility の読み取りの操作を開いたままにする案である。この案は、守るべき呼び出しのやり方を示さない。そのため、呼び出し元を示すヘッダーや、すべての文脈で共有するシークレットが真っ先に選ばれてしまう。
 - ライブラリは、TPL-0023 に従って実装のときに選ぶ。2026-12-10 の候補は、Next.js では `openid-client` と `jose`、Go では `golang-jwt/jwt`、代役では `mock-oauth2-server` である。
 - [OpenID Connect Core 1.0](https://openid.net/specs/openid-connect-core-1_0.html)、[RFC 7636](https://www.rfc-editor.org/rfc/rfc7636)（PKCE）、[RFC 7519](https://www.rfc-editor.org/rfc/rfc7519)（JWT）、[RFC 8725](https://www.rfc-editor.org/rfc/rfc8725)（JWT のベストプラクティス）。
 - TPL-0004（ドメインは I/O を知らない）、TPL-0014（プライベートな API と1つの公開の入口）、TPL-0017（手元のシステム）。

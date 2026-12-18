@@ -245,5 +245,9 @@
 | region（`make init` が取り除く、ファイルの一部） | 区間 |
 | starter file（`tools/init/starter/`） | スターターファイル |
 | placeholder（`make init` が埋める、スターターファイルの一部） | プレースホルダー |
+| issuer（トークンの） | 発行者 |
+| audience（トークンの） | 宛先 |
+| caller（API の） | 呼び出し元 |
+| verifier（トークンの） | 検証器 |
 
-<!-- i18n-source: translation.md sha256:677b9e3fd93878caa2bf0b1bc9fe5b056015b9a86f18c8dac8e97a85b4b32a2c -->
+<!-- i18n-source: translation.md sha256:8c0bd9a10feecca28713d33d2cf8b2f8f2aba8b50bf0d444749645aa317b9480 -->

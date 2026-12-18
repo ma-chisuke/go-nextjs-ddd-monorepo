@@ -56,7 +56,7 @@ d5946e6a64c2d81b5ba8fbe9958f82af5e89fc38fe89c173389e8f6423159b3f  TPL-0028-relea
 ac0839fffbd7a4c61dab34d89b74227b1d0c88cb126242ab5d18f38f0c843b24  TPL-0028-release-when-a-round-of-feedback-closes.md
 da25268c398bc3df20d6331a675e63dcf101da20572ac7ef66cc088902e7690e  TPL-0029-take-a-later-version-as-a-diff.ja.md
 0eec65bacc4dece377a17d8140928b8f5cb545c68350a4f81952dd48387df430  TPL-0029-take-a-later-version-as-a-diff.md
-8e078e8c52016e64fcfec904550e2fb8c3d5ed6738de01b8e5fb718515e05f9a  TPL-0030-who-acts-reaches-an-api-as-a-signed-token.ja.md
+07537da053b526e658400cfd2c06ccbf289cb1babd10a355f94fa528b08d018d  TPL-0030-who-acts-reaches-an-api-as-a-signed-token.ja.md
 d5fdd664f47f1ffc46ef0fa142f1587a1933be3be279c8027f320ad5cfde4e94  TPL-0030-who-acts-reaches-an-api-as-a-signed-token.md
 250b9997e5d1e1c23575ef38532d2de02fdaef142b2f31afb291ff31964a106c  TPL-0031-events-carry-a-sequence-and-a-fact-id.ja.md
 da1c6d6753202acff348ca8a2af0a68f4af600fce88f975ddc222a4dee9bf02a  TPL-0031-events-carry-a-sequence-and-a-fact-id.md

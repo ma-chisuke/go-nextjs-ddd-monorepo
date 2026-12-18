@@ -245,3 +245,7 @@ Use these Japanese terms. The table grows when a new term appears; add the term 
 | region (of a file, that `make init` removes) | 区間 |
 | starter file (`tools/init/starter/`) | スターターファイル |
 | placeholder (of a starter file, that `make init` fills in) | プレースホルダー |
+| issuer (of a token) | 発行者 |
+| audience (of a token) | 宛先 |
+| caller (of an API) | 呼び出し元 |
+| verifier (of tokens) | 検証器 |
