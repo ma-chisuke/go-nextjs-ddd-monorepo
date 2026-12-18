@@ -13,7 +13,10 @@
 // client of the API, and the frontend when a module of it imports the types
 // of the API, is named, and each name has such a client. Generate writes the
 // list where the code of the API reads it, and Stale reports each generated
-// file that differs from what Generate would write.
+// file that differs from what Generate would write. Documents and
+// ContextClients give the lists and the clients of the contexts to other
+// checks, such as the rule of lint-arch that keeps a synchronous call one
+// step deep.
 // docs/guides/add-a-context.md describes the rules for the people who meet a
 // finding.
 package callers

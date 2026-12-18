@@ -138,6 +138,34 @@ func noClient(doc Document, c Caller) finding.Finding {
 		fmt.Sprintf("give %s its client, as %s says, or take %s out of %s", c.Name, guide, c.Name, key))
 }
 
+// ContextClient is a client that a context generates from the API document
+// of another context: the context calls that API.
+type ContextClient struct {
+	// Context is the context that calls.
+	Context string
+	// API is the context whose API the client calls.
+	API string
+	// Path is the configuration of oapi-codegen that generates the client,
+	// from the root of the repository.
+	Path string
+}
+
+// ContextClients returns the client of each context that generates one from
+// the API document of another context, in the order of their paths, as
+// Clients finds them. The server of a context's own API is no client, and
+// neither is a module of the frontend.
+func ContextClients(fsys fs.FS) ([]ContextClient, error) {
+	clients, err := backendClients(fsys)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ContextClient, 0, len(clients))
+	for _, c := range clients {
+		out = append(out, ContextClient{Context: c.caller, API: c.api, Path: c.path})
+	}
+	return out, nil
+}
+
 // backendClients returns the client of each context that generates one from
 // the document of another.
 func backendClients(fsys fs.FS) ([]client, error) {
