@@ -139,6 +139,22 @@ run "the_endpoints_let_through_this_account_alone" {
     error_message = "The policy of the gateway endpoint starts from the policy of the interface endpoints."
   }
 
+  # A document merges the documents that it names by Sid: its own statement
+  # replaces a statement of a source with the same Sid, and an override
+  # replaces any. So the statements below are all that the policies hold.
+  assert {
+    condition = (
+      try(length(data.aws_iam_policy_document.interface_endpoints.source_policy_documents), 0) == 0
+      && try(length(data.aws_iam_policy_document.interface_endpoints.override_policy_documents), 0) == 0
+      && try(length(data.aws_iam_policy_document.s3_endpoint.override_policy_documents), 0) == 0
+      && alltrue([
+        for statement in data.aws_iam_policy_document.s3_endpoint.statement :
+        statement.sid == null || statement.sid == "" || !contains([for other in data.aws_iam_policy_document.interface_endpoints.statement : other.sid if other.sid != null], statement.sid)
+      ])
+    )
+    error_message = "The policy of the gateway endpoint keeps every statement of the interface endpoints: the policy of the interface endpoints merges no other document, the gateway endpoint overrides none, and its own statement has a Sid of its own (TPL-0033)."
+  }
+
   # Every statement that allows names the account of the caller identity,
   # for the principal and for the resource, and lets any principal through
   # only under these conditions.
