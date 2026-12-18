@@ -248,10 +248,11 @@ services:
   # The server builds its issuer from the Host of each request, so the
   # browser and the frontend reach it under one URL: the frontend under the
   # network alias oidc.localhost, and the browser on the loopback address,
-  # to which it resolves every name under localhost. The port inside the
-  # container is the published one for the same reason. It serves https
-  # alone, with the certificate of the service oidc-certificate, because
-  # openid-client speaks to an issuer over https alone.
+  # to which Chromium on macOS resolves every name under localhost
+  # (docs/guides/run-locally.md). The port inside the container is the
+  # published one for the same reason. It serves https alone, with the
+  # certificate of the service oidc-certificate, because openid-client
+  # speaks to an issuer over https alone.
   oidc:
     image: ghcr.io/navikt/mock-oauth2-server:8.1.0@sha256:67da92438a93d4a79d5b7104c3bca6c150a12c21d8f5de154269bec741a2d531
     read_only: true
