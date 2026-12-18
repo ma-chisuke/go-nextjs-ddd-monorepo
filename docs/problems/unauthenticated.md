@@ -12,4 +12,4 @@ The problem does not say what is wrong with the token; the log of the API does.
 
 Send the request again with a new token in the header `Authorization: Bearer <token>`.
 The server of Next.js signs one for each call; a context that calls the API signs one with its own key, for this API.
-If the request carries such a token, the configuration of the API or of the caller is wrong: the API does not trust the key of the issuer, or the clocks of the two differ by more than half a minute.
+If the request carries such a token, the configuration of the API or of the caller is wrong: the document of the API does not name the caller (`x-callers`, TPL-0033), the API does not hold the key of the issuer, or the clocks of the two differ by more than half a minute.
