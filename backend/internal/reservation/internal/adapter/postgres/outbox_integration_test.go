@@ -543,16 +543,17 @@ func TestPruneRemovesOnlyOldPublishedEvents(t *testing.T) {
 // relay of the platform publishes it once, as its contract says.
 func TestTheRelayPublishesABooking(t *testing.T) {
 	store, room, pool := newStore(t)
-	// The booking runs in the span of its request, whose trace its event
-	// carries on (TPL-0035).
-	ctx, request := telemetrytest.Start(t, "POST /reservations")
-	defer request.End()
+	ctx := t.Context()
 	rooms := apptest.NewRooms(domain.Room{ID: room, Capacity: 8, Hours: domain.OpeningHours{Closes: domain.NewTimeOfDay(23, 0)}})
 	newID := app.IDGeneratorFunc(func() (domain.ReservationID, error) {
 		id, err := uuid.NewV7()
 		return domain.ReservationID(id), err
 	})
-	booked, err := app.New(store, eventadapter.NewMapping(), rooms, apptest.NewClock(at.Add(-24*time.Hour)), newID).BookRoom(ctx, app.BookRoomInput{
+	// The booking runs in the span of its request, whose trace its event
+	// carries on (TPL-0035).
+	inRequest, request := telemetrytest.Start(t, "POST /reservations")
+	defer request.End()
+	booked, err := app.New(store, eventadapter.NewMapping(), rooms, apptest.NewClock(at.Add(-24*time.Hour)), newID).BookRoom(inRequest, app.BookRoomInput{
 		Actor:          domain.PersonActor("it-organizer", "organizer@example.com", nil),
 		IdempotencyKey: "relay-" + uuid.UUID(room).String(),
 		Room:           room,
