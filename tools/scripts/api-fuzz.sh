@@ -28,7 +28,8 @@
 # init:remove:end
 #   4. runs Schemathesis on each document against its API, with the settings
 #      of tools/schemathesis/schemathesis.toml and a token of a person for the
-#      API,
+#      API, with the roles that the operations need (below), so that the
+#      operations run rather than refuse the person with 403,
 #   5. prints one line per finding, `<document>:<line>: [schemathesis/<check>]
 #      <message>`, at the line of the operation (tools/schemathesis/findings.jq),
 #      and fails when there is one,
@@ -142,10 +143,18 @@ done
 keys=$cache/keys
 "$bin/apitoken" keys -dir "$keys" web "${contexts[@]}"
 
-# token <context> <lifetime>: a token of a person for the API of the context,
-# as the frontend signs one.
+# The roles of the person of the tokens, separated by commas: those that the
+# operations of the documents need (TPL-0030).
+roles=""
+# init:remove:begin
+# Only staff registers a room (registerRoom of Facility).
+roles=staff
+# init:remove:end
+
+# token <context> <lifetime>: a token of the person for the API of the
+# context, as the frontend signs one.
 token() {
-  "$bin/apitoken" sign -key "$keys/web.pem" -issuer web -audience "$1" -person api-fuzz -lifetime "$2"
+  "$bin/apitoken" sign -key "$keys/web.pem" -issuer web -audience "$1" -person api-fuzz -roles "$roles" -lifetime "$2"
 }
 
 # The variable of the public keys of an issuer, as package apitoken names it.

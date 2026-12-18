@@ -53,6 +53,8 @@ func NewRooms(tx Transactions, now func() time.Time) *Rooms {
 
 // RegisterRoomInput is what RegisterRoom needs.
 type RegisterRoomInput struct {
+	// Actor is who registers the room: a person of the staff.
+	Actor     Actor
 	Name      string
 	Capacity  int32
 	OpenFrom  TimeOfDay
@@ -60,9 +62,13 @@ type RegisterRoomInput struct {
 	TimeZone  string
 }
 
-// RegisterRoom registers a room. The room must open before it closes, its
-// time zone must exist, and its name must not be taken.
+// RegisterRoom registers a room. Only staff registers a room. The room must
+// open before it closes, its time zone must exist, and its name must not be
+// taken.
 func (r *Rooms) RegisterRoom(ctx context.Context, in RegisterRoomInput) (Room, error) {
+	if err := mayRegisterRoom(in.Actor); err != nil {
+		return Room{}, err
+	}
 	if !in.OpenFrom.Before(in.OpenUntil) {
 		return Room{}, newError(KindInvalidOpeningHours, fmt.Sprintf("openFrom %s is not before openUntil %s", in.OpenFrom, in.OpenUntil))
 	}
@@ -97,18 +103,27 @@ func (r *Rooms) RegisterRoom(ctx context.Context, in RegisterRoomInput) (Room, e
 	return roomFrom(row), nil
 }
 
+// GetRoomInput is what GetRoom needs.
+type GetRoomInput struct {
+	// Actor is who reads the room: any person, or the process of another
+	// context.
+	Actor Actor
+	// Room is the id of the room.
+	Room uuid.UUID
+}
+
 // GetRoom returns the room with the given id. It reads on the writer: the
 // room may have been registered a moment ago, and Reservation asks for it to
 // book it.
-func (r *Rooms) GetRoom(ctx context.Context, id uuid.UUID) (Room, error) {
+func (r *Rooms) GetRoom(ctx context.Context, in GetRoomInput) (Room, error) {
 	var row postgres.Room
 	err := r.tx.Run(ctx, func(q postgres.Querier) error {
 		var err error
-		row, err = q.GetRoom(ctx, id)
+		row, err = q.GetRoom(ctx, in.Room)
 		return err
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return Room{}, newError(KindRoomNotFound, fmt.Sprintf("no room has the id %s", id))
+		return Room{}, newError(KindRoomNotFound, fmt.Sprintf("no room has the id %s", in.Room))
 	}
 	if err != nil {
 		return Room{}, fmt.Errorf("get room: %w", conflicts(err))
@@ -123,16 +138,28 @@ type cursor struct {
 	ID   uuid.UUID `json:"i"`
 }
 
-// ListRooms returns at most limit rooms after cursor, in the order of their
+// ListRoomsInput is what ListRooms needs.
+type ListRoomsInput struct {
+	// Actor is who lists the rooms: any person, or the process of another
+	// context.
+	Actor Actor
+	// Limit is the largest number of rooms in the page.
+	Limit int32
+	// Cursor is the cursor of the page before, or empty for the first page.
+	Cursor string
+}
+
+// ListRooms returns at most Limit rooms after Cursor, in the order of their
 // names, and the cursor of the next page. The next cursor is empty on the
 // last page. An empty cursor asks for the first page.
 //
 // It reads through ReadStale, on a reader when the service has one: the list
 // may lack a room that was registered a moment ago (TPL-0032).
-func (r *Rooms) ListRooms(ctx context.Context, limit int32, after string) (rooms []Room, next string, err error) {
+func (r *Rooms) ListRooms(ctx context.Context, in ListRoomsInput) (rooms []Room, next string, err error) {
+	limit := in.Limit
 	var c cursor
-	if after != "" {
-		raw, err := base64.RawURLEncoding.DecodeString(after)
+	if in.Cursor != "" {
+		raw, err := base64.RawURLEncoding.DecodeString(in.Cursor)
 		if err != nil || json.Unmarshal(raw, &c) != nil {
 			return nil, "", newError(KindInvalidCursor, "the cursor is not one that this API returned")
 		}

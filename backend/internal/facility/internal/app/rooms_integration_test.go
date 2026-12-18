@@ -33,8 +33,11 @@ func newRooms(t *testing.T) (rooms *app.Rooms, prefix string, pool *pgxpool.Pool
 	return app.NewRooms(postgres.NewTransactions(platformpostgres.NewDB(pool)), now), prefix, pool
 }
 
+// staff is a person of the staff, who may register rooms.
+var staff = app.PersonActor("it-staff", []string{app.RoleStaff})
+
 func input(name string) app.RegisterRoomInput {
-	return app.RegisterRoomInput{Name: name, Capacity: 8, OpenFrom: 9 * 60, OpenUntil: 18 * 60, TimeZone: "Asia/Tokyo"}
+	return app.RegisterRoomInput{Actor: staff, Name: name, Capacity: 8, OpenFrom: 9 * 60, OpenUntil: 18 * 60, TimeZone: "Asia/Tokyo"}
 }
 
 func wantKind(t *testing.T, err error, kind app.Kind) {
@@ -54,7 +57,7 @@ func TestRoomsInTheDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := rooms.GetRoom(ctx, created.ID)
+	got, err := rooms.GetRoom(ctx, app.GetRoomInput{Actor: staff, Room: created.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +88,7 @@ func TestListRoomsInTheDatabase(t *testing.T) {
 	var names []string
 	cursor := ""
 	for {
-		page, next, err := rooms.ListRooms(ctx, 2, cursor)
+		page, next, err := rooms.ListRooms(ctx, app.ListRoomsInput{Actor: staff, Limit: 2, Cursor: cursor})
 		if err != nil {
 			t.Fatal(err)
 		}
