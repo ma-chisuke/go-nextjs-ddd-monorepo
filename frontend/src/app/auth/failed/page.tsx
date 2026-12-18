@@ -4,8 +4,8 @@ export const metadata: Metadata = { title: "Signing in failed" };
 
 // Where /auth/callback sends a person whose sign-in failed. It says nothing
 // of what the provider sent. The link starts a new sign-in. It is a plain
-// link, not a <Link>: /auth/sign-in is a Route Handler, not a page, and each
-// request to it starts a sign-in, which a prefetch must not do.
+// link, not a <Link>: /auth/sign-in is a Route Handler, not a page, and it
+// refuses the prefetch of the router, which is not a person going to a page.
 export default function SignInFailedPage() {
   return (
     <>

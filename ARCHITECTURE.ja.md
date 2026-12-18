@@ -199,7 +199,7 @@ frontend/src/
 │   ├── components/              Field、ProblemNotice、useFocusOnProblem
 │   └── session/                 OpenID Connect でのサインインと、暗号化した Cookie に入れたセッション。
 │                                currentPerson とプロバイダーの呼び出しは server/ にある
-└── proxy.ts                     セッションのないページのリクエストを、サインインへ送る
+└── proxy.ts                     セッションなしでページへ移る人を、サインインへ送る
 ```
 
 - ページは既定で静的であり、文脈のデータを読む部分は、それぞれ `<Suspense>` の内側であとからストリーミングされる（Cache Components）。`outcome` はリクエストを待つ（`connection()`）ので、ビルドのデータが静的なページに入ることはない。
@@ -207,7 +207,7 @@ frontend/src/
 - 画面は、`problemKind`（`docs/problems/` にある problem のページの名前）で文言を選び、リクエストの不正な部分をそれぞれの項目に表示する（`fieldErrors`）。title や detail は解析しない（TPL-0008）。
 - フォームは API の決まりに従う。操作が冪等キーを受け取るフォームは、フォームを描くときにサーバーが作る冪等キーを送る。操作が `If-Match` を受け取るフォームは、ページが表示したバージョンを送り、バージョンのない変更は送らない。
 - `lib/zoned-time.ts` は、タイムゾーンの中の日付と時刻を、`Intl.DateTimeFormat` で API の日時と相互に変換する。日付のライブラリは使わない。`Temporal` も使わない。いまのブラウザーのすべてにあるわけではないからである。
-- 人は、環境が示すプロバイダーに OpenID Connect でサインインする。セッションは、Next.js のサーバーが暗号化した Cookie である（TPL-0030）。どのサーバー関数も、API を呼ぶどのページとコンポーネントも、最初に `currentPerson()` でセッションを読む。`currentPerson()` は、セッションのない人をサインインへ送る。ページのリクエストなら、それより前に `proxy.ts` が送る。手元のシステムでのプロバイダーは代役である（[サービスを手元で動かす](docs/guides/run-locally.ja.md#サインインする)）。
+- 人は、環境が示すプロバイダーに OpenID Connect でサインインする。セッションは、Next.js のサーバーが暗号化した Cookie である（TPL-0030）。どのサーバー関数も、API を呼ぶどのページとコンポーネントも、最初に `currentPerson()` でセッションを読む。`currentPerson()` は、セッションのない人をサインインへ送る。ページのリクエストなら、それより前に `proxy.ts` が送る。サインインを始めるのは、人がページへ移るリクエストだけである。ルーターの先読みのような、セッションのない裏側のリクエストは拒む。2つ目のサインインは、進行中のサインインの状態を置き換えるからである（`lib/session/navigation.ts`）。手元のシステムでのプロバイダーは代役である（[サービスを手元で動かす](docs/guides/run-locally.ja.md#サインインする)）。
 - プロバイダーのトークンは、どの API にも届かない。API のクライアントは、呼び出しのたびに、サインインした人のトークンに署名する（`lib/api/token.ts`）。トークンは JWT であり、`API_TOKEN_SIGNING_KEY` にある web の秘密鍵で ES256 によって署名する。宛先は1つの文脈の API で、人、その人のメールアドレス、役割を示し、1分後に終わる（TPL-0030）。
 - CSS は素の CSS で、コンポーネントライブラリは使わない。デザインシステムは、テンプレートをコピーしたチームに任せる。
 
@@ -596,4 +596,4 @@ flowchart LR
 - `.trivyignore.yaml` の項目を人が承認していること（TPL-0024）
 - `equivalent-mutants.allow` の行が示す証明を、人が認めていること（TPL-0023）
 
-<!-- i18n-source: ARCHITECTURE.md sha256:53285e71f41a29313d22f18b1f5ead9c0bbc51eb5dbe33a1d21b5a34b2a61f7a -->
+<!-- i18n-source: ARCHITECTURE.md sha256:cec395b9d7374ec303a87c8ab8a2f769a90ddaa289e299abbe7baca36988d629 -->
