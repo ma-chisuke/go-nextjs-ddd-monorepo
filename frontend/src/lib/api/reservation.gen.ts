@@ -67,6 +67,13 @@ export interface paths {
          *     reservation. A property that the body leaves out keeps its value. The
          *     changed reservation follows the same rules as a new one. The request
          *     names the version that it read in `If-Match`.
+         *
+         *     Only the organizer of the reservation, the person who booked it,
+         *     reschedules it. The API answers anyone else, a person with the role
+         *     `staff` included, and the process of a context, with 403 and the
+         *     problem `not-the-organizer`, before it looks at `If-Match` and at the
+         *     state of the reservation. No one reschedules a reservation without
+         *     `organizerId`.
          */
         patch: operations["rescheduleReservation"];
         trace?: never;
@@ -85,6 +92,13 @@ export interface paths {
          * @description Cancels a confirmed reservation, at the latest 30 minutes before it
          *     starts. The room is free for other reservations from then on. The
          *     request names the version that it read in `If-Match`.
+         *
+         *     The organizer of the reservation, the person who booked it, cancels
+         *     it, and so does a person with the role `staff`, also a reservation
+         *     that another person booked or that has no `organizerId`. The API
+         *     answers anyone else, and the process of a context, with 403 and the
+         *     problem `not-the-organizer`, before it looks at `If-Match` and at the
+         *     state of the reservation.
          */
         post: operations["cancelReservation"];
         delete?: never;
@@ -423,6 +437,7 @@ export interface operations {
             };
             400: components["responses"]["Problem"];
             401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
             412: components["responses"]["Problem"];
@@ -464,6 +479,7 @@ export interface operations {
             };
             400: components["responses"]["Problem"];
             401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
             412: components["responses"]["Problem"];

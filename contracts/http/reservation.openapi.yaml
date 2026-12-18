@@ -183,6 +183,13 @@ paths:
         reservation. A property that the body leaves out keeps its value. The
         changed reservation follows the same rules as a new one. The request
         names the version that it read in `If-Match`.
+
+        Only the organizer of the reservation, the person who booked it,
+        reschedules it. The API answers anyone else, a person with the role
+        `staff` included, and the process of a context, with 403 and the
+        problem `not-the-organizer`, before it looks at `If-Match` and at the
+        state of the reservation. No one reschedules a reservation without
+        `organizerId`.
       tags: [reservations]
       parameters:
         - $ref: "#/components/parameters/ReservationId"
@@ -214,6 +221,8 @@ paths:
           $ref: "#/components/responses/Problem"
         "401":
           $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Problem"
         "404":
           $ref: "#/components/responses/Problem"
         "409":
@@ -238,6 +247,13 @@ paths:
         Cancels a confirmed reservation, at the latest 30 minutes before it
         starts. The room is free for other reservations from then on. The
         request names the version that it read in `If-Match`.
+
+        The organizer of the reservation, the person who booked it, cancels
+        it, and so does a person with the role `staff`, also a reservation
+        that another person booked or that has no `organizerId`. The API
+        answers anyone else, and the process of a context, with 403 and the
+        problem `not-the-organizer`, before it looks at `If-Match` and at the
+        state of the reservation.
       tags: [reservations]
       parameters:
         - $ref: "#/components/parameters/ReservationId"
@@ -259,6 +275,8 @@ paths:
           $ref: "#/components/responses/Problem"
         "401":
           $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Problem"
         "404":
           $ref: "#/components/responses/Problem"
         "409":

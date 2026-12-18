@@ -73,3 +73,47 @@ func isEmailAddress(s string) bool {
 		utf8.RuneCountInString(s) <= LongestEmail &&
 		!strings.ContainsFunc(s, func(r rune) bool { return r == 0 || unicode.IsSpace(r) })
 }
+
+// MayReschedule decides whether the actor may reschedule the reservation: its
+// organizer alone may (TPL-0030). A person with the role staff may not
+// reschedule the reservation of another person, a process reschedules
+// nothing, and nobody reschedules a reservation from before people signed in
+// to book, which has no organizer id.
+//
+// The rule needs the reservation, so a use case asks it as soon as it has
+// read the reservation, before any other rule about it: an actor who may not
+// change the reservation learns nothing more of it than what reading it
+// shows.
+func (r Reservation) MayReschedule(actor Actor) error {
+	switch {
+	case r.organizedBy(actor):
+		return nil
+	case r.organizer.id == "":
+		return newError(KindNotTheOrganizer,
+			"The reservation was booked before people signed in to book, so it has no organizer who may reschedule it.")
+	}
+	return newError(KindNotTheOrganizer, "Only the organizer of the reservation reschedules it.")
+}
+
+// MayCancel decides whether the actor may cancel the reservation: its
+// organizer may, and so may a person with the role RoleStaff, also when the
+// reservation is of another person or has no organizer id (TPL-0030). A
+// process cancels nothing. A use case asks it as it asks MayReschedule.
+func (r Reservation) MayCancel(actor Actor) error {
+	switch {
+	case r.organizedBy(actor) || actor.HasRole(RoleStaff):
+		return nil
+	case r.organizer.id == "":
+		return newError(KindNotTheOrganizer,
+			"The reservation was booked before people signed in to book: only a person with the role "+RoleStaff+" cancels it.")
+	}
+	return newError(KindNotTheOrganizer,
+		"Only the organizer of the reservation, or a person with the role "+RoleStaff+", cancels it.")
+}
+
+// organizedBy reports whether the actor is the person who booked the
+// reservation. A process is no person, whatever its name, and a reservation
+// without an organizer id was booked by nobody whom an actor names.
+func (r Reservation) organizedBy(actor Actor) bool {
+	return !actor.IsProcess() && r.organizer.id != "" && actor.ID() == r.organizer.id
+}

@@ -6,6 +6,7 @@ import { Suspense } from "react";
 import { getRoom } from "@/features/facility/server/rooms";
 import { ReservationChanges } from "@/features/reservation/components/reservation-changes";
 import { ReservationDetails } from "@/features/reservation/components/reservation-details";
+import { mayCancel, mayReschedule } from "@/features/reservation/organizer";
 import { localPeriod } from "@/features/reservation/period";
 import { getReservation } from "@/features/reservation/server/reservations";
 import { ProblemNotice } from "@/lib/components/problem-notice";
@@ -22,8 +23,8 @@ export const metadata: Metadata = { title: "Reservation" };
 /**
  * The page of a reservation (Reservation), with the name, the time zone, and
  * the opening hours of its room (Facility), and the forms that reschedule and
- * cancel it. The search parameter `booked` says that the person booked it just
- * now.
+ * cancel it, for those who may. The search parameter `booked` says that the
+ * person booked it just now.
  */
 export default function ReservationPage({ params, searchParams }: Props) {
   return (
@@ -72,6 +73,10 @@ async function ReservationScreen({ params, searchParams }: Pick<Props, "params" 
         reservationId={reservation.id}
         version={version}
         status={reservation.status}
+        may={{
+          reschedule: mayReschedule(reservation, person),
+          cancel: mayCancel(reservation, person),
+        }}
         shown={{
           startsAt: reservation.startsAt,
           endsAt: reservation.endsAt,

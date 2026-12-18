@@ -73,3 +73,86 @@ func TestNewOrganizerErrors(t *testing.T) {
 		}
 	}
 }
+
+// Only the organizer reschedules a reservation; the organizer, or a person
+// with the role staff, cancels it. A process does neither, and nobody but
+// staff touches a reservation without the id of its organizer (TPL-0030).
+func TestWhoMayChangeAReservation(t *testing.T) {
+	t.Parallel()
+	ann := organizer(t, "ann")
+	mine := domain.Restore(reservationID, roomID, on(20, 10, 0, 11, 0), 4, ann, domain.StatusConfirmed)
+	// A reservation from before people signed in has the address alone.
+	old := domain.Restore(reservationID, roomID, on(20, 10, 0, 11, 0), 4,
+		domain.RestoreOrganizer("", "ann@example.com"), domain.StatusConfirmed)
+	tests := []struct {
+		name               string
+		reservation        domain.Reservation
+		actor              domain.Actor
+		reschedule, cancel bool
+	}{
+		{"the organizer", mine, domain.PersonActor("ann", "ann@example.com", nil), true, true},
+		{"the organizer, with another address now", mine, domain.PersonActor("ann", "ann@example.org", nil), true, true},
+		{"the organizer, of the staff", mine, domain.PersonActor("ann", "ann@example.com", []string{"staff"}), true, true},
+		{"another person", mine, domain.PersonActor("bob", "bob@example.com", nil), false, false},
+		{"another person with the address of the organizer", mine, domain.PersonActor("bob", "ann@example.com", nil), false, false},
+		{"another person of the staff", mine, domain.PersonActor("bob", "bob@example.com", []string{"staff"}), false, true},
+		{"another person with another role", mine, domain.PersonActor("bob", "bob@example.com", []string{"auditor"}), false, false},
+		{"a process named as the organizer", mine, domain.ProcessActor("ann"), false, false},
+		{"a process", mine, domain.ProcessActor("notification"), false, false},
+		{"a person, on a reservation without the id of its organizer", old, domain.PersonActor("ann", "ann@example.com", nil), false, false},
+		{"a person without an id, on a reservation without the id of its organizer", old, domain.PersonActor("", "ann@example.com", nil), false, false},
+		{"staff, on a reservation without the id of its organizer", old, domain.PersonActor("bob", "bob@example.com", []string{"staff"}), false, true},
+		{"a process without a name, on a reservation without the id of its organizer", old, domain.ProcessActor(""), false, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			check := func(operation string, err error, may bool) {
+				t.Helper()
+				if may {
+					if err != nil {
+						t.Errorf("%s: got %v, want the actor to be allowed", operation, err)
+					}
+					return
+				}
+				wantKind(t, err, domain.KindNotTheOrganizer)
+			}
+			check("reschedule", tt.reservation.MayReschedule(tt.actor), tt.reschedule)
+			check("cancel", tt.reservation.MayCancel(tt.actor), tt.cancel)
+		})
+	}
+}
+
+// A refusal says what the actor would need, and tells a reservation without
+// the id of its organizer from one of another person.
+func TestWhoMayChangeAReservationDetails(t *testing.T) {
+	t.Parallel()
+	mine := domain.Restore(reservationID, roomID, on(20, 10, 0, 11, 0), 4, organizer(t, "ann"), domain.StatusConfirmed)
+	old := domain.Restore(reservationID, roomID, on(20, 10, 0, 11, 0), 4,
+		domain.RestoreOrganizer("", "ann@example.com"), domain.StatusConfirmed)
+	bob := domain.PersonActor("bob", "bob@example.com", nil)
+	for _, tt := range []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"rescheduling the reservation of another person", mine.MayReschedule(bob), "Only the organizer of the reservation reschedules it."},
+		{"rescheduling a reservation without the id of its organizer", old.MayReschedule(bob), "The reservation was booked before people signed in to book, so it has no organizer who may reschedule it."},
+		{"cancelling the reservation of another person", mine.MayCancel(bob), "Only the organizer of the reservation, or a person with the role staff, cancels it."},
+		{"cancelling a reservation without the id of its organizer", old.MayCancel(bob), "The reservation was booked before people signed in to book: only a person with the role staff cancels it."},
+	} {
+		if tt.err == nil || tt.err.Error() != tt.want {
+			t.Errorf("%s: got %v, want %q", tt.name, tt.err, tt.want)
+		}
+	}
+}
+
+// organizer returns the person with the id, at example.com, as an organizer.
+func organizer(t *testing.T, id string) domain.Organizer {
+	t.Helper()
+	o, err := domain.NewOrganizer(id, id+"@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return o
+}

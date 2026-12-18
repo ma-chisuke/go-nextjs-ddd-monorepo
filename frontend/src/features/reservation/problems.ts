@@ -129,6 +129,20 @@ export function reservationProblem(problem: Problem, operation: Operation): Prob
         }),
         stale: true,
       };
+    case "not-the-organizer":
+      return words(
+        operation === "reschedule"
+          ? {
+              title: "Only the organizer reschedules this reservation.",
+              detail:
+                "Nothing was changed. Ask the person who booked it to reschedule it, or book the room yourself.",
+            }
+          : {
+              title: "Only the organizer or staff cancels this reservation.",
+              detail:
+                "Nothing was cancelled. Ask the person who booked it, or a person of the staff, to cancel it.",
+            },
+      );
     case "reservation-cancelled":
       return {
         ...words({

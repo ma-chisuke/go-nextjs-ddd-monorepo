@@ -28,6 +28,10 @@ const (
 	// KindReservationCancelled: the reservation was cancelled, and a
 	// cancelled reservation is neither changed nor cancelled again.
 	KindReservationCancelled
+	// KindNotTheOrganizer: the actor is not the organizer of the
+	// reservation, and may not change it: only the organizer reschedules a
+	// reservation, and only the organizer or staff cancels it.
+	KindNotTheOrganizer
 )
 
 // Kinds lists every Kind, for the tests that must cover all of them.
@@ -35,7 +39,7 @@ func Kinds() []Kind {
 	return []Kind{
 		KindPeriodOutOfOrder, KindPeriodMisaligned, KindPeriodTooLong, KindPeriodInPast,
 		KindNoAttendees, KindOverCapacity, KindOutsideOpeningHours,
-		KindCancellationTooLate, KindReservationCancelled,
+		KindCancellationTooLate, KindReservationCancelled, KindNotTheOrganizer,
 	}
 }
 

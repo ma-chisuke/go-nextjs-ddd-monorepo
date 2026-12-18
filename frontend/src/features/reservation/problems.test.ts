@@ -27,6 +27,7 @@ const kinds = [
   "cancellation-too-late",
   "precondition-failed",
   "reservation-cancelled",
+  "not-the-organizer",
 ];
 
 test("every message about a problem is a sentence", () => {
@@ -137,6 +138,24 @@ test("a reservation that changed meanwhile is stale", () => {
   assert.deepEqual(reservationProblem(problem("cancellation-too-late", 422), "cancel").notice, {
     title: "It is too late to cancel this reservation.",
     detail: "A reservation can be cancelled until 30 minutes before it starts.",
+  });
+});
+
+test("a change by a person who may not make it says who may, and that nothing changed", () => {
+  assert.deepEqual(reservationProblem(problem("not-the-organizer", 403), "reschedule"), {
+    fieldErrors: {},
+    notice: {
+      title: "Only the organizer reschedules this reservation.",
+      detail:
+        "Nothing was changed. Ask the person who booked it to reschedule it, or book the room yourself.",
+    },
+    noticeFields: [],
+    stale: false,
+  });
+  assert.deepEqual(reservationProblem(problem("not-the-organizer", 403), "cancel").notice, {
+    title: "Only the organizer or staff cancels this reservation.",
+    detail:
+      "Nothing was cancelled. Ask the person who booked it, or a person of the staff, to cancel it.",
   });
 });
 

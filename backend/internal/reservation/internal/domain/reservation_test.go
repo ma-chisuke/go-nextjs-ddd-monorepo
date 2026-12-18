@@ -346,7 +346,7 @@ func TestKinds(t *testing.T) {
 	}
 	// The list ends with the last kind. A new kind goes after it, and takes
 	// its place here.
-	if last := domain.KindReservationCancelled; len(kinds) != int(last) {
+	if last := domain.KindNotTheOrganizer; len(kinds) != int(last) {
 		t.Errorf("Kinds() lists %d kinds, want every kind up to %d", len(kinds), last)
 	}
 }

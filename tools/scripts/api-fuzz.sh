@@ -149,6 +149,11 @@ roles=""
 # init:remove:begin
 # Only staff registers a room (registerRoom of Facility).
 roles=staff
+# Every token names the same person, so that person books every reservation
+# of a run and is its organizer: the sequences reschedule and cancel the
+# reservations that they booked, as the organizer, whom the rules of
+# Reservation let through (TPL-0030). The role staff would let a
+# cancellation through as well, but not a rescheduling.
 # init:remove:end
 
 # token <context> <lifetime>: a token of the person api-fuzz, with an email

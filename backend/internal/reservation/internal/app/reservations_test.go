@@ -720,6 +720,105 @@ func TestCancelReservation(t *testing.T) {
 		confirmedEvent(apptest.ID(2), on(10, 11)))
 }
 
+// Only the organizer reschedules a reservation, and only the organizer or
+// staff cancels it (TPL-0030). The rule comes as soon as the reservation is
+// read, before every other rule about it: before the version that the client
+// read, the state of the reservation, and Facility. A refused change changes
+// nothing, and reading stays open to everyone.
+func TestOnlyTheOrganizerChangesAReservation(t *testing.T) {
+	t.Parallel()
+	bob := domain.PersonActor("bob", "bob@example.com", nil)
+	staff := domain.PersonActor("sue", "sue@example.com", []string{domain.RoleStaff})
+	process := domain.ProcessActor("notification")
+	attendees := int32(2)
+	reschedule := func(f fixture, actor domain.Actor, id domain.ReservationID, read app.Version) error {
+		_, err := f.uc.RescheduleReservation(t.Context(), app.RescheduleReservationInput{Actor: actor, Reservation: id, Read: read, Attendees: &attendees})
+		return err
+	}
+	cancel := func(f fixture, actor domain.Actor, id domain.ReservationID, read app.Version) error {
+		_, err := f.uc.CancelReservation(t.Context(), app.CancelReservationInput{Actor: actor, Reservation: id, Read: read})
+		return err
+	}
+
+	f := newFixture(t)
+	id := f.book(t, "k1", on(10, 11)).Reservation.ID()
+	// Facility does not answer: a refused rescheduling never asks it.
+	f.rooms.Fail(fmt.Errorf("%w: Facility is not asked", app.ErrRoomsUnavailable))
+	for _, actor := range []domain.Actor{bob, staff, process} {
+		for _, read := range []app.Version{1, 7} {
+			wantDomainKind(t, reschedule(f, actor, id, read), domain.KindNotTheOrganizer)
+		}
+	}
+	for _, actor := range []domain.Actor{bob, process} {
+		for _, read := range []app.Version{1, 7} {
+			wantDomainKind(t, cancel(f, actor, id, read), domain.KindNotTheOrganizer)
+		}
+	}
+	// Everyone reads it.
+	for _, actor := range []domain.Actor{bob, staff, process} {
+		if _, err := f.uc.GetReservation(t.Context(), app.GetReservationInput{Actor: actor, Reservation: id}); err != nil {
+			t.Errorf("%+v cannot read the reservation: %v", actor, err)
+		}
+	}
+	wantEvents(t, f.store, confirmedEvent(id, on(10, 11)))
+
+	// The organizer reschedules it; staff cancels it, though another person
+	// booked it.
+	f.rooms.Fail(nil)
+	if err := reschedule(f, ann, id, 1); err != nil {
+		t.Fatalf("the organizer cannot reschedule the reservation: %v", err)
+	}
+	if err := cancel(f, staff, id, 2); err != nil {
+		t.Fatalf("staff cannot cancel the reservation of another person: %v", err)
+	}
+	// Once cancelled, it refuses another person still for who they are, and
+	// the organizer for its state.
+	wantDomainKind(t, cancel(f, bob, id, 3), domain.KindNotTheOrganizer)
+	wantDomainKind(t, reschedule(f, bob, id, 3), domain.KindNotTheOrganizer)
+	wantDomainKind(t, cancel(f, ann, id, 3), domain.KindReservationCancelled)
+	wantDomainKind(t, reschedule(f, ann, id, 3), domain.KindReservationCancelled)
+	wantEvents(t, f.store,
+		confirmedEvent(id, on(10, 11)),
+		rescheduledEvent(id, on(10, 11), 2),
+		domain.ReservationCancelled{
+			Reservation: id, Room: roomA.ID, Period: on(10, 11),
+			Organizer: "ann@example.com", OccurredAt: now,
+		})
+}
+
+// A reservation from before people signed in to book has no organizer id:
+// nobody reschedules it, not even the person whose address it holds, and
+// only staff cancels it.
+func TestAReservationWithoutAnOrganizerID(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	old := domain.Restore(apptest.ID(9), roomA.ID, on(10, 11), 4, domain.RestoreOrganizer("", "ann@example.com"), domain.StatusConfirmed)
+	if err := f.store.Run(t.Context(), func(st app.Stores) error {
+		_, err := st.Reservations.Add(t.Context(), old, now)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	attendees := int32(2)
+	for _, actor := range []domain.Actor{ann, domain.PersonActor("sue", "sue@example.com", []string{domain.RoleStaff})} {
+		_, err := f.uc.RescheduleReservation(t.Context(), app.RescheduleReservationInput{Actor: actor, Reservation: old.ID(), Read: 1, Attendees: &attendees})
+		wantDomainKind(t, err, domain.KindNotTheOrganizer)
+	}
+	_, err := f.uc.CancelReservation(t.Context(), app.CancelReservationInput{Actor: ann, Reservation: old.ID(), Read: 1})
+	wantDomainKind(t, err, domain.KindNotTheOrganizer)
+	cancelled, err := f.uc.CancelReservation(t.Context(), app.CancelReservationInput{
+		Actor: domain.PersonActor("sue", "sue@example.com", []string{domain.RoleStaff}), Reservation: old.ID(), Read: 1,
+	})
+	if err != nil || cancelled.Reservation.Status() != domain.StatusCancelled {
+		t.Fatalf("got %+v, %v, want staff to cancel the reservation", cancelled, err)
+	}
+	// The mail of the cancellation goes to the address that it holds.
+	wantEvents(t, f.store, domain.ReservationCancelled{
+		Reservation: old.ID(), Room: roomA.ID, Period: on(10, 11),
+		Organizer: "ann@example.com", OccurredAt: now,
+	})
+}
+
 func TestCancelReservationTooLate(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

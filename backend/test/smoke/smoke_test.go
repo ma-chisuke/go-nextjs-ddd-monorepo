@@ -138,8 +138,19 @@ func TestBookARoomAcrossTheServices(t *testing.T) {
 		t.Fatalf("the rescheduled reservation starts at %s, want %s", moved.StartsAt, at(11))
 	}
 
-	res = booker.Do(http.MethodPost, path+"/cancellation", nil, apitest.Header("If-Match", res.Header.Get("ETag")))
-	status(t, "cancel the reservation", res, http.StatusOK)
+	// Only the organizer or staff cancels a reservation (TPL-0030): another
+	// person gets 403 with the problem not-the-organizer, and a person of
+	// the staff cancels the reservation of the organizer.
+	rescheduled := apitest.Header("If-Match", res.Header.Get("ETag"))
+	res = reservations.As("smoke-other-"+run).Do(http.MethodPost, path+"/cancellation", nil, rescheduled)
+	status(t, "cancel the reservation as another person", res, http.StatusForbidden)
+	res.JSON(t, &refusal)
+	if !strings.HasSuffix(refusal.Type, "/not-the-organizer.md") {
+		t.Fatalf("the refusal is the problem %q, want not-the-organizer\n%s", refusal.Type, res.Body)
+	}
+
+	res = reservations.As("smoke-staff-"+run, "staff").Do(http.MethodPost, path+"/cancellation", nil, rescheduled)
+	status(t, "cancel the reservation as a person of the staff", res, http.StatusOK)
 	var cancelled reservation
 	res.JSON(t, &cancelled)
 	if cancelled.Status != "cancelled" {
@@ -147,8 +158,10 @@ func TestBookARoomAcrossTheServices(t *testing.T) {
 	}
 
 	// The booking, the rescheduling, and the cancellation each wrote an event
-	// of its own to the outbox. The repeated booking and the refused ones
-	// wrote none, so the organizer gets three different mails, and no more.
+	// of its own to the outbox. The repeated booking and the refused requests
+	// wrote none, so the organizer gets three different mails, and no more:
+	// the mail of the cancellation goes to the organizer, though staff
+	// cancelled.
 	want := []string{"Reservation cancelled", "Reservation confirmed", "Reservation rescheduled"}
 	got := openMailbox(t).mailTo(t, organizer, len(want))
 	if strings.Join(got, "; ") != strings.Join(want, "; ") {

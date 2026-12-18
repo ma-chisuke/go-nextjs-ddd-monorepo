@@ -420,6 +420,69 @@ func TestRescheduleReservation(t *testing.T) {
 	}
 }
 
+// Only the organizer reschedules a reservation, and only the organizer or a
+// person with the role staff cancels it: anyone else gets 403 with the
+// problem not-the-organizer, before the API compares the version or looks at
+// the state of the reservation (TPL-0030). Reading stays open.
+func TestOnlyTheOrganizerChangesAReservation(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	r, etag := e.book(t, "k1", "10:00", "11:00")
+	target := "/reservations/" + r.Id.String()
+	change := map[string]any{"attendees": 2}
+	bob := e.client.As("bob")
+	staff := e.client.As("sue", "staff")
+	process := processToken(t)
+	for _, who := range []struct {
+		name    string
+		client  *apitest.Client
+		options []apitest.Option
+		cancels bool
+	}{
+		{"another person", bob, nil, false},
+		{"a person of the staff", staff, nil, true},
+		{"the process of notification", e.client, []apitest.Option{process}, false},
+	} {
+		for _, version := range []string{etag, `"7"`} {
+			res := who.client.Do(http.MethodPatch, target, change, append([]apitest.Option{ifMatch(version)}, who.options...)...)
+			p := wantProblem(t, res, "not-the-organizer", http.StatusForbidden)
+			if p.Title != "The caller is not the organizer of the reservation" || p.Detail != "Only the organizer of the reservation reschedules it." {
+				t.Errorf("%s: got the problem %+v", who.name, p)
+			}
+			if !who.cancels {
+				res = who.client.Do(http.MethodPost, target+"/cancellation", nil, append([]apitest.Option{ifMatch(version)}, who.options...)...)
+				wantProblem(t, res, "not-the-organizer", http.StatusForbidden)
+			}
+		}
+		if res := who.client.Do(http.MethodGet, target, nil, who.options...); res.Status != http.StatusOK {
+			t.Errorf("%s: got status %d for reading the reservation, want 200\n%s", who.name, res.Status, res.Body)
+		}
+	}
+
+	// The organizer reschedules it, and staff cancels it, though another
+	// person booked it.
+	res := e.client.Do(http.MethodPatch, target, change, ifMatch(etag))
+	if res.Status != http.StatusOK {
+		t.Fatalf("got status %d for the rescheduling of the organizer, want 200\n%s", res.Status, res.Body)
+	}
+	res = staff.Do(http.MethodPost, target+"/cancellation", nil, ifMatch(res.Header.Get("ETag")))
+	if res.Status != http.StatusOK {
+		t.Fatalf("got status %d for the cancellation of staff, want 200\n%s", res.Status, res.Body)
+	}
+	var cancelled reservationhttp.Reservation
+	res.JSON(t, &cancelled)
+	if cancelled.Status != reservationhttp.Cancelled || cancelled.OrganizerId == nil || *cancelled.OrganizerId != apitest.PersonID {
+		t.Errorf("got %+v, want the reservation of the organizer, cancelled", cancelled)
+	}
+	// Once it is cancelled, another person is still refused for who they
+	// are, and the organizer for the state.
+	wantProblem(t, bob.Do(http.MethodPost, target+"/cancellation", nil, ifMatch(`"3"`)), "not-the-organizer", http.StatusForbidden)
+	wantProblem(t, e.client.Do(http.MethodPost, target+"/cancellation", nil, ifMatch(`"3"`)), "reservation-cancelled", http.StatusConflict)
+	if n := len(e.store.Envelopes()); n != 3 {
+		t.Errorf("the store holds %d events, want 3: the booking, the rescheduling, and the cancellation", n)
+	}
+}
+
 func TestCancelReservation(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
