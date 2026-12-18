@@ -48,7 +48,7 @@ func newEnv(t *testing.T) env {
 	other.ID = domain.RoomID(otherRoomID)
 	e := env{store: &apptest.Store{}, rooms: apptest.NewRooms(room, other), clock: apptest.NewClock(now)}
 	reservations := app.New(e.store, e.store.Mapping(), e.rooms, e.clock, &apptest.IDs{})
-	handler, err := reservationhttp.NewHandler(reservations, slog.New(slog.DiscardHandler))
+	handler, err := reservationhttp.NewHandler(reservations, apitest.Verifier(t, "reservation"), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +56,7 @@ func newEnv(t *testing.T) env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e.client = apitest.New(t, doc, handler)
+	e.client = apitest.New(t, doc, handler, "reservation")
 	return e
 }
 
@@ -486,7 +486,7 @@ func TestHealthCheck(t *testing.T) {
 	t.Parallel()
 	store := &apptest.Store{}
 	reservations := app.New(store, store.Mapping(), apptest.NewRooms(), apptest.NewClock(now), &apptest.IDs{})
-	handler, err := reservationhttp.NewHandler(reservations, slog.New(slog.DiscardHandler))
+	handler, err := reservationhttp.NewHandler(reservations, apitest.Verifier(t, "reservation"), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -7,6 +7,11 @@
 // A client sends its requests to a handler in memory (New), or over the
 // network to a server that runs elsewhere, such as a service in Docker Compose
 // (NewRemote). Both check the responses in the same way.
+//
+// Each request carries a new token of the person PersonID from the issuer
+// web, for the API of the client, as the server of Next.js sends one
+// (TPL-0030). The handler of a test accepts it when it verifies the tokens
+// with Verifier; WithoutToken and Bearer send another.
 package apitest
 
 import (
@@ -25,6 +30,7 @@ import (
 	"github.com/getkin/kin-openapi/routers"
 	"github.com/getkin/kin-openapi/routers/gorillamux"
 
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/apitoken"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/httpserver"
 )
 
@@ -38,39 +44,46 @@ type Client struct {
 	handler http.Handler
 	base    string
 	remote  *http.Client
+	// signer and audience make the token of each request.
+	signer   *apitoken.Signer
+	audience string
 }
 
 // remoteTimeout bounds one request to a server over the network.
 const remoteTimeout = 10 * time.Second
 
-// New returns a client for handler, which serves the API that doc describes.
-func New(t *testing.T, doc *openapi3.T, handler http.Handler) *Client {
+// New returns a client for handler, which serves the API that doc describes,
+// the API of the context audience. Its tokens are signed with the key of
+// Signer for web.
+func New(t *testing.T, doc *openapi3.T, handler http.Handler, audience string) *Client {
 	t.Helper()
-	c := newClient(t, doc)
+	c := newClient(t, doc, Signer(t, apitoken.Web), audience)
 	c.handler = handler
 	return c
 }
 
 // NewRemote returns a client for the server at baseURL, such as
-// http://127.0.0.1:18081, which serves the API that doc describes. It sends
-// real requests over the network, for a test of a running system, and fails
-// the test when the server does not answer.
-func NewRemote(t *testing.T, doc *openapi3.T, baseURL string) *Client {
+// http://127.0.0.1:18081, which serves the API that doc describes, the API of
+// the context audience. It sends real requests over the network, for a test
+// of a running system, and fails the test when the server does not answer.
+// Its tokens are signed with signer, which has the key of web that the
+// running system trusts.
+func NewRemote(t *testing.T, doc *openapi3.T, baseURL string, signer *apitoken.Signer, audience string) *Client {
 	t.Helper()
-	c := newClient(t, doc)
+	c := newClient(t, doc, signer, audience)
 	c.base = strings.TrimSuffix(baseURL, "/")
 	c.remote = &http.Client{Timeout: remoteTimeout}
 	return c
 }
 
-func newClient(t *testing.T, doc *openapi3.T) *Client {
+func newClient(t *testing.T, doc *openapi3.T, signer *apitoken.Signer, audience string) *Client {
 	t.Helper()
 	httpserver.RegisterFormats()
 	router, err := gorillamux.NewRouter(doc)
 	if err != nil {
 		t.Fatalf("apitest: the API document has no usable routes: %v", err)
 	}
-	return &Client{t: t, router: router}
+	return &Client{t: t, router: router, signer: signer, audience: audience}
 }
 
 // Response is what the handler answered.
@@ -127,6 +140,11 @@ func (c *Client) Do(method, target string, body any, options ...Option) Response
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	token, err := c.signer.Person(c.audience, PersonID, nil, apitoken.Lifetime)
+	if err != nil {
+		c.t.Fatalf("apitest: %v", err)
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
 	for _, option := range options {
 		option(req)
 	}

@@ -33,7 +33,7 @@ func apiHandler(t *testing.T, logger *slog.Logger) http.Handler {
 		Info:    &openapi3.Info{Title: "Empty", Version: "0.1.0"},
 		Paths:   openapi3.NewPaths(),
 	}
-	handler, err := NewHandler(doc, logger, func(*http.ServeMux) {})
+	handler, err := NewHandler(doc, newTokenKeys(t).verifier(t), logger, func(*http.ServeMux) {})
 	if err != nil {
 		t.Fatal(err)
 	}

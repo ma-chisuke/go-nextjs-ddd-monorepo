@@ -14,6 +14,7 @@ import (
 	facilityhttp "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/facility/internal/adapter/http"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/facility/internal/adapter/postgres"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/facility/internal/app"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/apitoken"
 	platformpostgres "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/postgres"
 )
 
@@ -26,10 +27,13 @@ type Deps struct {
 	Logger *slog.Logger
 	// Now gives the current time.
 	Now func() time.Time
+	// Verifier checks the token of each request: the issuers whose tokens
+	// the API accepts (TPL-0030).
+	Verifier *apitoken.Verifier
 }
 
 // NewHandler returns the HTTP handler of the Facility API.
 func NewHandler(deps Deps) (http.Handler, error) {
 	rooms := app.NewRooms(postgres.NewTransactions(deps.DB), deps.Now)
-	return facilityhttp.NewHandler(rooms, deps.Logger)
+	return facilityhttp.NewHandler(rooms, deps.Verifier, deps.Logger)
 }

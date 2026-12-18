@@ -27,7 +27,7 @@ func newClient(t *testing.T) *apitest.Client {
 func newClientOver(t *testing.T, fake *postgrestest.Fake) *apitest.Client {
 	t.Helper()
 	rooms := app.NewRooms(fake, func() time.Time { return registeredAt })
-	handler, err := facilityhttp.NewHandler(rooms, slog.New(slog.DiscardHandler))
+	handler, err := facilityhttp.NewHandler(rooms, apitest.Verifier(t, "facility", "reservation"), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +35,7 @@ func newClientOver(t *testing.T, fake *postgrestest.Fake) *apitest.Client {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return apitest.New(t, doc, handler)
+	return apitest.New(t, doc, handler, "facility")
 }
 
 func newRoom(name string) map[string]any {
@@ -248,7 +248,7 @@ func TestRequestsOutsideTheDocument(t *testing.T) {
 func TestHealthCheck(t *testing.T) {
 	t.Parallel()
 	rooms := app.NewRooms(&postgrestest.Fake{}, time.Now)
-	handler, err := facilityhttp.NewHandler(rooms, slog.New(slog.DiscardHandler))
+	handler, err := facilityhttp.NewHandler(rooms, apitest.Verifier(t, "facility"), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}

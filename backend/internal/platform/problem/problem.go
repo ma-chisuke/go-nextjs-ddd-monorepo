@@ -34,6 +34,10 @@ func (t Type) URI() string {
 
 // The kinds of problem that every API of this repository can answer with.
 var (
+	// Unauthenticated: the request has no valid token of a caller
+	// (platform/apitoken). The problem never says what is wrong with the
+	// token; the log of the API does.
+	Unauthenticated = Type{Slug: "unauthenticated", Title: "The request has no valid token", Status: http.StatusUnauthorized}
 	// MalformedRequest: the request cannot be read, for example broken JSON.
 	MalformedRequest = Type{Slug: "malformed-request", Title: "The request cannot be read", Status: http.StatusBadRequest}
 	// NotFound: no operation or resource answers to the URL.
@@ -58,7 +62,7 @@ var (
 // CommonTypes lists the kinds above, for the test that every kind has a page.
 func CommonTypes() []Type {
 	return []Type{
-		MalformedRequest, NotFound, MethodNotAllowed, PreconditionFailed, TooManyConflicts,
+		Unauthenticated, MalformedRequest, NotFound, MethodNotAllowed, PreconditionFailed, TooManyConflicts,
 		UnsupportedMediaType, ValidationError, PreconditionRequired, InternalError,
 	}
 }

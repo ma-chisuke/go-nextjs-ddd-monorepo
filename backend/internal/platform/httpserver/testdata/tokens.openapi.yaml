@@ -1,0 +1,38 @@
+# The API of the tests of the tokens: an operation that needs a token, as
+# every operation does unless the document marks it as open, and one that the
+# document marks as open.
+openapi: 3.1.0
+info:
+  title: Tokens
+  version: 0.1.0
+servers:
+  - url: /
+security:
+  - bearer: []
+paths:
+  /caller:
+    get:
+      operationId: getCaller
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: The caller, as the operation sees it.
+        "401":
+          description: The request has no valid token.
+  /open:
+    get:
+      operationId: getOpen
+      security: []
+      responses:
+        "200":
+          description: Anyone may ask.
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

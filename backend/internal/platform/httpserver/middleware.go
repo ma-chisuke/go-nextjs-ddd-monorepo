@@ -1,11 +1,13 @@
 package httpserver
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 	"runtime/debug"
 	"time"
 
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/apitoken"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/problem"
 )
 
@@ -30,19 +32,46 @@ func (r *statusRecorder) Write(b []byte) (int, error) {
 	return r.ResponseWriter.Write(b)
 }
 
-// AccessLog writes one log record per request.
+// requestRecord is what the access log learns about a request from the
+// middleware inside it: the verified caller, which ValidateRequests notes.
+type requestRecord struct {
+	caller *apitoken.Caller
+}
+
+type requestRecordKey struct{}
+
+// noteCaller notes the verified caller of the request for its record in the
+// access log.
+func noteCaller(ctx context.Context, caller apitoken.Caller) {
+	if record, ok := ctx.Value(requestRecordKey{}).(*requestRecord); ok {
+		record.caller = &caller
+	}
+}
+
+// AccessLog writes one log record per request. A request whose token was
+// verified records its caller as well: the kind, person or process, and the
+// id of the person or the name of the context, which are no personal data
+// beyond an id.
 func AccessLog(logger *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			start := time.Now()
 			rec := &statusRecorder{ResponseWriter: w}
-			next.ServeHTTP(rec, r)
-			logger.InfoContext(r.Context(), "request",
+			record := &requestRecord{}
+			next.ServeHTTP(rec, r.WithContext(context.WithValue(r.Context(), requestRecordKey{}, record)))
+			attrs := []slog.Attr{
 				slog.String("method", r.Method),
 				slog.String("path", r.URL.Path),
 				slog.Int("status", rec.status),
 				slog.Duration("duration", time.Since(start)),
-			)
+			}
+			if record.caller != nil {
+				attrs = append(attrs, slog.Group("caller",
+					slog.String("kind", string(record.caller.Kind)),
+					slog.String("id", record.caller.ID),
+				))
+			}
+			logger.LogAttrs(r.Context(), slog.LevelInfo, "request", attrs...)
 		})
 	}
 }

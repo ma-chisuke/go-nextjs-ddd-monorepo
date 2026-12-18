@@ -10,7 +10,10 @@
 //
 // The test knows the services only by their API documents in contracts/http/,
 // which check every response, and by the mail that arrives; it imports no
-// bounded context (TPL-0005).
+// bounded context (TPL-0005). It calls the APIs as the server of Next.js does,
+// with a token of a person that it signs as the issuer web, with the key of
+// web that the local system trusts: `make smoke` passes it in
+// API_TOKEN_SIGNING_KEY, as the frontend gets it (TPL-0030).
 package smoke
 
 import (
@@ -30,6 +33,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/apitest"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/apitoken"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/httpserver"
 )
 
@@ -251,7 +255,18 @@ func connect(t *testing.T, service, variable, fallback string) *apitest.Client {
 	if err != nil {
 		t.Fatalf("smoke: cannot read the API document of %s: %v", service, err)
 	}
-	return apitest.NewRemote(t, doc, base)
+	return apitest.NewRemote(t, doc, base, signer(t), service)
+}
+
+// signer signs the tokens of the test as web, with the key of web that the
+// local system trusts.
+func signer(t *testing.T) *apitoken.Signer {
+	t.Helper()
+	s, err := apitoken.ReadSigner(os.Getenv, apitoken.Web)
+	if err != nil {
+		t.Fatalf("smoke: %v\nRun the test with `make smoke`, which passes the key of web of the local system.", err)
+	}
+	return s
 }
 
 // status fails the test when the step did not answer with the status that
