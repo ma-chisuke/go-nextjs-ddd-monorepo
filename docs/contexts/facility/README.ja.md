@@ -23,7 +23,7 @@ Facility は、人が予約できる部屋を受け持つ。部屋の名前・�
 
 どの操作も、すべての API に共通する problem で答えることもある。有効なトークンのないリクエストには [unauthenticated](../../problems/unauthenticated.ja.md) で答える。ほかは [malformed-request](../../problems/malformed-request.ja.md)・[validation-error](../../problems/validation-error.ja.md)・[unsupported-media-type](../../problems/unsupported-media-type.ja.md)・[not-found](../../problems/not-found.ja.md)・[method-not-allowed](../../problems/method-not-allowed.ja.md)・[internal-error](../../problems/internal-error.ja.md) である。
 この API に届くのはプライベートなネットワークからだけであり（TPL-0014）、どの操作も、誰が呼ぶかを示すトークンを必要とする（TPL-0030）。API は、`API_TOKEN_ISSUERS` が挙げる発行者を、`API_TOKEN_PUBLIC_KEYS_<ISSUER>` の公開鍵で信頼する。発行者は、人の代わりに呼ぶ web と、部屋を問い合わせるプロセスとしての Reservation である。ほかのリクエストには 401 で答える。
-各操作は、トークンが示すアクターをユースケースに渡す。アクターは、役割を持つ人か、Reservation のプロセスである。
+各操作は、トークンが示す操作者をユースケースに渡す。操作者は、役割を持つ人か、Reservation のプロセスである。
 
 ## イベント
 

@@ -23,9 +23,9 @@
 | コード | `internal/<context>/` の下の置き場所 |
 |---|---|
 | アダプター・ユースケース・ハンドラーの組み立て | `module.go`。import するのは `cmd/<context>` だけ |
-| 中核の文脈の決まり・イベント・業務エラーと、型 `Actor`。アクターはユースケースを実行する者であり、ID と役割を持つ人か、文脈のプロセスである（TPL-0030） | `internal/domain/` |
+| 中核の文脈の決まり・イベント・業務エラーと、型 `Actor`。操作者はユースケースを実行する者であり、ID と役割を持つ人か、文脈のプロセスである（TPL-0030） | `internal/domain/` |
 | 1ファイルに1つのユースケース、ポート、ユースケースのエラー。どのユースケースも `context.Context` のあとに入力を1つ受け取る。入力は構造体であり、そのフィールド `Actor` が実行する者を持つ。役割による決まりは、ユースケースが最初に呼ぶ関数である。その決まりが拒むと業務エラーになり、403 と problem forbidden で応答する。`domain` のない文脈は、型 `Actor` をここで宣言する | `internal/app/` |
-| strict server の操作と、エラーから problem への対応表。リクエストの呼び出し元を読むのは操作だけであり（`apitoken.CallerFrom`）、操作はそこからユースケースのアクターを作る。呼び出し元のないリクエストは不具合であり、500 で応答する | `internal/adapter/http/` |
+| strict server の操作と、エラーから problem への対応表。リクエストの呼び出し元を読むのは操作だけであり（`apitoken.CallerFrom`）、操作はそこからユースケースの操作者を作る。呼び出し元のないリクエストは不具合であり、500 で応答する | `internal/adapter/http/` |
 | `schema.sql`、`queries/`、生成したクエリ、ストアと、それをユースケースの関数に渡すトランザクション（TPL-0032） | `internal/adapter/postgres/` |
 | 変更の封筒を送信箱に書くストアと、送信箱 | `internal/adapter/postgres/` の `events.go` と `outbox.go` |
 | ドメインイベントから統合イベントへの詰め替え。`app` のポートの裏に置き、ドメインイベントごとに case を持つ。何も発行しない case もある。発行側でイベントのデータを知る唯一のコードである（TPL-0031） | `internal/adapter/event/`。`module.go` がユースケースに渡す |
