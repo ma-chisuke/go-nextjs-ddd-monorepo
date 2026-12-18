@@ -23,9 +23,9 @@ Reservation は、部屋の予約を受け持つ。ある時間帯に部屋を�
 | `POST /reservations/{reservationId}/cancellation`（`cancelReservation`） | 確定した予約を取り消す。`If-Match` が要る | [cancellation-too-late](../../problems/cancellation-too-late.ja.md)、[reservation-cancelled](../../problems/reservation-cancelled.ja.md)、[reservation-not-found](../../problems/reservation-not-found.ja.md)、[precondition-required](../../problems/precondition-required.ja.md)、[precondition-failed](../../problems/precondition-failed.ja.md) |
 
 予約の決まりのうち時間帯の決まりに反すると、[period-out-of-order](../../problems/period-out-of-order.ja.md)・[period-misaligned](../../problems/period-misaligned.ja.md)・[period-too-long](../../problems/period-too-long.ja.md)・[period-in-past](../../problems/period-in-past.ja.md) のどれかで答える。参加人数と部屋の決まりに反すると、[no-attendees](../../problems/no-attendees.ja.md)・[over-capacity](../../problems/over-capacity.ja.md)・[outside-opening-hours](../../problems/outside-opening-hours.ja.md) のどれかで答える。
-どの操作も、すべての API に共通する problem で答えることもある。[malformed-request](../../problems/malformed-request.ja.md)・[validation-error](../../problems/validation-error.ja.md)・[unsupported-media-type](../../problems/unsupported-media-type.ja.md)・[not-found](../../problems/not-found.ja.md)・[method-not-allowed](../../problems/method-not-allowed.ja.md)・[internal-error](../../problems/internal-error.ja.md) である。
+どの操作も、すべての API に共通する problem で答えることもある。有効なトークンのないリクエストには [unauthenticated](../../problems/unauthenticated.ja.md) で答える。ほかは [malformed-request](../../problems/malformed-request.ja.md)・[validation-error](../../problems/validation-error.ja.md)・[unsupported-media-type](../../problems/unsupported-media-type.ja.md)・[not-found](../../problems/not-found.ja.md)・[method-not-allowed](../../problems/method-not-allowed.ja.md)・[internal-error](../../problems/internal-error.ja.md) である。
 予約を変える操作は、共通の problem [too-many-conflicts](../../problems/too-many-conflicts.ja.md) で答えることもある。3回の試行のどれでも、同じデータへの別の変更が割り込んだときである。
-この API は独自の認証を持たない。この API に届くのはプライベートなネットワークからだけだからである（TPL-0014）。
+この API に届くのはプライベートなネットワークからだけであり（TPL-0014）、どの操作も、誰が呼ぶかを示すトークンを必要とする（TPL-0030）。API は、`API_TOKEN_ISSUERS` が挙げる発行者を、`API_TOKEN_PUBLIC_KEYS_<ISSUER>` の公開鍵で信頼する。発行者は、人の代わりに呼ぶ web である。ほかのリクエストには 401 で答える。
 
 ## イベント
 
@@ -69,7 +69,7 @@ Reservation は、予約と変更のたびに、部屋の定員・利用時間�
 - `internal/app/` のポート `RoomDirectory` が、Reservation に必要なものを Reservation 自身の言葉で表す。
 - アダプター `internal/adapter/facility/` がこのポートを実装する。`contracts/http/facility.openapi.yaml` から oapi-codegen が生成したクライアントで、`GET /rooms/{roomId}` を呼ぶ。Facility の部屋は `domain.Room` に変換するので、Facility の型がアダプターの外に出ることはない（TPL-0005）。
 - Facility の problem である room-not-found は [unknown-room](../../problems/unknown-room.ja.md) になる。Facility の失敗、使えない答え、3秒以内に答えがないことは、`Retry-After` 付きの [facility-unavailable](../../problems/facility-unavailable.ja.md) になる。
-- コマンドは、Facility のベース URL を `FACILITY_API_URL` から読む。
+- コマンドは、Facility のベース URL を `FACILITY_API_URL` から読む。アダプターが呼び出しのたびに Reservation のプロセスのトークンに署名する秘密鍵は、`API_TOKEN_SIGNING_KEY` から読む。Facility は、それを発行者 `reservation` として信頼する（TPL-0030）。トークンが拒まれたとき（401）も、facility-unavailable になる。
 - アダプターのテストは、Facility の偽物を相手に動く。偽物は、アダプターが送る各リクエストと、偽物自身が返す各答えを、Facility の API の文書に照らして検証する。そのため、アダプターが追従していない変更がその文書に入ると、このテストが失敗する。
 
 ## 画面
@@ -86,4 +86,4 @@ Reservation は、予約と変更のたびに、部屋の定員・利用時間�
 - 変更するフォームと取り消すフォームは、ページが表示したバージョンを `If-Match` で送る。precondition-failed か reservation-cancelled のときは、ページがメッセージと予約の今の状態を表示する（`changes.ts`）。
 - 人が対処できる problem の種類には、それぞれ専用の文言がある。関係する項目があれば、文言はその項目に出る（`problems.ts`）。ほかの problem は、title と detail をそのまま表示する。
 
-<!-- i18n-source: README.md sha256:aa11ad0436dd85635a315399fc7afc0ccfff37fbf3127d6858c3cc197b28eb9c -->
+<!-- i18n-source: README.md sha256:29fa3fa659e90c0e99f987785a110f8f1a068686d0b5ec82e07913d410720626 -->

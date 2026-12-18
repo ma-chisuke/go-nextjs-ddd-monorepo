@@ -9,7 +9,9 @@ The models named here belong to the sample contexts of the template, Facility, R
 
 1. Describe the operation in `contracts/http/<context>.openapi.yaml`: its path, `operationId`, `summary`, parameters, body, and every response that it can give. Each 4xx and 5xx response refers to `#/components/responses/Problem`. The descriptions are in English.
 
-   Check: `make check` runs `lint-contracts`, which fails on an operation without `operationId` and on an error response that is not `application/problem+json`, and `lint-contracts-breaking`. A new operation breaks no client; to change an existing one, read [Change an API](api-changes.md).
+   The operation needs the token of a caller, which the document requires at its root (TPL-0030), so it answers `"401": $ref: "#/components/responses/Unauthenticated"` as the other operations do. An operation that anyone may call without a token says `security: []`, and needs a reason in its description.
+
+   Check: `make check` runs `lint-contracts`, which fails on an operation without `operationId`, on an error response that is not `application/problem+json`, and on an operation that needs the token and does not answer 401, and `lint-contracts-breaking`. A new operation breaks no client; to change an existing one, read [Change an API](api-changes.md).
 
 2. Generate the code:
 
@@ -54,7 +56,7 @@ The models named here belong to the sample contexts of the template, Facility, R
 
    Check: `make check` fails while the switch lacks the kind (the linter exhaustive, in `lint-go`), and while the page is missing (the test in `problems_test.go`).
 
-8. Test the operation in `internal/adapter/http/handler_test.go`, through the client of `platform/apitest`: the request that succeeds, and a request for each problem that the operation can answer.
+8. Test the operation in `internal/adapter/http/handler_test.go`, through the client of `platform/apitest`: the request that succeeds, and a request for each problem that the operation can answer. The client sends a token of a person on every request; add the operation to `TestEveryOperationNeedsAToken`, which sends it without a token (`apitest.WithoutToken()`) and with a token for another API.
 
    Check: `make check` runs the tests. The client validates every response against the API document, so an undocumented status, a missing header, or a body of the wrong shape fails the test.
 

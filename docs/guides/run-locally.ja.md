@@ -15,17 +15,18 @@ make up
 
 `make up` は、Docker Compose ですべてを次の順に起動する。
 
-1. PostgreSQL 18。`db/bootstrap.sql` と `db/local.sql` を実行し、各文脈の `schema.sql` を適用する（`tools/scripts/db.sh up`）。
-2. AWS Emulator。`infra/local/aws-emulator/Dockerfile` からビルドする（TPL-0017）。
-3. イベントバス `contexts` と、イベントを受け取る各文脈のキュー（デッドレターキューとルールも含む）。Terraform が `infra/local/` からエミュレーターの中に作る（`tools/scripts/aws.sh apply`）。エミュレーターの起動後の最初の適用には、キュー1つにつき25秒ほどかかる。AWS の provider が、キューを1つ作るたびにそれだけ待つからである。変更のない適用は数秒で終わる。
-4. Mailpit と、OpenID Connect プロバイダーの代役（`oidc`）と、すべての文脈のすべてのプロセスと、フロントエンド。プロセスは `backend/Dockerfile` から、フロントエンドは `frontend/Dockerfile` からビルドする。`make up` は、それぞれが正常になるまで待つ。
-5. 手順2でエミュレーターが新しく起動した場合は、エミュレーターを呼ぶサービスの再起動。新しい CA を読ませるためである（[AWS Emulator が再起動したとき](#aws-emulator-が再起動したとき)）。
+1. 手元のシステムのトークンの発行者の鍵ペア。このマシンで一度だけ `backend/` のコマンド `apitoken` で作り、`.cache/api-token/` に置いておく（[トークンを付けて API を呼ぶ](#トークンを付けて-api-を呼ぶ)）。
+2. PostgreSQL 18。`db/bootstrap.sql` と `db/local.sql` を実行し、各文脈の `schema.sql` を適用する（`tools/scripts/db.sh up`）。
+3. AWS Emulator。`infra/local/aws-emulator/Dockerfile` からビルドする（TPL-0017）。
+4. イベントバス `contexts` と、イベントを受け取る各文脈のキュー（デッドレターキューとルールも含む）。Terraform が `infra/local/` からエミュレーターの中に作る（`tools/scripts/aws.sh apply`）。エミュレーターの起動後の最初の適用には、キュー1つにつき25秒ほどかかる。AWS の provider が、キューを1つ作るたびにそれだけ待つからである。変更のない適用は数秒で終わる。
+5. Mailpit と、OpenID Connect プロバイダーの代役（`oidc`）と、すべての文脈のすべてのプロセスと、フロントエンド。プロセスは `backend/Dockerfile` から、フロントエンドは `frontend/Dockerfile` からビルドする。`make up` は、それぞれが正常になるまで待つ。
+6. 手順3でエミュレーターが新しく起動した場合は、エミュレーターを呼ぶサービスの再起動。新しい CA を読ませるためである（[AWS Emulator が再起動したとき](#aws-emulator-が再起動したとき)）。
 
 <!-- init:remove:begin -->
-見本では、手順3が Notification のキューとそのデッドレターキューを作り、最初の適用には1分ほどかかる。手順4のプロセスは、Facility と Reservation の API、Reservation の中継（`reservation relay`）、Notification のワーカー（`notification`）である。
+見本では、手順4が Notification のキューとそのデッドレターキューを作り、最初の適用には1分ほどかかる。手順5のプロセスは、Facility と Reservation の API、Reservation の中継（`reservation relay`）、Notification のワーカー（`notification`）である。
 
 <!-- init:remove:end -->
-起動には `make up` を使い、`docker compose up` だけでは起動しない。スキーマと AWS のリソースは、mise が固定した pgschema と Terraform で、ホストから適用する。中継は、自分のバスがなければ起動しない。
+起動には `make up` を使い、`docker compose up` だけでは起動しない。スキーマと AWS のリソースは、mise が固定した pgschema と Terraform で、ホストから適用する。中継は、自分のバスがなければ起動しない。API は、信頼する発行者の鍵がなければ起動しない。
 
 各サービスは、ループバックアドレスでだけ待ち受ける。
 
@@ -73,6 +74,24 @@ make up
 
 代役は、エンドポイントの URL を、自分に届いたアドレスから組み立てる。そのため、ブラウザーとフロントエンドは、代役に同じ名前 `oidc.localhost` で届く必要がある。フロントエンドは Compose のネットワークの別名でこの名前を引き、ブラウザーはループバックアドレスに届く。つまり、ブラウザーが `oidc.localhost` をループバックアドレスに解決できなければならない。`make e2e` のブラウザーである Chromium は、macOS でこれができる。macOS のリゾルバーが、`localhost` の下のどの名前にもループバックアドレスを答えるからである。ほかのブラウザーとシステムは確かめていない。名前が解決できないときは、`/etc/hosts` に `127.0.0.1 oidc.localhost` の行を足せば解決できる。
 
+## トークンを付けて API を呼ぶ
+
+API のどの操作も、誰が呼ぶかを示すトークンをヘッダー `Authorization: Bearer` に必要とする。例外は、API の文書が開いていると示す操作（`security: []`）である。ヘルスチェック `/healthz` はトークンを必要としない（TPL-0030）。フロントエンドは、呼び出しのたびに、サインインした人のトークンに署名する。curl で呼ぶときは、フロントエンドと同じく web の鍵でトークンに署名する。
+
+```sh
+make -s api-token API=<context>
+```
+
+このコマンドは、その文脈の API に宛てたトークンを表示する。トークンが示すのは役割のない人 `someone` で、1分間有効である。`PERSON=<id>` で別の人を示し、`ROLES=staff` で役割をカンマ区切りで与え、`LIFETIME=10m` で有効な時間を延ばせる。リクエストのたびに新しいトークンを作る。
+
+```sh
+curl -i -H "Authorization: Bearer $(make -s api-token API=<context>)" http://127.0.0.1:<port>/<path>
+```
+
+トークンがないか、別の API に宛てたトークンであれば、答えは problem [unauthenticated](../problems/unauthenticated.ja.md) を持つ `401 Unauthorized` になる。problem は理由を示さない。理由は API のログにあり、`docker compose logs <context>` で「the request has no valid token」の行を見る。
+
+手元のシステムの鍵は `.cache/api-token/` にある。web と、ほかの文脈の API を呼ぶ各文脈について、秘密鍵の `<issuer>.pem` と公開鍵の `<issuer>.pub.pem` がある。リポジトリのファイルは鍵を持たない。`tools/scripts/stack.sh` が鍵を一度だけ作り、環境変数でサービスに渡す。AWS の環境がシークレットを渡すのと同じ方法である。このマシンのチェックアウトはコンテナを共有し、サービスは最後に起動したチェックアウトの鍵を信頼する。別のチェックアウトで `make up` を実行したら、ここでもう一度 `make up` を実行する。そうしなければ、このチェックアウトのトークンは 401 を受け取る。
+
 <!-- init:remove:begin -->
 ## ブラウザーで部屋を予約する
 
@@ -87,10 +106,13 @@ make up
 
 ## API を通して部屋を予約する
 
+どの呼び出しも、人 `someone` の新しいトークンを付ける（[トークンを付けて API を呼ぶ](#トークンを付けて-api-を呼ぶ)）。
+
 1. Facility に部屋を登録する。
 
    ```sh
    curl -i -X POST http://127.0.0.1:18081/rooms \
+     -H "Authorization: Bearer $(make -s api-token API=facility)" \
      -H 'Content-Type: application/json' \
      -d '{"name":"Aoba","capacity":8,"openFrom":"09:00","openUntil":"18:00","timeZone":"Asia/Tokyo"}'
    ```
@@ -101,19 +123,20 @@ make up
    room=<部屋の ID>
    ```
 
-   Aoba という名前の部屋がすでにあれば、答えは problem room-name-taken を持つ `409 Conflict` になる。ほかの名前を選ぶか、`curl http://127.0.0.1:18081/rooms` でその部屋を探す。
+   Aoba という名前の部屋がすでにあれば、答えは problem room-name-taken を持つ `409 Conflict` になる。ほかの名前を選ぶか、`curl -H "Authorization: Bearer $(make -s api-token API=facility)" http://127.0.0.1:18081/rooms` でその部屋を探す。
 
 2. 2日後の東京の 10:00 から 11:00 まで、部屋を予約する。
 
    ```sh
    day=$(date -d '+2 days' +%F 2> /dev/null || date -v+2d +%F)   # GNU の date、または macOS の date
    curl -i -X POST http://127.0.0.1:18082/reservations \
+     -H "Authorization: Bearer $(make -s api-token API=reservation)" \
      -H 'Content-Type: application/json' \
      -H "Idempotency-Key: aoba-$day-10" \
      -d "{\"roomId\":\"$room\",\"startsAt\":\"${day}T10:00:00+09:00\",\"endsAt\":\"${day}T11:00:00+09:00\",\"attendees\":4,\"organizerEmail\":\"organizer@example.com\"}"
    ```
 
-   Reservation は Facility に部屋を問い合わせ、決まりを適用して、`201 Created` で答える。本文に予約が、`Location` にその URL が、`ETag` に `"1"` が入る。Reservation は、日時を UTC で書く。その ID を控える。
+   Reservation は、自分で `reservation` として署名したトークンを付けて Facility に部屋を問い合わせ、決まりを適用して、`201 Created` で答える。本文に予約が、`Location` にその URL が、`ETag` に `"1"` が入る。Reservation は、日時を UTC で書く。その ID を控える。
 
    ```sh
    reservation=<予約の ID>
@@ -125,6 +148,7 @@ make up
 
    ```sh
    curl -i -X PATCH http://127.0.0.1:18082/reservations/$reservation \
+     -H "Authorization: Bearer $(make -s api-token API=reservation)" \
      -H 'Content-Type: application/json' -H 'If-Match: "1"' -d '{"attendees":6}'
    ```
 
@@ -133,7 +157,8 @@ make up
 4. 予約を取り消す。
 
    ```sh
-   curl -i -X POST http://127.0.0.1:18082/reservations/$reservation/cancellation -H 'If-Match: "2"'
+   curl -i -X POST http://127.0.0.1:18082/reservations/$reservation/cancellation \
+     -H "Authorization: Bearer $(make -s api-token API=reservation)" -H 'If-Match: "2"'
    ```
 
    答えは、状態 `cancelled` と `ETag: "3"` を持つ `200 OK` である。
@@ -222,16 +247,18 @@ AWS Emulator は状態をメモリにしか持たず、起動のたびに新し�
 
 `make up` を実行していなければ、`make db-up` が PostgreSQL だけを起動し、スキーマを適用する。Git のワークツリーでは `make db-server` を使う。これは PostgreSQL が動いていないときだけ起動し、別のチェックアウトが起動したコンテナには手を触れない。
 
-文脈の API は、その文脈の実行時のロールで起動する。手元のデータベースでは、ロールのパスワードはロールの名前と同じである（`db/local.sql`）。
+文脈の API は、その文脈の実行時のロールで起動する。手元のデータベースでは、ロールのパスワードはロールの名前と同じである（`db/local.sql`）。API は、`.cache/api-token/` にある web の公開鍵で web のトークンを信頼する。この鍵は `make up` か `make api-token` が作る。
 
 ```sh
 cd backend
 DATABASE_URL='postgres://<context>_runtime:<context>_runtime@127.0.0.1:15432/app?sslmode=disable' \
+API_TOKEN_ISSUERS=web:people \
+API_TOKEN_PUBLIC_KEYS_WEB="$(cat ../.cache/api-token/web.pub.pem)" \
 HTTP_ADDR=127.0.0.1:8081 \
 mise exec -- go run ./cmd/<context>
 ```
 
-ほかの文脈の API を呼ぶ API は、その API のベース URL も環境変数から読む。変数は、同じコメントにある。
+ほかの文脈の API を呼ぶ API は、その API のベース URL と、自分の秘密鍵の `API_TOKEN_SIGNING_KEY` も環境変数から読む。変数は、同じコメントにある。呼ばれる API は、呼ぶ文脈を `API_TOKEN_ISSUERS` にプロセスとして挙げる（たとえば `web:people,<caller>:process`）。その公開鍵は `API_TOKEN_PUBLIC_KEYS_<CALLER>` に置く。[トークンを付けて API を呼ぶ](#トークンを付けて-api-を呼ぶ)のトークンは、これらの API に対してもそのまま使える。
 
 中継をソースから動かすには、`tools/scripts/aws.sh` の環境変数でエミュレーターに向ける。
 
@@ -248,21 +275,27 @@ mise exec -- go run ./cmd/<context> relay
 1つの送信箱の上で複数の中継が動けるので、この中継と `make up` の中継はイベントを分け合う。メールを送るワーカーは Mailpit に SMTP で送る必要があり、そこに届くのはコンテナだけなので、そのワーカーは `make up` で動かす。
 
 <!-- init:remove:begin -->
-見本では、1つ目のターミナルで Facility を起動する。
+見本では、1つ目のターミナルで Facility を起動する。Facility は、web と、プロセスとしての Reservation を信頼する。
 
 ```sh
 cd backend
 DATABASE_URL='postgres://facility_runtime:facility_runtime@127.0.0.1:15432/app?sslmode=disable' \
+API_TOKEN_ISSUERS=web:people,reservation:process \
+API_TOKEN_PUBLIC_KEYS_WEB="$(cat ../.cache/api-token/web.pub.pem)" \
+API_TOKEN_PUBLIC_KEYS_RESERVATION="$(cat ../.cache/api-token/reservation.pub.pem)" \
 HTTP_ADDR=127.0.0.1:8081 \
 mise exec -- go run ./cmd/facility
 ```
 
-2つ目のターミナルで Reservation を起動し、Facility の場所を伝える。
+2つ目のターミナルで Reservation を起動し、Facility の場所と、呼び出しに署名する鍵を伝える。
 
 ```sh
 cd backend
 DATABASE_URL='postgres://reservation_runtime:reservation_runtime@127.0.0.1:15432/app?sslmode=disable' \
 FACILITY_API_URL=http://127.0.0.1:8081 \
+API_TOKEN_ISSUERS=web:people \
+API_TOKEN_PUBLIC_KEYS_WEB="$(cat ../.cache/api-token/web.pub.pem)" \
+API_TOKEN_SIGNING_KEY="$(cat ../.cache/api-token/reservation.pem)" \
 HTTP_ADDR=127.0.0.1:8082 \
 mise exec -- go run ./cmd/reservation
 ```
@@ -281,7 +314,7 @@ make frontend-dev
 
 開発サーバーは、フロントエンドを <http://127.0.0.1:3000> で配信し、ソースが変わるとページを読み込み直す。各 API は、`compose.yaml` がその API に公開するポートで呼ぶ。環境変数が別のベース URL を示していれば、そちらを呼ぶ。変数は API ごとに1つある（`make/frontend.mk`）。
 
-開発サーバーは、手元のシステムの代役で人をサインインさせるので、代役が動いていなければならない。代役には `https://127.0.0.1:18090` で届く。これはどのマシンでも解決でき、証明書の対象にも入っているアドレスである。証明書はコンテナから `.cache/oidc/ca.pem` に写して信頼する。ブラウザーはこのアドレスについても一度警告する。[サインインする](#サインインする)と同じである。
+開発サーバーは、手元のシステムの代役で人をサインインさせるので、代役が動いていなければならない。API に宛てたトークンには、`make up` のフロントエンドと同じく、`.cache/api-token/web.pem` にある web の鍵で署名する。代役には `https://127.0.0.1:18090` で届く。これはどのマシンでも解決でき、証明書の対象にも入っているアドレスである。証明書はコンテナから `.cache/oidc/ca.pem` に写して信頼する。ブラウザーはこのアドレスについても一度警告する。[サインインする](#サインインする)と同じである。
 
 <!-- init:remove:begin -->
 見本では、呼ぶ API は、[システムを起動する](#システムを起動する)の表のポートか、`FACILITY_PORT` と `RESERVATION_PORT` が示すポートにあるものである。ソースから動かした API を呼ぶには、ベース URL を設定する。`FACILITY_API_URL=http://127.0.0.1:8081 RESERVATION_API_URL=http://127.0.0.1:8082 make frontend-dev` のようにする。
@@ -293,7 +326,7 @@ make frontend-dev
 
 ## スモークテスト、エンドツーエンドテスト、止め方
 
-`make smoke` は、サービスが動いていなければ起動し、`backend/test/smoke/` のスモークテストを HTTP で実行する。スモークテストがなければ、すべてのサービスが起動して正常であることを示す。`make check-all` がこれを実行する。
+`make smoke` は、サービスが動いていなければ起動し、`backend/test/smoke/` のスモークテストを HTTP で実行する。テストは、`API_TOKEN_SIGNING_KEY` で受け取る web の鍵でトークンに署名する。スモークテストがなければ、すべてのサービスが起動して正常であることを示す。`make check-all` がこれを実行する。
 
 `make e2e` は、同じやり方でサービスを起動し、`frontend/e2e/` のシナリオを Playwright でブラウザーに実行させる。`make check-all` はこれも実行する。ブラウザーは Chromium で、Playwright のバージョンが指すビルドを使う。シナリオのある最初の実行が、それを `.cache/ms-playwright/` にダウンロードする。`make setup` はダウンロードしない。
 各シナリオは、それぞれ自分だけの人として代役でサインインする。Playwright は代役の証明書を受け入れる（`frontend/playwright.config.ts` の `ignoreHTTPSErrors`）。`frontend/e2e/sign-in.spec.ts` のシナリオは、サインインとサインアウトをし、誰も始めていないサインインへのプロバイダーの応答を開く。
@@ -319,4 +352,4 @@ AWS Emulator のバージョンを更新する Renovate のルールはまだな
 2. `EMULATOR_VERSION` と、2つのチェックサム `EMULATOR_SHA256_ARM64` と `EMULATOR_SHA256_AMD64` を変える。各パッケージ（`aarch64` 用と `x86_64` 用）のチェックサムは、`curl --location <パッケージの URL> | shasum -a 256` で得る。パッケージの URL は、Dockerfile の `RUN` 命令にある。
 3. `make up` でイメージをビルドしてエミュレーターのコンテナを作り直し、`make test-integration smoke rehearse-infra` を実行する。新しいバージョンがテンプレートの頼る動きを続けているかは、次のものでわかる。エミュレーターを呼ぶ結合テスト（`platform/awsevents` や Amazon SES へのアダプターのものなど）、スモークテスト、リハーサルである。パッケージがチェックサムや AWS の署名に合わなければ、ビルドが失敗する。
 
-<!-- i18n-source: run-locally.md sha256:7ff30e7a0b809be6206161c88e3d693c526aa7bc191adfce3ba385d4779e58e6 -->
+<!-- i18n-source: run-locally.md sha256:18c515db90fde87f9e9aa5421e1416f30b9199fd135f39054ee0417f38279697 -->
