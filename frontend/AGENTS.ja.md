@@ -13,7 +13,7 @@
 |---|---|
 | `make gen` | 各 `contracts/http/<context>.openapi.yaml` から `src/lib/api/<context>.gen.ts` を生成し直す（openapi-typescript）。 |
 | `make test-frontend` | 単体テスト `src/**/*.test.ts` を Node のテストランナーで実行する。 |
-| `make frontend-dev` | `make up` が起動した手元のシステムの API に対して、`next dev` を <http://127.0.0.1:3000> で動かす。 |
+| `make frontend-dev` | `make up` が起動した手元のシステムの API と OpenID Connect プロバイダーの代役に対して、`next dev` を <http://127.0.0.1:3000> で動かす。 |
 | `make up` | 手元のシステムを起動する。フロントエンドは <http://127.0.0.1:13000> にある。 |
 | `make e2e` | 手元のシステムを起動し、`e2e/` のシナリオを Playwright で Chromium に実行させる。Docker が要る。 |
 
@@ -31,6 +31,7 @@
 | 純粋なロジック（フォームの読み取り、problem の種類ごとの文言） | `features/<context>/*.ts`。隣に `*.test.ts` を置く |
 | 文脈のコンポーネント | `features/<context>/components/` |
 | API のクライアントと `outcome`、problem、フォームの入力、タイムゾーンの中の時刻、共有のコンポーネント | `lib/api/server/`、`lib/problem.ts`、`lib/input.ts`、`lib/zoned-time.ts`、`lib/components/` |
+| OpenID Connect でのサインインとセッション。純粋なロジックは `lib/session/` に、`currentPerson` とプロバイダーの呼び出しは `lib/session/server/` に置く | `lib/session/`、`app/auth/`、`proxy.ts` |
 
 単体テストのあるモジュールは、Next.js のものを何も import せず、ほかのモジュールを拡張子 `.ts` 付きの相対パスで import する。Node がそのまま実行するからである。
 
@@ -46,10 +47,11 @@
 
 ## レビューが守らせる決まり
 
+- どのサーバー関数も、API を呼ぶどのページとコンポーネントも、ほかの何よりも先に `lib/session/server/session.ts` の `await currentPerson()` を呼ぶ。プロキシは、セッションのないページのリクエストをサインインへ送るが、POST はそのまま通す。`lib/session/actions.ts` の `signOut` は、セッションを要らない唯一のサーバー関数である。セッションを終わらせる関数だからである。（TPL-0030）
 - 画面は、problem を `problemKind` で見分け、不正な部分を `problemFieldErrors` で項目に対応づける。title や detail を解析しない。（TPL-0008）
 - サーバー関数は、`FormData` の各値を `lib/input.ts` で絞り込み、想定内の失敗では例外を投げずに状態を返す。
 - 操作が冪等キーを受け取るフォームはフォームの冪等キーを送り、操作が `If-Match` を受け取るフォームはページが表示したバージョンを送る。テンプレートの見本の機能 `features/reservation/` が両方を行う。その `booking.ts` と `changes.ts` の先頭のコメントを読む。
 - すでにあるページに足す新しいフォームには、`e2e/` のシナリオがある。ページの表示を変えるだけなら、ロジックの単体テストがあればよく、そのためのシナリオは要らない。
 - CSS は `app/globals.css` の素の CSS で書き、コンポーネントライブラリも日付のライブラリも使わない。既知の制限は、ガイド[画面を足す](../docs/guides/add-a-screen.ja.md#既知の制限)にある。
 
-<!-- i18n-source: AGENTS.md sha256:62e0128255fa2a82a5106e625649deff914ffa9e4beadef880f1182170bc1ccf -->
+<!-- i18n-source: AGENTS.md sha256:ebd78d5cb3118255acb4a31fd562d233d87a868203fbb9247cb8205ce6e577fe -->

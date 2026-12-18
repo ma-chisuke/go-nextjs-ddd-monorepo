@@ -18,7 +18,7 @@ make up
 1. PostgreSQL 18。`db/bootstrap.sql` と `db/local.sql` を実行し、各文脈の `schema.sql` を適用する（`tools/scripts/db.sh up`）。
 2. AWS Emulator。`infra/local/aws-emulator/Dockerfile` からビルドする（TPL-0017）。
 3. イベントバス `contexts` と、イベントを受け取る各文脈のキュー（デッドレターキューとルールも含む）。Terraform が `infra/local/` からエミュレーターの中に作る（`tools/scripts/aws.sh apply`）。エミュレーターの起動後の最初の適用には、キュー1つにつき25秒ほどかかる。AWS の provider が、キューを1つ作るたびにそれだけ待つからである。変更のない適用は数秒で終わる。
-4. Mailpit と、すべての文脈のすべてのプロセスと、フロントエンド。プロセスは `backend/Dockerfile` から、フロントエンドは `frontend/Dockerfile` からビルドする。`make up` は、それぞれが正常になるまで待つ。
+4. Mailpit と、OpenID Connect プロバイダーの代役（`oidc`）と、すべての文脈のすべてのプロセスと、フロントエンド。プロセスは `backend/Dockerfile` から、フロントエンドは `frontend/Dockerfile` からビルドする。`make up` は、それぞれが正常になるまで待つ。
 5. 手順2でエミュレーターが新しく起動した場合は、エミュレーターを呼ぶサービスの再起動。新しい CA を読ませるためである（[AWS Emulator が再起動したとき](#aws-emulator-が再起動したとき)）。
 
 <!-- init:remove:begin -->
@@ -34,6 +34,7 @@ make up
 | PostgreSQL | `127.0.0.1:15432` | `POSTGRES_PORT` |
 | AWS Emulator | `https://localhost:19297` | `AWS_PORT` |
 | Mailpit の Web の画面 | `http://127.0.0.1:18025` | `MAILPIT_PORT` |
+| OpenID Connect プロバイダーの代役（`oidc`） | `https://oidc.localhost:18090` | `OIDC_PORT` |
 | フロントエンド（`web`） | `http://127.0.0.1:13000` | `WEB_PORT` |
 
 <!-- init:remove:begin -->
@@ -50,15 +51,34 @@ make up
 公開するポートは、どれも 32768 より小さい。変数で選ぶポートも、そうするとよい。32768 以上のポートは、Linux と macOS が自分で割り当てる。外へ向かう接続にも割り当てる。そのため、PostgreSQL への接続を保っているテストが、サービスがこれから公開するポートを先に使っていることがある。そのときサービスは「address already in use」で起動に失敗する。
 
 確認：`curl -i http://127.0.0.1:13000/healthz` が `200 OK` を返す。各 API の `/healthz` は `204 No Content` を返す。`docker compose ps` は、すべてのサービスを healthy と示す。
+例外はサービス `oidc-certificate` である。これは代役の証明書を作って終了する。
 
 <!-- init:remove:begin -->
 見本では、`curl -i http://127.0.0.1:18081/healthz` と `curl -i http://127.0.0.1:18082/healthz` が、2つの API の正常性の確認である。
 
+<!-- init:remove:end -->
+## サインインする
+
+フロントエンドのどのページも、人にまずサインインを求める（TPL-0030）。手元のシステムでの OpenID Connect のプロバイダーは代役であり、`compose.yaml` のサービス `oidc` として動く mock-oauth2-server である。この代役は、パスワードなしで、どんな名前でもサインインさせる。
+
+1. <http://127.0.0.1:13000> を開く。フロントエンドは、ブラウザーを `https://oidc.localhost:18090` にある代役のログインページへ送る。
+2. 初回は、ブラウザーが「この接続ではプライバシーが保護されません」のように警告する。代役の証明書を信頼していないからである。そのままサイトへ進む。Chrome では「詳細設定」を選び、次に「oidc.localhost にアクセスする（安全ではありません）」を選ぶ。
+3. `alice@example.com` のようなメールアドレスを入れて、「Sign-in」を選ぶ。フロントエンドは開いたページを表示し、ヘッダーにそのアドレスと「Sign out」を出す。
+
+`staff-1@example.com` のように `staff` で始まるアドレスは、役割 `staff` も持つ。代役はこれをクレーム `groups` に入れ、`OIDC_ROLES_CLAIM` がこのクレームを指す。`@` のない名前にはメールアドレスがないので、フロントエンドはそのサインインを拒む。セッションは、サインインの1時間後か、「Sign out」で終わる。
+
+ブラウザーが警告する理由は、次のとおりである。フロントエンドが人をサインインさせるのに使うライブラリ openid-client は、プロバイダーと https でしか通信しない。そのため代役は https で応答し、その証明書はサービス `oidc-certificate` がこのマシンで作ったものである。証明書の対象は `oidc.localhost`、`localhost`、`127.0.0.1` である。フロントエンドはこの証明書を信頼する（`NODE_EXTRA_CA_CERTS`）が、ブラウザーには信頼する理由がない。ボリューム `oidc-tls` が、起動から次の起動まで（`make down` のあとも）証明書を保つ。そのためブラウザーがもう一度警告するのは、先へ進んだことをブラウザーが忘れたときか、ボリュームを消したときだけである。
+
+フロントエンドは `localhost` ではなく `127.0.0.1` で開く。代役は、ブラウザーを `WEB_ORIGIN` が示すオリジンへ送り返す。別のアドレスで始めたサインインの Cookie は、そのオリジンには送られないので、フロントエンドは「Signing in failed」を表示する。
+
+代役は、エンドポイントの URL を、自分に届いたアドレスから組み立てる。そのため、ブラウザーとフロントエンドは、代役に同じ名前 `oidc.localhost` で届く必要がある。フロントエンドは Compose のネットワークの別名でこの名前を引き、ブラウザーはループバックアドレスに届く。つまり、ブラウザーが `oidc.localhost` をループバックアドレスに解決できなければならない。`make e2e` のブラウザーである Chromium は、macOS でこれができる。macOS のリゾルバーが、`localhost` の下のどの名前にもループバックアドレスを答えるからである。ほかのブラウザーとシステムは確かめていない。名前が解決できないときは、`/etc/hosts` に `127.0.0.1 oidc.localhost` の行を足せば解決できる。
+
+<!-- init:remove:begin -->
 ## ブラウザーで部屋を予約する
 
 ブラウザーが使うサービスは、フロントエンドだけである。API を呼ぶのはフロントエンドのサーバーで、ブラウザーはそのサーバーとだけ通信する（TPL-0014）。
 
-1. <http://127.0.0.1:13000> を開く。最初の画面は Facility の部屋の一覧である。
+1. <http://127.0.0.1:13000> を開き、[サインインする](#サインインする)。最初の画面は Facility の部屋の一覧である。
 2. 「Register a room」を選び、名前・定員・利用時間・タイムゾーンを入れて部屋を登録する。続いて新しい部屋のページが開く。部屋と、そのタイムゾーンでの1日分の予約と、部屋を予約するフォームがある。
 3. 「Next day」を選び、時間帯・参加人数・主催者のメールアドレスを入れて、「Book the room」を選ぶ。続いて予約のページが開き、予約を変更するフォームと取り消すフォームがある。
 4. 予約を変更し、それから取り消す。どちらのフォームも、ページが表示している予約のバージョンを送る。古くなったページ（2つ目のタブなど）からの変更にはメッセージが出て、ページは予約の今の状態を表示する。
@@ -261,6 +281,8 @@ make frontend-dev
 
 開発サーバーは、フロントエンドを <http://127.0.0.1:3000> で配信し、ソースが変わるとページを読み込み直す。各 API は、`compose.yaml` がその API に公開するポートで呼ぶ。環境変数が別のベース URL を示していれば、そちらを呼ぶ。変数は API ごとに1つある（`make/frontend.mk`）。
 
+開発サーバーは、手元のシステムの代役で人をサインインさせるので、代役が動いていなければならない。代役には `https://127.0.0.1:18090` で届く。これはどのマシンでも解決でき、証明書の対象にも入っているアドレスである。証明書はコンテナから `.cache/oidc/ca.pem` に写して信頼する。ブラウザーはこのアドレスについても一度警告する。[サインインする](#サインインする)と同じである。
+
 <!-- init:remove:begin -->
 見本では、呼ぶ API は、[システムを起動する](#システムを起動する)の表のポートか、`FACILITY_PORT` と `RESERVATION_PORT` が示すポートにあるものである。ソースから動かした API を呼ぶには、ベース URL を設定する。`FACILITY_API_URL=http://127.0.0.1:8081 RESERVATION_API_URL=http://127.0.0.1:8082 make frontend-dev` のようにする。
 
@@ -274,6 +296,7 @@ make frontend-dev
 `make smoke` は、サービスが動いていなければ起動し、`backend/test/smoke/` のスモークテストを HTTP で実行する。スモークテストがなければ、すべてのサービスが起動して正常であることを示す。`make check-all` がこれを実行する。
 
 `make e2e` は、同じやり方でサービスを起動し、`frontend/e2e/` のシナリオを Playwright でブラウザーに実行させる。`make check-all` はこれも実行する。ブラウザーは Chromium で、Playwright のバージョンが指すビルドを使う。シナリオのある最初の実行が、それを `.cache/ms-playwright/` にダウンロードする。`make setup` はダウンロードしない。
+各シナリオは、それぞれ自分だけの人として代役でサインインする。Playwright は代役の証明書を受け入れる（`frontend/playwright.config.ts` の `ignoreHTTPSErrors`）。`frontend/e2e/sign-in.spec.ts` のシナリオは、サインインとサインアウトをし、誰も始めていないサインインへのプロバイダーの応答を開く。
 
 ```sh
 make smoke
@@ -283,10 +306,10 @@ make e2e
 2つのテストはそれぞれ、自分が起動したサービスを止め、前から動いていたサービス（`make up` のサービスなど）は残す。`make check-all` のように2つが同時に動くときは、後のテストが先のテストを待つ。
 
 <!-- init:remove:begin -->
-見本のスモークテストは、HTTP で Facility と Reservation をまたぐ予約を1件通す。そして、すべての応答を2つの API の文書と突き合わせ、その予約の3通のメールを Mailpit で待つ。`make e2e` の主なシナリオでは、人が部屋を登録して予約し、それを変更してから取り消し、3通のメールを受け取る。ほかの3つのシナリオは、フォームが拒むものを送る。送るのは、予約済みの時間帯と、古くなったページからの変更と、入力していないフォームである。
+見本のスモークテストは、HTTP で Facility と Reservation をまたぐ予約を1件通す。そして、すべての応答を2つの API の文書と突き合わせ、その予約の3通のメールを Mailpit で待つ。`make e2e` の主なシナリオでは、人が部屋を登録して予約し、それを変更してから取り消し、3通のメールを受け取る。ほかの3つのシナリオは、フォームが拒むものを送る。送るのは、予約済みの時間帯と、古くなったページからの変更と、入力していないフォームである。もう1つのシナリオは、セッションが終わったあとでフォームを送り、何も登録されないことを確かめる。
 
 <!-- init:remove:end -->
-`make down` はすべてのコンテナを止め、PostgreSQL のデータは残す。AWS Emulator の状態と Mailpit のメールは消える。PostgreSQL のデータを消すのは `make db-down` である。
+`make down` はすべてのコンテナを止め、PostgreSQL のデータと代役の証明書は残す。AWS Emulator の状態と Mailpit のメールは消える。PostgreSQL のデータを消すのは `make db-down` である。
 
 ## AWS Emulator を更新する
 
@@ -296,4 +319,4 @@ AWS Emulator のバージョンを更新する Renovate のルールはまだな
 2. `EMULATOR_VERSION` と、2つのチェックサム `EMULATOR_SHA256_ARM64` と `EMULATOR_SHA256_AMD64` を変える。各パッケージ（`aarch64` 用と `x86_64` 用）のチェックサムは、`curl --location <パッケージの URL> | shasum -a 256` で得る。パッケージの URL は、Dockerfile の `RUN` 命令にある。
 3. `make up` でイメージをビルドしてエミュレーターのコンテナを作り直し、`make test-integration smoke rehearse-infra` を実行する。新しいバージョンがテンプレートの頼る動きを続けているかは、次のものでわかる。エミュレーターを呼ぶ結合テスト（`platform/awsevents` や Amazon SES へのアダプターのものなど）、スモークテスト、リハーサルである。パッケージがチェックサムや AWS の署名に合わなければ、ビルドが失敗する。
 
-<!-- i18n-source: run-locally.md sha256:295eccdb96c90adfe49c21ac5c26498d5c31e7b568bd7c4cef9988ca5be27c4f -->
+<!-- i18n-source: run-locally.md sha256:7ff30e7a0b809be6206161c88e3d693c526aa7bc191adfce3ba385d4779e58e6 -->

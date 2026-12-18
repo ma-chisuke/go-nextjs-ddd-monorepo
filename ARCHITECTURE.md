@@ -176,6 +176,7 @@ frontend/src/
 ├── app/                         the routes: each page composes features, and wraps what reads live data in <Suspense>
 │   ├── page.tsx                 the home page
 │   ├── healthz/                 the health check
+│   ├── auth/                    the start of a sign-in, the answer of the provider, and the page of a sign-in that failed
 │   └── _compose/                what one context gives, turned into what another needs, once a page shows two contexts
 ├── features/<context>/          one feature per bounded context; a feature never imports another
 │   ├── server/                  the calls to the API of the context, through outcome; server-only
@@ -183,12 +184,15 @@ frontend/src/
 │   ├── <name>.ts                pure logic, such as reading a form and the words for each kind of problem,
 │   │                            with its unit tests in <name>.test.ts
 │   └── components/              server components, and the forms as client components
-└── lib/
-    ├── api/                     <context>.gen.ts: the types that openapi-typescript generates from each API document
-    ├── api/server/              the clients of the APIs (openapi-fetch), and outcome; server-only
-    ├── problem.ts               problems: their kind, and the messages for the fields of a form
-    ├── input.ts, zoned-time.ts  the values of a form; dates and times of day in a time zone
-    └── components/              Field, ProblemNotice, and useFocusOnProblem
+├── lib/
+│   ├── api/                     <context>.gen.ts: the types that openapi-typescript generates from each API document
+│   ├── api/server/              the clients of the APIs (openapi-fetch), and outcome; server-only
+│   ├── problem.ts               problems: their kind, and the messages for the fields of a form
+│   ├── input.ts, zoned-time.ts  the values of a form; dates and times of day in a time zone
+│   ├── components/              Field, ProblemNotice, and useFocusOnProblem
+│   └── session/                 the sign-in with OpenID Connect and the session in an encrypted cookie;
+│                                currentPerson and the calls to the provider in server/
+└── proxy.ts                     sends a request for a page without a session to sign in
 ```
 
 - A page is static by default, and each part that reads data of the contexts streams in behind `<Suspense>` (Cache Components). `outcome` waits for the request (`connection()`), so no data of the build reaches a static page.
@@ -196,7 +200,8 @@ frontend/src/
 - A screen chooses its words by `problemKind`, the name of the page of the problem in `docs/problems/`, and shows the invalid parts of a request at their fields (`fieldErrors`). It never parses a title or a detail (TPL-0008).
 - The forms follow the rules of the APIs. A form whose operation takes an Idempotency-Key sends one that the server makes when it renders the form. A form whose operation takes `If-Match` sends the version that the page showed, and nothing goes out without one.
 - `lib/zoned-time.ts` converts dates and times of day in a time zone to and from the instants of the APIs with `Intl.DateTimeFormat`. It uses no date library, and not `Temporal`, which not every current browser has.
-- The CSS is plain, with no component library, and there is no sign-in: the template leaves the design system and the authentication to the team that copies it.
+- A person signs in with OpenID Connect at the provider that the environment names, and the session is a cookie that the server of Next.js encrypts (TPL-0030). Every Server Function, and every page or component that calls an API, reads the session first with `currentPerson()`, which sends a person without one to sign in. `proxy.ts` does so earlier for a request for a page. In the local system, the provider is a stand-in ([Run the services locally](docs/guides/run-locally.md#sign-in)).
+- The CSS is plain, with no component library: the template leaves the design system to the team that copies it.
 
 <!-- init:remove:begin -->
 In the samples, the routes are these:
@@ -248,7 +253,7 @@ sequenceDiagram
 1. Next.js sends the static shell of the page at once: the layout, the links, and the fallback of each `<Suspense>`. The parts inside render on the server and stream in when their data is there.
 2. The page reads what it shows through the feature of each context, and hands it to the components of the features. What one context gives and another needs goes through a function in `app/_compose/`, so two features never import each other.
 3. Each server module calls the API through `outcome`, with the typed client of `lib/api/server/clients.ts` and a timeout of 5 seconds, and gets a `Result`. The base URL of each API comes from the environment.
-4. A form posts to its Server Function, which anyone can post to. The function narrows each value of the form, and calls the API. It then goes to the next page (`redirect`), reads the page again (`refresh`), or returns the state that the form shows: the values, a message at each field, and a notice about the whole form.
+4. A form posts to its Server Function, which anyone can post to. The function reads the session first, narrows each value of the form, and calls the API. It then goes to the next page (`redirect`), reads the page again (`refresh`), or returns the state that the form shows: the values, a message at each field, and a notice about the whole form.
 5. In each API, the request takes the path of the next section.
 
 ## The path of a request

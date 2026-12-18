@@ -176,6 +176,7 @@ frontend/src/
 ├── app/                         ルート。各ページは機能を組み合わせ、リクエストのたびにデータを読む部分を <Suspense> で包む
 │   ├── page.tsx                 ホームページ
 │   ├── healthz/                 ヘルスチェック
+│   ├── auth/                    サインインの開始、プロバイダーの応答の受け取り、失敗したサインインのページ
 │   └── _compose/                ある文脈が渡すものを、別の文脈が必要とする形にする変換。2つの文脈を見せるページができたら置く
 ├── features/<context>/          区切られた文脈ごとの機能。機能はほかの機能を import しない
 │   ├── server/                  outcome を通した、その文脈の API の呼び出し。server-only
@@ -183,12 +184,15 @@ frontend/src/
 │   ├── <name>.ts                純粋なロジック（フォームの読み取り、problem の種類ごとの文言など）。
 │   │                            その単体テストは <name>.test.ts
 │   └── components/              サーバーコンポーネントと、クライアントコンポーネントとしてのフォーム
-└── lib/
-    ├── api/                     <context>.gen.ts。各 API の文書から openapi-typescript が生成する型
-    ├── api/server/              API のクライアント（openapi-fetch）と outcome。server-only
-    ├── problem.ts               problem。その種類と、フォームの項目へのメッセージ
-    ├── input.ts、zoned-time.ts  フォームの値。タイムゾーンの中の日付と時刻
-    └── components/              Field、ProblemNotice、useFocusOnProblem
+├── lib/
+│   ├── api/                     <context>.gen.ts。各 API の文書から openapi-typescript が生成する型
+│   ├── api/server/              API のクライアント（openapi-fetch）と outcome。server-only
+│   ├── problem.ts               problem。その種類と、フォームの項目へのメッセージ
+│   ├── input.ts、zoned-time.ts  フォームの値。タイムゾーンの中の日付と時刻
+│   ├── components/              Field、ProblemNotice、useFocusOnProblem
+│   └── session/                 OpenID Connect でのサインインと、暗号化した Cookie に入れたセッション。
+│                                currentPerson とプロバイダーの呼び出しは server/ にある
+└── proxy.ts                     セッションのないページのリクエストを、サインインへ送る
 ```
 
 - ページは既定で静的であり、文脈のデータを読む部分は、それぞれ `<Suspense>` の内側であとからストリーミングされる（Cache Components）。`outcome` はリクエストを待つ（`connection()`）ので、ビルドのデータが静的なページに入ることはない。
@@ -196,7 +200,8 @@ frontend/src/
 - 画面は、`problemKind`（`docs/problems/` にある problem のページの名前）で文言を選び、リクエストの不正な部分をそれぞれの項目に表示する（`fieldErrors`）。title や detail は解析しない（TPL-0008）。
 - フォームは API の決まりに従う。操作が冪等キーを受け取るフォームは、フォームを描くときにサーバーが作る冪等キーを送る。操作が `If-Match` を受け取るフォームは、ページが表示したバージョンを送り、バージョンのない変更は送らない。
 - `lib/zoned-time.ts` は、タイムゾーンの中の日付と時刻を、`Intl.DateTimeFormat` で API の日時と相互に変換する。日付のライブラリは使わない。`Temporal` も使わない。いまのブラウザーのすべてにあるわけではないからである。
-- CSS は素の CSS で、コンポーネントライブラリは使わず、サインインもない。デザインシステムと認証は、テンプレートをコピーしたチームに任せる。
+- 人は、環境が示すプロバイダーに OpenID Connect でサインインする。セッションは、Next.js のサーバーが暗号化した Cookie である（TPL-0030）。どのサーバー関数も、API を呼ぶどのページとコンポーネントも、最初に `currentPerson()` でセッションを読む。`currentPerson()` は、セッションのない人をサインインへ送る。ページのリクエストなら、それより前に `proxy.ts` が送る。手元のシステムでのプロバイダーは代役である（[サービスを手元で動かす](docs/guides/run-locally.ja.md#サインインする)）。
+- CSS は素の CSS で、コンポーネントライブラリは使わない。デザインシステムは、テンプレートをコピーしたチームに任せる。
 
 <!-- init:remove:begin -->
 見本のルートは次のとおりである。
@@ -248,7 +253,7 @@ sequenceDiagram
 1. Next.js は、ページの静的な骨組みをすぐに送る。レイアウト、リンク、各 `<Suspense>` のフォールバックである。その内側の部分はサーバーで描かれ、データがそろうとストリーミングされる。
 2. ページは、表示するものを各文脈の機能を通して読み、機能のコンポーネントに渡す。ある文脈が渡し、別の文脈が必要とするものは `app/_compose/` の関数を通す。そのため、2つの機能が互いを import することはない。
 3. 各サーバーのモジュールは、`outcome` を通して API を呼び、`Result` を得る。呼び出しには `lib/api/server/clients.ts` の型付きのクライアントを使い、5秒でタイムアウトさせる。各 API のベース URL は環境変数から来る。
-4. フォームは、そのサーバー関数に POST する。サーバー関数には誰でも POST できる。サーバー関数は、フォームの各値を絞り込み、API を呼ぶ。そのあと、次のページへ移るか（`redirect`）、ページを読み直すか（`refresh`）、フォームが表示する状態を返す。状態は、入力された値、各項目へのメッセージ、フォーム全体へのメッセージである。
+4. フォームは、そのサーバー関数に POST する。サーバー関数には誰でも POST できる。サーバー関数は、最初にセッションを読み、フォームの各値を絞り込み、API を呼ぶ。そのあと、次のページへ移るか（`redirect`）、ページを読み直すか（`refresh`）、フォームが表示する状態を返す。状態は、入力された値、各項目へのメッセージ、フォーム全体へのメッセージである。
 5. 各 API の中では、リクエストは次の節の流れをたどる。
 
 ## リクエストの流れ
@@ -568,4 +573,4 @@ flowchart LR
 - `.trivyignore.yaml` の項目を人が承認していること（TPL-0024）
 - `equivalent-mutants.allow` の行が示す証明を、人が認めていること（TPL-0023）
 
-<!-- i18n-source: ARCHITECTURE.md sha256:d7e157036b8012e48f67132882223ac932f5dac8b51d6543486919aa0cb0eee7 -->
+<!-- i18n-source: ARCHITECTURE.md sha256:a6cefe73453b78a6bfc5d6dc97c0de80be895005eb15ce3d9312ebe6289302e8 -->

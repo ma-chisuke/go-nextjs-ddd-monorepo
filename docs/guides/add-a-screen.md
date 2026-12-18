@@ -28,14 +28,15 @@ Next.js 16 differs from what you may know. Before you write a part, read its gui
    Check: `make check` runs the tests (`test-frontend`), and fails on an export that nothing uses (`lint-frontend-unused`).
 
 4. Write the Server Function in `src/features/<context>/actions.ts`, under `"use server"`. It takes the state that the form shows and the `FormData` of the submit, and returns the next state:
+   - it reads the session before anything else, with `await currentPerson()` from `lib/session/server/session.ts`, which sends a person who is not signed in to sign in;
    - it reads the form with the logic of step 3, and returns the state with a message at each field that does not fit;
    - it calls the server module of step 2, and returns the state of the problem when the API refuses;
    - after a success, it goes to the next page with `redirect`, or reads the page again with `refresh` from `next/cache`.
 
-   Anyone can post to a Server Function, so it trusts no value of the form, and it returns a state for an expected failure instead of throwing. It lives outside `server/`, because the form, a client component, imports it.
+   Anyone can post to a Server Function, so it trusts no value of the form, and it returns a state for an expected failure instead of throwing. The proxy (`src/proxy.ts`) sends a request for a page without a session to sign in early, but it lets every post through, so the session check of the Server Function is the one that holds. It lives outside `server/`, because the form, a client component, imports it.
 
 5. Write the components in `src/features/<context>/components/`.
-   - A server component reads its data through step 2, and shows a problem with `ProblemNotice` from `lib/components/`.
+   - A server component reads its data through step 2, after `await currentPerson()`, and shows a problem with `ProblemNotice` from `lib/components/`.
    - A form is a client component (`"use client"`). It calls the Server Function through `useActionState`, renders each field with `Field`, shows a message about the whole form with `ProblemNotice`, and moves the focus after a failed submit with `useFocusOnProblem`. It sets `noValidate`, because the Server Function checks every field.
    - Hidden fields carry what the Server Function needs and the person does not enter, such as the id of the room, the version of a reservation, or an Idempotency-Key. A value that must differ for each request, such as a new Idempotency-Key, is made by a server component behind `connection()`, never at build time.
 
@@ -44,10 +45,11 @@ Next.js 16 differs from what you may know. Before you write a part, read its gui
 6. Compose the page in `src/app/<route>/page.tsx`. The page renders its static parts at once, and wraps each part that reads live data in `<Suspense>` with a fallback.
    A page that shows two contexts reads each through its own feature, and hands what one gives to the other through a function in `src/app/_compose/`, as `reservationRoom` turns a room of Facility into the `Room` of Reservation.
    For an id that does not exist, call `notFound()`, and write a `not-found.tsx` next to the page. Link to a page with `Link`.
+   Code of the page that calls an API itself, such as `generateMetadata` or the part in `<Suspense>`, calls `await currentPerson()` first, as the components of step 5 do. The session is request data, so it is read inside `<Suspense>` too.
 
    Check: `make check` fails when a feature imports another feature (`lint-frontend`, `boundaries/dependencies`), and on a link to a route that does not exist (`lint-frontend-types`). The build of the image fails when a page reads request data or uncached data outside `<Suspense>`; `make check` does not build it, and `make up` and `make e2e` do.
 
-7. For a new page or a new form, add a scenario to `frontend/e2e/`: what a person does, from the first screen to what the change causes, with the helpers of `e2e/support.ts`. Each scenario makes its own data with `unique`, such as a room and an organizer, so the scenarios run side by side. Find a field with `field`, which takes the visible one: Next.js keeps the page that a person came from in the document, hidden.
+7. For a new page or a new form, add a scenario to `frontend/e2e/`: what a person does, from the first screen to what the change causes, with the helpers of `e2e/support.ts`. Each scenario signs in first with `signIn`, as a person of its own, and makes its own data with `unique`, such as a room and an organizer, so the scenarios run side by side. Find a field with `field`, which takes the visible one: Next.js keeps the page that a person came from in the document, hidden.
    A change to what a page that exists shows needs no scenario of its own: the unit test of its logic covers it (step 3). Change the expectation of a scenario when the scenario reads what the change touches.
 
    Check: `make check` fails when a change adds a `page.tsx` and adds or changes no scenario (`lint-new-pages`, `e2e/new-page`). `make e2e` runs the scenarios against the local system (Docker). A failed scenario leaves a trace and a screenshot in `.cache/playwright/results/`, and a report in `.cache/playwright/report/`.
@@ -66,6 +68,7 @@ Next.js 16 differs from what you may know. Before you write a part, read its gui
 
 - A screen that reads the title or the detail of a problem to decide what to do.
 - A Server Function that uses a value of the form before it narrows it.
+- A Server Function, or a page or a component that calls an API, that does not call `currentPerson()` first. The proxy sends a request for a page to sign in, but not a post. `signOut` in `lib/session/actions.ts` is the one Server Function that needs no session.
 - A form whose operation takes an Idempotency-Key without the key of the form, or a form whose operation takes `If-Match` without the version that the page showed. The comments at the top of `features/reservation/booking.ts` and `changes.ts` describe both.
 - A screen that the README of its context does not name.
 - A new form on a page that exists, without a scenario: `lint-new-pages` sees new pages alone.
@@ -85,4 +88,5 @@ The others hold for every screen:
 - A page that looks up something that does not exist answers with status 200 and the screen of `not-found.tsx`. The lookup runs inside `<Suspense>`, after the status has gone out.
 - `outcome` keeps the body of an answer and drops its headers, such as `Retry-After`, so a screen cannot say how long to wait.
 - The unit tests cover the modules of pure logic. The components and the Server Functions are tested in the browser only, by `make e2e`.
-- The template has no design system and no sign-in. The CSS is plain (`app/globals.css`), with no component library, and the team that copies the template chooses both.
+- The template has no design system. The CSS is plain (`app/globals.css`), with no component library, and the team that copies the template chooses one.
+- A person signs in, and the session holds the roles, but no screen checks a role yet, and the APIs do not know who acts (TPL-0030).
