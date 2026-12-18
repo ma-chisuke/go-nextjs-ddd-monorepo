@@ -167,8 +167,9 @@ components:
           pattern: ^[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}(-.*)?$
           description: >-
             The W3C trace context of the request that caused the change: the
-            distributed tracing extension of CloudEvents. Optional; Reservation
-            does not fill it yet.
+            distributed tracing extension of CloudEvents. Reservation fills it
+            with the span of the request, and a consumer continues that trace
+            (TPL-0035). Optional: an envelope without it starts a new trace.
         data:
           type: object
           description: What happened, in the shape that the JSON Schema of the event defines.
