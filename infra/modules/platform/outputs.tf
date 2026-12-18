@@ -22,6 +22,6 @@ output "event_bus" {
 }
 
 output "services_security_group_id" {
-  description = "The ID of the security group that every task of every service joins: it may call the APIs of the contexts, and reach AWS through the endpoints of the VPC."
+  description = "The ID of the security group that every task of every service joins: it may reach AWS through the endpoints of the VPC, and call no API. A caller reaches an API through the rules between its own group and the group of the API (TPL-0033)."
   value       = aws_security_group.services.id
 }

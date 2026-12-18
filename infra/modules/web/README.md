@@ -5,6 +5,7 @@ The web front end of one environment: the server of Next.js as an ECS service on
 - The load balancer sits in the public subnets and serves HTTPS with TLS 1.2 or later. Port 80 only redirects to HTTPS.
 - The tasks sit in the private subnets, without public addresses, and accept requests from the load balancer alone.
 - The server calls the APIs of the contexts by name, such as `http://facility:8080`, as a client of Service Connect. The addresses arrive in `environment_variables`, so one image runs in every environment.
+- The server reaches the APIs of `calls` alone (TPL-0033). For each, the module lets the group of the tasks send to port 8080 of the group of that API, and adds the rule to the group of that API that accepts it. The unit passes the APIs that `infra/callers/web.gen.json` lists, which `make gen` writes from `x-callers` of the API documents: an API is there when its document names `web`. The tasks also join the group of the services, from the module [platform](../platform/README.md), through which they reach AWS.
 - The module requests a certificate for `domain_name` and validates it through the hosted zone, unless `certificate_arn` names one that exists. It points the domain name at the load balancer.
 - The role of the task has no policy: the server calls no AWS service and holds no secret.
 - The health check of the load balancer and of the container, `/healthz`, calls no API, so a context that is down does not take the site down.
@@ -59,7 +60,9 @@ No modules.
 | [aws_route53_record.validation](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/route53_record) | resource |
 | [aws_security_group.load_balancer](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/security_group) | resource |
 | [aws_security_group.tasks](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/security_group) | resource |
+| [aws_vpc_security_group_egress_rule.calls](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/vpc_security_group_egress_rule) | resource |
 | [aws_vpc_security_group_egress_rule.to_tasks](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/vpc_security_group_egress_rule) | resource |
+| [aws_vpc_security_group_ingress_rule.calls](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/vpc_security_group_ingress_rule) | resource |
 | [aws_vpc_security_group_ingress_rule.from_load_balancer](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/vpc_security_group_ingress_rule) | resource |
 | [aws_vpc_security_group_ingress_rule.http](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/vpc_security_group_ingress_rule) | resource |
 | [aws_vpc_security_group_ingress_rule.https](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/vpc_security_group_ingress_rule) | resource |
@@ -71,6 +74,7 @@ No modules.
 
 | Name | Description | Type | Default | Required |
 | ---- | ----------- | ---- | ------- | :------: |
+| calls | The APIs of the contexts that the server may call, by the name of their context, each with the ID of the security group of that context: `security_group_id` of its unit, such as `{ facility = "sg-0123456789abcdef0" }`. The unit passes the APIs that `infra/callers/web.gen.json` lists: `make gen` writes it from `x-callers` of the API documents, and an API is there when its document names web (TPL-0033). For each, the module lets the group of the tasks send to port 8080 of the group of that API, and the group of that API accept port 8080 from the group of the tasks. No other rule lets the server reach an API. | `map(string)` | `{}` | no |
 | certificate\_arn | The ARN of a certificate in AWS Certificate Manager that covers `domain_name`, in the Region of the load balancer. By default the module requests a certificate and validates it through the hosted zone; name one here to use a certificate that exists, such as a wildcard certificate of the team. | `string` | `null` | no |
 | cluster\_arn | The ARN of the ECS cluster. | `string` | n/a | yes |
 | cpu | The CPU units of a task; 1024 is one vCPU. Fargate accepts certain pairs of CPU and memory. | `number` | `256` | no |
@@ -87,7 +91,7 @@ No modules.
 | namespace\_arn | The ARN of the Service Connect namespace of the cluster. Through it the server of Next.js calls the APIs of the contexts by name, such as `http://facility:8080`. | `string` | n/a | yes |
 | public\_subnet\_ids | The IDs of the public subnets, for the load balancer. | `list(string)` | n/a | yes |
 | repository\_arn | The ARN of the Amazon ECR repository of the image. The task may pull from this repository and from no other. | `string` | n/a | yes |
-| services\_security\_group\_id | The ID of the security group that every task of the environment joins. It lets the task call the APIs of the contexts and reach the AWS services through the endpoints of the VPC. | `string` | n/a | yes |
+| services\_security\_group\_id | The ID of the security group that every task of the environment joins. It lets the task reach the AWS services through the endpoints of the VPC, and call no API. | `string` | n/a | yes |
 | subnet\_ids | The IDs of the private subnets, for the tasks. | `list(string)` | n/a | yes |
 | vpc\_id | The ID of the VPC. | `string` | n/a | yes |
 
@@ -96,7 +100,7 @@ No modules.
 | Name | Description |
 | ---- | ----------- |
 | load\_balancer\_dns\_name | The DNS name of the load balancer, which the record of the domain name points at. |
-| security\_group\_id | The ID of the security group of the tasks. |
+| security\_group\_id | The ID of the security group of the tasks, from which the APIs of `calls` accept port 8080. |
 | service\_name | The name of the ECS service. |
 | url | The address of the site. |
 <!-- END_TF_DOCS -->

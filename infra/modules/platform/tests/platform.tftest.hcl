@@ -29,24 +29,21 @@ run "a_cluster_a_namespace_and_a_bus_for_the_environment" {
   }
 }
 
-run "the_services_call_each_other_on_their_port" {
+# Every task joins the group of the services, so a rule of it on the port of
+# the APIs would let every task call every API. A caller reaches an API
+# through the group of its context alone, as the document of the API names it
+# (TPL-0033).
+run "no_rule_of_the_services_lets_a_task_call_an_api" {
   command = plan
 
   assert {
-    condition = (
-      aws_vpc_security_group_ingress_rule.services_from_services.from_port == 8080
-      && aws_vpc_security_group_ingress_rule.services_from_services.to_port == 8080
-      && aws_vpc_security_group_ingress_rule.services_from_services.ip_protocol == "tcp"
-    )
-    error_message = "A task accepts TCP on 8080 from the services."
-  }
-
-  assert {
-    condition = (
-      aws_vpc_security_group_egress_rule.services_to_services.from_port == 8080
-      && aws_vpc_security_group_egress_rule.services_to_services.to_port == 8080
-    )
-    error_message = "A task may connect to the services on 8080."
+    condition = alltrue([
+      for rule in [
+        aws_vpc_security_group_egress_rule.services_to_endpoints,
+        aws_vpc_security_group_egress_rule.services_to_s3,
+      ] : rule.from_port == 443 && rule.to_port == 443
+    ])
+    error_message = "The group of the services sends HTTPS alone, and nothing on 8080, the port of the APIs."
   }
 }
 
@@ -78,8 +75,6 @@ run "no_rule_names_an_address_range" {
   assert {
     condition = alltrue([
       for rule in [
-        aws_vpc_security_group_ingress_rule.services_from_services,
-        aws_vpc_security_group_egress_rule.services_to_services,
         aws_vpc_security_group_egress_rule.services_to_endpoints,
         aws_vpc_security_group_egress_rule.services_to_s3,
       ] : rule.cidr_ipv4 == null && rule.cidr_ipv6 == null

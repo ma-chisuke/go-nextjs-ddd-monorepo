@@ -10,19 +10,21 @@ The processes are those of `compose.yaml`, from the same image and with the same
 
 For the three contexts of the template:
 
-| Context | `api` | `workers` | `publishes_events` | `subscription` |
-|---|---|---|---|---|
-| Facility | `{}` | | | |
-| Reservation | `{}` | `{ relay = { command = ["relay"] } }` | `true` | |
-| Notification | | `{ worker = { command = [] } }` | | `/contexts/reservation`, the confirmed and the cancelled reservations |
+| Context | `api` | `workers` | `publishes_events` | `subscription` | `calls` |
+|---|---|---|---|---|---|
+| Facility | `{}` | | | | |
+| Reservation | `{}` | `{ relay = { command = ["relay"] } }` | `true` | | `facility` |
+| Notification | | `{ worker = { command = [] } }` | | `/contexts/reservation`, the confirmed and the cancelled reservations | |
 
 ## Private by construction
 
 Nothing that the module creates can be reached from outside the VPC, and no variable could change that: a task gets no public address, no service is behind a load balancer, and the security groups name no address range.
 The tests in `tests/` check it, and review checks that only the module of the web front end creates a public entry.
 
-- Every task runs in the private subnets, and joins two security groups: the group of the services, from the module [platform](../platform/README.md), and the group of the context, `<environment>-<name>`. The group of the context reaches PostgreSQL (5432) in the security group of the database, and the module adds the rule to the database group that accepts it.
-- Every service enables ECS Service Connect, so every process can call the API of another context by name, such as `http://facility:8080`, the address that it has in Docker Compose too. The service of the API also serves under the name of the context, on its port `http` (8080).
+- Every task runs in the private subnets, and joins two security groups: the group of the services, from the module [platform](../platform/README.md), which reaches AWS through the endpoints of the VPC, and the group of the context, `<environment>-<name>`, which the API and the workers of the context share. The group of the context reaches PostgreSQL (5432) in the security group of the database, and the module adds the rule to the database group that accepts it.
+- Every service enables ECS Service Connect, so every process resolves the API of another context by name, such as `http://facility:8080`, the address that it has in Docker Compose too. The service of the API also serves under the name of the context, on its port `http` (8080).
+- A process reaches the APIs of `calls` alone (TPL-0033). For each, the module lets the group of the context send to port 8080 of the group of that API, and adds the rule to the group of that API that accepts it. The unit of the context passes the APIs that `infra/callers/<name>.gen.json` lists, which `make gen` writes from `x-callers` of the API documents: an API is there when its document names the context.
+- No rule of the module lets anything into the group of its own context. The API of the context accepts port 8080 from the groups of its callers alone, because the unit of each caller adds the rule for that caller; a context without an API accepts nothing on 8080.
 - A context that needs more than this, such as a call to a service outside AWS, adds a rule to its own group (`security_group_id`).
 
 ## Configuration and secrets
@@ -88,7 +90,9 @@ The tests in `tests/` plan the module against a mock of the AWS provider, so `ma
 | [aws_iam_role_policy.execution](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role_policy) | resource |
 | [aws_iam_role_policy.task](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role_policy) | resource |
 | [aws_security_group.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/security_group) | resource |
+| [aws_vpc_security_group_egress_rule.calls](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/vpc_security_group_egress_rule) | resource |
 | [aws_vpc_security_group_egress_rule.database](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/vpc_security_group_egress_rule) | resource |
+| [aws_vpc_security_group_ingress_rule.calls](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/vpc_security_group_ingress_rule) | resource |
 | [aws_vpc_security_group_ingress_rule.database](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/vpc_security_group_ingress_rule) | resource |
 | [aws_caller_identity.current](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/caller_identity) | data source |
 | [aws_iam_policy_document.execution](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_policy_document) | data source |
@@ -103,6 +107,7 @@ The tests in `tests/` plan the module against a mock of the AWS provider, so `ma
 | Name | Description | Type | Default | Required |
 | ---- | ----------- | ---- | ------- | :------: |
 | api | The API of the context, or null for a context without one, such as Notification. The API runs as the ECS service `<name>`, from the image with no command, and the other services call it at `http://<name>:8080`. `cpu` and `memory` are those of one task, in CPU units and MiB, as Fargate allows them; the proxy of ECS Service Connect runs in the task too. | ```object({ desired_count = optional(number, 1) cpu = optional(number, 256) memory = optional(number, 512) })``` | `null` | no |
+| calls | The APIs of other contexts that the processes of this context may call, by the name of their context, each with the ID of the security group of that context: `security_group_id` of its unit, such as `{ facility = "sg-0123456789abcdef0" }`. The unit passes the APIs that `infra/callers/<name>.gen.json` lists: `make gen` writes it from `x-callers` of the API documents, and an API is there when its document names this context (TPL-0033). For each, the module lets the group of this context send to port 8080 of the group of that API, and the group of that API accept port 8080 from the group of this context. No other rule lets a task of this context reach an API, or a task of another context reach the API of this one. | `map(string)` | `{}` | no |
 | cluster\_arn | The ARN of the ECS cluster: `cluster_arn` of the module platform. | `string` | n/a | yes |
 | cpu\_architecture | The CPU architecture of the image: `X86_64` or `ARM64`. Fargate on ARM64 (Graviton) costs less for the same size of task. | `string` | `"X86_64"` | no |
 | database | The database of the context. `security_group_id` is the security group of the database: the module allows PostgreSQL (5432) from the tasks of the context into it. `secret_arn` is the ARN of a secret of Secrets Manager whose value is JSON with the key `url`, the URL of the runtime role of the context, which the processes get as DATABASE\_URL. `kms_key_arn` is the ARN of the customer managed key of AWS KMS that encrypts the secret, if one does; null for the key that AWS manages for Secrets Manager. `has_reader` says whether the database has a reader: `has_reader` of the module database. Then the processes also get the key `read_url` of the secret, the URL of the reader endpoint, as DATABASE\_READ\_URL, for the reads that a use case lets go stale (TPL-0032). False by default: without a reader, the processes read from the writer through DATABASE\_URL alone. | ```object({ security_group_id = string secret_arn = string kms_key_arn = optional(string) has_reader = optional(bool, false) })``` | n/a | yes |
@@ -116,7 +121,7 @@ The tests in `tests/` plan the module against a mock of the AWS provider, so `ma
 | namespace\_arn | The ARN of the namespace of ECS Service Connect: `namespace_arn` of the module platform. | `string` | n/a | yes |
 | publishes\_events | Whether the context publishes integration events (TPL-0013). When true, the processes get EVENT\_BUS\_NAME, and the role of the tasks may put events on the bus and describe it: the relay checks at its start that the bus exists. | `bool` | `false` | no |
 | repository\_arn | The ARN of the Amazon ECR repository of the image: `repository_arns` of the module registry. The tasks may pull from this repository alone. | `string` | n/a | yes |
-| services\_security\_group\_id | The ID of the security group that every task of every service joins: `services_security_group_id` of the module platform. | `string` | n/a | yes |
+| services\_security\_group\_id | The ID of the security group that every task of every service joins, through which it reaches AWS: `services_security_group_id` of the module platform. | `string` | n/a | yes |
 | subnet\_ids | The IDs of the private subnets in which the tasks run: `private_subnet_ids` of the module network. | `list(string)` | n/a | yes |
 | subscription | The events that the context consumes, or null for a context that consumes none (TPL-0013). `sources` are the CloudEvents `source` of each publishing context, such as `/contexts/reservation`, and `event_types` the CloudEvents `type` of each event, such as `reservation.ReservationConfirmed.v1`. `retention_days` is for how many days the context keeps what it receives, which its queues follow; without it, they keep a message for 14 days. `make gen` writes all three from the AsyncAPI document of the context (TPL-0031). The module creates the queue of the context with the module event-subscription, gives the processes its URL as EVENTS\_QUEUE\_URL, and lets the role of the tasks receive and delete its messages. | ```object({ sources = list(string) event_types = list(string) retention_days = optional(number) })``` | `null` | no |
 | vpc\_id | The ID of the VPC: `vpc_id` of the module network. | `string` | n/a | yes |
@@ -129,7 +134,7 @@ The tests in `tests/` plan the module against a mock of the AWS provider, so `ma
 | api\_url | The URL at which the other services call the API of the context, such as `http://reservation:8080`, through ECS Service Connect; null when the context has no API. |
 | events\_queue\_url | The URL of the queue of the events that the context consumes, which its processes get as EVENTS\_QUEUE\_URL; null without a subscription. |
 | log\_group\_name | The name of the CloudWatch log group of every process of the context, such as `/stg/reservation`. |
-| security\_group\_id | The ID of the security group of the context, which its tasks join besides the group of the services. A rule that only this context needs, such as one to a service outside AWS, belongs here. |
+| security\_group\_id | The ID of the security group of the context, which its tasks join besides the group of the services. The unit of each caller of the API of the context passes it in `calls`, so that the group accepts the calls of that caller (TPL-0033). A rule that only this context needs, such as one to a service outside AWS, belongs here. |
 | service\_names | The names of the ECS services of the context: `<name>` for the API, and `<name>-<key>` for each worker. |
 | task\_role\_arn | The ARN of the role with which the processes of the context call AWS. |
 <!-- END_TF_DOCS -->

@@ -11,6 +11,10 @@ locals {
   # The tag of the image: a hash of what the image is built from, so a
   # deployment restarts this context only when it changed.
   image_tag = run_cmd("--terragrunt-quiet", "${get_repo_root()}/tools/scripts/images.sh", "tag", local.name)
+
+  # The APIs that this context may call: those whose documents name it in
+  # x-callers. `make gen` writes the file (TPL-0033).
+  calls = jsondecode(file("${get_repo_root()}/infra/callers/${local.name}.gen.json")).apis
 }
 
 terraform {
@@ -45,13 +49,12 @@ dependency "platform" {
   mock_outputs_allowed_terraform_commands = ["init", "validate", "plan"]
 }
 
-# The API that this context calls. Its unit is applied first.
+# The API that this context calls, for its address and its group. Its unit
+# is applied first.
 dependency "facility" {
   config_path = "../facility"
 
-  mock_outputs = {
-    api_url = local.mocks.api_urls["facility"]
-  }
+  mock_outputs                            = local.mocks.contexts["facility"]
   mock_outputs_allowed_terraform_commands = ["init", "validate", "plan"]
 }
 
@@ -69,6 +72,12 @@ inputs = {
 
   vpc_id     = dependency.network.outputs.vpc_id
   subnet_ids = dependency.network.outputs.private_subnet_ids
+
+  # The group of each API that the context may call, from the unit of that
+  # context, which this unit names as a dependency: the module lets the
+  # context reach those APIs on 8080 and each of them accept it, and nothing
+  # else (TPL-0033).
+  calls = { for api in local.calls : api => dependency[api].outputs.security_group_id }
 
   # With a reader, the processes also get DATABASE_READ_URL (TPL-0032).
   database = {

@@ -71,8 +71,11 @@ CHECK_ALL_TARGETS += validate-live rehearse-infra
 INFRA := tools/scripts/infra.sh
 
 # What an environment is made of: a change to it starts the checks that run
-# every unit.
-LIVE_SOURCES := "infra/live/*" "infra/modules/*" "contracts/events/*" "tools/scripts/infra.sh" "tools/scripts/infra-findings.sh"
+# every unit. The units read what make gen writes from the contracts: the
+# subscriptions from contracts/events/, and the APIs that each caller may
+# call from contracts/http/.
+LIVE_SOURCES := "infra/live/*" "infra/modules/*" "contracts/events/*" "contracts/http/*" "tools/scripts/infra.sh" \
+	"tools/scripts/infra-findings.sh"
 
 .PHONY: infra-lock infra-bootstrap infra-plan deploy
 
