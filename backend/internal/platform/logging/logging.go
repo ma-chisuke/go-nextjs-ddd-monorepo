@@ -19,23 +19,15 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
-// The names of the fields of a line that hold the ids of the trace and of the
-// span of its context, in lower case hexadecimal (TPL-0035). A problem calls
-// the id of the trace by the same name.
-const (
-	TraceIDKey = "trace_id"
-	SpanIDKey  = "span_id"
-)
-
 // New returns a JSON logger that writes to w. level is debug, info, warn, or
-// error; service is added to every record.
+// error; service is added to every record, as the field service.
 func New(w io.Writer, level, service string) (*slog.Logger, error) {
 	var l slog.Level
 	if err := l.UnmarshalText([]byte(level)); err != nil {
 		return nil, fmt.Errorf("logging: unknown level %q (use debug, info, warn, or error)", level)
 	}
 	handler := slog.NewJSONHandler(w, &slog.HandlerOptions{Level: l})
-	return slog.New(Traced(handler.WithAttrs([]slog.Attr{slog.String("service", service)}))), nil
+	return slog.New(Traced(handler.WithAttrs([]slog.Attr{slog.String(ServiceKey, service)}))), nil
 }
 
 // Traced returns a handler that adds trace_id and span_id to every record

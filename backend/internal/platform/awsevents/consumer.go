@@ -11,6 +11,7 @@ import (
 	"go.opentelemetry.io/otel/codes"
 
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/event"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/logging"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/telemetry"
 )
 
@@ -128,7 +129,12 @@ func (c *Consumer) handle(ctx context.Context, message types.Message, handle eve
 	}
 	ctx, span := telemetry.StartHandling(ctx, e)
 	defer span.End()
-	attrs := []any{messageID, slog.String("event_id", e.ID.String()), slog.String("event_type", e.Type)}
+	attrs := []any{
+		messageID,
+		slog.String(logging.EventIDKey, e.ID.String()),
+		slog.String(logging.EventTypeKey, e.Type),
+		slog.String(logging.FactIDKey, e.FactID.String()),
+	}
 	if err := handle(ctx, e); err != nil {
 		span.SetStatus(codes.Error, err.Error())
 		c.logger.WarnContext(ctx, "an event was not handled and comes again", append(attrs, slog.Any("error", err))...)

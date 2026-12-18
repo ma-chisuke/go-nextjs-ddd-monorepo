@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/apitoken"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/logging"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/problem"
 )
 
@@ -48,10 +49,13 @@ func noteCaller(ctx context.Context, caller apitoken.Caller) {
 	}
 }
 
-// AccessLog writes one log record per request. A request whose token was
-// verified records its caller as well: the kind, person or process, and the
-// id of the person or the name of the context, which are no personal data
-// beyond an id.
+// AccessLog writes one log record per request: its method, its path without
+// the query, its status, and its duration, and never a header, such as the
+// token, or the body. A request whose token was verified records its caller
+// as well, who is the actor of the use cases that it runs (TPL-0030): its
+// kind, person or process, in actor_kind, and the id of the person or the
+// name of the context in actor_id, which are no personal data beyond an id
+// (TPL-0035).
 func AccessLog(logger *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -66,10 +70,10 @@ func AccessLog(logger *slog.Logger) func(http.Handler) http.Handler {
 				slog.Duration("duration", time.Since(start)),
 			}
 			if record.caller != nil {
-				attrs = append(attrs, slog.Group("caller",
-					slog.String("kind", string(record.caller.Kind)),
-					slog.String("id", record.caller.ID),
-				))
+				attrs = append(attrs,
+					slog.String(logging.ActorKindKey, string(record.caller.Kind)),
+					slog.String(logging.ActorIDKey, record.caller.ID),
+				)
 			}
 			logger.LogAttrs(r.Context(), slog.LevelInfo, "request", attrs...)
 		})

@@ -17,6 +17,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/apitoken"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/logging"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/problem"
 )
 
@@ -223,7 +224,7 @@ func TestARequestWithoutAValidTokenIsRefused(t *testing.T) {
 					t.Errorf("the log holds the token:\n%s", log)
 				}
 			}
-			if strings.Contains(log.String(), `"caller"`) {
+			if strings.Contains(log.String(), `"actor_kind"`) || strings.Contains(log.String(), `"actor_id"`) {
 				t.Errorf("the access log names a caller:\n%s", log)
 			}
 			if strings.Contains(log.String(), address) {
@@ -278,17 +279,18 @@ func TestAValidTokenNamesTheCaller(t *testing.T) {
 				strings.Join(got.Roles, ",") != strings.Join(tt.want.Roles, ",") || got.Roles == nil {
 				t.Errorf("got the caller %+v, want %+v", got, tt.want)
 			}
+			// The caller is the actor of the use cases of the request, under
+			// the names of the table of TPL-0035.
 			var record struct {
-				Msg    string `json:"msg"`
-				Caller struct {
-					Kind string `json:"kind"`
-					ID   string `json:"id"`
-				} `json:"caller"`
+				Msg       string `json:"msg"`
+				ActorKind string `json:"actor_kind"`
+				ActorID   string `json:"actor_id"`
 			}
 			if err := json.Unmarshal(log.Bytes(), &record); err != nil {
 				t.Fatalf("the access log is not one record: %v\n%s", err, log)
 			}
-			if record.Msg != "request" || record.Caller.Kind != string(tt.want.Kind) || record.Caller.ID != tt.want.ID {
+			kinds := map[apitoken.CallerKind]string{apitoken.Person: logging.ActorPerson, apitoken.Process: logging.ActorProcess}
+			if record.Msg != "request" || record.ActorKind != kinds[tt.want.Kind] || record.ActorID != tt.want.ID {
 				t.Errorf("the access log does not name the caller %s %s:\n%s", tt.want.Kind, tt.want.ID, log)
 			}
 			// The kind and the id alone: the address is personal data.

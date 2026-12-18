@@ -3,6 +3,7 @@ package outbox_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"slices"
@@ -81,6 +82,39 @@ func TestFlushPublishesEveryWaitingEventInOrder(t *testing.T) {
 	}
 	if n, err := relay(source, publisher, &log, time.Now, outbox.Config{}).Flush(t.Context()); err != nil || n != 0 {
 		t.Errorf("a second Flush = %d, %v, want 0, nil: an event must not be published twice", n, err)
+	}
+}
+
+// Each line of the relay about an event names its envelope by the fields of
+// TPL-0035: the id and the type of the envelope, and the id of its fact.
+func TestTheLinesOfAnEventNameItsEnvelope(t *testing.T) {
+	source, publisher := &outboxtest.Source{}, &outboxtest.Publisher{}
+	published, refused := newEvent(t, "a", 1), newEvent(t, "b", 1)
+	source.Add(published, refused)
+	publisher.Refuse = func(e event.Envelope) bool { return e.ID == refused.ID }
+	var log bytes.Buffer
+	if _, err := relay(source, publisher, &log, time.Now, outbox.Config{}).Flush(t.Context()); !errors.Is(err, outboxtest.ErrRefused) {
+		t.Fatalf("Flush returned %v, want the error of the broker", err)
+	}
+	want := map[string]event.Envelope{"an event was published": published, "an event was not published and stays in the outbox": refused}
+	for line := range strings.Lines(log.String()) {
+		var fields map[string]any
+		if err := json.Unmarshal([]byte(line), &fields); err != nil {
+			t.Fatal(err)
+		}
+		msg, _ := fields["msg"].(string)
+		e, ok := want[msg]
+		if !ok {
+			continue
+		}
+		delete(want, msg)
+		if fields[logging.EventIDKey] != e.ID.String() || fields[logging.EventTypeKey] != e.Type || fields[logging.FactIDKey] != e.FactID.String() {
+			t.Errorf("the line %q names %v, %v, and %v, want the event %s of the type %s and the fact %s", msg,
+				fields[logging.EventIDKey], fields[logging.EventTypeKey], fields[logging.FactIDKey], e.ID, e.Type, e.FactID)
+		}
+	}
+	for msg := range want {
+		t.Errorf("the log has no line %q:\n%s", msg, log.String())
 	}
 }
 

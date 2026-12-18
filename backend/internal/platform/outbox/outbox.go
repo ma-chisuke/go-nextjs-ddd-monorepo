@@ -28,6 +28,7 @@ import (
 	"go.opentelemetry.io/otel/codes"
 
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/event"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/logging"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/telemetry"
 )
 
@@ -185,12 +186,21 @@ func (r *Relay) publish(ctx context.Context, e event.Envelope) error {
 	if err := r.publisher.Publish(ctx, e); err != nil {
 		span.SetStatus(codes.Error, err.Error())
 		r.logger.WarnContext(ctx, "an event was not published and stays in the outbox",
-			slog.String("event_id", e.ID.String()), slog.String("event_type", e.Type), slog.Any("error", err))
+			append(envelopeAttrs(e), slog.Any("error", err))...)
 		return err
 	}
-	r.logger.InfoContext(ctx, "an event was published",
-		slog.String("event_id", e.ID.String()), slog.String("event_type", e.Type))
+	r.logger.InfoContext(ctx, "an event was published", envelopeAttrs(e)...)
 	return nil
+}
+
+// envelopeAttrs are the fields of a line that name the envelope e: its id,
+// its type, and the id of its fact (TPL-0035).
+func envelopeAttrs(e event.Envelope) []any {
+	return []any{
+		slog.String(logging.EventIDKey, e.ID.String()),
+		slog.String(logging.EventTypeKey, e.Type),
+		slog.String(logging.FactIDKey, e.FactID.String()),
+	}
 }
 
 func (r *Relay) prune(ctx context.Context, now time.Time) {
