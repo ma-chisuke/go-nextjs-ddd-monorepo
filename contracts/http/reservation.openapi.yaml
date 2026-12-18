@@ -2,7 +2,7 @@
 openapi: 3.1.0
 info:
   title: Reservation API
-  version: 0.2.0
+  version: 0.3.0
   summary: Bookings of rooms.
   description: |
     The Reservation context books rooms, reschedules the bookings, and
@@ -21,9 +21,9 @@ info:
 servers:
   - url: /
     description: The base URL differs by environment, so each client sets it.
-# The API is reachable only from the private network and has no
-# authentication of its own (TPL-0014).
-security: []
+# Every operation needs a token, unless it says `security: []` (TPL-0030).
+security:
+  - bearer: []
 tags:
   - name: reservations
     description: Reservations of rooms.
@@ -72,6 +72,8 @@ paths:
               $ref: "#/components/links/CancelReservation"
         "400":
           $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
         "409":
           $ref: "#/components/responses/Problem"
         "415":
@@ -121,6 +123,8 @@ paths:
                 $ref: "#/components/schemas/ReservationPage"
         "400":
           $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
         "422":
           $ref: "#/components/responses/Problem"
         "500":
@@ -150,6 +154,8 @@ paths:
               $ref: "#/components/links/CancelReservation"
         "400":
           $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
         "404":
           $ref: "#/components/responses/Problem"
         "422":
@@ -193,6 +199,8 @@ paths:
               $ref: "#/components/links/CancelReservation"
         "400":
           $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
         "404":
           $ref: "#/components/responses/Problem"
         "409":
@@ -236,6 +244,8 @@ paths:
               $ref: "#/components/links/GetReservation"
         "400":
           $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
         "404":
           $ref: "#/components/responses/Problem"
         "409":
@@ -249,6 +259,23 @@ paths:
         "500":
           $ref: "#/components/responses/Problem"
 components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        A JWT that says who calls, signed with ES256 (ECDSA on P-256 with
+        SHA-256), that ends one minute after it was signed (TPL-0030). The
+        server of Next.js signs one for each call, as the issuer `web`, in the
+        name of the person who signed in. A context that calls this API signs
+        one itself, as the issuer that is its name, for its process.
+
+        The claims are `iss`, the issuer; `aud`, `reservation`; `sub`, the id of
+        the person, or the name of the calling context; `iat`; `exp`; and, in
+        a token of a person, `roles`, a list of the roles of the person. The
+        API accepts the tokens of the issuers that its configuration names,
+        and answers any other request with 401.
   parameters:
     ReservationId:
       name: reservationId
@@ -337,6 +364,20 @@ components:
   responses:
     Problem:
       description: The request failed. The body says why, as RFC 9457 describes.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Unauthenticated:
+      description: |
+        The request has no valid token of an issuer that the API trusts. The
+        body says so, as RFC 9457 describes, and never why.
+      headers:
+        WWW-Authenticate:
+          description: The scheme of the token that the API needs, `Bearer`.
+          required: true
+          schema:
+            type: string
       content:
         application/problem+json:
           schema:

@@ -57,7 +57,17 @@ func TestBookARoomAcrossTheServices(t *testing.T) {
 	// told from the mail of every other run.
 	organizer := "smoke-" + run + "@example.com"
 
-	res := facility.Do(http.MethodPost, "/rooms", map[string]any{
+	// No API of the system answers a request without a valid token.
+	res := facility.Do(http.MethodGet, "/rooms", nil, apitest.WithoutToken())
+	status(t, "list the rooms of Facility without a token", res, http.StatusUnauthorized)
+	forReservation, err := signer(t).Person("reservation", apitest.PersonID, nil, apitoken.Lifetime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res = facility.Do(http.MethodGet, "/rooms", nil, apitest.Bearer(forReservation))
+	status(t, "list the rooms of Facility with a token for Reservation", res, http.StatusUnauthorized)
+
+	res = facility.Do(http.MethodPost, "/rooms", map[string]any{
 		"name":      "Smoke test " + run,
 		"capacity":  6,
 		"openFrom":  "08:00",

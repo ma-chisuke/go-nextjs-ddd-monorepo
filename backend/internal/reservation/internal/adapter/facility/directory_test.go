@@ -172,6 +172,7 @@ func TestRoomFailures(t *testing.T) {
 	}{
 		{"no room has the id", answer{http.StatusNotFound, "application/problem+json", facilityProblem("room-not-found", "404")}, app.ErrUnknownRoom},
 		{"the URL is not that of the API", answer{http.StatusNotFound, "application/problem+json", facilityProblem("not-found", "404")}, app.ErrRoomsUnavailable},
+		{"Facility refuses the token", answer{http.StatusUnauthorized, "application/problem+json", facilityProblem("unauthenticated", "401")}, app.ErrRoomsUnavailable},
 		{"Facility fails", answer{http.StatusInternalServerError, "application/problem+json", facilityProblem("internal-error", "500")}, app.ErrRoomsUnavailable},
 		{"Facility refuses the request", answer{http.StatusUnprocessableEntity, "application/problem+json", facilityProblem("validation-error", "422")}, app.ErrRoomsUnavailable},
 		{"the time zone is not known here", answer{http.StatusOK, "application/json", withZone("Mars/Olympus")}, app.ErrRoomsUnavailable},

@@ -134,6 +134,9 @@ type Limit = int32
 // RoomId defines model for RoomId.
 type RoomId = openapi_types.UUID
 
+// Unauthenticated A problem, as RFC 9457 describes.
+type Unauthenticated = Problem
+
 // ListRoomsParams defines parameters for ListRooms.
 type ListRoomsParams struct {
 	// Limit The largest number of items in the page.
@@ -383,6 +386,15 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 
 type ProblemApplicationProblemPlusJSONResponse Problem
 
+type UnauthenticatedResponseHeaders struct {
+	WWWAuthenticate string
+}
+type UnauthenticatedApplicationProblemPlusJSONResponse struct {
+	Body Problem
+
+	Headers UnauthenticatedResponseHeaders
+}
+
 type ListRoomsRequestObject struct {
 	Params ListRoomsParams
 }
@@ -417,6 +429,29 @@ func (response ListRooms400ApplicationProblemPlusJSONResponse) VisitListRoomsRes
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRooms401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response ListRooms401ApplicationProblemPlusJSONResponse) VisitListRoomsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+		}
+		w.Header().Set("WWW-Authenticate", v)
+	}
+	w.WriteHeader(401)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -497,6 +532,29 @@ func (response RegisterRoom400ApplicationProblemPlusJSONResponse) VisitRegisterR
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RegisterRoom401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response RegisterRoom401ApplicationProblemPlusJSONResponse) VisitRegisterRoomResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+		}
+		w.Header().Set("WWW-Authenticate", v)
+	}
+	w.WriteHeader(401)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -591,6 +649,29 @@ func (response GetRoom400ApplicationProblemPlusJSONResponse) VisitGetRoomRespons
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRoom401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetRoom401ApplicationProblemPlusJSONResponse) VisitGetRoomResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+		}
+		w.Header().Set("WWW-Authenticate", v)
+	}
+	w.WriteHeader(401)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -780,35 +861,43 @@ func (sh *strictHandler) GetRoom(w http.ResponseWriter, r *http.Request, roomId 
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
+	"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",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,
