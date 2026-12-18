@@ -67,7 +67,7 @@ func New(c Config) (*Mailer, error) {
 	}
 	from, err := parseAddress(c.From)
 	if err != nil {
-		return nil, fmt.Errorf("smtp: the sender: %w", err)
+		return nil, fmt.Errorf("smtp: the sender %q: %w", c.From, err)
 	}
 	m := &Mailer{
 		addr:    c.Addr,
@@ -89,13 +89,16 @@ func New(c Config) (*Mailer, error) {
 // parseAddress reads one email address. A line break is refused before
 // anything else: in a header or an SMTP command, the text after it would
 // pass as another header or command (header injection).
+// Its errors do not repeat the address: an error of the recipient reaches the
+// log of the worker, and the address is personal data.
 func parseAddress(s string) (*mail.Address, error) {
 	if strings.ContainsAny(s, "\r\n") {
-		return nil, fmt.Errorf("the address %q holds a line break", s)
+		return nil, errors.New("the address holds a line break")
 	}
 	a, err := mail.ParseAddress(s)
 	if err != nil {
-		return nil, fmt.Errorf("%q is not an email address: %w", s, err)
+		// The error of net/mail may quote a part of the address.
+		return nil, errors.New("the text is not one email address")
 	}
 	return a, nil
 }
@@ -110,7 +113,7 @@ func (m *Mailer) Send(ctx context.Context, msg app.Message) error {
 		return fmt.Errorf("smtp: the recipient: %w", err)
 	}
 	if strings.ContainsAny(msg.Subject, "\r\n") {
-		return fmt.Errorf("smtp: the subject %q holds a line break", msg.Subject)
+		return errors.New("smtp: the subject holds a line break")
 	}
 	data, err := m.message(to, msg)
 	if err != nil {

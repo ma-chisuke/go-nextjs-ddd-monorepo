@@ -101,7 +101,7 @@ func New(c Config) (*Mailer, error) {
 	}
 	from, err := parseAddress(c.From)
 	if err != nil {
-		return nil, fmt.Errorf("ses: the sender: %w", err)
+		return nil, fmt.Errorf("ses: the sender %q: %w", c.From, err)
 	}
 	m := &Mailer{client: c.Client, from: format(from), timeout: c.Timeout}
 	if m.timeout <= 0 {
@@ -114,17 +114,20 @@ func New(c Config) (*Mailer, error) {
 // break is refused before anything else: in a header, the text after it would
 // pass as another header (header injection). SES takes addresses in ASCII
 // only; a domain that is not ASCII would have to be in Punycode.
+// Its errors do not repeat the address: an error of the recipient reaches the
+// log of the worker, and the address is personal data.
 func parseAddress(s string) (*mail.Address, error) {
 	if strings.ContainsAny(s, "\r\n") {
-		return nil, fmt.Errorf("the address %q holds a line break", s)
+		return nil, errors.New("the address holds a line break")
 	}
 	a, err := mail.ParseAddress(s)
 	if err != nil {
-		return nil, fmt.Errorf("%q is not an email address: %w", s, err)
+		// The error of net/mail may quote a part of the address.
+		return nil, errors.New("the text is not one email address")
 	}
 	for _, r := range a.Address {
 		if r > 0x7f {
-			return nil, fmt.Errorf("the address %q is not ASCII, and SES takes no other", a.Address)
+			return nil, errors.New("the address is not ASCII, and SES takes no other")
 		}
 	}
 	return a, nil
@@ -148,7 +151,7 @@ func (m *Mailer) Send(ctx context.Context, msg app.Message) error {
 		return fmt.Errorf("ses: the recipient: %w", err)
 	}
 	if strings.ContainsAny(msg.Subject, "\r\n") {
-		return fmt.Errorf("ses: the subject %q holds a line break", msg.Subject)
+		return errors.New("ses: the subject holds a line break")
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, m.timeout)
