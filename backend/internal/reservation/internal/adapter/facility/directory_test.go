@@ -234,3 +234,25 @@ func TestNewDirectoryNeedsASigner(t *testing.T) {
 		t.Error("a directory without a signer was accepted: Facility would refuse every request")
 	}
 }
+
+// A Facility that does not answer leaves the request of Reservation time to
+// answer 503: the directory takes a timeout of at most half of the time that
+// the server gives a request, the default included (TPL-0033).
+func TestTheTimeoutLeavesTheRequestTimeToAnswer(t *testing.T) {
+	t.Parallel()
+	half := httpserver.WriteTimeout / 2
+	for _, timeout := range []time.Duration{0, facility.DefaultTimeout, half} {
+		if _, err := facility.NewDirectory(facility.Config{BaseURL: "http://facility:8080", Signer: apitest.Signer(t, "reservation"), Timeout: timeout}); err != nil {
+			t.Errorf("the timeout %s was refused: %v", timeout, err)
+		}
+	}
+	for _, timeout := range []time.Duration{half + time.Nanosecond, httpserver.WriteTimeout} {
+		_, err := facility.NewDirectory(facility.Config{BaseURL: "http://facility:8080", Signer: apitest.Signer(t, "reservation"), Timeout: timeout})
+		if err == nil || !strings.Contains(err.Error(), "half of the "+httpserver.WriteTimeout.String()+" that the server gives a request") {
+			t.Errorf("the timeout %s, more than half of the %s that the server gives a request, got %v", timeout, httpserver.WriteTimeout, err)
+		}
+	}
+	if facility.MaxTimeout != half {
+		t.Errorf("MaxTimeout is %s, want %s, half of httpserver.WriteTimeout", facility.MaxTimeout, half)
+	}
+}

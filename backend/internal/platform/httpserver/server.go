@@ -58,10 +58,17 @@ func handleHealth(mux *http.ServeMux) {
 const (
 	readHeaderTimeout = 5 * time.Second
 	readTimeout       = 15 * time.Second
-	writeTimeout      = 30 * time.Second
 	idleTimeout       = 60 * time.Second
 	shutdownTimeout   = 20 * time.Second
 )
+
+// WriteTimeout is the time that the server gives a request to answer,
+// counted from the moment that it has read the headers of the request: a
+// response that is not written by then never reaches the client. The context
+// of a request carries no deadline, so a handler does not see this bound. A
+// context that calls another context in a request bounds the call well
+// below it, so that it can still answer when the other does not (TPL-0033).
+const WriteTimeout = 30 * time.Second
 
 // Run serves handler on addr until ctx is canceled, then lets requests in
 // flight finish before it returns.
@@ -71,7 +78,7 @@ func Run(ctx context.Context, addr string, handler http.Handler, logger *slog.Lo
 		Handler:           handler,
 		ReadHeaderTimeout: readHeaderTimeout,
 		ReadTimeout:       readTimeout,
-		WriteTimeout:      writeTimeout,
+		WriteTimeout:      WriteTimeout,
 		IdleTimeout:       idleTimeout,
 		BaseContext:       func(net.Listener) context.Context { return context.WithoutCancel(ctx) },
 	}

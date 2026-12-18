@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/apitoken"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/httpserver"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/problem"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/app"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/domain"
@@ -25,6 +26,14 @@ import (
 // A booking waits for the answer, so a Facility that hangs must not hold it
 // for long.
 const DefaultTimeout = 3 * time.Second
+
+// MaxTimeout is the longest timeout that NewDirectory accepts: half of the
+// time that the server of Reservation gives a request to answer
+// (httpserver.WriteTimeout). The directory asks Facility within a request,
+// so a Facility that does not answer leaves the request the other half, for
+// its work on the database and for the answer 503 with facility-unavailable
+// (TPL-0033).
+const MaxTimeout = httpserver.WriteTimeout / 2
 
 // audience is the name of the context whose API the directory calls, the
 // audience of its tokens.
@@ -44,7 +53,8 @@ type Config struct {
 	// Signer signs the token that each request carries: Reservation asks
 	// as its process, never in the name of a person (TPL-0030).
 	Signer *apitoken.Signer
-	// Timeout bounds each request. Zero means DefaultTimeout.
+	// Timeout bounds each request. Zero means DefaultTimeout, and a
+	// timeout longer than MaxTimeout is refused.
 	Timeout time.Duration
 	// HTTPClient sends the requests. Nil means a client of its own.
 	HTTPClient *http.Client
@@ -67,6 +77,10 @@ func NewDirectory(cfg Config) (*Directory, error) {
 	timeout := cfg.Timeout
 	if timeout <= 0 {
 		timeout = DefaultTimeout
+	}
+	if timeout > MaxTimeout {
+		return nil, fmt.Errorf("facility: a timeout of %s is longer than %s, half of the %s that the server gives a request to answer: "+
+			"a Facility that does not answer would leave the request too little time for its answer", timeout, MaxTimeout, httpserver.WriteTimeout)
 	}
 	if cfg.Signer == nil {
 		return nil, errors.New("facility: no signer of the tokens that the Facility API needs")
