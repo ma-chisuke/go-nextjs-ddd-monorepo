@@ -41,6 +41,11 @@ type Problem struct {
 	// Title A short summary of the kind of problem. It is the same for every occurrence.
 	Title string `json:"title"`
 
+	// TraceId The id of the trace of the request, 32 hexadecimal characters: the field trace_id of every line that the API logged about the request. A person who reports the problem quotes it, and the people who run the service find the request by it.
+	//
+	// Examples: 4bf92f3577b34da6a3ce929d0e0e4736
+	TraceId string `json:"trace_id"`
+
 	// Type A URI that identifies the kind of problem and leads to its documentation.
 	Type string `json:"type"`
 }

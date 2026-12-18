@@ -92,6 +92,64 @@ func send(t *testing.T, handler http.Handler, method, target, body, traceParent 
 	return rec
 }
 
+// The answer of each place that writes a problem carries the id of the trace
+// of the request, which continues the trace of the caller: the router, the
+// check of the token, the validation, the handlers of the generated code,
+// the operation, and the recovery from a panic (TPL-0035).
+func TestEveryProblemCarriesTheTraceOfItsRequest(t *testing.T) {
+	t.Parallel()
+	handler, _ := tracesHandler(t)
+	tests := []struct {
+		name, method, target, body string
+		status                     int
+	}{
+		{"no operation at the URL", http.MethodGet, "/nowhere", "", http.StatusNotFound},
+		{"a method that the URL does not have", http.MethodDelete, "/items/1", "", http.StatusMethodNotAllowed},
+		{"no token", http.MethodGet, "/secret", "", http.StatusUnauthorized},
+		{"a parameter that breaks the document", http.MethodGet, "/items/0", "", http.StatusUnprocessableEntity},
+		{"a body that breaks the document", http.MethodPost, "/items", `{"name": "far too long a name"}`, http.StatusUnprocessableEntity},
+		{"a body that cannot be read", http.MethodPost, "/items", `{"name":`, http.StatusBadRequest},
+		{"the generated code cannot read the request", http.MethodGet, "/failures/request", "", http.StatusBadRequest},
+		{"the operation fails", http.MethodGet, "/failures/operation", "", http.StatusInternalServerError},
+		{"the operation answers with a problem", http.MethodGet, "/failures/problem", "", http.StatusConflict},
+		{"the operation panics", http.MethodGet, "/failures/panic", "", http.StatusInternalServerError},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			traceParent, id := newTraceParent(t)
+			rec := send(t, handler, tt.method, tt.target, tt.body, traceParent)
+			var got problem.Problem
+			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || rec.Code != tt.status {
+				t.Fatalf("got %d %s, want the problem %d", rec.Code, rec.Body, tt.status)
+			}
+			if got.TraceID != id.String() {
+				t.Errorf("the problem has the trace_id %q, want %q, the trace of the request", got.TraceID, id)
+			}
+		})
+	}
+}
+
+// A request that names no trace starts one, and its problem carries the id
+// of the new trace, which the span of the server has.
+func TestAProblemCarriesANewTrace(t *testing.T) {
+	t.Parallel()
+	handler, _ := tracesHandler(t)
+	rec := send(t, handler, http.MethodGet, "/secret", "", "")
+	var got problem.Problem
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	id, err := trace.TraceIDFromHex(got.TraceID)
+	if err != nil {
+		t.Fatalf("the problem has the trace_id %q, not the id of a trace: %v", got.TraceID, err)
+	}
+	spans := telemetrytest.Named(id, "GET /secret")
+	if len(spans) != 1 || spans[0].Parent.IsValid() {
+		t.Errorf("the trace %s has %d spans GET /secret, want one without a parent", id, len(spans))
+	}
+}
+
 // The span of a request is named after its method and the route of its
 // operation in the API document, never after a path with an id in it; a
 // request that addresses no operation is named after its method alone, and

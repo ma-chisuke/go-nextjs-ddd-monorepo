@@ -42,7 +42,7 @@ const aoba = `{
 
 func facilityProblem(slug string, status string) string {
 	return `{"type": "https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/blob/main/docs/problems/` + slug + `.md",
-		"title": "A problem", "status": ` + status + `}`
+		"title": "A problem", "status": ` + status + `, "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736"}`
 }
 
 // answer is what the stand-in for Facility answers.
