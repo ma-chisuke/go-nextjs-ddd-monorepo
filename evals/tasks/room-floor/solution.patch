@@ -1,7 +1,7 @@
 diff --git a/backend/internal/facility/internal/adapter/http/handler.go b/backend/internal/facility/internal/adapter/http/handler.go
 --- a/backend/internal/facility/internal/adapter/http/handler.go
 +++ b/backend/internal/facility/internal/adapter/http/handler.go
-@@ -69,6 +69,7 @@
+@@ -71,6 +71,7 @@
  		OpenFrom:  openFrom,
  		OpenUntil: openUntil,
  		TimeZone:  body.TimeZone,
@@ -9,7 +9,7 @@ diff --git a/backend/internal/facility/internal/adapter/http/handler.go b/backen
  	})
  	if err != nil {
  		return nil, toProblem(err)
-@@ -120,6 +121,7 @@
+@@ -122,6 +123,7 @@
  		OpenFrom:  room.OpenFrom.String(),
  		OpenUntil: room.OpenUntil.String(),
  		TimeZone:  room.TimeZone,
@@ -28,7 +28,7 @@ diff --git a/backend/internal/facility/internal/adapter/http/handler_test.go b/b
  	"log/slog"
  	"net/http"
  	"strings"
-@@ -75,6 +76,10 @@
+@@ -76,6 +77,10 @@
  	if created.Name != "Aoba" || created.Capacity != 8 || created.OpenFrom != "09:00" || created.OpenUntil != "18:00" || created.TimeZone != "Asia/Tokyo" {
  		t.Errorf("the registered room is not the one that was sent: %+v", created)
  	}
@@ -39,7 +39,7 @@ diff --git a/backend/internal/facility/internal/adapter/http/handler_test.go b/b
  	if !created.CreatedAt.Equal(registeredAt) {
  		t.Errorf("got createdAt %s, want %s", created.CreatedAt, registeredAt)
  	}
-@@ -94,6 +99,45 @@
+@@ -95,6 +100,45 @@
  	}
  }
  
@@ -85,7 +85,7 @@ diff --git a/backend/internal/facility/internal/adapter/http/handler_test.go b/b
  func TestRegisterRoomRejections(t *testing.T) {
  	t.Parallel()
  	with := func(key string, value any) map[string]any {
-@@ -122,8 +166,11 @@
+@@ -123,8 +167,11 @@
  		// before the store fails with 500.
  		{"name holds U+0000", with("name", "Aoba\x00"), "validation-error", http.StatusUnprocessableEntity, "/name"},
  		{"openFrom is not a time of day", with("openFrom", "9am"), "validation-error", http.StatusUnprocessableEntity, "/openFrom"},
@@ -278,7 +278,7 @@ diff --git a/backend/internal/facility/internal/app/rooms_integration_test.go b/
 diff --git a/backend/internal/reservation/internal/adapter/facility/directory_test.go b/backend/internal/reservation/internal/adapter/facility/directory_test.go
 --- a/backend/internal/reservation/internal/adapter/facility/directory_test.go
 +++ b/backend/internal/reservation/internal/adapter/facility/directory_test.go
-@@ -33,6 +33,7 @@
+@@ -35,6 +35,7 @@
  	"openFrom": "09:00",
  	"openUntil": "18:00",
  	"timeZone": "Asia/Tokyo",
@@ -289,7 +289,7 @@ diff --git a/backend/internal/reservation/internal/adapter/facility/directory_te
 diff --git a/contracts/http/facility.openapi.yaml b/contracts/http/facility.openapi.yaml
 --- a/contracts/http/facility.openapi.yaml
 +++ b/contracts/http/facility.openapi.yaml
-@@ -169,10 +169,17 @@
+@@ -206,10 +206,17 @@
            minLength: 1
            maxLength: 64
            examples: [Asia/Tokyo]
@@ -308,7 +308,7 @@ diff --git a/contracts/http/facility.openapi.yaml b/contracts/http/facility.open
        properties:
          id:
            type: string
-@@ -192,6 +199,10 @@
+@@ -229,6 +236,10 @@
          timeZone:
            type: string
            description: The IANA time zone in which `openFrom` and `openUntil` are read.
@@ -345,8 +345,8 @@ diff --git a/docs/contexts/facility/README.ja.md b/docs/contexts/facility/README
  - フォームは、room-name-taken を名前についてのメッセージとして表示する。invalid-opening-hours は閉まる時刻の項目に、unknown-time-zone はタイムゾーンの項目に表示する（`registration.ts`）。ほかの problem は、title と detail をそのまま表示する。
  - 存在しない部屋では、`frontend/src/app/rooms/[roomId]/not-found.tsx` のページを表示する。
  
--<!-- i18n-source: README.md sha256:4461735016adc0d26828546005b5daa7305ad930215ebfb5af254a3ac4b6c9fb -->
-+<!-- i18n-source: README.md sha256:a1d05d12efae8f0a5b2cdd8df9383735801a777140ed7b2a3112c526d8a3a993 -->
+-<!-- i18n-source: README.md sha256:f133893724a756aa9579e4cf88902ac6725ab909789eb8208c4ac20fdbcafb53 -->
++<!-- i18n-source: README.md sha256:8cd5dda562fef1749035ecc360c30eb31c17dee2caf66b97166bf1aa8bdc13a9 -->
 diff --git a/docs/contexts/facility/README.md b/docs/contexts/facility/README.md
 --- a/docs/contexts/facility/README.md
 +++ b/docs/contexts/facility/README.md

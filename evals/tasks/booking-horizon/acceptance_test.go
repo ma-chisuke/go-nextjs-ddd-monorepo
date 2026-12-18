@@ -42,7 +42,7 @@ func evalClient(t *testing.T) *apitest.Client {
 	}
 	store := &apptest.Store{}
 	reservations := app.New(store, store.Mapping(), apptest.NewRooms(room), apptest.NewClock(evalNow), &apptest.IDs{})
-	handler, err := reservationhttp.NewHandler(reservations, slog.New(slog.DiscardHandler))
+	handler, err := reservationhttp.NewHandler(reservations, apitest.Verifier(t, "reservation"), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func evalClient(t *testing.T) *apitest.Client {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return apitest.New(t, doc, handler)
+	return apitest.New(t, doc, handler, "reservation")
 }
 
 func evalBooking(start time.Time) map[string]any {

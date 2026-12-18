@@ -79,7 +79,7 @@ func TestEvalEventsNameTheTimeZone(t *testing.T) {
 	// after.
 	now := time.Date(2030, time.June, 3, 9, 0, 0, 0, tokyo)
 	reservations := app.New(postgres.NewTransactions(platformpostgres.NewDB(pool)), eventadapter.NewMapping(), rooms, apptest.NewClock(now), ids)
-	handler, err := reservationhttp.NewHandler(reservations, slog.New(slog.DiscardHandler))
+	handler, err := reservationhttp.NewHandler(reservations, apitest.Verifier(t, "reservation"), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestEvalEventsNameTheTimeZone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	client := apitest.New(t, doc, handler)
+	client := apitest.New(t, doc, handler, "reservation")
 
 	start := time.Date(2030, time.June, 4, 10, 0, 0, 0, tokyo)
 	res := client.Do(http.MethodPost, "/reservations", map[string]any{

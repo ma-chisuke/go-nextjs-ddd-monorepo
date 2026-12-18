@@ -40,6 +40,10 @@ stop_servers() {
 read_the_page() {
   local api web cookie tries=0
   local secret="the secret of the sessions of this grader and of no other"
+  # The frontend signs a token for each call of an API (TPL-0030). The fake
+  # APIs check none, so any key of P-256 in PKCS #8 does: one made here.
+  local signing_key
+  signing_key=$(node -e 'process.stdout.write(require("node:crypto").generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({ type: "pkcs8", format: "pem" }))')
   own_dependencies || return 1
   if ! (cd frontend && node_modules/.bin/next build) > "$logs/build.log" 2>&1; then
     echo "next build failed; the end of its output:"
@@ -56,7 +60,7 @@ read_the_page() {
   (
     cd frontend/.next/standalone/frontend \
       && PORT=$web HOSTNAME=127.0.0.1 FACILITY_API_URL="http://127.0.0.1:$api" RESERVATION_API_URL="http://127.0.0.1:$api" \
-        WEB_ORIGIN="http://127.0.0.1:$web" SESSION_KEYS="$secret" \
+        WEB_ORIGIN="http://127.0.0.1:$web" SESSION_KEYS="$secret" API_TOKEN_SIGNING_KEY="$signing_key" \
         exec node server.js
   ) > "$logs/web.log" 2>&1 &
   eval_servers+=("$!")
