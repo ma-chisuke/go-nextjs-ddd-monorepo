@@ -19,5 +19,6 @@
 | `ReservationCancelled` | 予約の取り消し | 予約が取り消され、その時間帯の部屋が空いたこと。 |
 | `Kind` | 業務エラーの種類 | リクエストが、予約のどの決まりに反するか。 |
 | `Error` | 業務エラー | 予約の決まりがリクエストを拒むこと。 |
+| `Actor` | アクター | ユースケースを実行する者。サインインした人（ID と役割を持つ）か、文脈のプロセスである。 |
 
-<!-- i18n-source: glossary.md sha256:f0def907e3c6569f4d098db2bacbe38a98202bc0ec025f658cd977be102f1567 -->
+<!-- i18n-source: glossary.md sha256:3f1ce2cce1a7f002ee48870f126ba93ab56ae0fd635b88ff0e2341488bc8f960 -->

@@ -549,6 +549,7 @@ func TestTheRelayPublishesABooking(t *testing.T) {
 		return domain.ReservationID(id), err
 	})
 	booked, err := app.New(store, eventadapter.NewMapping(), rooms, apptest.NewClock(at.Add(-24*time.Hour)), newID).BookRoom(ctx, app.BookRoomInput{
+		Actor:          domain.PersonActor("it-organizer", nil),
 		IdempotencyKey: "relay-" + uuid.UUID(room).String(),
 		Room:           room,
 		Period:         hours(10, 11),

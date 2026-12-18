@@ -15,6 +15,8 @@ import (
 // ListReservationsInput is what ListReservations needs. A filter that is nil
 // selects everything.
 type ListReservationsInput struct {
+	// Actor is who lists the reservations.
+	Actor domain.Actor
 	// Room selects the reservations of one room.
 	Room *domain.RoomID
 	// From selects the reservations that end after it.

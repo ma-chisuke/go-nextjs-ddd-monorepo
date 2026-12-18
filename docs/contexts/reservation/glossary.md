@@ -19,3 +19,4 @@ Each row names an exported type of the package `backend/internal/reservation/int
 | `ReservationCancelled` | reservation cancelled | A reservation was cancelled, and its room is free for its period. |
 | `Kind` | kind of business error | Which rule of reservations a request breaks. |
 | `Error` | business error | A rule of reservations rejects the request. |
+| `Actor` | actor | Who runs a use case: a person who signed in, with an id and roles, or the process of a context. |

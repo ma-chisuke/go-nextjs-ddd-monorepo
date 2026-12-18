@@ -29,6 +29,9 @@ import (
 // at is a moment far enough ahead that every rule about the past holds.
 var at = time.Date(2030, time.June, 3, 9, 0, 0, 0, time.UTC)
 
+// organizer is the person who calls the use cases.
+var organizer = domain.PersonActor("it-organizer", nil)
+
 // newStore returns the transactions over the real database, connected as the
 // runtime role of Reservation, through which a test reaches the stores, and
 // a room of its own for the test. Other tests run at the same time and leave
@@ -621,6 +624,7 @@ func TestConcurrentBookingsThroughTheUseCase(t *testing.T) {
 	var wg sync.WaitGroup
 	for i := range requests {
 		in := app.BookRoomInput{
+			Actor:          organizer,
 			IdempotencyKey: fmt.Sprintf("race-%s-%d", room, i),
 			Room:           room,
 			Period:         hours(10+i%2, 12),
@@ -795,10 +799,11 @@ func TestTwoChangesOfTheSameVersion(t *testing.T) {
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		_, errs[0] = app.New(rescheduling, eventadapter.NewMapping(), rooms, clock, &apptest.IDs{}).RescheduleReservation(ctx,
-			app.RescheduleReservationInput{Reservation: r.ID(), Read: 1, Attendees: &attendees})
+			app.RescheduleReservationInput{Actor: organizer, Reservation: r.ID(), Read: 1, Attendees: &attendees})
 	})
 	wg.Go(func() {
-		_, errs[1] = app.New(cancellation, eventadapter.NewMapping(), rooms, clock, &apptest.IDs{}).CancelReservation(ctx, r.ID(), 1)
+		_, errs[1] = app.New(cancellation, eventadapter.NewMapping(), rooms, clock, &apptest.IDs{}).CancelReservation(ctx,
+			app.CancelReservationInput{Actor: organizer, Reservation: r.ID(), Read: 1})
 	})
 	wg.Wait()
 

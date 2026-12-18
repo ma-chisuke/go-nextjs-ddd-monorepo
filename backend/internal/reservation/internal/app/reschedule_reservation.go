@@ -10,6 +10,8 @@ import (
 // RescheduleReservationInput is what RescheduleReservation needs. A change
 // that is nil keeps the value of the reservation.
 type RescheduleReservationInput struct {
+	// Actor is who reschedules the reservation.
+	Actor       domain.Actor
 	Reservation domain.ReservationID
 	// Read is the version of the reservation that the client read.
 	Read      Version

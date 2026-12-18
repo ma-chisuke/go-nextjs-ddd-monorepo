@@ -79,10 +79,30 @@ func responseError(logger *slog.Logger) func(http.ResponseWriter, *http.Request,
 	}
 }
 
+// actor returns who sends the request: the caller that its verified token
+// names, as the actor of the use cases (TPL-0030). Every operation of the
+// Reservation API needs a token, so a request without a caller is a bug of
+// the server, and answers 500.
+func actor(ctx context.Context) (domain.Actor, error) {
+	caller, ok := apitoken.CallerFrom(ctx)
+	if !ok {
+		return domain.Actor{}, errors.New("the request reached an operation without a verified caller")
+	}
+	if caller.Kind == apitoken.Process {
+		return domain.ProcessActor(caller.ID), nil
+	}
+	return domain.PersonActor(caller.ID, caller.Roles), nil
+}
+
 // BookRoom implements the operation bookRoom.
 func (h *operations) BookRoom(ctx context.Context, request BookRoomRequestObject) (BookRoomResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
 	body := request.Body
 	v, err := h.reservations.BookRoom(ctx, app.BookRoomInput{
+		Actor:          who,
 		IdempotencyKey: request.Params.IdempotencyKey,
 		Room:           domain.RoomID(body.RoomId),
 		Period:         domain.Period{Start: body.StartsAt, End: body.EndsAt},
@@ -103,7 +123,14 @@ func (h *operations) BookRoom(ctx context.Context, request BookRoomRequestObject
 
 // GetReservation implements the operation getReservation.
 func (h *operations) GetReservation(ctx context.Context, request GetReservationRequestObject) (GetReservationResponseObject, error) {
-	v, err := h.reservations.GetReservation(ctx, domain.ReservationID(request.ReservationId))
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	v, err := h.reservations.GetReservation(ctx, app.GetReservationInput{
+		Actor:       who,
+		Reservation: domain.ReservationID(request.ReservationId),
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -115,12 +142,16 @@ func (h *operations) GetReservation(ctx context.Context, request GetReservationR
 
 // ListReservations implements the operation listReservations.
 func (h *operations) ListReservations(ctx context.Context, request ListReservationsRequestObject) (ListReservationsResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
 	params := request.Params
 	if params.From != nil && params.To != nil && !params.From.Before(*params.To) {
 		return nil, problem.Invalid("The window ends before it starts.",
 			problem.InvalidParam{Pointer: "to", Detail: "to must be later than from"})
 	}
-	in := app.ListReservationsInput{From: params.From, To: params.To, Limit: defaultLimit}
+	in := app.ListReservationsInput{Actor: who, From: params.From, To: params.To, Limit: defaultLimit}
 	if params.RoomId != nil {
 		room := domain.RoomID(*params.RoomId)
 		in.Room = &room
@@ -147,12 +178,17 @@ func (h *operations) ListReservations(ctx context.Context, request ListReservati
 
 // RescheduleReservation implements the operation rescheduleReservation.
 func (h *operations) RescheduleReservation(ctx context.Context, request RescheduleReservationRequestObject) (RescheduleReservationResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
 	read, err := ifMatch(request.Params.IfMatch)
 	if err != nil {
 		return nil, err
 	}
 	body := request.Body
 	in := app.RescheduleReservationInput{
+		Actor:       who,
 		Reservation: domain.ReservationID(request.ReservationId),
 		Read:        read,
 		Start:       body.StartsAt,
@@ -171,11 +207,19 @@ func (h *operations) RescheduleReservation(ctx context.Context, request Reschedu
 
 // CancelReservation implements the operation cancelReservation.
 func (h *operations) CancelReservation(ctx context.Context, request CancelReservationRequestObject) (CancelReservationResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
 	read, err := ifMatch(request.Params.IfMatch)
 	if err != nil {
 		return nil, err
 	}
-	v, err := h.reservations.CancelReservation(ctx, domain.ReservationID(request.ReservationId), read)
+	v, err := h.reservations.CancelReservation(ctx, app.CancelReservationInput{
+		Actor:       who,
+		Reservation: domain.ReservationID(request.ReservationId),
+		Read:        read,
+	})
 	if err != nil {
 		return nil, err
 	}

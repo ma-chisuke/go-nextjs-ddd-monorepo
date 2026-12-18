@@ -16,6 +16,8 @@ import (
 
 // BookRoomInput is what BookRoom needs.
 type BookRoomInput struct {
+	// Actor is who books the room.
+	Actor domain.Actor
 	// IdempotencyKey is chosen by the client once for each booking. A
 	// request that comes again with the key gets the reservation of the
 	// first one.
