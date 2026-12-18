@@ -47,7 +47,7 @@ The local system and `make check-all` need Docker. [Run the services locally](do
 This repository was created from the template at <init:template:url>, and `make init` made it a project of its own.
 The template decided the architecture, the tools, and the checks. Its decision records are in `docs/adr/template/`, with their reasons and the options that lost, and [docs/adr/](docs/adr/README.md) lists them.
 
-The template ships a sample system for booking meeting rooms, with three bounded contexts: Facility, Reservation, and Notification.
+The template ships a sample system for booking rooms, with three bounded contexts: Facility, Reservation, and Notification.
 The guides in `docs/guides/` name them as models, such as the context to copy for a new one.
 `make init` removed them from the working tree, and they are still in the history of this repository, at the commit init:template:commit.
 Show one file of that commit, or put its whole tree next to this one:

@@ -6,7 +6,7 @@ import { listRooms } from "../server/rooms";
 import { RoomFacts } from "./room-facts";
 
 /**
- * The meeting rooms, each with a link to its page. It reads them from the
+ * The rooms, each with a link to its page. It reads them from the
  * Facility API when the page is requested, so the page that shows it wraps
  * it in <Suspense>.
  */

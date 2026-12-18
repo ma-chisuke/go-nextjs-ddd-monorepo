@@ -21,7 +21,7 @@ CREATE TABLE rooms (
 -- privileges, so each table states its own.
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE rooms TO facility_runtime;
 
-COMMENT ON TABLE rooms IS 'Meeting rooms that can be booked.';
+COMMENT ON TABLE rooms IS 'Rooms that can be booked.';
 COMMENT ON COLUMN rooms.id IS 'The id of the room, a UUID version 7.';
 COMMENT ON COLUMN rooms.name IS 'The name that people use for the room. Unique.';
 COMMENT ON COLUMN rooms.capacity IS 'The largest number of people the room holds.';

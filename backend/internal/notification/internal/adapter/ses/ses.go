@@ -76,7 +76,7 @@ type Config struct {
 	// awsconfig.Load returns.
 	Client Client
 	// From is the address that the mail comes from. It may carry a name, as
-	// in "Meeting rooms <rooms@example.com>". SES sends only from an address
+	// in "Room booking <rooms@example.com>". SES sends only from an address
 	// that a verified identity covers, such as the domain example.com.
 	From string
 	// Timeout bounds each Send, unless its context ends earlier. Default:

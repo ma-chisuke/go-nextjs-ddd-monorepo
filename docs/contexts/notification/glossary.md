@@ -11,7 +11,7 @@ Notification has no domain layer (TPL-0003), so the identifiers belong to its `a
 | `Notifier.NotifyRescheduling` | notify of a rescheduling | Send the organizer the mail that the reservation is rescheduled, with its new period and attendees, and record it in the inbox, unless the mail of that fact was sent before. |
 | `Notifier.NotifyCancellation` | notify of a cancellation | Send the organizer the mail that the reservation is cancelled, and record it in the inbox, unless the mail of that fact was sent before. |
 | `Booking` | booking | What Notification knows of a reservation: its id, the id of its room, its period, and its organizer, as the events of Reservation tell them. |
-| `Booking.Organizer` | organizer | The email address of the person who organizes the meeting, to whom the mail goes. |
+| `Booking.Organizer` | organizer | The email address of the person who made the booking, to whom the mail goes. |
 | `Confirmation` | confirmation | A room was booked: the new reservation holds it for its period, with this many attendees. |
 | `Rescheduling` | rescheduling | A reservation was rescheduled: it holds its room for its new period, with this many attendees, which replace the ones before. |
 | `Cancellation` | cancellation | A reservation is cancelled, and its room is free for its period. |

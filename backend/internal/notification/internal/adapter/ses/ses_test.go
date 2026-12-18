@@ -57,7 +57,7 @@ func (f *fakeSES) calls() []*sesv2.SendEmailInput {
 
 func newMailer(t *testing.T, client ses.Client, configure func(*ses.Config)) *ses.Mailer {
 	t.Helper()
-	c := ses.Config{Client: client, From: "Meeting rooms <rooms@example.com>"}
+	c := ses.Config{Client: client, From: "Room booking <rooms@example.com>"}
 	if configure != nil {
 		configure(&c)
 	}
@@ -73,7 +73,7 @@ func message() app.Message {
 	return app.Message{
 		To:      "organizer@example.com",
 		Subject: "Reservation confirmed: Fri, 20 Nov 2026 01:00 UTC",
-		Body: "Your reservation of a meeting room is confirmed.\n\n" +
+		Body: "Your reservation of a room is confirmed.\n\n" +
 			"Reservation: 0193a6f0-7b5c-7e2a-9c3d-1f2e3d4c5b6a\n" +
 			".a line that starts with a dot\n" +
 			"a=b, and a line long enough to be folded by quoted-printable, which allows 76 characters on a line\n",
@@ -117,7 +117,7 @@ func TestSendHandsSESTheMessage(t *testing.T) {
 	if len(calls) != 1 {
 		t.Fatalf("SES was called %d times, want once", len(calls))
 	}
-	want := request(`"Meeting rooms" <rooms@example.com>`, "organizer@example.com", msg.Subject, msg.Body)
+	want := request(`"Room booking" <rooms@example.com>`, "organizer@example.com", msg.Subject, msg.Body)
 	if !reflect.DeepEqual(calls[0], want) {
 		t.Errorf("SendEmail received\n%s\nwant\n%s", show(t, calls[0]), show(t, want))
 	}
@@ -370,7 +370,7 @@ func TestTheSDKSendsTheMessageToSES(t *testing.T) {
 	}
 	content := func(data string) map[string]any { return map[string]any{"Data": data, "Charset": "UTF-8"} }
 	want := map[string]any{
-		"FromEmailAddress": `"Meeting rooms" <rooms@example.com>`,
+		"FromEmailAddress": `"Room booking" <rooms@example.com>`,
 		"Destination":      map[string]any{"ToAddresses": []any{"organizer@example.com"}},
 		"Content": map[string]any{
 			"Simple": map[string]any{

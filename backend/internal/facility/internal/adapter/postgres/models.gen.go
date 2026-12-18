@@ -11,7 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-// Meeting rooms that can be booked.
+// Rooms that can be booked.
 type Room struct {
 	// The id of the room, a UUID version 7.
 	ID uuid.UUID

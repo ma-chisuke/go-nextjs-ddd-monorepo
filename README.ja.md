@@ -16,7 +16,7 @@ Go の API と Next.js の画面を1つのリポジトリに置く製品のた�
 | AWS のインフラ | AWS にはまだ適用していない。モジュールは AWS provider のモックに対してテストし、すべてのユニットを検証し、stg を AWS Emulator でリハーサルしている。 |
 | エージェントのハーネス | 測定ではなく、最初の観察にとどまる。評価の実行は、6つの作業のそれぞれの条件で1回か2回、計20回である。 |
 
-見本の業務は会議室の予約で、施設（Facility）・予約（Reservation）・通知（Notification）の3つの文脈からなる。
+見本の業務は、会議室・スタジオ・ホールのような部屋を、誰でも時間単位で予約できるサービスである。施設（Facility）・予約（Reservation）・通知（Notification）の3つの文脈からなる。支払いは扱わない。扱うなら、支払いは独立した文脈になる。
 
 ## 製品の形
 
@@ -86,7 +86,7 @@ make check   # 速いチェック。数秒で終わる
 
 `.devcontainer/` の dev container を使うと、手元に何も入れずに同じ環境が手に入る。
 
-手元のシステムと `make check-all` には Docker が要る。`make up` のあと <http://127.0.0.1:13000> を開くと、会議室を登録して予約できる。[サービスを手元で動かす](docs/guides/run-locally.ja.md)では、API を通して curl でも会議室を予約し、予約から生じるメールを Mailpit で見る。
+手元のシステムと `make check-all` には Docker が要る。`make up` のあと <http://127.0.0.1:13000> を開くと、部屋を登録して予約できる。[サービスを手元で動かす](docs/guides/run-locally.ja.md)では、API を通して curl でも部屋を予約し、予約から生じるメールを Mailpit で見る。
 
 | サービス | アドレス |
 |---|---|
@@ -147,4 +147,4 @@ make check   # 速いチェック。数秒で終わる
 
 [MIT No Attribution](LICENSE)。表示を残さずに、テンプレートをコピーして自分のものにできる。
 
-<!-- i18n-source: README.md sha256:1bf2d089111b64288bb45d36bb9d6779582a8d96583ea5ba14f6f5a30043246f -->
+<!-- i18n-source: README.md sha256:20f21fdee9d89b4fb7c4cf61ac3f1ea5224dfb3dfbafed78939045f2fb3f8bc5 -->

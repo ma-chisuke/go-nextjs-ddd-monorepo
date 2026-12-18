@@ -2,7 +2,7 @@
 
 製品の地図である。区切られた文脈とそのプロセス、文脈の中の層、それらを見せるフロントエンド、画面から API を通るリクエストの流れ、イベントの流れ、データベース、AWS の環境、そして構成を保つチェックを示す。
 理由は決定の記録（[docs/adr/](docs/adr/README.ja.md)）に、手順はガイド（[docs/guides/](docs/guides/)）にある。
-テンプレートの見本の区切られた文脈、施設（Facility）・予約（Reservation）・通知（Notification）は、会議室を予約するシステムをなし、この地図のどの部分も完全な形で示す。`make init` はこれらを取り除き、初期化したリポジトリの README が見本を読める場所を示す。
+テンプレートの見本の区切られた文脈、施設（Facility）・予約（Reservation）・通知（Notification）は、部屋を予約するシステムをなし、この地図のどの部分も完全な形で示す。`make init` はこれらを取り除き、初期化したリポジトリの README が見本を読める場所を示す。
 
 ## 区切られた文脈
 
@@ -42,11 +42,11 @@ flowchart LR
 
 | 文脈 | 種類 | 受け持つもの | 契約 |
 |---|---|---|---|
-| [Facility](docs/contexts/facility/README.ja.md) | 補完 | 会議室。その名前・定員・利用時間・タイムゾーン | API：`contracts/http/facility.openapi.yaml` |
-| [Reservation](docs/contexts/reservation/README.ja.md) | 中核 | 会議室の予約・変更・取り消し。予約が重ならないようにする | API：`contracts/http/reservation.openapi.yaml`。発行するイベント：`contracts/events/reservation.asyncapi.yaml` |
+| [Facility](docs/contexts/facility/README.ja.md) | 補完 | 部屋。その名前・定員・利用時間・タイムゾーン | API：`contracts/http/facility.openapi.yaml` |
+| [Reservation](docs/contexts/reservation/README.ja.md) | 中核 | 部屋の予約・変更・取り消し。予約が重ならないようにする | API：`contracts/http/reservation.openapi.yaml`。発行するイベント：`contracts/events/reservation.asyncapi.yaml` |
 | [Notification](docs/contexts/notification/README.ja.md) | 補完 | 予約が確定したとき、変更されたとき、取り消されたときの、主催者へのメール | API はない。受け取るイベント：`contracts/events/notification.asyncapi.yaml` |
 
-- Reservation は、予約のたびに会議室の定員・利用時間・タイムゾーンを必要とする。そこで、Facility の API の文書から oapi-codegen が生成したクライアントを使い、HTTP で Facility に問い合わせる。答えはアダプター `adapter/facility` が Reservation 自身の `domain.Room` に変換する。Facility が失敗したとき、または3秒以内に答えないとき、予約はステータス 503 と `Retry-After` ヘッダーで失敗する。
+- Reservation は、予約のたびに部屋の定員・利用時間・タイムゾーンを必要とする。そこで、Facility の API の文書から oapi-codegen が生成したクライアントを使い、HTTP で Facility に問い合わせる。答えはアダプター `adapter/facility` が Reservation 自身の `domain.Room` に変換する。Facility が失敗したとき、または3秒以内に答えないとき、予約はステータス 503 と `Retry-After` ヘッダーで失敗する。
 - Reservation は、統合イベントで Notification に予約・変更・取り消しを知らせる。Reservation は、Notification があることを知らない。予約からメールまでのイベントの道のりは、イベントの流れで追う。
 - Notification には API がない。自分のキューから自分宛てのイベントを読んでメールを送る、ワーカーである。
 - フロントエンドは、Facility と Reservation を、それぞれに1つの機能を割り当てて見せる。
@@ -157,10 +157,10 @@ backend/internal/notification/   補完、ワーカー：トランザクショ�
 ```
 
 Reservation は、この製品が存在する理由である決まりを持ち、それらの決まりは互いに依存する。
-会議室のタイムゾーンによって時間帯がどの日に属するかが決まり、その日によって利用時間が決まる。重なりは、同時に届いた2つのリクエストの間でも起こりうる。
+部屋のタイムゾーンによって時間帯がどの日に属するかが決まり、その日によって利用時間が決まる。重なりは、同時に届いた2つのリクエストの間でも起こりうる。
 そのユースケースは、ドメインが必要とするものをポート `RoomDirectory`・`Clock`・`IDGenerator` を通して読み込む。データベースの処理は、ポート `Transactions` を通して実行する。その関数は、予約・冪等キー・イベントのストアを受け取る。変更のドメインイベントは、ポート `EventMapping` を通して統合イベントに詰め替える。
 
-Facility が確かめる決まりは、会議室が閉まるより前に開くことと、そのタイムゾーンが存在することの2つだけで、あとは行を保存する。
+Facility が確かめる決まりは、部屋が閉まるより前に開くことと、そのタイムゾーンが存在することの2つだけで、あとは行を保存する。
 
 Notification に固有の決まりは、事実1つにつきメールを1回だけ送ることの1つだけなので、Facility と同じくトランザクションスクリプトで書く。
 メールはポート `Mailer` を通して送るので、テストでは `app/apptest/` の偽物を使う。コマンドは、環境変数からアダプターを選ぶ。手元のシステムのように `SMTP_ADDR` が設定されていれば `adapter/smtp` を、AWS のように設定されていなければ `adapter/ses` を使う。
@@ -203,16 +203,16 @@ frontend/src/
 
 ```text
 frontend/src/app/
-├── page.tsx                     会議室の一覧（Facility）
-├── rooms/new/                   会議室を登録するフォーム（Facility）
-├── rooms/[roomId]/              会議室（Facility）と、その1日分の予約と、予約するフォーム（Reservation）
+├── page.tsx                     部屋の一覧（Facility）
+├── rooms/new/                   部屋を登録するフォーム（Facility）
+├── rooms/[roomId]/              部屋（Facility）と、その1日分の予約と、予約するフォーム（Reservation）
 ├── reservations/[reservationId]/
-│                                予約（Reservation）とその会議室（Facility）と、予約を変えるフォーム
-└── _compose/                    Facility の会議室を Reservation の Room にする
+│                                予約（Reservation）とその部屋（Facility）と、予約を変えるフォーム
+└── _compose/                    Facility の部屋を Reservation の Room にする
 ```
 
 予約は、フォームを描くときにサーバーが作る冪等キーを送る。フォームは、そのキーと、そのキーで送った予約のフィンガープリントを持ち続ける。そのため、同じ予約をもう一度送っても予約は1回だけで、同じフォームから別の予約を送ると新しいキーになる（`features/reservation/booking.ts`）。変更は、ページが表示したバージョンを `If-Match` で送る。412 のときは、ページがメッセージと予約の今の状態を表示する。
-人は、会議室のタイムゾーンで時刻を読み、入力する。
+人は、部屋のタイムゾーンで時刻を読み、入力する。
 
 <!-- init:remove:end -->
 ## 画面からのリクエストの流れ
@@ -220,8 +220,8 @@ frontend/src/app/
 ページは文脈の API が持つものを表示し、人はそのページのフォームでそれを変える。
 
 <!-- init:remove:begin -->
-見本では、会議室のページが会議室とその予約を表示し、人はそのページのフォームで会議室を予約する。
-ページは、facility の機能を通して会議室を読み、`app/_compose/` でそれを Reservation の `Room` に変え、reservation の機能のコンポーネントに渡す。
+見本では、部屋のページが部屋とその予約を表示し、人はそのページのフォームで部屋を予約する。
+ページは、facility の機能を通して部屋を読み、`app/_compose/` でそれを Reservation の `Room` に変え、reservation の機能のコンポーネントに渡す。
 
 ```mermaid
 sequenceDiagram
@@ -237,7 +237,7 @@ sequenceDiagram
     page->>page: reservationRoom（app/_compose）
     page->>reservation: DayReservations と BookingSection(room)
     reservation->>api: Reservation の GET /reservations
-    page-->>browser: ストリーミングされる部分。会議室、その予約、冪等キーを持つフォーム
+    page-->>browser: ストリーミングされる部分。部屋、その予約、冪等キーを持つフォーム
     browser->>reservation: 送信。サーバー関数 bookRoom(state, FormData)
     reservation->>reservation: readBooking。リクエストと、それを送るキー
     reservation->>api: Reservation の POST /reservations と Idempotency-Key
@@ -256,7 +256,7 @@ sequenceDiagram
 中核の文脈の API では、文脈が持つものを変えるリクエストは、6つの手順で層を通る。
 
 <!-- init:remove:begin -->
-見本では、Reservation の API の `POST /reservations` が会議室を予約する。
+見本では、Reservation の API の `POST /reservations` が部屋を予約する。
 
 ```mermaid
 sequenceDiagram
@@ -285,7 +285,7 @@ sequenceDiagram
     http-->>client: 201 と Location と ETag
 ```
 
-ユースケース `BookRoom` は、まず冪等キーを調べる。次に、ポート `RoomDirectory` から会議室を、`IDGenerator` から新しい ID を、`Clock` から時刻を得る。最後に `domain.Book` を呼ぶ。`domain.Book` は、予約とそのドメインイベント `ReservationConfirmed` を返す。
+ユースケース `BookRoom` は、まず冪等キーを調べる。次に、ポート `RoomDirectory` から部屋を、`IDGenerator` から新しい ID を、`Clock` から時刻を得る。最後に `domain.Book` を呼ぶ。`domain.Book` は、予約とそのドメインイベント `ReservationConfirmed` を返す。
 続いて、`Run` が1つのトランザクションで関数を実行する。関数は期間が空いていることを確かめ、トランザクションのストアを通して予約と冪等キーを加える。関数はさらに、予約の挿入が返したバージョンを添えて、ドメインイベントをポート `EventMapping` で統合イベントに詰め替える。最後に、イベントのストアを通してその封筒を送信箱に加える。その間にほかのリクエストが重なる予約を保存していれば、`schema.sql` の排他制約がこれを拒む。そのとき、トランザクションは何も保存しない。
 
 <!-- init:remove:end -->
@@ -548,12 +548,12 @@ flowchart LR
 
 <!-- init:remove:begin -->
 見本では、イベントの決まりが名指す発行側の詰め替え・ストア・テストは Reservation のものであり、受け取る側は Notification である。Notification は、受信箱の一意インデックス `notifications_fact_id_key` のもとで、各事実のメールを1回だけ送る。
-`make smoke` は予約を作って変更し、取り消す。そして、変更ごとに1通ずつ、3通の異なるメールを Mailpit で待つ。`make e2e` のシナリオでは、人が会議室を登録して予約し、それを変更して取り消し、同じ3通のメールを受け取る。
+`make smoke` は予約を作って変更し、取り消す。そして、変更ごとに1通ずつ、3通の異なるメールを Mailpit で待つ。`make e2e` のシナリオでは、人が部屋を登録して予約し、それを変更して取り消し、同じ3通のメールを受け取る。
 見本だけの決まりが1つある。
 
 | 決まり | 守らせるもの | 失敗する場面 |
 |---|---|---|
-| 1つの会議室の確定した予約どうしは重ならない（TPL-0009） | 排他制約 `reservations_no_overlap`。Reservation の結合テストが、同時の予約で試す | 実行時・`make check-all` |
+| 1つの部屋の確定した予約どうしは重ならない（TPL-0009） | 排他制約 `reservations_no_overlap`。Reservation の結合テストが、同時の予約で試す | 実行時・`make check-all` |
 
 <!-- init:remove:end -->
 次の決まりを守らせるチェックはまだないので、レビューで守る。
@@ -568,4 +568,4 @@ flowchart LR
 - `.trivyignore.yaml` の項目を人が承認していること（TPL-0024）
 - `equivalent-mutants.allow` の行が示す証明を、人が認めていること（TPL-0023）
 
-<!-- i18n-source: ARCHITECTURE.md sha256:c27e834be4b75a3b59d428fa06310ca8d7b2c87ca20640335440200c3da2d037 -->
+<!-- i18n-source: ARCHITECTURE.md sha256:d7e157036b8012e48f67132882223ac932f5dac8b51d6543486919aa0cb0eee7 -->

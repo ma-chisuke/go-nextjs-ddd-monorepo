@@ -16,7 +16,7 @@ The versions of the template are 0.x until the infrastructure has run in AWS and
 | The infrastructure in AWS | Not applied to AWS yet. The modules are tested against a mock of the AWS provider, every unit is validated, and stg is rehearsed on AWS Emulator. |
 | The agent harness | A first look, not a measurement. The evaluation has twenty runs, one or two for each arm of six tasks. |
 
-The sample business is meeting-room booking, with three bounded contexts: Facility, Reservation, and Notification.
+The sample business is a service where anyone books a room by the hour, such as a meeting room, a studio, or a hall. It has three bounded contexts: Facility, Reservation, and Notification. It takes no payment: payment would be a bounded context of its own.
 
 ## The shape of a product
 

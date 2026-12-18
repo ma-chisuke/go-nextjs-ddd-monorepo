@@ -2,7 +2,7 @@
 
 ## Description
 
-Reservations of meeting rooms, confirmed and cancelled.
+Reservations of rooms, confirmed and cancelled.
 
 ## Columns
 

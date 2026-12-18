@@ -6,7 +6,7 @@ Facility has no domain layer (TPL-0003), so the identifiers belong to its `app` 
 
 | Identifier | Term | Meaning |
 |---|---|---|
-| `Room` | room | A meeting room that people can book. Facility registers rooms, and other contexts read them through its API. |
+| `Room` | room | A room that people can book. Facility registers rooms, and other contexts read them through its API. |
 | `Room.Name` | name | The name that people use for a room. No two rooms have the same name. |
 | `Room.Capacity` | capacity | The largest number of people that a room holds, from 1 to 1000. |
 | `Room.OpenFrom` | opening time | The time of day from which a room can be used. |

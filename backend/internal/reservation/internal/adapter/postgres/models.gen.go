@@ -40,7 +40,7 @@ type OutboxRow struct {
 	Sequence *int64
 }
 
-// Reservations of meeting rooms, confirmed and cancelled.
+// Reservations of rooms, confirmed and cancelled.
 type Reservation struct {
 	// The id of the reservation, a UUID version 7.
 	ID uuid.UUID

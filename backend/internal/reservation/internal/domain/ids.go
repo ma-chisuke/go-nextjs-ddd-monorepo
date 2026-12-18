@@ -1,5 +1,5 @@
 // Package domain is the model of the Reservation context: the reservation of
-// a meeting room, the rules that a reservation follows, and what happens when
+// a room, the rules that a reservation follows, and what happens when
 // it is booked, rescheduled, or cancelled.
 //
 // The package does no I/O (TPL-0004). It reads no clock and makes no ids: the
@@ -19,7 +19,7 @@ func (id ReservationID) String() string {
 	return uuidText(id)
 }
 
-// RoomID identifies a meeting room. The Facility context gives rooms their
+// RoomID identifies a room. The Facility context gives rooms their
 // ids, and Reservation uses them as they are.
 type RoomID [16]byte
 

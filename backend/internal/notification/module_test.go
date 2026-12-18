@@ -26,7 +26,7 @@ func smtpDeps() Deps {
 		Logger:   slog.New(slog.DiscardHandler),
 		Now:      time.Now,
 		SMTPAddr: "mailpit:1025",
-		MailFrom: "Meeting rooms <rooms@example.com>",
+		MailFrom: "Room booking <rooms@example.com>",
 	}
 }
 
@@ -40,7 +40,7 @@ func sesDeps() Deps {
 			Region:      "ap-northeast-1",
 			Credentials: credentials.NewStaticCredentialsProvider("test", "test", ""),
 		},
-		MailFrom: "Meeting rooms <rooms@example.com>",
+		MailFrom: "Room booking <rooms@example.com>",
 	}
 }
 

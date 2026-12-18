@@ -218,8 +218,8 @@ func sampleFiles() map[string]string {
 		"docs/contexts/facility/README.md":             "# Facility\n",
 		"docs/problems/not-found.md":                   "# Nothing is at this URL\n",
 		"docs/problems/room-not-found.md":              "# The room does not exist\n",
-		"docs/problems/room-not-found.ja.md":           "# 会議室がない\n",
-		"infra/live/system.hcl": "locals {\n  system = \"meeting-rooms\"\n  contexts = [\n    # init:remove:begin\n    \"facility\",\n" +
+		"docs/problems/room-not-found.ja.md":           "# 部屋がない\n",
+		"infra/live/system.hcl": "locals {\n  system = \"room-booking\"\n  contexts = [\n    # init:remove:begin\n    \"facility\",\n" +
 			"    # init:remove:end\n  ]\n}\n",
 		// What proves the template on the samples, and the machinery of the
 		// evaluation, which stays.
@@ -344,7 +344,7 @@ func TestInitKeepsTheSamples(t *testing.T) {
 func TestInitTwiceChangesNothingWithTheSamples(t *testing.T) {
 	// A name that holds the short name of the sample system is not replaced
 	// again by the second run.
-	for _, args := range [][]string{{}, {"-keep-samples"}, {"-name", "meeting-rooms-2"}} {
+	for _, args := range [][]string{{}, {"-keep-samples"}, {"-name", "room-booking-2"}} {
 		t.Run(strings.Join(append([]string{"init"}, args...), " "), func(t *testing.T) {
 			dir := newRepository(t, sampleFiles())
 			args = append([]string{"-C", dir, "-module", "github.com/acme/shop"}, args...)

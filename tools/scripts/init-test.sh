@@ -318,7 +318,7 @@ samples_named() {
         print NR "\t" word
         next
       }
-      match($0, /施設|予約|通知|会議室/) { print NR "\t" substr($0, RSTART, RLENGTH) }
+      match($0, /施設|予約|通知|部屋/) { print NR "\t" substr($0, RSTART, RLENGTH) }
     ' "$1/$file")
   done
 }

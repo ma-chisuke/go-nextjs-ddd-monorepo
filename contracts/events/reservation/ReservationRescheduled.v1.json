@@ -31,7 +31,7 @@
       "minimum": 1
     },
     "organizerEmail": {
-      "description": "The email address of the person who organizes the meeting.",
+      "description": "The email address of the person who made the booking.",
       "x-personal-data": true,
       "type": "string",
       "minLength": 3,

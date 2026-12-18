@@ -128,7 +128,7 @@ export interface components {
             endsAt?: string;
             attendees?: components["schemas"]["Attendees"];
         };
-        /** @description A reservation of a meeting room. */
+        /** @description A reservation of a room. */
         Reservation: {
             /**
              * Format: uuid
@@ -172,7 +172,7 @@ export interface components {
          */
         Attendees: number;
         /**
-         * @description The email address of the person who organizes the meeting. It has no
+         * @description The email address of the person who made the booking. It has no
          *     NUL character (U+0000), which the API cannot store.
          * @example organizer@example.com
          */

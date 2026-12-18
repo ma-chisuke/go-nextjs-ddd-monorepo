@@ -28,7 +28,7 @@ func (s Status) String() string {
 	return fmt.Sprintf("Status(%d)", int(s))
 }
 
-// Reservation is the booking of a meeting room for a period, for a number of
+// Reservation is the booking of a room for a period, for a number of
 // attendees, made by an organizer. It is the aggregate of this context: every
 // change goes through its methods, which apply the rules and return the
 // changed reservation, without changing the one they are called on.

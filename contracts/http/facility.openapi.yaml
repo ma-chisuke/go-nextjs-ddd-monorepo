@@ -3,9 +3,9 @@ openapi: 3.1.0
 info:
   title: Facility API
   version: 0.2.0
-  summary: Meeting rooms and when they can be used.
+  summary: Rooms and when they can be used.
   description: |
-    The Facility context registers meeting rooms and answers what a room can
+    The Facility context registers rooms and answers what a room can
     hold and when it is open. Other contexts read rooms through this API and
     never through the database.
   license:
@@ -19,13 +19,13 @@ servers:
 security: []
 tags:
   - name: rooms
-    description: Meeting rooms.
+    description: Rooms.
 paths:
   /rooms:
     post:
       operationId: registerRoom
       summary: Register a room
-      description: Registers a meeting room. The name of a room is unique.
+      description: Registers a room. The name of a room is unique.
       tags: [rooms]
       requestBody:
         required: true
@@ -171,7 +171,7 @@ components:
           examples: [Asia/Tokyo]
     Room:
       type: object
-      description: A meeting room.
+      description: A room.
       required: [id, name, capacity, openFrom, openUntil, timeZone, createdAt]
       properties:
         id:

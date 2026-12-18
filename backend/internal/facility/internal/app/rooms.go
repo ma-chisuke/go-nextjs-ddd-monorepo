@@ -22,7 +22,7 @@ import (
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/facility/internal/adapter/postgres"
 )
 
-// Room is a meeting room that can be booked.
+// Room is a room that can be booked.
 type Room struct {
 	ID   uuid.UUID
 	Name string

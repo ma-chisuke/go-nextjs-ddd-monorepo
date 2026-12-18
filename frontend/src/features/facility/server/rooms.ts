@@ -1,4 +1,4 @@
-// What the screens of Facility ask of the Facility API: the meeting rooms.
+// What the screens of Facility ask of the Facility API: the rooms.
 // See docs/contexts/facility/.
 import "server-only";
 
@@ -11,7 +11,7 @@ import type { Result } from "@/lib/problem";
 
 import type { NewRoom } from "../registration";
 
-/** A meeting room, as the Facility API describes it. */
+/** A room, as the Facility API describes it. */
 export type Room = components["schemas"]["Room"];
 
 // The largest page of the API. The sample shows one page of rooms.

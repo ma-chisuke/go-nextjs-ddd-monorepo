@@ -1,7 +1,7 @@
 # Add a context
 
 A bounded context has the same name in the code, its contracts, the database, and the documents (TPL-0003): the API document of a context with an API, the AsyncAPI document of a context that publishes or consumes events.
-Choose that name first: one lowercase word, such as `facility`, because it becomes a Go package, a schema, and the prefix of two roles.
+Choose that name first: one lowercase word, such as `payment` for a context that takes payments, because it becomes a Go package, a schema, and the prefix of two roles.
 Then decide the kind of subdomain, and whether the context answers requests or only consumes events, because these decide what to copy ([ARCHITECTURE.md](../../ARCHITECTURE.md)):
 
 - Facility, for a supporting context with an API: transaction scripts.

@@ -167,7 +167,7 @@ services:
       # on its own endpoint. 000000000000 is its account.
       EVENTS_QUEUE_URL: https://sqs.us-east-1.amazonaws.com/000000000000/notification-events
       SMTP_ADDR: mailpit:1025
-      MAIL_FROM: Meeting rooms <rooms@example.com>
+      MAIL_FROM: Room booking <rooms@example.com>
     volumes:
       - aws-emulator:/aws-emulator:ro
     depends_on:

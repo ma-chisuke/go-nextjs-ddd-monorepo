@@ -85,7 +85,7 @@ Docker Compose は、PostgreSQL 18、AWS Emulator、Mailpit、各文脈のプロ
 
 - `platform/awsevents` の結合テスト（`awsevents_integration_test.go`。`make test-integration` で動く）は、発行側と受け取る側をエミュレーターに対して動かす。カスタムのバスのルールは、`events.amazonaws.com` を許すポリシーを持つ SQS のキューへ、イベントの `detail` を届ける。ハンドラーが失敗し続けるイベントと、イベントではないメッセージは、`maxReceiveCount` 回受け取られたあとでデッドレターキューに移る。AWS が予約した `source` のエントリーには、`PutEvents` がステータス 200 と失敗したエントリーで答え、発行側はそれをエラーとして報告する。`Publisher.Ready` は、バスがあるかどうかを答える。
 - `make smoke` は、Terraform で `infra/local/` を適用してシステムを起動する。そして予約を作って変更し、取り消したうえで、3通のメールを Mailpit で待つ。
-- `make e2e` も同じやり方でシステムを起動する。そしてブラウザーの中の人が会議室を登録し、予約し、変更して取り消す。テストは、3通のメールを Mailpit で待つ。
+- `make e2e` も同じやり方でシステムを起動する。そしてブラウザーの中の人が部屋を登録し、予約し、変更して取り消す。テストは、3通のメールを Mailpit で待つ。
 - `notification/internal/adapter/ses` の結合テスト（`make test-integration`）は、エミュレーターに SES の ID を作って検証させる。そして、その ID から SES v2 の `SendEmail` でメールを送る。また、検証済みの ID のどれにも当たらない差出人を、エミュレーターが `MessageRejected` で拒むことも確かめる。
 - `make rehearse-infra` は、stg のユニットをエミュレーターに適用し、prd のユニットをそれに対して plan する。エミュレーターのあるバージョンがモジュールのリソースを受け付けなくなれば、ここで失敗する。
 

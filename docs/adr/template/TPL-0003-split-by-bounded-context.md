@@ -17,7 +17,7 @@ Nothing in such a layout shows which code belongs to which part of the business,
 
 The second question is how much design each part gets.
 The parts of a business differ in value and in complexity.
-The rules for booking a meeting room are where the product differs from others; the list of rooms is plain data entry; sending an email is a problem that others have already solved.
+The rules for booking a room are where the product differs from others; the list of rooms is plain data entry; sending an email is a problem that others have already solved.
 If every part gets the full set of tactical patterns (aggregates, value objects, repositories, domain events), effort goes where it returns nothing.
 If every part gets a thin script, the complex rules have no model, and they spread across handlers and queries.
 
@@ -63,12 +63,12 @@ The kind of subdomain decides how a context is built, following the heuristics i
 - The README of each context states its kind and the reason for it.
 - The heuristics also offer the active record pattern and the event-sourced domain model. The template uses one pattern for each kind, so a reader learns two styles, not four. A team that needs another pattern records it in a project record.
 
-The sample business is the booking of meeting rooms.
+The sample business is the booking of rooms.
 
 | Context | Kind | Implementation | Responsibility |
 |---|---|---|---|
-| Reservation | Core | Domain model | Book, change, and cancel a meeting room |
-| Facility | Supporting | Transaction script | Register meeting rooms, with their capacity and their opening hours |
+| Reservation | Core | Domain model | Book, change, and cancel a room |
+| Facility | Supporting | Transaction script | Register rooms, with their capacity and their opening hours |
 | Notification | Supporting | Transaction script | Send an email when a booking is confirmed or canceled |
 
 ### Consequences

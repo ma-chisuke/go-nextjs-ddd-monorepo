@@ -1,6 +1,6 @@
 # Facility
 
-Facility is responsible for the meeting rooms that people can book: their names, capacities, opening hours, and time zones.
+Facility is responsible for the rooms that people can book: their names, capacities, opening hours, and time zones.
 It is not responsible for whether a room is free at a given time, or for who booked it: Reservation is.
 The words below are those of the [glossary](glossary.md).
 
