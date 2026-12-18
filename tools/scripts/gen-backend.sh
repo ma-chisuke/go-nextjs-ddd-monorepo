@@ -10,6 +10,9 @@
 #   backend/internal/<context>/internal/adapter/http/      the API of <context>
 #   backend/internal/<context>/internal/adapter/<other>/   the API of <other>,
 #                                                           as a client
+# A client holds the operations that its configuration lists under
+# output-options, in include-operation-ids, and the types that they use
+# (TPL-0033); lint-callers checks the list.
 # Then the command callers of tools/ writes the callers that each API
 # document names in x-callers next to the server of its API, callers.gen.go,
 # from which the API builds the verifier of its tokens (TPL-0033).

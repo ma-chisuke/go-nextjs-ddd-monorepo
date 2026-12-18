@@ -427,6 +427,19 @@ case_gen_check_api__callers() {
   passes
 }
 
+# The client of Facility in Reservation holds the operations that its
+# configuration lists (TPL-0033): a list that changed without make gen leaves
+# the client stale.
+case_gen_check_api__operations() {
+  local client=backend/internal/reservation/internal/adapter/facility
+  run sed -i.orig -e 's/^    - getRoom$/    - getRoom\
+    - listRooms/' "$client/oapi-codegen.yaml"
+  fails "$client/client.gen.go:1: [gen/stale]"
+  run git checkout -q -- "$client/oapi-codegen.yaml"
+  drop "$client/oapi-codegen.yaml.orig"
+  passes
+}
+
 case_gen_check_sqlc() {
   # A query that changed without `make gen`.
   local queries=backend/internal/facility/internal/adapter/postgres/queries/rooms.sql
@@ -2035,14 +2048,32 @@ case_gen_check_api_ts() {
 }
 
 case_gen_check_api_ts__missing() {
-  # An API document whose types were never generated.
+  # A list of the operations of an API whose types were never generated.
   run cp contracts/http/facility.openapi.yaml contracts/http/sample.openapi.yaml
-  fails 'contracts/http/sample.openapi.yaml:1: [gen/missing]'
+  run cp frontend/src/lib/api/facility.operations.yaml frontend/src/lib/api/sample.operations.yaml
+  fails 'frontend/src/lib/api/sample.operations.yaml:1: [gen/missing]'
+  # A list of an API without a document.
   drop contracts/http/sample.openapi.yaml
-  # Types that no API document generates any more.
+  fails 'frontend/src/lib/api/sample.operations.yaml:1: [gen/no-document]'
+  drop frontend/src/lib/api/sample.operations.yaml
+  # Types that no list generates any more.
   run cp frontend/src/lib/api/facility.gen.ts frontend/src/lib/api/sample.gen.ts
   fails 'frontend/src/lib/api/sample.gen.ts:1: [gen/no-document]'
+  prints 'frontend/src/lib/api/sample.operations.yaml, the list of the operations'
   drop frontend/src/lib/api/sample.gen.ts
+  # An API that the frontend does not call has no types.
+  run cp contracts/http/facility.openapi.yaml contracts/http/sample.openapi.yaml
+  passes
+}
+
+# The types of an API hold the operations that the frontend lists
+# (TPL-0033): a list that changed without make gen leaves them stale.
+case_gen_check_api_ts__operations() {
+  local list=frontend/src/lib/api/facility.operations.yaml
+  run sed -i.orig -e '/^  - registerRoom$/d' "$list"
+  fails 'frontend/src/lib/api/facility.gen.ts:1: [gen/stale]'
+  run git checkout -q -- "$list"
+  drop "$list.orig"
   passes
 }
 
@@ -2110,6 +2141,22 @@ export function listByFloor() {
 EOF
   fails 'frontend/src/features/facility/server/sample.ts:6: [TS2353]'
   drop frontend/src/features/facility/server/sample.ts
+  passes
+}
+
+# A screen calls only the operations that the frontend lists (TPL-0033):
+# without registerRoom in the list, make gen writes no POST /rooms, and the
+# call of the server module of Facility fails the type check.
+case_lint_frontend_types__operations() {
+  local list=frontend/src/lib/api/facility.operations.yaml
+  local rooms=frontend/src/features/facility/server/rooms.ts call
+  call=$(grep -n 'facilityApi().POST("/rooms"' "$COPY/$rooms" | cut -d : -f 1)
+  [ -n "$call" ] || die "$rooms does not register a room with POST /rooms"
+  run sed -i.orig -e '/^  - registerRoom$/d' "$list"
+  run "$make_cmd" --no-print-directory gen-api-ts
+  fails "$rooms:$call: [TS2345]"
+  run git checkout -q -- "$list" frontend/src/lib/api/facility.gen.ts
+  drop "$list.orig"
   passes
 }
 

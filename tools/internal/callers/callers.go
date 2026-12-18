@@ -11,11 +11,14 @@
 // context of the document, and no name comes twice. Clients checks that the
 // list agrees with the clients of the API: each context that generates a
 // client of the API, and the frontend when a module of it imports the types
-// of the API, is named, and each name has such a client. Generate writes the
-// list where the code of the API reads it, and Stale reports each generated
-// file that differs from what Generate would write. Documents and
-// ContextClients give the lists and the clients of the contexts to other
-// checks, such as the rule of lint-arch that keeps a synchronous call one
+// of the API, is named, and each name has such a client. Each client lists
+// the operations of the API that its caller calls, and holds those alone
+// (lists.go). Generate writes the list of
+// callers where the code of the API reads it, and Stale reports each
+// generated file that differs from what Generate would write. Documents,
+// ContextClients, and Lists give the lists of callers, the clients of the
+// contexts, and the operations that each caller uses to other checks and
+// generators, such as the rule of lint-arch that keeps a synchronous call one
 // step deep.
 // docs/guides/add-a-context.md describes the rules for the people who meet a
 // finding.
@@ -93,6 +96,9 @@ type Document struct {
 	Line int
 	// Callers are the entries of x-callers, in the order of the document.
 	Callers []Caller
+	// Operations are the operationIds of the operations of the document, in
+	// the order of the document: what a list of a caller names (Lists).
+	Operations []string
 	// problem says why the document names no list of callers, and is empty
 	// when it names one. problemLine is its line.
 	problem     string
@@ -163,6 +169,7 @@ func parse(p, context string, data []byte) Document {
 	if root.Kind == yaml.DocumentNode && len(root.Content) > 0 {
 		top = root.Content[0]
 	}
+	doc.Operations = operationIDs(top)
 	list, line := member(top, key)
 	if list == nil {
 		doc.problem, doc.problemRule, doc.problemLine = "the document names no callers: its root has no list "+key, RuleRequired, 1
@@ -181,6 +188,35 @@ func parse(p, context string, data []byte) Document {
 		doc.Callers = append(doc.Callers, Caller{Name: entry.Value, Line: entry.Line})
 	}
 	return doc
+}
+
+// methods are the keys of a path item of OpenAPI that hold an operation.
+var methods = []string{"get", "put", "post", "delete", "options", "head", "patch", "trace"}
+
+// operationIDs returns the operationId of each operation under paths of the
+// root of a document, in the order of the document. An operation without an
+// operationId has none to list; lint-contracts fails on it.
+func operationIDs(top *yaml.Node) []string {
+	paths, _ := member(top, "paths")
+	if paths == nil || paths.Kind != yaml.MappingNode {
+		return nil
+	}
+	var ids []string
+	for i := 1; i < len(paths.Content); i += 2 {
+		item := paths.Content[i]
+		if item.Kind != yaml.MappingNode {
+			continue
+		}
+		for j := 0; j+1 < len(item.Content); j += 2 {
+			if !slices.Contains(methods, item.Content[j].Value) {
+				continue
+			}
+			if id, _ := member(item.Content[j+1], "operationId"); id != nil && id.Kind == yaml.ScalarNode {
+				ids = append(ids, id.Value)
+			}
+		}
+	}
+	return ids
 }
 
 // member returns the value of the key of a mapping, and the line of the key.

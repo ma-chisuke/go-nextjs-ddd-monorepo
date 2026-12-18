@@ -121,7 +121,9 @@ var sampleDirectories = []string{
 	"frontend/src/features/facility",
 	"frontend/src/features/reservation",
 	"frontend/src/lib/api/facility.gen.ts",
+	"frontend/src/lib/api/facility.operations.yaml",
 	"frontend/src/lib/api/reservation.gen.ts",
+	"frontend/src/lib/api/reservation.operations.yaml",
 	// The units of the samples, each by its path: a project keeps the units
 	// of its own contexts in the same directories.
 	"infra/live/_units/contexts/facility.hcl",

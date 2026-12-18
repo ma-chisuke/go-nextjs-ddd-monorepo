@@ -11,7 +11,9 @@ API_SOURCES := "contracts/http/*" "*oapi-codegen.yaml" "backend/*.gen.go" "tools
 SQLC_SOURCES := "*sqlc.yaml" "*schema.sql" "backend/*/queries/*.sql" "backend/*.gen.go"
 
 # Servers and clients, from contracts/http/ with oapi-codegen (TPL-0006), and
-# the callers of each API next to its server (TPL-0033).
+# the callers of each API next to its server (TPL-0033). A client holds the
+# operations that its configuration lists in output-options,
+# include-operation-ids (TPL-0033).
 gen-api:
 	@$(BACKEND_GEN) api
 

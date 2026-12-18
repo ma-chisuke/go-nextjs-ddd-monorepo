@@ -7,3 +7,11 @@ output: client.gen.go
 generate:
   client: true
   models: true
+# The operations of the Facility API that Reservation calls, by operationId,
+# and no other: the client holds these and the types that they use, so a
+# change to another operation changes nothing of Reservation (TPL-0033).
+# Add an operation here before Reservation calls it; `make lint-callers`
+# fails on an operationId that the document does not have.
+output-options:
+  include-operation-ids:
+    - getRoom
