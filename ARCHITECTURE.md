@@ -79,7 +79,7 @@ The frontend reads the base URLs of the two APIs from `FACILITY_API_URL` and `RE
 - `platform/httpserver.Main` runs the command of a context, a mode named by its argument (`httpserver.Mode`), or the health check (`<command> healthcheck`). A command reads its configuration from the environment, and the comment at the top of `backend/cmd/<context>/main.go` lists the variables.
 - An API runs on `platform/httpserver.Run`. A worker runs on `platform/httpserver.RunWorker`, which serves `GET /healthz` next to the work, so the health check of the image watches an API and a worker the same way. The health check of a worker says only that the process runs: a worker that cannot reach its database or its broker stays healthy, logs the failure, and tries again.
 - A process that calls AWS, such as a relay or a worker, reads the configuration of the AWS SDK with `platform/awsconfig`: the region, and locally the endpoint of AWS Emulator and its CA (TPL-0017). In AWS, the SDK reaches the services at their usual names, which resolve to the VPC endpoints.
-- `frontend/Dockerfile` builds the image of the frontend: the standalone output of `next build` on distroless Node. The server reads the base URL of the API of each context from a variable of its own, `<CONTEXT>_API_URL`. Its health check, `GET /healthz`, answers 200 and calls no API, so a context that is down does not restart the frontend. Node runs the check (`healthcheck.mjs`), because the image has no shell.
+- `frontend/Dockerfile` builds the image of the frontend: the standalone output of `next build` on distroless Node. The server reads the base URL of the API of each context from a variable of its own, `<CONTEXT>_API_URL`, and the key with which it signs the tokens for the APIs from `API_TOKEN_SIGNING_KEY`. Its health check, `GET /healthz`, answers 200 and calls no API, so a context that is down does not restart the frontend. Node runs the check (`healthcheck.mjs`), because the image has no shell.
 
 ## Layers inside a context
 
@@ -201,6 +201,7 @@ frontend/src/
 - The forms follow the rules of the APIs. A form whose operation takes an Idempotency-Key sends one that the server makes when it renders the form. A form whose operation takes `If-Match` sends the version that the page showed, and nothing goes out without one.
 - `lib/zoned-time.ts` converts dates and times of day in a time zone to and from the instants of the APIs with `Intl.DateTimeFormat`. It uses no date library, and not `Temporal`, which not every current browser has.
 - A person signs in with OpenID Connect at the provider that the environment names, and the session is a cookie that the server of Next.js encrypts (TPL-0030). Every Server Function, and every page or component that calls an API, reads the session first with `currentPerson()`, which sends a person without one to sign in. `proxy.ts` does so earlier for a request for a page. In the local system, the provider is a stand-in ([Run the services locally](docs/guides/run-locally.md#sign-in)).
+- No token of the provider reaches an API. For each call, the client of the API signs a token of the person who signed in (`lib/api/token.ts`): a JWT signed with ES256 with the private key of web in `API_TOKEN_SIGNING_KEY`, for the API of one context, which names the person and the roles, and ends a minute later (TPL-0030).
 - The CSS is plain, with no component library: the template leaves the design system to the team that copies it.
 
 <!-- init:remove:begin -->
@@ -238,21 +239,21 @@ sequenceDiagram
     browser->>page: GET /rooms/{roomId}
     page-->>browser: the static shell, with fallbacks
     page->>facility: getRoom(roomId), through outcome
-    facility->>api: GET /rooms/{roomId} of Facility
+    facility->>api: GET /rooms/{roomId} of Facility, with a token of the person
     page->>page: reservationRoom (app/_compose)
     page->>reservation: DayReservations and BookingSection(room)
     reservation->>api: GET /reservations of Reservation
     page-->>browser: the streamed parts: the room, its reservations, and the form with an Idempotency-Key
     browser->>reservation: submit: the Server Function bookRoom(state, FormData)
     reservation->>reservation: readBooking: the request, and the key to send it with
-    reservation->>api: POST /reservations of Reservation, with Idempotency-Key
+    reservation->>api: POST /reservations of Reservation, with a token of the person and an Idempotency-Key
     reservation-->>browser: redirect to /reservations/{id}, or the state of the form with the problem
 ```
 
 <!-- init:remove:end -->
 1. Next.js sends the static shell of the page at once: the layout, the links, and the fallback of each `<Suspense>`. The parts inside render on the server and stream in when their data is there.
 2. The page reads what it shows through the feature of each context, and hands it to the components of the features. What one context gives and another needs goes through a function in `app/_compose/`, so two features never import each other.
-3. Each server module calls the API through `outcome`, with the typed client of `lib/api/server/clients.ts` and a timeout of 5 seconds, and gets a `Result`. The base URL of each API comes from the environment.
+3. Each server module calls the API through `outcome`, with the typed client of `lib/api/server/clients.ts` and a timeout of 5 seconds, and gets a `Result`. The base URL of each API comes from the environment. The client gives each request a new token of the person, which it reads with `currentPerson()`, for the API of its context.
 4. A form posts to its Server Function, which anyone can post to. The function reads the session first, narrows each value of the form, and calls the API. It then goes to the next page (`redirect`), reads the page again (`refresh`), or returns the state that the form shows: the values, a message at each field, and a notice about the whole form.
 5. In each API, the request takes the path of the next section.
 
@@ -274,13 +275,13 @@ sequenceDiagram
     participant store as adapter/postgres
     participant mapping as adapter/event
     participant db as PostgreSQL
-    client->>server: POST /reservations
-    server->>server: validate the request against the API document
+    client->>server: POST /reservations, with a token
+    server->>server: verify the token, then validate the request against the API document
     server->>http: generated route and strict handler
     http->>app: BookRoom(BookRoomInput)
     app->>store: Run: Find(Idempotency-Key)
     app->>facility: Room(roomId)
-    facility->>facility: GET /rooms/{roomId} of Facility, then translate
+    facility->>facility: GET /rooms/{roomId} of Facility, with a token of reservation, then translate
     app->>domain: Book(id, room, period, attendees, organizer, now)
     app->>store: Run: Overlaps, then Add the reservation and its key
     app->>mapping: Envelopes(the domain events, the version that Add returned)
@@ -294,8 +295,8 @@ The use case `BookRoom` looks up the idempotency key, gets the room through the 
 Then a function that `Run` runs in one transaction checks that the period is free, and adds the reservation and its idempotency key through the stores of the transaction. It turns the domain event into its integration event through the port `EventMapping`, with the version that the insert of the reservation returned, and adds the envelope to the outbox through the store of events. The exclusion constraint of `schema.sql` refuses an overlap that another request stored in the meantime, and the transaction then stores nothing.
 
 <!-- init:remove:end -->
-1. `cmd/<context>` reads its configuration from the environment (`platform/config`), opens a connection pool (`platform/postgres`), and serves the handler that `module.go` wires (`platform/httpserver.Run`).
-2. `platform/httpserver.NewHandler` puts the access log and the recovery from panics around every request, and answers the health check `GET /healthz` itself. It validates every other request against the API document with kin-openapi, and answers a request that the document does not allow with a problem before any code of the context runs.
+1. `cmd/<context>` reads its configuration from the environment (`platform/config`), the issuers of tokens that its API trusts with their public keys included (`platform/apitoken`), opens a connection pool (`platform/postgres`), and serves the handler that `module.go` wires (`platform/httpserver.Run`). Without the issuers, it refuses to start.
+2. `platform/httpserver.NewHandler` puts the access log and the recovery from panics around every request, and answers the health check `GET /healthz` itself, which needs no token and lies outside the API document. Every other request needs a token in `Authorization: Bearer`, unless the document marks its operation as open (`security: []`): a JWT signed with ES256 by an issuer that the API trusts, for this API, that has not ended. Without one, the API answers 401 with [unauthenticated](docs/problems/unauthenticated.md), whose detail never says why; the log does. Then it validates the rest of the request against the API document with kin-openapi, and answers a request that the document does not allow with a problem before any code of the context runs. The caller, a person with roles or the process of a context, reaches the operation in the context of the request, and the access log names its kind and its id (TPL-0030).
 3. The generated code in `adapter/http/api.gen.go` routes the request on `http.ServeMux`, decodes its parameters and body into generated types, and calls the operation in `adapter/http/handler.go`. The operation maps those types to the input of the use case, and does nothing else.
 4. In a core context, the use case in `app` gets what the domain needs through the ports, new ids, the time, and the answers of other contexts included. Then it runs a function in one transaction through the port `Transactions` (TPL-0032). The function reads through the stores of the transaction, calls the domain, which applies the rules and returns the result and its domain events, and stores the result together with the integration events that the mapping makes of the domain events.
 5. The stores in `adapter/postgres` read and write with the queries that sqlc generated from `queries/*.sql`, and `platform/postgres` commits the transaction when the function returns nil. A write that finds its row changed since the function read it, a failure of serialization, or a deadlock makes the function run again from its read, up to three runs; after them, the API answers 409 with [too-many-conflicts](docs/problems/too-many-conflicts.md). A version that the client read and that is no longer current is a business error, which no run changes. A constraint of `schema.sql` refuses a change that conflicts with one that another request stored in the meantime, and then no event is stored either.
@@ -497,6 +498,8 @@ Each rule below holds because a check fails when a change breaks it.
 | A call of the frontend that the API document does not allow fails, in its path, its parameters, or its body (TPL-0007, layer 1) | The TypeScript compiler, on the types that openapi-fetch takes from the generated `paths` (`lint-frontend-types`) | `make check` |
 | No HTTP route exists outside the API document (TPL-0007, layer 3) | `lint-arch` rule `arch/route-registration`: only generated code and `platform/httpserver` register routes | `make check` |
 | A request that breaks the API document reaches no handler (TPL-0007) | The request validation of `platform/httpserver`, with kin-openapi | Run time |
+| A request without a valid token reaches no handler, and an API without trusted issuers does not start (TPL-0030) | `platform/httpserver` and `platform/apitoken`, with golang-jwt; their tests prove each refusal | Run time, `make check` |
+| Every operation of an API document needs the token, unless it says `security: []`, and answers 401 when it does (TPL-0030) | Redocly CLI, rules `rule/token-required`, `rule/token-requirement`, and `rule/token-answer` (`lint-contracts`) | `make check` |
 | Each response matches the API document: its status, its headers, and its body, problems included (TPL-0007, layer 4) | `platform/apitest`, the client of the API tests, which validates every response with kin-openapi | `make check` |
 | Each answer to a request generated from an API document has a status that the operation declares, with the media type, headers, and body that the document gives; no request gets a 5xx, and none that the document allows is refused as unreadable or invalid (TPL-0007, layer 5) | Schemathesis, against the APIs built from the checkout (`test-api-fuzz`) | `make check-all` |
 | Each business error has a problem of its own, and each problem a page in `docs/problems/` (TPL-0008) | The linter exhaustive on the switches of `problems.go`, and the test in `problems_test.go` | `make check` |

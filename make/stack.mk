@@ -10,13 +10,20 @@ STACK := tools/scripts/stack.sh
 # starts the smoke test and the scan of the images (make/security.mk).
 STACK_SOURCES := "backend" "frontend" "pnpm-lock.yaml" "contracts" "db" "compose.yaml" "infra/local" "infra/modules" "tools/scripts/aws.sh"
 
-.PHONY: up down
+.PHONY: up down api-token
 
 up: ## Start the local system: PostgreSQL with every schema, and every service
 	@$(STACK) up
 
 down: ## Stop the local system; the data of PostgreSQL stays (db-down deletes it)
 	@$(STACK) down
+
+# A token for a request with curl to an API of the local system, which web
+# signs for a person, as the frontend does (TPL-0030). It lasts a minute,
+# unless LIFETIME says otherwise, such as 10m:
+#   curl -H "Authorization: Bearer $(make -s api-token API=facility)" http://127.0.0.1:18081/rooms
+api-token: ## Print a token for an API of the local system: make api-token API=<context> [PERSON=<id>] [ROLES=<a,b>]
+	@LIFETIME="$(LIFETIME)" $(STACK) token "$(API)" "$(PERSON)" "$(ROLES)"
 
 # The smoke test of backend/test/smoke: a scenario across the APIs over real
 # HTTP, with every response checked against the API documents, and the mail

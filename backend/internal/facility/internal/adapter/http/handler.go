@@ -12,6 +12,7 @@ import (
 	"github.com/getkin/kin-openapi/openapi3"
 
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/facility/internal/app"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/apitoken"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/httpserver"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/problem"
 )
@@ -34,8 +35,9 @@ func Document() (*openapi3.T, error) {
 	return GetSwagger()
 }
 
-// NewHandler returns the HTTP handler of the Facility API.
-func NewHandler(rooms *app.Rooms, logger *slog.Logger) (http.Handler, error) {
+// NewHandler returns the HTTP handler of the Facility API, which accepts the
+// tokens that verifier accepts (TPL-0030).
+func NewHandler(rooms *app.Rooms, verifier *apitoken.Verifier, logger *slog.Logger) (http.Handler, error) {
 	doc, err := Document()
 	if err != nil {
 		return nil, err
@@ -44,7 +46,7 @@ func NewHandler(rooms *app.Rooms, logger *slog.Logger) (http.Handler, error) {
 		RequestErrorHandlerFunc:  httpserver.RequestError,
 		ResponseErrorHandlerFunc: httpserver.ResponseError(logger),
 	})
-	return httpserver.NewHandler(doc, logger, func(mux *http.ServeMux) {
+	return httpserver.NewHandler(doc, verifier, logger, func(mux *http.ServeMux) {
 		HandlerWithOptions(strict, StdHTTPServerOptions{
 			BaseRouter:       mux,
 			ErrorHandlerFunc: httpserver.RequestError,

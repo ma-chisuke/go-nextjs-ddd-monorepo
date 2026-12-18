@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/apitest"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/apitoken"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/problem"
 	reservationhttp "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/adapter/http"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/app"
@@ -48,7 +49,7 @@ func newEnv(t *testing.T) env {
 	other.ID = domain.RoomID(otherRoomID)
 	e := env{store: &apptest.Store{}, rooms: apptest.NewRooms(room, other), clock: apptest.NewClock(now)}
 	reservations := app.New(e.store, e.store.Mapping(), e.rooms, e.clock, &apptest.IDs{})
-	handler, err := reservationhttp.NewHandler(reservations, slog.New(slog.DiscardHandler))
+	handler, err := reservationhttp.NewHandler(reservations, apitest.Verifier(t, "reservation"), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +57,7 @@ func newEnv(t *testing.T) env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e.client = apitest.New(t, doc, handler)
+	e.client = apitest.New(t, doc, handler, "reservation")
 	return e
 }
 
@@ -482,11 +483,49 @@ func TestRequestsOutsideTheDocument(t *testing.T) {
 	}
 }
 
+// TestEveryOperationNeedsAToken sends each operation without a token, and
+// with a token for another API; platform/httpserver tests each other reason
+// why a token is not valid.
+func TestEveryOperationNeedsAToken(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	forFacility, err := apitest.Signer(t, apitoken.Web).Person("facility", apitest.PersonID, nil, apitoken.Lifetime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := "/reservations/0193a6f0-7b5c-7e2a-9c3d-0000000000aa"
+	operations := []struct {
+		method, path string
+		body         any
+	}{
+		{http.MethodPost, "/reservations", newReservation("10:00", "11:00")},
+		{http.MethodGet, "/reservations?roomId=" + roomID.String() + "&from=2026-11-20T00:00:00Z&to=2026-11-21T00:00:00Z", nil},
+		{http.MethodGet, path, nil},
+		{http.MethodPatch, path, map[string]any{"attendees": 3}},
+		{http.MethodPost, path + "/cancellation", nil},
+	}
+	for _, op := range operations {
+		for name, option := range map[string]apitest.Option{
+			"without a token":              apitest.WithoutToken(),
+			"with a token for another API": apitest.Bearer(forFacility),
+		} {
+			res := e.client.Do(op.method, op.path, op.body, option, apitest.Header("Idempotency-Key", "key-1"), apitest.Header("If-Match", `"1"`))
+			wantProblem(t, res, "unauthenticated", http.StatusUnauthorized)
+			if got := res.Header.Get("WWW-Authenticate"); got != "Bearer" {
+				t.Errorf("%s %s %s: got WWW-Authenticate %q, want Bearer", op.method, op.path, name, got)
+			}
+		}
+	}
+	if len(e.store.Envelopes()) != 0 {
+		t.Error("a request without a valid token changed the reservations")
+	}
+}
+
 func TestHealthCheck(t *testing.T) {
 	t.Parallel()
 	store := &apptest.Store{}
 	reservations := app.New(store, store.Mapping(), apptest.NewRooms(), apptest.NewClock(now), &apptest.IDs{})
-	handler, err := reservationhttp.NewHandler(reservations, slog.New(slog.DiscardHandler))
+	handler, err := reservationhttp.NewHandler(reservations, apitest.Verifier(t, "reservation"), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}

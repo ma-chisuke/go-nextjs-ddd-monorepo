@@ -23,9 +23,9 @@ The aggregate `Reservation` in `internal/domain/` applies the rules without I/O,
 | `POST /reservations/{reservationId}/cancellation` (`cancelReservation`) | Cancels a confirmed reservation. It needs `If-Match` | [cancellation-too-late](../../problems/cancellation-too-late.md), [reservation-cancelled](../../problems/reservation-cancelled.md), [reservation-not-found](../../problems/reservation-not-found.md), [precondition-required](../../problems/precondition-required.md), [precondition-failed](../../problems/precondition-failed.md) |
 
 The rules of a booking on the period answer with [period-out-of-order](../../problems/period-out-of-order.md), [period-misaligned](../../problems/period-misaligned.md), [period-too-long](../../problems/period-too-long.md), or [period-in-past](../../problems/period-in-past.md). Those on the attendees and the room answer with [no-attendees](../../problems/no-attendees.md), [over-capacity](../../problems/over-capacity.md), or [outside-opening-hours](../../problems/outside-opening-hours.md).
-Every operation can also answer with the problems that every API shares: [malformed-request](../../problems/malformed-request.md), [validation-error](../../problems/validation-error.md), [unsupported-media-type](../../problems/unsupported-media-type.md), [not-found](../../problems/not-found.md), [method-not-allowed](../../problems/method-not-allowed.md), and [internal-error](../../problems/internal-error.md).
+Every operation can also answer with the problems that every API shares: [unauthenticated](../../problems/unauthenticated.md), [malformed-request](../../problems/malformed-request.md), [validation-error](../../problems/validation-error.md), [unsupported-media-type](../../problems/unsupported-media-type.md), [not-found](../../problems/not-found.md), [method-not-allowed](../../problems/method-not-allowed.md), and [internal-error](../../problems/internal-error.md).
 An operation that changes a reservation can answer with the shared problem [too-many-conflicts](../../problems/too-many-conflicts.md), when other changes of the same data came in between on each of its three tries.
-The API has no authentication of its own, because only the private network reaches it (TPL-0014).
+Only the private network reaches the API (TPL-0014), and every operation needs a token that says who calls (TPL-0030). The API trusts the issuers that `API_TOKEN_ISSUERS` names, with the public keys in `API_TOKEN_PUBLIC_KEYS_<ISSUER>`: web, which speaks for people. It answers any other request with 401.
 
 ## Events
 
@@ -69,7 +69,7 @@ For each booking and each rescheduling, Reservation needs the capacity, the open
 - The port `RoomDirectory` in `internal/app/` says what Reservation needs, in its own words.
 - The adapter `internal/adapter/facility/` implements it with `GET /rooms/{roomId}`, through the client that oapi-codegen generates from `contracts/http/facility.openapi.yaml`. It translates the room of Facility into `domain.Room`, so no type of Facility leaves the adapter (TPL-0005).
 - Facility's problem room-not-found becomes [unknown-room](../../problems/unknown-room.md). A failure of Facility, an answer that cannot be used, or no answer within 3 seconds becomes [facility-unavailable](../../problems/facility-unavailable.md), with `Retry-After`.
-- The command reads the base URL of Facility from `FACILITY_API_URL`.
+- The command reads the base URL of Facility from `FACILITY_API_URL`, and the private key with which the adapter signs a token of the process of Reservation for each call from `API_TOKEN_SIGNING_KEY`. Facility trusts it as the issuer `reservation` (TPL-0030). A refusal of the token, 401, becomes facility-unavailable as well.
 - The tests of the adapter run against a fake of Facility that validates each request of the adapter, and each answer that the fake gives, against Facility's API document. A change to that document that the adapter does not follow fails them.
 
 ## Screens

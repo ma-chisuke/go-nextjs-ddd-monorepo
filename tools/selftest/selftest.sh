@@ -1386,9 +1386,38 @@ case_lint_db_docs() {
   passes
 }
 
+# A small API document that passes. $1: "no-root" leaves out the security
+# requirement of the root. $2: a security requirement of getRoom, as YAML in
+# flow style, such as "[]"; nothing leaves it out. $3: "no-401" leaves out
+# the answer 401 of getRoom.
+# $4: the version of OpenAPI, 3.1.0 unless given.
 good_openapi() {
-  put contracts/http/facility.openapi.yaml << 'EOF'
-openapi: 3.1.0
+  local root="
+security:
+  - bearer: []" operation="" unauthorized='
+        "401":
+          description: The request has no valid token.
+          headers:
+            WWW-Authenticate:
+              required: true
+              schema:
+                type: string
+          content:
+            application/problem+json:
+              schema:
+                type: object'
+  if [ "${1:-}" = no-root ]; then
+    root=""
+  fi
+  if [ -n "${2:-}" ]; then
+    operation="
+      security: $2"
+  fi
+  if [ "${3:-}" = no-401 ]; then
+    unauthorized=""
+  fi
+  put contracts/http/facility.openapi.yaml << EOF
+openapi: ${4:-3.1.0}
 info:
   title: Facility API
   version: 1.0.0
@@ -1397,9 +1426,7 @@ info:
     name: MIT-0
     identifier: MIT-0
 servers:
-  - url: https://facility.internal
-security:
-  - bearer: []
+  - url: https://facility.internal$root
 tags:
   - name: rooms
     description: Rooms.
@@ -1409,7 +1436,7 @@ paths:
       operationId: getRoom
       summary: Get a room
       tags:
-        - rooms
+        - rooms$operation
       parameters:
         - name: roomId
           in: path
@@ -1423,7 +1450,7 @@ paths:
           content:
             application/json:
               schema:
-                type: object
+                type: object$unauthorized
         "404":
           description: There is no such room.
           content:
@@ -1448,6 +1475,39 @@ case_lint_contracts__openapi() {
   drop contracts/http/facility.openapi.yaml.orig
   good_openapi
   passes
+}
+
+# The token of a caller (TPL-0030): the requirement at the root, the
+# requirement of every operation that the document does not mark as open,
+# and the answer 401 of each operation that needs a token.
+case_lint_contracts__tokens() {
+  good_openapi no-root
+  fails 'contracts/http/facility.openapi.yaml:1: [rule/token-required]'
+  # Without a requirement at the root, an operation without one of its own.
+  prints '[security-defined] Every operation should have security defined on it or on the root level.'
+  # An operation that neither needs the token nor is open: optional security
+  # ({}), and a requirement of another scheme.
+  good_openapi '' '[{}]'
+  fails 'contracts/http/facility.openapi.yaml:23: [rule/token-requirement]'
+  good_openapi '' '[{other: []}]'
+  fails 'contracts/http/facility.openapi.yaml:23: [rule/token-requirement]'
+  # No answer 401, where the operation takes the requirement of the root, and
+  # where it names the requirement itself.
+  good_openapi '' '' no-401
+  fails 'contracts/http/facility.openapi.yaml:30: [rule/token-answer]'
+  good_openapi '' '[{bearer: []}]' no-401
+  fails 'contracts/http/facility.openapi.yaml:31: [rule/token-answer]'
+  # An operation that the document marks as open needs neither.
+  good_openapi '' '[]' no-401
+  passes
+  good_openapi '' '[{bearer: []}]'
+  passes
+  good_openapi
+  passes
+  # The rules are those of OpenAPI 3.1: a document of another version would
+  # pass without them.
+  good_openapi no-root '' '' 3.0.3
+  fails 'contracts/http/facility.openapi.yaml:1: [rule/openapi-3-1]'
 }
 
 # A small API document. $1: info.version. $2: the request property floor, as

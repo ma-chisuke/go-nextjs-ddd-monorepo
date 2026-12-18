@@ -14,6 +14,7 @@ import (
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/google/uuid"
 
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/apitoken"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/httpserver"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/problem"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/app"
@@ -43,8 +44,9 @@ func Document() (*openapi3.T, error) {
 	return GetSwagger()
 }
 
-// NewHandler returns the HTTP handler of the Reservation API.
-func NewHandler(reservations *app.Reservations, logger *slog.Logger) (http.Handler, error) {
+// NewHandler returns the HTTP handler of the Reservation API, which accepts
+// the tokens that verifier accepts (TPL-0030).
+func NewHandler(reservations *app.Reservations, verifier *apitoken.Verifier, logger *slog.Logger) (http.Handler, error) {
 	doc, err := Document()
 	if err != nil {
 		return nil, err
@@ -54,7 +56,7 @@ func NewHandler(reservations *app.Reservations, logger *slog.Logger) (http.Handl
 		RequestErrorHandlerFunc:  httpserver.RequestError,
 		ResponseErrorHandlerFunc: responseError(logger),
 	})
-	return httpserver.NewHandler(doc, logger, func(mux *http.ServeMux) {
+	return httpserver.NewHandler(doc, verifier, logger, func(mux *http.ServeMux) {
 		HandlerWithOptions(strict, StdHTTPServerOptions{
 			BaseRouter:       mux,
 			ErrorHandlerFunc: httpserver.RequestError,

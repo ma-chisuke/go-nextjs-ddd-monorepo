@@ -1,7 +1,7 @@
 diff --git a/backend/internal/facility/internal/adapter/http/handler.go b/backend/internal/facility/internal/adapter/http/handler.go
 --- a/backend/internal/facility/internal/adapter/http/handler.go
 +++ b/backend/internal/facility/internal/adapter/http/handler.go
-@@ -88,6 +88,15 @@
+@@ -90,6 +90,15 @@
  	return GetRoom200JSONResponse(roomResponse(room)), nil
  }
  
@@ -20,7 +20,7 @@ diff --git a/backend/internal/facility/internal/adapter/http/handler.go b/backen
 diff --git a/backend/internal/facility/internal/adapter/http/handler_test.go b/backend/internal/facility/internal/adapter/http/handler_test.go
 --- a/backend/internal/facility/internal/adapter/http/handler_test.go
 +++ b/backend/internal/facility/internal/adapter/http/handler_test.go
-@@ -191,6 +191,111 @@
+@@ -192,6 +192,111 @@
  	wantProblem(t, client.Do(http.MethodGet, "/rooms/not-a-uuid", nil), "validation-error", http.StatusUnprocessableEntity)
  }
  
@@ -132,6 +132,14 @@ diff --git a/backend/internal/facility/internal/adapter/http/handler_test.go b/b
  func TestListRoomsInPages(t *testing.T) {
  	t.Parallel()
  	client := newClient(t)
+@@ -263,6 +368,7 @@
+ 		{http.MethodPost, "/rooms", newRoom("Aoba")},
+ 		{http.MethodGet, "/rooms", nil},
+ 		{http.MethodGet, "/rooms/0193a6f0-7b5c-7e2a-9c3d-000000000001", nil},
++		{http.MethodPatch, "/rooms/0193a6f0-7b5c-7e2a-9c3d-000000000001", map[string]any{"name": "Birch"}},
+ 	}
+ 	for _, op := range operations {
+ 		for name, option := range map[string]apitest.Option{
 diff --git a/backend/internal/facility/internal/adapter/postgres/postgrestest/fake.go b/backend/internal/facility/internal/adapter/postgres/postgrestest/fake.go
 --- a/backend/internal/facility/internal/adapter/postgres/postgrestest/fake.go
 +++ b/backend/internal/facility/internal/adapter/postgres/postgrestest/fake.go
@@ -268,7 +276,7 @@ diff --git a/backend/internal/facility/internal/app/rooms_integration_test.go b/
 diff --git a/contracts/http/facility.openapi.yaml b/contracts/http/facility.openapi.yaml
 --- a/contracts/http/facility.openapi.yaml
 +++ b/contracts/http/facility.openapi.yaml
-@@ -101,6 +101,42 @@
+@@ -107,6 +107,44 @@
            $ref: "#/components/responses/Problem"
          "500":
            $ref: "#/components/responses/Problem"
@@ -298,6 +306,8 @@ diff --git a/contracts/http/facility.openapi.yaml b/contracts/http/facility.open
 +                $ref: "#/components/schemas/Room"
 +        "400":
 +          $ref: "#/components/responses/Problem"
++        "401":
++          $ref: "#/components/responses/Unauthenticated"
 +        "404":
 +          $ref: "#/components/responses/Problem"
 +        "409":
@@ -309,9 +319,9 @@ diff --git a/contracts/http/facility.openapi.yaml b/contracts/http/facility.open
 +        "500":
 +          $ref: "#/components/responses/Problem"
  components:
-   parameters:
-     RoomId:
-@@ -169,6 +205,18 @@
+   securitySchemes:
+     bearer:
+@@ -206,6 +244,18 @@
            minLength: 1
            maxLength: 64
            examples: [Asia/Tokyo]
@@ -339,14 +349,14 @@ diff --git a/docs/contexts/facility/README.ja.md b/docs/contexts/facility/README
  | `GET /rooms/{roomId}`（`getRoom`） | 1つの部屋を返す | [room-not-found](../../problems/room-not-found.ja.md) |
 +| `PATCH /rooms/{roomId}`（`renameRoom`） | 部屋に新しい名前を付け、その部屋で答える。2つの要求が同時に名前を変えると、後の要求の名前が残る | [room-not-found](../../problems/room-not-found.ja.md)、[room-name-taken](../../problems/room-name-taken.ja.md) |
  
- どの操作も、すべての API に共通する problem で答えることもある。[malformed-request](../../problems/malformed-request.ja.md)・[validation-error](../../problems/validation-error.ja.md)・[unsupported-media-type](../../problems/unsupported-media-type.ja.md)・[not-found](../../problems/not-found.ja.md)・[method-not-allowed](../../problems/method-not-allowed.ja.md)・[internal-error](../../problems/internal-error.ja.md) である。
- この API は独自の認証を持たない。この API に届くのはプライベートなネットワークからだけだからである（TPL-0014）。
+ どの操作も、すべての API に共通する problem で答えることもある。有効なトークンのないリクエストには [unauthenticated](../../problems/unauthenticated.ja.md) で答える。ほかは [malformed-request](../../problems/malformed-request.ja.md)・[validation-error](../../problems/validation-error.ja.md)・[unsupported-media-type](../../problems/unsupported-media-type.ja.md)・[not-found](../../problems/not-found.ja.md)・[method-not-allowed](../../problems/method-not-allowed.ja.md)・[internal-error](../../problems/internal-error.ja.md) である。
+ この API に届くのはプライベートなネットワークからだけであり（TPL-0014）、どの操作も、誰が呼ぶかを示すトークンを必要とする（TPL-0030）。API は、`API_TOKEN_ISSUERS` が挙げる発行者を、`API_TOKEN_PUBLIC_KEYS_<ISSUER>` の公開鍵で信頼する。発行者は、人の代わりに呼ぶ web と、部屋を問い合わせるプロセスとしての Reservation である。ほかのリクエストには 401 で答える。
 @@ -54,4 +55,4 @@
  - フォームは、room-name-taken を名前についてのメッセージとして表示する。invalid-opening-hours は閉まる時刻の項目に、unknown-time-zone はタイムゾーンの項目に表示する（`registration.ts`）。ほかの problem は、title と detail をそのまま表示する。
  - 存在しない部屋では、`frontend/src/app/rooms/[roomId]/not-found.tsx` のページを表示する。
  
--<!-- i18n-source: README.md sha256:4461735016adc0d26828546005b5daa7305ad930215ebfb5af254a3ac4b6c9fb -->
-+<!-- i18n-source: README.md sha256:4ba0f831f5136bd60c56534bd879a99a7ff13408704f42eea5d603e2f1812e47 -->
+-<!-- i18n-source: README.md sha256:f133893724a756aa9579e4cf88902ac6725ab909789eb8208c4ac20fdbcafb53 -->
++<!-- i18n-source: README.md sha256:5be50228fccc03d9a3b028a6f3af1ed2d65704864216cbc6e101de7179d337b5 -->
 diff --git a/docs/contexts/facility/README.md b/docs/contexts/facility/README.md
 --- a/docs/contexts/facility/README.md
 +++ b/docs/contexts/facility/README.md
@@ -356,8 +366,8 @@ diff --git a/docs/contexts/facility/README.md b/docs/contexts/facility/README.md
  | `GET /rooms/{roomId}` (`getRoom`) | Returns one room | [room-not-found](../../problems/room-not-found.md) |
 +| `PATCH /rooms/{roomId}` (`renameRoom`) | Gives a room a new name, and answers with the room. The last of two renames at the same time wins | [room-not-found](../../problems/room-not-found.md), [room-name-taken](../../problems/room-name-taken.md) |
  
- Every operation can also answer with the problems that every API shares: [malformed-request](../../problems/malformed-request.md), [validation-error](../../problems/validation-error.md), [unsupported-media-type](../../problems/unsupported-media-type.md), [not-found](../../problems/not-found.md), [method-not-allowed](../../problems/method-not-allowed.md), and [internal-error](../../problems/internal-error.md).
- The API has no authentication of its own, because only the private network reaches it (TPL-0014).
+ Every operation can also answer with the problems that every API shares: [unauthenticated](../../problems/unauthenticated.md), [malformed-request](../../problems/malformed-request.md), [validation-error](../../problems/validation-error.md), [unsupported-media-type](../../problems/unsupported-media-type.md), [not-found](../../problems/not-found.md), [method-not-allowed](../../problems/method-not-allowed.md), and [internal-error](../../problems/internal-error.md).
+ Only the private network reaches the API (TPL-0014), and every operation needs a token that says who calls (TPL-0030). The API trusts the issuers that `API_TOKEN_ISSUERS` names, with the public keys in `API_TOKEN_PUBLIC_KEYS_<ISSUER>`: web, which speaks for people, and Reservation, whose process asks for rooms. It answers any other request with 401.
 diff --git a/docs/contexts/facility/glossary.ja.md b/docs/contexts/facility/glossary.ja.md
 --- a/docs/contexts/facility/glossary.ja.md
 +++ b/docs/contexts/facility/glossary.ja.md

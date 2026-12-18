@@ -31,6 +31,7 @@ Before you write code, read the guide for it under `node_modules/next/dist/docs/
 | Pure logic: reading a form, the words for each kind of problem | `features/<context>/*.ts`, with `*.test.ts` next to it |
 | The components of a context | `features/<context>/components/` |
 | The API clients and `outcome`, problems, form input, times in a time zone, shared components | `lib/api/server/`, `lib/problem.ts`, `lib/input.ts`, `lib/zoned-time.ts`, `lib/components/` |
+| The token of the person that a client signs for each call of an API, with the key in `API_TOKEN_SIGNING_KEY` | `lib/api/token.ts`; `lib/api/server/clients.ts` signs with it |
 | The sign-in with OpenID Connect and the session: pure logic in `lib/session/`, and `currentPerson` and the calls to the provider in `lib/session/server/` | `lib/session/`, `app/auth/`, `proxy.ts` |
 
 A module with unit tests imports nothing of Next.js, and imports other modules by relative paths with the extension `.ts`, because Node runs it as it is.
@@ -48,6 +49,7 @@ A module with unit tests imports nothing of Next.js, and imports other modules b
 ## Rules that review enforces
 
 - Every Server Function, and every page or component that calls an API, calls `await currentPerson()` from `lib/session/server/session.ts` before anything else. The proxy sends a request for a page without a session to sign in, but it lets posts through. `signOut` in `lib/session/actions.ts` is the one Server Function that needs no session: it ends one. (TPL-0030)
+- Every call of an API goes through a client of `lib/api/server/clients.ts`, which signs a new token of the person for the API that it calls. No code sends a token of the provider, or a header that names a person, to an API. (TPL-0030)
 - A screen tells problems apart by `problemKind` and maps invalid parts to fields with `problemFieldErrors`; it never parses a title or a detail. (TPL-0008)
 - A Server Function narrows each value of its `FormData` with `lib/input.ts`, and returns a state for an expected failure instead of throwing.
 - A form whose operation takes an Idempotency-Key sends the key of the form, and a form whose operation takes `If-Match` sends the version that the page showed. The sample feature `features/reservation/` of the template does both: read the comments at the top of its `booking.ts` and `changes.ts`.

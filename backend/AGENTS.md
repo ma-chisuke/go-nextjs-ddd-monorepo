@@ -25,15 +25,15 @@ Instructions for coding agents in `backend/`, in addition to the root [AGENTS.md
 | The wiring of adapters, use cases, and handler | `module.go`; only `cmd/<context>` imports it |
 | Rules, events, and business errors of a core context | `internal/domain/` |
 | One use case per file, the ports, and the errors of the use cases | `internal/app/` |
-| The operations of the strict server, and the table from error to problem | `internal/adapter/http/` |
+| The operations of the strict server, and the table from error to problem. Only the operations read the caller of a request (`apitoken.CallerFrom`); a use case takes what it needs of the caller as a field of its input, and no code of `app` or `domain` reads it from a `context.Context`. Review holds this; no check does yet (TPL-0030) | `internal/adapter/http/` |
 | `schema.sql`, `queries/`, the generated queries, and the stores with the transactions that hand them to a function of a use case (TPL-0032) | `internal/adapter/postgres/` |
 | The store that writes the envelopes of a change to the outbox, and the outbox | `internal/adapter/postgres/`: `events.go`, `outbox.go` |
 | The mapping from domain events to integration events, behind a port of `app`, with a case for each domain event, one that publishes nothing included; the only code of a publisher that knows the data of its events (TPL-0031) | `internal/adapter/event/`; `module.go` hands it to the use cases |
 | The handler of the events that a worker consumes, which reads their data and calls a use case in the words of the context (TPL-0031) | `internal/adapter/event/`; `NewHandler` returns it as an `event.Handler` |
-| The generated client of another context, and the translation into this context's words | `internal/adapter/<other>/` |
+| The generated client of another context, which signs a token of the process of this context for each call (`apitoken.Signer.Authorize`), and the translation into this context's words | `internal/adapter/<other>/` |
 | The adapter of a port to a service outside, such as a mail server | `internal/adapter/<name>/`, such as `adapter/smtp/` |
 
-Code that every context uses and no context owns goes in `internal/platform/`, such as the connection pools, the transactions that run a function again after a conflict, and the inbox of a consumer of events (`postgres`), the envelope of events (`event`), the relay (`outbox`), the job that deletes what is older than a context may keep it (`retention`), and the adapters for AWS (`awsconfig`, `awsevents`).
+Code that every context uses and no context owns goes in `internal/platform/`, such as the tokens with which a caller says who it is to an API (`apitoken`), the connection pools, the transactions that run a function again after a conflict, and the inbox of a consumer of events (`postgres`), the envelope of events (`event`), the relay (`outbox`), the job that deletes what is older than a context may keep it (`retention`), and the adapters for AWS (`awsconfig`, `awsevents`).
 
 ## Rules that the checks enforce
 
@@ -51,7 +51,8 @@ Code that every context uses and no context owns goes in `internal/platform/`, s
 - `gen-check-api`, `gen-check-sqlc`, `gen-check-events`: generated code is what `make gen` writes. (TPL-0007, TPL-0031)
 - exhaustive: the handler of a consumer has a case for each event that its AsyncAPI document receives. (TPL-0031)
 - exhaustive and `problems_test.go`: each kind of business error has a problem, and each problem a page in `docs/problems/`. (TPL-0008)
-- `platform/apitest`: API tests go through its client, which validates every response against the API document. (TPL-0007)
+- `platform/apitest`: API tests go through its client, which validates every response against the API document, and sends a token of a person on every request; `apitest.Verifier` and `apitest.Signer` give the handler and the test the keys. (TPL-0007, TPL-0030)
+- `platform/httpserver` and `lint-contracts` (rules `rule/token-*`): every operation needs a valid token unless its API document says `security: []`, declares the answer 401, and gets 401 with the problem unauthenticated before a handler runs; `NewHandler` refuses to start without the verifier that `cmd/<context>` reads with `apitoken.ReadVerifier`. (TPL-0030)
 - `lint-events`, `lint-events-breaking`: the JSON Schema of each event is well formed, has its message in the AsyncAPI document of its context, and changes only in ways that the consumers of its version can read; any other change is a new version. The envelope of a publisher's AsyncAPI document requires `sequence` and `factid`, and defines `traceparent`. A context that receives a property with the mark `x-personal-data` declares for how many days it keeps the data; review holds that its worker deletes what it stored after `PersonalDataRetention`. (TPL-0013, TPL-0031)
 - `eventtest.AssertMatchesContract`: the tests of the mapping of a publisher pass each integration event through it. A domain event without a case in the mapping fails the change, and the test of the mapping. (TPL-0013, TPL-0031)
 - `lint-sql-plan`, `lint-sqlc`, `lint-db-docs`, in `make check-all`: safe DDL for each schema change, queries that prepare, and comments on every table and column. (TPL-0010, TPL-0011, TPL-0023)

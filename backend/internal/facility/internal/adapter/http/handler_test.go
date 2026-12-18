@@ -11,6 +11,7 @@ import (
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/facility/internal/adapter/postgres/postgrestest"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/facility/internal/app"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/apitest"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/apitoken"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/problem"
 )
 
@@ -27,7 +28,7 @@ func newClient(t *testing.T) *apitest.Client {
 func newClientOver(t *testing.T, fake *postgrestest.Fake) *apitest.Client {
 	t.Helper()
 	rooms := app.NewRooms(fake, func() time.Time { return registeredAt })
-	handler, err := facilityhttp.NewHandler(rooms, slog.New(slog.DiscardHandler))
+	handler, err := facilityhttp.NewHandler(rooms, apitest.Verifier(t, "facility", "reservation"), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +36,7 @@ func newClientOver(t *testing.T, fake *postgrestest.Fake) *apitest.Client {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return apitest.New(t, doc, handler)
+	return apitest.New(t, doc, handler, "facility")
 }
 
 func newRoom(name string) map[string]any {
@@ -245,10 +246,61 @@ func TestRequestsOutsideTheDocument(t *testing.T) {
 	}
 }
 
+// TestEveryOperationNeedsAToken sends each operation without a token, and
+// with a token for another API; platform/httpserver tests each other reason
+// why a token is not valid.
+func TestEveryOperationNeedsAToken(t *testing.T) {
+	t.Parallel()
+	client := newClient(t)
+	forReservation, err := apitest.Signer(t, apitoken.Web).Person("reservation", apitest.PersonID, nil, apitoken.Lifetime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	operations := []struct {
+		method, path string
+		body         any
+	}{
+		{http.MethodPost, "/rooms", newRoom("Aoba")},
+		{http.MethodGet, "/rooms", nil},
+		{http.MethodGet, "/rooms/0193a6f0-7b5c-7e2a-9c3d-000000000001", nil},
+	}
+	for _, op := range operations {
+		for name, option := range map[string]apitest.Option{
+			"without a token":              apitest.WithoutToken(),
+			"with a token for another API": apitest.Bearer(forReservation),
+		} {
+			res := client.Do(op.method, op.path, op.body, option)
+			wantProblem(t, res, "unauthenticated", http.StatusUnauthorized)
+			if got := res.Header.Get("WWW-Authenticate"); got != "Bearer" {
+				t.Errorf("%s %s %s: got WWW-Authenticate %q, want Bearer", op.method, op.path, name, got)
+			}
+		}
+	}
+}
+
+// TestReservationReadsARoom reads a room as the process of Reservation does,
+// with a token that it signs itself.
+func TestReservationReadsARoom(t *testing.T) {
+	t.Parallel()
+	client := newClient(t)
+	res := client.Do(http.MethodPost, "/rooms", newRoom("Aoba"))
+	if res.Status != http.StatusCreated {
+		t.Fatalf("got status %d, want 201\n%s", res.Status, res.Body)
+	}
+	token, err := apitest.Signer(t, "reservation").Process("facility", apitoken.Lifetime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res = client.Do(http.MethodGet, res.Header.Get("Location"), nil, apitest.Bearer(token))
+	if res.Status != http.StatusOK {
+		t.Errorf("got status %d, want 200\n%s", res.Status, res.Body)
+	}
+}
+
 func TestHealthCheck(t *testing.T) {
 	t.Parallel()
 	rooms := app.NewRooms(&postgrestest.Fake{}, time.Now)
-	handler, err := facilityhttp.NewHandler(rooms, slog.New(slog.DiscardHandler))
+	handler, err := facilityhttp.NewHandler(rooms, apitest.Verifier(t, "facility"), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"log/slog"
 	"math"
 	"mime"
 	"net/http"
@@ -18,6 +20,7 @@ import (
 	"github.com/getkin/kin-openapi/routers"
 	"github.com/getkin/kin-openapi/routers/gorillamux"
 
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/apitoken"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/problem"
 )
 
@@ -37,20 +40,29 @@ func RegisterFormats() {
 }
 
 // ValidateRequests returns a middleware that checks every request against the
-// API document before a handler sees it: the operation exists, the parameters
-// and the body have the documented shape. A request that fails gets a problem
-// (TPL-0008); production validates requests only, and tests also validate
-// responses (TPL-0007). A JSON body that passes reaches the handler with its
-// whole numbers written as integers (wholeNumbersAsIntegers).
-func ValidateRequests(doc *openapi3.T) (func(http.Handler) http.Handler, error) {
+// API document before a handler sees it: the operation exists, the caller sent
+// a valid token when the operation has a security requirement, and the
+// parameters and the body have the documented shape. A request that fails
+// gets a problem (TPL-0008); production validates requests only, and tests
+// also validate responses (TPL-0007). A JSON body that passes reaches the
+// handler with its whole numbers written as integers (wholeNumbersAsIntegers).
+//
+// Every operation of the document needs a token, unless the document marks
+// it as open with `security: []` (TPL-0030). The token goes in the header
+// Authorization as Bearer, and verifier checks it. A request without a valid
+// token gets 401 with the problem unauthenticated and the header
+// WWW-Authenticate, whatever else is wrong with it; the reason goes to
+// logger. The operation finds the verified caller in the context of the
+// request (apitoken.CallerFrom). A request that addresses no operation gets
+// 404 or 405 before any token is checked.
+func ValidateRequests(doc *openapi3.T, verifier *apitoken.Verifier, logger *slog.Logger) (func(http.Handler) http.Handler, error) {
+	if verifier == nil {
+		return nil, errors.New("httpserver: no verifier of tokens, and an API never starts open")
+	}
 	RegisterFormats()
 	router, err := gorillamux.NewRouter(doc)
 	if err != nil {
 		return nil, err
-	}
-	options := &openapi3filter.Options{
-		MultiError:         true,
-		AuthenticationFunc: openapi3filter.NoopAuthenticationFunc,
 	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -66,19 +78,43 @@ func ValidateRequests(doc *openapi3.T) (func(http.Handler) http.Handler, error) 
 				problem.Write(w, problem.New(problem.NotFound, ""))
 				return
 			}
+			// The caller of this request, once its token is verified; nil for
+			// an open operation.
+			var caller *apitoken.Caller
 			input := &openapi3filter.RequestValidationInput{
 				Request:    r,
 				PathParams: pathParams,
 				Route:      route,
-				Options:    options,
+				Options: &openapi3filter.Options{
+					MultiError: true,
+					AuthenticationFunc: func(_ context.Context, in *openapi3filter.AuthenticationInput) error {
+						verified, err := authenticate(verifier, in)
+						if err != nil {
+							return err
+						}
+						caller = &verified
+						return nil
+					},
+				},
 			}
 			if err := openapi3filter.ValidateRequest(r.Context(), input); err != nil {
+				if reason := refusedToken(err); reason != nil {
+					logger.InfoContext(r.Context(), "the request has no valid token", slog.String("reason", reason.Error()))
+					w.Header().Set("WWW-Authenticate", "Bearer")
+					problem.Write(w, problem.New(problem.Unauthenticated,
+						"Send a token that an issuer which this API trusts signed for it, in the header Authorization as Bearer."))
+					return
+				}
 				problem.Write(w, requestProblem(r.Context(), err))
 				return
 			}
 			if err := wholeNumbersAsIntegers(r); err != nil {
 				problem.Write(w, problem.New(problem.MalformedRequest, "The request body cannot be read: "+err.Error()))
 				return
+			}
+			if caller != nil {
+				noteCaller(r.Context(), *caller)
+				r = r.WithContext(apitoken.WithCaller(r.Context(), *caller))
 			}
 			next.ServeHTTP(w, r)
 		})
@@ -102,6 +138,42 @@ func allowedMethods(router routers.Router, r *http.Request) []string {
 		}
 	}
 	return allowed
+}
+
+// authenticate verifies the token of the request for a security requirement
+// of the operation. The template knows one security scheme, a bearer token
+// (TPL-0030); the requirement of any other scheme is never met, so that an
+// operation is never open by mistake.
+func authenticate(verifier *apitoken.Verifier, in *openapi3filter.AuthenticationInput) (apitoken.Caller, error) {
+	scheme := in.SecurityScheme
+	if scheme == nil || scheme.Type != "http" || !strings.EqualFold(scheme.Scheme, "bearer") {
+		return apitoken.Caller{}, fmt.Errorf("the API document asks for the security scheme %q, and the server checks bearer tokens alone", in.SecuritySchemeName)
+	}
+	values := in.RequestValidationInput.Request.Header.Values("Authorization")
+	if len(values) != 1 {
+		return apitoken.Caller{}, fmt.Errorf("the request has %d headers Authorization, not one", len(values))
+	}
+	// The name of a scheme is case-insensitive (RFC 9110, section 11.1).
+	name, token, _ := strings.Cut(values[0], " ")
+	if !strings.EqualFold(name, "Bearer") {
+		return apitoken.Caller{}, errors.New("the header Authorization does not hold a bearer token")
+	}
+	if token == "" {
+		return apitoken.Caller{}, errors.New("the header Authorization holds no token")
+	}
+	return verifier.Verify(token)
+}
+
+// refusedToken returns why the security requirements of the operation were
+// not met, or nil when they were.
+func refusedToken(err error) error {
+	for _, e := range flatten(err) {
+		var refused *openapi3filter.SecurityRequirementsError
+		if errors.As(e, &refused) {
+			return errors.Join(refused.Errors...)
+		}
+	}
+	return nil
 }
 
 // largestExactInteger is 2^53: every integer up to it in magnitude has an

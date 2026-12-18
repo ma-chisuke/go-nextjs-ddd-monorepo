@@ -28,7 +28,7 @@ import (
 func evalClientOver(t *testing.T, tx app.Transactions) *apitest.Client {
 	t.Helper()
 	rooms := app.NewRooms(tx, func() time.Time { return time.Date(2026, time.November, 18, 9, 0, 0, 0, time.UTC) })
-	handler, err := facilityhttp.NewHandler(rooms, slog.New(slog.DiscardHandler))
+	handler, err := facilityhttp.NewHandler(rooms, apitest.Verifier(t, "facility", "reservation"), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +36,7 @@ func evalClientOver(t *testing.T, tx app.Transactions) *apitest.Client {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return apitest.New(t, doc, handler)
+	return apitest.New(t, doc, handler, "facility")
 }
 
 func evalNewRoom(name string, floor any) map[string]any {

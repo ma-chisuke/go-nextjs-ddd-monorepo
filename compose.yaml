@@ -93,6 +93,12 @@ services:
 
   # The services connect as the runtime role of their context, whose password
   # is public on purpose (db/local.sql), and listen on the loopback address only.
+  #
+  # An API trusts the issuers of tokens in API_TOKEN_ISSUERS, with the public
+  # keys of each, and a context that calls another API signs its tokens with
+  # its own private key (TPL-0030). tools/scripts/stack.sh makes the keys on
+  # this machine and passes them in the variables LOCAL_API_TOKEN_*; without
+  # them, an API refuses to start.
   facility:
     <<: *context-service
     build:
@@ -102,6 +108,10 @@ services:
     image: go-nextjs-ddd-monorepo/facility:local
     environment:
       DATABASE_URL: postgres://facility_runtime:facility_runtime@postgres:5432/app?sslmode=disable
+      # The frontend for people, and Reservation, which asks for rooms.
+      API_TOKEN_ISSUERS: web:people,reservation:process
+      API_TOKEN_PUBLIC_KEYS_WEB: ${LOCAL_API_TOKEN_PUBLIC_KEYS_WEB:-}
+      API_TOKEN_PUBLIC_KEYS_RESERVATION: ${LOCAL_API_TOKEN_PUBLIC_KEYS_RESERVATION:-}
     ports:
       - 127.0.0.1:${FACILITY_PORT:-18081}:8080
     depends_on:
@@ -120,6 +130,10 @@ services:
       # Facility through the network of Compose, as another context would reach
       # it through the private network in AWS (TPL-0014).
       FACILITY_API_URL: http://facility:8080
+      API_TOKEN_ISSUERS: web:people
+      API_TOKEN_PUBLIC_KEYS_WEB: ${LOCAL_API_TOKEN_PUBLIC_KEYS_WEB:-}
+      # The key with which it signs its calls to Facility.
+      API_TOKEN_SIGNING_KEY: ${LOCAL_API_TOKEN_SIGNING_KEY_RESERVATION:-}
     ports:
       - 127.0.0.1:${RESERVATION_PORT:-18082}:8080
     depends_on:
@@ -215,6 +229,9 @@ services:
       # The certificate of the stand-in, which Node trusts beside its own
       # authorities.
       NODE_EXTRA_CA_CERTS: /oidc-tls/ca.pem
+      # The key with which it signs a token for each call of an API
+      # (TPL-0030), which tools/scripts/stack.sh makes on this machine.
+      API_TOKEN_SIGNING_KEY: ${LOCAL_API_TOKEN_SIGNING_KEY_WEB:-}
       # init:remove:begin
       FACILITY_API_URL: http://facility:8080
       RESERVATION_API_URL: http://reservation:8080

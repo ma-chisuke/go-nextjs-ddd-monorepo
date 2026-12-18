@@ -24,7 +24,7 @@ func countsHandler(t *testing.T, seen *[]byte) http.Handler {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler, err := NewHandler(doc, slog.New(slog.DiscardHandler), func(mux *http.ServeMux) {
+	handler, err := NewHandler(doc, newTokenKeys(t).verifier(t), slog.New(slog.DiscardHandler), func(mux *http.ServeMux) {
 		mux.HandleFunc("GET /counts", func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusOK)
 		})

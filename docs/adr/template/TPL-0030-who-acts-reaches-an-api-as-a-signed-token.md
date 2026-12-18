@@ -71,9 +71,15 @@ The rules are as follows.
 **From Next.js to an API.**
 
 - For each call of an API, Next.js signs a token (a JWT) with a private key that the web tasks alone hold: the issuer `web`, the audience (the context), the id of the person, the roles, and an end one minute ahead. Signing needs no network, so nothing caches a token.
-- An API document declares the token as its security scheme. `platform/httpserver` verifies the signature, the audience, and the end against the public keys of the issuers that the configuration of the service names, and answers 401 otherwise. Today the one issuer is `web`. An identity provider joins the list when an API is opened to clients outside.
-- The algorithm is asymmetric, so that a service that can verify a token cannot make one.
+- An API document declares the token as its security scheme. `platform/httpserver` verifies the signature, the audience, and the end against the public keys of the issuers that the configuration of the service names, and answers 401 otherwise. The issuers are `web` and each context that calls the API. An identity provider joins the list when an API is opened to clients outside.
+- The algorithm is asymmetric, so that a service that can verify a token cannot make one. It is ES256, which a key in AWS KMS can sign with too, should a product move its keys there.
 - The keys are secrets of the environment. The modules `web` and `context-service` take a map of secrets, from a name to an ARN, and pass them to the tasks.
+
+**From one context to another.**
+
+- A context that calls the API of another context signs a token itself, with a private key that its tasks alone hold: the issuer is the name of the calling context, the audience the context that it calls, and the end one minute ahead. The token names no person: the API sees a process of the calling context.
+- The API that is called names the calling context among the issuers that it trusts, with its public keys, and its configuration says for each issuer whether it speaks for people or is a process of a context. The sample shows one such call: Reservation asks Facility about a room, as the issuer `reservation`.
+- A context does not pass the token of a person on. That token names another audience, and a consumer of events and scheduled work have none.
 
 **Who may do what.**
 
@@ -104,6 +110,7 @@ The rules are as follows.
 - Bad, because a session cannot be ended from the server before its hour is over. A product that must lock a person out at once needs a list of ended sessions, which the template does not have.
 - Bad, because a stolen cookie works until it ends.
 - Bad, because the web tasks hold a signing key: whoever reads it acts as anyone toward every API. The key needs a procedure for its replacement, and the template must write one.
+- Bad, because each context that calls another holds a signing key as well, and the API that it calls one more set of public keys: one more secret to keep and to replace for each such call.
 - Bad, because a NAT gateway costs by the hour in both environments, also while stg has no tasks: estimated at 40 to 50 dollars a month for each, from prices by memory, not checked.
 - Bad, because the private subnets now have a route to the internet. That a context cannot reach it rests on its security group alone, where it used to rest on the missing route as well.
 - Bad, because the change is wide: the contracts, the inputs of the use cases, the screens, and the tests of both sample APIs.
@@ -165,6 +172,7 @@ The rules are as follows.
 
 - [Amazon Cognito user pools and AWS PrivateLink](https://docs.aws.amazon.com/cognito/latest/developerguide/vpc-interface-endpoints.html): which operations an interface endpoint serves, and that a user pool with a domain is not compatible with one. Read on 2026-12-10.
 - That AWS Emulator does not serve the endpoints of a user pool domain is a report of its users ([issue 63](https://github.com/aws/aws-emulator/issues/63)), read on 2026-12-10, and no statement of its documentation.
+- The rule for a call from one context to another was added on 2026-12-18, when the implementation met the call from Reservation to Facility, which the first text had not covered. Not chosen: passing the token of the person on, for the reasons that the rule names; and leaving the reading operations of Facility open, which would have shown no way for a call that must be protected, where a header that names the caller or a secret that every context shares comes first to mind.
 - The libraries are chosen with the implementation, by TPL-0023. The candidates on 2026-12-10: `openid-client` and `jose` for Next.js, `golang-jwt/jwt` for Go, and `mock-oauth2-server` as the stand-in.
 - [OpenID Connect Core 1.0](https://openid.net/specs/openid-connect-core-1_0.html), [RFC 7636](https://www.rfc-editor.org/rfc/rfc7636) (PKCE), [RFC 7519](https://www.rfc-editor.org/rfc/rfc7519) (JWT), and [RFC 8725](https://www.rfc-editor.org/rfc/rfc8725) (best practices for JWT).
 - TPL-0004 (the domain knows no I/O), TPL-0014 (private APIs and one public entry), TPL-0017 (the local system).

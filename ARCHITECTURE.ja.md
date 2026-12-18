@@ -79,7 +79,7 @@ flowchart LR
 - `platform/httpserver.Main` は、文脈のコマンドか、引数で名前を指定したモード（`httpserver.Mode`）か、ヘルスチェック（`<command> healthcheck`）を動かす。コマンドは設定を環境変数から読み、その変数の一覧は `backend/cmd/<context>/main.go` の先頭のコメントにある。
 - API は `platform/httpserver.Run` の上で動く。ワーカーは `platform/httpserver.RunWorker` の上で動き、仕事と並んで `GET /healthz` に答える。そのため、イメージのヘルスチェックは、API もワーカーも同じ方法で見張れる。ワーカーのヘルスチェックが示すのは、プロセスが動いていることだけである。データベースやブローカーに届かないワーカーは、正常のまま失敗をログに書き、試し直す。
 - 中継やワーカーのように AWS を呼ぶプロセスは、`platform/awsconfig` で AWS SDK の設定を読む。設定はリージョンと、手元では AWS Emulator のエンドポイントとその CA である（TPL-0017）。AWS では、SDK はいつもの名前で各サービスに届き、その名前は VPC エンドポイントに解決される。
-- フロントエンドのイメージは `frontend/Dockerfile` がビルドする。中身は、`next build` の standalone の出力を distroless の Node に載せたものである。サーバーは、各文脈の API のベース URL を、文脈ごとの変数 `<CONTEXT>_API_URL` から読む。そのヘルスチェック `GET /healthz` は 200 を返し、API を呼ばない。そのため、止まっている文脈があってもフロントエンドは再起動されない。イメージにシェルがないので、このチェックは Node が実行する（`healthcheck.mjs`）。
+- フロントエンドのイメージは `frontend/Dockerfile` がビルドする。中身は、`next build` の standalone の出力を distroless の Node に載せたものである。サーバーは、各文脈の API のベース URL を、文脈ごとの変数 `<CONTEXT>_API_URL` から読む。API 宛てのトークンの署名に使う鍵は、`API_TOKEN_SIGNING_KEY` から読む。そのヘルスチェック `GET /healthz` は 200 を返し、API を呼ばない。そのため、止まっている文脈があってもフロントエンドは再起動されない。イメージにシェルがないので、このチェックは Node が実行する（`healthcheck.mjs`）。
 
 ## 文脈の中の層
 
@@ -201,6 +201,7 @@ frontend/src/
 - フォームは API の決まりに従う。操作が冪等キーを受け取るフォームは、フォームを描くときにサーバーが作る冪等キーを送る。操作が `If-Match` を受け取るフォームは、ページが表示したバージョンを送り、バージョンのない変更は送らない。
 - `lib/zoned-time.ts` は、タイムゾーンの中の日付と時刻を、`Intl.DateTimeFormat` で API の日時と相互に変換する。日付のライブラリは使わない。`Temporal` も使わない。いまのブラウザーのすべてにあるわけではないからである。
 - 人は、環境が示すプロバイダーに OpenID Connect でサインインする。セッションは、Next.js のサーバーが暗号化した Cookie である（TPL-0030）。どのサーバー関数も、API を呼ぶどのページとコンポーネントも、最初に `currentPerson()` でセッションを読む。`currentPerson()` は、セッションのない人をサインインへ送る。ページのリクエストなら、それより前に `proxy.ts` が送る。手元のシステムでのプロバイダーは代役である（[サービスを手元で動かす](docs/guides/run-locally.ja.md#サインインする)）。
+- プロバイダーのトークンは、どの API にも届かない。API のクライアントは、呼び出しのたびに、サインインした人のトークンに署名する（`lib/api/token.ts`）。トークンは JWT であり、`API_TOKEN_SIGNING_KEY` にある web の秘密鍵で ES256 によって署名する。宛先は1つの文脈の API で、人と役割を示し、1分後に終わる（TPL-0030）。
 - CSS は素の CSS で、コンポーネントライブラリは使わない。デザインシステムは、テンプレートをコピーしたチームに任せる。
 
 <!-- init:remove:begin -->
@@ -238,21 +239,21 @@ sequenceDiagram
     browser->>page: GET /rooms/{roomId}
     page-->>browser: 静的な骨組みとフォールバック
     page->>facility: outcome を通した getRoom(roomId)
-    facility->>api: Facility の GET /rooms/{roomId}
+    facility->>api: Facility の GET /rooms/{roomId} と人のトークン
     page->>page: reservationRoom（app/_compose）
     page->>reservation: DayReservations と BookingSection(room)
     reservation->>api: Reservation の GET /reservations
     page-->>browser: ストリーミングされる部分。部屋、その予約、冪等キーを持つフォーム
     browser->>reservation: 送信。サーバー関数 bookRoom(state, FormData)
     reservation->>reservation: readBooking。リクエストと、それを送るキー
-    reservation->>api: Reservation の POST /reservations と Idempotency-Key
+    reservation->>api: Reservation の POST /reservations と人のトークンと Idempotency-Key
     reservation-->>browser: /reservations/{id} へのリダイレクト、または problem を持つフォームの状態
 ```
 
 <!-- init:remove:end -->
 1. Next.js は、ページの静的な骨組みをすぐに送る。レイアウト、リンク、各 `<Suspense>` のフォールバックである。その内側の部分はサーバーで描かれ、データがそろうとストリーミングされる。
 2. ページは、表示するものを各文脈の機能を通して読み、機能のコンポーネントに渡す。ある文脈が渡し、別の文脈が必要とするものは `app/_compose/` の関数を通す。そのため、2つの機能が互いを import することはない。
-3. 各サーバーのモジュールは、`outcome` を通して API を呼び、`Result` を得る。呼び出しには `lib/api/server/clients.ts` の型付きのクライアントを使い、5秒でタイムアウトさせる。各 API のベース URL は環境変数から来る。
+3. 各サーバーのモジュールは、`outcome` を通して API を呼び、`Result` を得る。呼び出しには `lib/api/server/clients.ts` の型付きのクライアントを使い、5秒でタイムアウトさせる。各 API のベース URL は環境変数から来る。クライアントは、`currentPerson()` で人を読み、その文脈の API に宛てた人の新しいトークンを各リクエストに付ける。
 4. フォームは、そのサーバー関数に POST する。サーバー関数には誰でも POST できる。サーバー関数は、最初にセッションを読み、フォームの各値を絞り込み、API を呼ぶ。そのあと、次のページへ移るか（`redirect`）、ページを読み直すか（`refresh`）、フォームが表示する状態を返す。状態は、入力された値、各項目へのメッセージ、フォーム全体へのメッセージである。
 5. 各 API の中では、リクエストは次の節の流れをたどる。
 
@@ -274,13 +275,13 @@ sequenceDiagram
     participant store as adapter/postgres
     participant mapping as adapter/event
     participant db as PostgreSQL
-    client->>server: POST /reservations
-    server->>server: API の文書に照らしてリクエストを検証する
+    client->>server: POST /reservations とトークン
+    server->>server: トークンを検証し、API の文書に照らしてリクエストを検証する
     server->>http: 生成されたルートと strict handler
     http->>app: BookRoom(BookRoomInput)
     app->>store: Run: Find(Idempotency-Key)
     app->>facility: Room(roomId)
-    facility->>facility: Facility の GET /rooms/{roomId}、そして変換
+    facility->>facility: Facility の GET /rooms/{roomId} と reservation のトークン、そして変換
     app->>domain: Book(id, room, period, attendees, organizer, now)
     app->>store: Run: Overlaps、次に予約と冪等キーを Add
     app->>mapping: Envelopes(ドメインイベント, Add が返したバージョン)
@@ -294,8 +295,8 @@ sequenceDiagram
 続いて、`Run` が1つのトランザクションで関数を実行する。関数は期間が空いていることを確かめ、トランザクションのストアを通して予約と冪等キーを加える。関数はさらに、予約の挿入が返したバージョンを添えて、ドメインイベントをポート `EventMapping` で統合イベントに詰め替える。最後に、イベントのストアを通してその封筒を送信箱に加える。その間にほかのリクエストが重なる予約を保存していれば、`schema.sql` の排他制約がこれを拒む。そのとき、トランザクションは何も保存しない。
 
 <!-- init:remove:end -->
-1. `cmd/<context>` は、設定を環境変数から読み（`platform/config`）、接続プールを開く（`platform/postgres`）。そして、`module.go` が組み立てたハンドラーを動かす（`platform/httpserver.Run`）。
-2. `platform/httpserver.NewHandler` は、すべてのリクエストをアクセスログと panic からの回復で包み、ヘルスチェック `GET /healthz` には自分で答える。ほかのリクエストはすべて kin-openapi で API の文書に照らして検証する。文書が許さないリクエストには、文脈のコードが動く前に problem で答える。
+1. `cmd/<context>` は、設定を環境変数から読み（`platform/config`）、接続プールを開く（`platform/postgres`）。設定には、API が信頼するトークンの発行者と、その公開鍵も含まれる（`platform/apitoken`）。そして、`module.go` が組み立てたハンドラーを動かす（`platform/httpserver.Run`）。発行者がなければ、起動を拒む。
+2. `platform/httpserver.NewHandler` は、すべてのリクエストをアクセスログと panic からの回復で包み、ヘルスチェック `GET /healthz` には自分で答える。ヘルスチェックはトークンを必要とせず、API の文書の外にある。ほかのリクエストはすべて、`Authorization: Bearer` にトークンを必要とする。例外は、文書が開いていると示す操作（`security: []`）だけである。トークンは JWT であり、API が信頼する発行者がこの API に宛てて ES256 で署名し、まだ終わっていないものでなければならない。そうしたトークンがなければ、API は 401 と [unauthenticated](docs/problems/unauthenticated.ja.md) で答える。その detail は理由を示さず、理由はログに残る。そのあと、リクエストの残りを kin-openapi で API の文書に照らして検証する。文書が許さないリクエストには、文脈のコードが動く前に problem で答える。呼び出し元（役割を持つ人か、文脈のプロセス）は、リクエストのコンテキストを通って操作に届き、アクセスログはその種類と ID を記録する（TPL-0030）。
 3. `adapter/http/api.gen.go` の生成コードは、`http.ServeMux` の上でリクエストを振り分け、パラメーターと本文をデコードして生成された型に入れ、`adapter/http/handler.go` の操作を呼ぶ。操作はそれらの型をユースケースの入力に詰め替えるだけで、ほかのことはしない。
 4. 中核の文脈では、`app` のユースケースが、ドメインが必要とするものをポートを通して得る。新しい ID、時刻、ほかの文脈の答えもここに含む。次に、ポート `Transactions` を通して、1つのトランザクションで関数を実行する（TPL-0032）。関数は、トランザクションのストアを通して読み、ドメインを呼ぶ。ドメインは決まりを適用し、結果とそのドメインイベントを返す。関数は結果を保存し、詰め替えがドメインイベントから作った統合イベントも一緒に保存する。
 5. `adapter/postgres` のストアは、sqlc が `queries/*.sql` から生成したクエリで読み書きする。関数が nil を返せば、`platform/postgres` がトランザクションをコミットする。関数が読んだあとで行が変わっていた書き込み、直列化の失敗、デッドロックのあとは、関数を読み取りからやり直す。実行は3回までであり、使い切ると API は 409 と [too-many-conflicts](docs/problems/too-many-conflicts.ja.md) で応答する。クライアントが読んだバージョンは、もう最新でなければ業務エラーになる。やり直しても、それは変わらない。その間にほかのリクエストが保存した変更とぶつかる変更は、`schema.sql` の制約が拒み、イベントも保存されない。
@@ -503,6 +504,8 @@ flowchart LR
 | API の文書が許さないフロントエンドの呼び出しは、パス・パラメーター・本文のどれについても失敗する（TPL-0007 の層1） | TypeScript のコンパイラー。openapi-fetch が生成された `paths` から取る型で調べる（`lint-frontend-types`） | `make check` |
 | API の文書にない HTTP のルートはない（TPL-0007 の層3） | `lint-arch` のルール `arch/route-registration`。ルートを登録できるのは、生成コードと `platform/httpserver` だけである | `make check` |
 | API の文書に反するリクエストは、どのハンドラーにも届かない（TPL-0007） | `platform/httpserver` のリクエストの検証（kin-openapi） | 実行時 |
+| 有効なトークンのないリクエストは、どのハンドラーにも届かない。信頼する発行者のない API は起動しない（TPL-0030） | `platform/httpserver` と `platform/apitoken`（golang-jwt）。そのテストが、拒否の一つひとつを証明する | 実行時、`make check` |
+| API の文書のどの操作も、`security: []` と示さない限りトークンを必要とし、そのときは 401 で答える（TPL-0030） | Redocly CLI のルール `rule/token-required`、`rule/token-requirement`、`rule/token-answer`（`lint-contracts`） | `make check` |
 | 各応答は、ステータス・ヘッダー・本文のすべてで API の文書に合う。problem も例外ではない（TPL-0007 の層4） | API のテストのクライアント `platform/apitest`。すべての応答を kin-openapi で検証する | `make check` |
 | API の文書から生成したリクエストへの答えは、操作が宣言するステータスを持ち、文書が示すメディアタイプ・ヘッダー・本文を持つ。どのリクエストにも 5xx を返さず、文書が許すリクエストを読めないものや正しくないものとして拒まない（TPL-0007 の層5） | チェックアウトからビルドした API に対する Schemathesis（`test-api-fuzz`） | `make check-all` |
 | 業務エラーにはそれぞれ専用の problem があり、problem にはそれぞれ `docs/problems/` のページがある（TPL-0008） | `problems.go` の switch に対するリンター exhaustive と、`problems_test.go` のテスト | `make check` |
@@ -573,4 +576,4 @@ flowchart LR
 - `.trivyignore.yaml` の項目を人が承認していること（TPL-0024）
 - `equivalent-mutants.allow` の行が示す証明を、人が認めていること（TPL-0023）
 
-<!-- i18n-source: ARCHITECTURE.md sha256:a6cefe73453b78a6bfc5d6dc97c0de80be895005eb15ce3d9312ebe6289302e8 -->
+<!-- i18n-source: ARCHITECTURE.md sha256:864ac1ad15c0e4a4566d32e161f2f0c8341ed094fcc1019d1833a548111526b1 -->

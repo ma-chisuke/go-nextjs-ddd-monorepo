@@ -17,6 +17,8 @@ import (
 	"github.com/getkin/kin-openapi/routers"
 	"github.com/getkin/kin-openapi/routers/gorillamux"
 
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/apitest"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/apitoken"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/httpserver"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/adapter/facility"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/app"
@@ -51,11 +53,19 @@ type answer struct {
 // newFacility starts a stand-in for the Facility API that gives the canned
 // answer. Every request that it receives, and the canned answer itself, are
 // checked against contracts/http/facility.openapi.yaml, so that the stand-in
-// cannot drift from the API it stands for.
+// cannot drift from the API it stands for. Each request must carry a token
+// of the process of Reservation for Facility, as the API of Facility
+// verifies it.
 func newFacility(t *testing.T, canned answer) string {
 	t.Helper()
 	router := facilityRouter(t)
+	verifier := apitest.Verifier(t, "facility", "reservation")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		scheme, token, _ := strings.Cut(r.Header.Get("Authorization"), " ")
+		caller, err := verifier.Verify(token)
+		if scheme != "Bearer" || err != nil || caller.Kind != apitoken.Process || caller.ID != "reservation" {
+			t.Errorf("the adapter sent no token of the process of reservation for facility: %q, %+v, %v", r.Header.Get("Authorization"), caller, err)
+		}
 		route, params, err := router.FindRoute(r)
 		if err != nil {
 			t.Errorf("the adapter sent %s %s, which is not an operation of the Facility API: %v", r.Method, r.URL, err)
@@ -72,6 +82,9 @@ func newFacility(t *testing.T, canned answer) string {
 			t.Errorf("the request of the adapter does not match the Facility API document: %v", err)
 		}
 		header := http.Header{"Content-Type": {canned.contentType}}
+		if canned.status == http.StatusUnauthorized {
+			header.Set("WWW-Authenticate", "Bearer")
+		}
 		if err := openapi3filter.ValidateResponse(r.Context(), &openapi3filter.ResponseValidationInput{
 			RequestValidationInput: request,
 			Status:                 canned.status,
@@ -81,7 +94,9 @@ func newFacility(t *testing.T, canned answer) string {
 		}); err != nil {
 			t.Errorf("the canned answer does not match the Facility API document: %v", err)
 		}
-		w.Header().Set("Content-Type", canned.contentType)
+		for name, values := range header {
+			w.Header()[name] = values
+		}
 		w.WriteHeader(canned.status)
 		_, _ = io.WriteString(w, canned.body)
 	}))
@@ -125,7 +140,7 @@ func facilityRouter(t *testing.T) routers.Router {
 
 func newDirectory(t *testing.T, baseURL string) *facility.Directory {
 	t.Helper()
-	d, err := facility.NewDirectory(facility.Config{BaseURL: baseURL})
+	d, err := facility.NewDirectory(facility.Config{BaseURL: baseURL, Signer: apitest.Signer(t, "reservation")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,6 +172,7 @@ func TestRoomFailures(t *testing.T) {
 	}{
 		{"no room has the id", answer{http.StatusNotFound, "application/problem+json", facilityProblem("room-not-found", "404")}, app.ErrUnknownRoom},
 		{"the URL is not that of the API", answer{http.StatusNotFound, "application/problem+json", facilityProblem("not-found", "404")}, app.ErrRoomsUnavailable},
+		{"Facility refuses the token", answer{http.StatusUnauthorized, "application/problem+json", facilityProblem("unauthenticated", "401")}, app.ErrRoomsUnavailable},
 		{"Facility fails", answer{http.StatusInternalServerError, "application/problem+json", facilityProblem("internal-error", "500")}, app.ErrRoomsUnavailable},
 		{"Facility refuses the request", answer{http.StatusUnprocessableEntity, "application/problem+json", facilityProblem("validation-error", "422")}, app.ErrRoomsUnavailable},
 		{"the time zone is not known here", answer{http.StatusOK, "application/json", withZone("Mars/Olympus")}, app.ErrRoomsUnavailable},
@@ -189,7 +205,7 @@ func TestRoomWhenFacilityHangs(t *testing.T) {
 		<-r.Context().Done()
 	}))
 	t.Cleanup(server.Close)
-	d, err := facility.NewDirectory(facility.Config{BaseURL: server.URL, Timeout: 50 * time.Millisecond})
+	d, err := facility.NewDirectory(facility.Config{BaseURL: server.URL, Timeout: 50 * time.Millisecond, Signer: apitest.Signer(t, "reservation")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,8 +222,15 @@ func TestRoomWhenFacilityHangs(t *testing.T) {
 func TestNewDirectoryNeedsAnAbsoluteURL(t *testing.T) {
 	t.Parallel()
 	for _, url := range []string{"", "facility:8080", "/rooms", "http://"} {
-		if _, err := facility.NewDirectory(facility.Config{BaseURL: url}); err == nil {
+		if _, err := facility.NewDirectory(facility.Config{BaseURL: url, Signer: apitest.Signer(t, "reservation")}); err == nil {
 			t.Errorf("the base URL %q was accepted", url)
 		}
+	}
+}
+
+func TestNewDirectoryNeedsASigner(t *testing.T) {
+	t.Parallel()
+	if _, err := facility.NewDirectory(facility.Config{BaseURL: "http://facility:8080"}); err == nil {
+		t.Error("a directory without a signer was accepted: Facility would refuse every request")
 	}
 }

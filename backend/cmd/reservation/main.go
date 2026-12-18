@@ -11,6 +11,17 @@
 //	HTTP_ADDR          the address to listen on (default ":8080")
 //	LOG_LEVEL          debug, info, warn, or error (default "info")
 //
+// The tokens of the API (TPL-0030), all required:
+//
+//	API_TOKEN_ISSUERS            the issuers whose tokens the API accepts, each
+//	                             with its kind, people or process, separated by
+//	                             commas: web:people
+//	API_TOKEN_PUBLIC_KEYS_<NAME> for each issuer, such as API_TOKEN_PUBLIC_KEYS_WEB:
+//	                             one or two public keys of P-256 in PEM
+//	API_TOKEN_SIGNING_KEY        the private key with which Reservation signs the
+//	                             tokens of its calls to Facility, as the issuer
+//	                             reservation: P-256 in PEM, PKCS #8
+//
 // Configuration of the relay, which uses the writer alone:
 //
 //	DATABASE_URL    the PostgreSQL URL of the runtime role of Reservation (required)
@@ -37,6 +48,7 @@ import (
 	// container image that has none.
 	_ "time/tzdata"
 
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/apitoken"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/awsconfig"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/awsevents"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/config"
@@ -60,6 +72,14 @@ func run(ctx context.Context, getenv func(string) string, stdout io.Writer) erro
 	if err := env.Err(); err != nil {
 		return err
 	}
+	verifier, err := apitoken.ReadVerifier(getenv, "reservation")
+	if err != nil {
+		return err
+	}
+	signer, err := apitoken.ReadSigner(getenv, "reservation")
+	if err != nil {
+		return err
+	}
 	logger, err := logging.New(stdout, logLevel, "reservation")
 	if err != nil {
 		return err
@@ -75,6 +95,8 @@ func run(ctx context.Context, getenv func(string) string, stdout io.Writer) erro
 		Logger:         logger,
 		Now:            time.Now,
 		FacilityAPIURL: facilityAPIURL,
+		Verifier:       verifier,
+		Signer:         signer,
 	})
 	if err != nil {
 		return err

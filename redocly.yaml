@@ -24,6 +24,62 @@ oas3_1Rules:
       enum:
         - application/problem+json
     message: A 4xx or 5xx response has application/problem+json as its only media type (RFC 9457).
+  # Every operation needs the token of a caller, unless it says `security: []`
+  # (docs/adr/template/TPL-0030). The built-in rule security-defined fails
+  # for an operation without a requirement when the root has none, and for a
+  # requirement of a scheme that the document does not define.
+  rule/token-required:
+    subject:
+      type: Root
+      property: security
+    assertions:
+      defined: true
+      minLength: 1
+    message: "The document requires the token of a caller at the root, `security: [{bearer: []}]` (TPL-0030); an open operation says `security: []`."
+  rule/token-requirement:
+    subject:
+      type: SecurityRequirement
+    assertions:
+      required:
+        - bearer
+    message: "A security requirement names the token of a caller, `bearer` (TPL-0030); an open operation says `security: []` instead."
+  # An operation that needs a token answers 401 without a valid one: every
+  # operation but those that say `security: []`. An operation without
+  # `security` takes the requirement of the root, and passes the condition of
+  # `where` too, because an assertion other than `defined` holds for a
+  # property that is missing; the self-test has a case of each.
+  rule/token-answer:
+    subject:
+      type: Responses
+    where:
+      - subject:
+          type: Operation
+          property: security
+        assertions:
+          minLength: 1
+    assertions:
+      required:
+        - "401"
+    message: An operation that needs a token answers 401 with the problem unauthenticated (TPL-0030).
+
+# The rules above are those of OpenAPI 3.1, so a document of an older version
+# would pass without them, and without the requirement of a token.
+oas3_0Rules:
+  rule/openapi-3-1:
+    subject:
+      type: Root
+      property: openapi
+    assertions:
+      pattern: /^3\.1\./
+    message: An API document is an OpenAPI 3.1 document; the rules of this repository are written for that version alone.
+oas2Rules:
+  rule/openapi-3-1:
+    subject:
+      type: Root
+      property: swagger
+    assertions:
+      pattern: /^3\.1\./
+    message: An API document is an OpenAPI 3.1 document; the rules of this repository are written for that version alone.
 
 async3Rules:
   # Events travel over EventBridge and SQS, where IAM controls access, and an

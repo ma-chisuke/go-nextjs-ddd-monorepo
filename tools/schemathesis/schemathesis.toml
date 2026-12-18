@@ -49,7 +49,8 @@ enabled = false
 
 # The report and the output show every value as it was sent. Sanitization
 # would hide the value of Idempotency-Key, which a finding may need to be
-# repeated, and the APIs take no credentials.
+# repeated. The one credential is the token in Authorization, which
+# tools/scripts/api-fuzz.sh signs with a key that it made for this check.
 [output.sanitization]
 enabled = false
 # init:remove:begin

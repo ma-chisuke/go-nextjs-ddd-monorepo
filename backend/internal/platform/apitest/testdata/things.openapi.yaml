@@ -1,10 +1,12 @@
-# The API of the test of apitest: one operation.
+# The API of the test of apitest: one operation, which needs a token.
 openapi: 3.1.0
 info:
   title: Things
   version: 0.1.0
 servers:
   - url: /
+security:
+  - bearer: []
 paths:
   /things/{name}:
     get:
@@ -26,3 +28,19 @@ paths:
                 properties:
                   name:
                     type: string
+        "401":
+          description: The request has no valid token.
+          headers:
+            WWW-Authenticate:
+              required: true
+              schema:
+                type: string
+          content:
+            application/problem+json:
+              schema:
+                type: object
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer

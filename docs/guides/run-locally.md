@@ -15,17 +15,18 @@ make up
 
 `make up` starts everything in Docker Compose, in this order:
 
-1. PostgreSQL 18, with `db/bootstrap.sql`, `db/local.sql`, and the `schema.sql` of each context applied (`tools/scripts/db.sh up`).
-2. AWS Emulator, built from `infra/local/aws-emulator/Dockerfile` (TPL-0017).
-3. The event bus `contexts`, and the queue of each context that consumes events, with its dead-letter queue and its rule, which Terraform creates in the emulator from `infra/local/` (`tools/scripts/aws.sh apply`). The first apply after the emulator starts takes about 25 seconds for each queue, because the AWS provider waits that long after it creates one. An apply without changes takes a few seconds.
-4. Mailpit, the stand-in for the provider of OpenID Connect (`oidc`), every process of every context, built from `backend/Dockerfile`, and the frontend, built from `frontend/Dockerfile`. `make up` waits until each one is healthy.
-5. If step 2 started the emulator anew, a restart of the services that call it, so that they read its new CA ([When AWS Emulator restarts](#when-aws-emulator-restarts)).
+1. The key pairs of the issuers of tokens of the local system, made once on this machine with the command `apitoken` of `backend/` and kept in `.cache/api-token/` ([Call an API with a token](#call-an-api-with-a-token)).
+2. PostgreSQL 18, with `db/bootstrap.sql`, `db/local.sql`, and the `schema.sql` of each context applied (`tools/scripts/db.sh up`).
+3. AWS Emulator, built from `infra/local/aws-emulator/Dockerfile` (TPL-0017).
+4. The event bus `contexts`, and the queue of each context that consumes events, with its dead-letter queue and its rule, which Terraform creates in the emulator from `infra/local/` (`tools/scripts/aws.sh apply`). The first apply after the emulator starts takes about 25 seconds for each queue, because the AWS provider waits that long after it creates one. An apply without changes takes a few seconds.
+5. Mailpit, the stand-in for the provider of OpenID Connect (`oidc`), every process of every context, built from `backend/Dockerfile`, and the frontend, built from `frontend/Dockerfile`. `make up` waits until each one is healthy.
+6. If step 3 started the emulator anew, a restart of the services that call it, so that they read its new CA ([When AWS Emulator restarts](#when-aws-emulator-restarts)).
 
 <!-- init:remove:begin -->
-With the samples, step 3 creates the queue of Notification and its dead-letter queue, and the first apply takes about a minute. The processes of step 4 are the APIs of Facility and Reservation, the relay of Reservation (`reservation relay`), and the worker of Notification (`notification`).
+With the samples, step 4 creates the queue of Notification and its dead-letter queue, and the first apply takes about a minute. The processes of step 5 are the APIs of Facility and Reservation, the relay of Reservation (`reservation relay`), and the worker of Notification (`notification`).
 
 <!-- init:remove:end -->
-Start the system with `make up`, not with `docker compose up` alone: the schemas and the AWS resources are applied from the host, with the pgschema and the Terraform that mise pins, and a relay refuses to start without its bus.
+Start the system with `make up`, not with `docker compose up` alone: the schemas and the AWS resources are applied from the host, with the pgschema and the Terraform that mise pins, a relay refuses to start without its bus, and an API refuses to start without the keys of the issuers that it trusts.
 
 Each service listens on the loopback address only:
 
@@ -73,6 +74,24 @@ Open the frontend at `127.0.0.1`, not at `localhost`. The stand-in sends the bro
 
 The stand-in builds the URLs of its endpoints from the address at which it is reached, so the browser and the frontend reach it under one name, `oidc.localhost`: the frontend through a network alias of Compose, and the browser on the loopback address. So the browser must resolve `oidc.localhost` to the loopback address. Chromium, the browser of `make e2e`, does on macOS, whose resolver answers every name under `localhost` with the loopback address; no other browser or system has been checked. Where the name does not resolve, a line `127.0.0.1 oidc.localhost` in `/etc/hosts` makes it.
 
+## Call an API with a token
+
+Every operation of an API needs a token that says who calls, in the header `Authorization: Bearer`, unless its API document marks it as open (`security: []`); the health check `/healthz` needs none (TPL-0030). The frontend signs one for each call, for the person who signed in. For a call with curl, sign one with the key of web, as the frontend does:
+
+```sh
+make -s api-token API=<context>
+```
+
+It prints a token for the API of the context, of the person `someone`, without roles, that lasts a minute. `PERSON=<id>` names another person, `ROLES=staff` gives the roles, separated by commas, and `LIFETIME=10m` makes it last longer. Make a new token for each request:
+
+```sh
+curl -i -H "Authorization: Bearer $(make -s api-token API=<context>)" http://127.0.0.1:<port>/<path>
+```
+
+Without a token, or with one for another API, the answer is `401 Unauthorized` with the problem [unauthenticated](../problems/unauthenticated.md). The problem does not say why; the log of the API does: `docker compose logs <context>`, the line "the request has no valid token".
+
+The keys of the local system are in `.cache/api-token/`: `<issuer>.pem`, the private key, and `<issuer>.pub.pem`, the public key, for web and for each context that calls the API of another. No file of the repository holds a key. `tools/scripts/stack.sh` makes them once and gives them to the services through the environment, as an environment in AWS gives its secrets. The checkouts of this machine share the containers, and the services trust the keys of the checkout that started them last: after `make up` in another checkout, run `make up` here again, or the tokens of this checkout get 401.
+
 <!-- init:remove:begin -->
 ## Book a room in the browser
 
@@ -87,10 +106,13 @@ The mail of these changes reaches Mailpit, as [See the mail](#see-the-mail) desc
 
 ## Book a room through the APIs
 
+Each call carries a new token of the person `someone` ([Call an API with a token](#call-an-api-with-a-token)).
+
 1. Register a room in Facility:
 
    ```sh
    curl -i -X POST http://127.0.0.1:18081/rooms \
+     -H "Authorization: Bearer $(make -s api-token API=facility)" \
      -H 'Content-Type: application/json' \
      -d '{"name":"Aoba","capacity":8,"openFrom":"09:00","openUntil":"18:00","timeZone":"Asia/Tokyo"}'
    ```
@@ -101,19 +123,20 @@ The mail of these changes reaches Mailpit, as [See the mail](#see-the-mail) desc
    room=<the id of the room>
    ```
 
-   If a room named Aoba exists already, the answer is `409 Conflict` with the problem room-name-taken: choose another name, or find the room with `curl http://127.0.0.1:18081/rooms`.
+   If a room named Aoba exists already, the answer is `409 Conflict` with the problem room-name-taken: choose another name, or find the room with `curl -H "Authorization: Bearer $(make -s api-token API=facility)" http://127.0.0.1:18081/rooms`.
 
 2. Book the room from 10:00 to 11:00 in Tokyo, two days from now:
 
    ```sh
    day=$(date -d '+2 days' +%F 2> /dev/null || date -v+2d +%F)   # GNU date, or the date of macOS
    curl -i -X POST http://127.0.0.1:18082/reservations \
+     -H "Authorization: Bearer $(make -s api-token API=reservation)" \
      -H 'Content-Type: application/json' \
      -H "Idempotency-Key: aoba-$day-10" \
      -d "{\"roomId\":\"$room\",\"startsAt\":\"${day}T10:00:00+09:00\",\"endsAt\":\"${day}T11:00:00+09:00\",\"attendees\":4,\"organizerEmail\":\"organizer@example.com\"}"
    ```
 
-   Reservation asks Facility for the room, applies the rules, and answers `201 Created` with the reservation, its URL in `Location`, and `ETag: "1"`. It writes instants in UTC. Keep the id:
+   Reservation asks Facility for the room, with a token that it signs itself as `reservation`, applies the rules, and answers `201 Created` with the reservation, its URL in `Location`, and `ETag: "1"`. It writes instants in UTC. Keep the id:
 
    ```sh
    reservation=<the id of the reservation>
@@ -125,6 +148,7 @@ The mail of these changes reaches Mailpit, as [See the mail](#see-the-mail) desc
 
    ```sh
    curl -i -X PATCH http://127.0.0.1:18082/reservations/$reservation \
+     -H "Authorization: Bearer $(make -s api-token API=reservation)" \
      -H 'Content-Type: application/json' -H 'If-Match: "1"' -d '{"attendees":6}'
    ```
 
@@ -133,7 +157,8 @@ The mail of these changes reaches Mailpit, as [See the mail](#see-the-mail) desc
 4. Cancel it:
 
    ```sh
-   curl -i -X POST http://127.0.0.1:18082/reservations/$reservation/cancellation -H 'If-Match: "2"'
+   curl -i -X POST http://127.0.0.1:18082/reservations/$reservation/cancellation \
+     -H "Authorization: Bearer $(make -s api-token API=reservation)" -H 'If-Match: "2"'
    ```
 
    The answer is `200 OK`, with the status `cancelled` and `ETag: "3"`.
@@ -222,16 +247,18 @@ To run an API with your own build, start it with `go run` against the local Post
 
 `make db-up` starts PostgreSQL alone and applies the schemas, if `make up` has not. In a Git worktree, `make db-server` starts it only if it does not run, and leaves a container that another checkout started alone.
 
-Start the API of a context as the runtime role of the context. In the local database, the password of a role is its name (`db/local.sql`):
+Start the API of a context as the runtime role of the context. In the local database, the password of a role is its name (`db/local.sql`). The API trusts the tokens of web with the public key of web in `.cache/api-token/`, which `make up` or `make api-token` makes:
 
 ```sh
 cd backend
 DATABASE_URL='postgres://<context>_runtime:<context>_runtime@127.0.0.1:15432/app?sslmode=disable' \
+API_TOKEN_ISSUERS=web:people \
+API_TOKEN_PUBLIC_KEYS_WEB="$(cat ../.cache/api-token/web.pub.pem)" \
 HTTP_ADDR=127.0.0.1:8081 \
 mise exec -- go run ./cmd/<context>
 ```
 
-An API that calls the API of another context also reads the base URL of the other from the environment, as the same comment says.
+An API that calls the API of another context also reads the base URL of the other from the environment, and its own private key in `API_TOKEN_SIGNING_KEY`, as the same comment says. The API that it calls names it in `API_TOKEN_ISSUERS` as a process, such as `web:people,<caller>:process`, with its public key in `API_TOKEN_PUBLIC_KEYS_<CALLER>`. The tokens of [Call an API with a token](#call-an-api-with-a-token) work against these APIs too.
 
 To run a relay from its source, point it at the emulator with the environment of `tools/scripts/aws.sh`:
 
@@ -248,21 +275,27 @@ mise exec -- go run ./cmd/<context> relay
 Several relays can run on one outbox, so this one and the one of `make up` share the events. A worker that sends mail needs Mailpit over SMTP, which only the containers reach, so run it with `make up`.
 
 <!-- init:remove:begin -->
-With the samples, start Facility in one terminal:
+With the samples, start Facility in one terminal. It trusts web, and Reservation as a process:
 
 ```sh
 cd backend
 DATABASE_URL='postgres://facility_runtime:facility_runtime@127.0.0.1:15432/app?sslmode=disable' \
+API_TOKEN_ISSUERS=web:people,reservation:process \
+API_TOKEN_PUBLIC_KEYS_WEB="$(cat ../.cache/api-token/web.pub.pem)" \
+API_TOKEN_PUBLIC_KEYS_RESERVATION="$(cat ../.cache/api-token/reservation.pub.pem)" \
 HTTP_ADDR=127.0.0.1:8081 \
 mise exec -- go run ./cmd/facility
 ```
 
-In another terminal, start Reservation, and tell it where Facility is:
+In another terminal, start Reservation, and tell it where Facility is, and with which key it signs its calls:
 
 ```sh
 cd backend
 DATABASE_URL='postgres://reservation_runtime:reservation_runtime@127.0.0.1:15432/app?sslmode=disable' \
 FACILITY_API_URL=http://127.0.0.1:8081 \
+API_TOKEN_ISSUERS=web:people \
+API_TOKEN_PUBLIC_KEYS_WEB="$(cat ../.cache/api-token/web.pub.pem)" \
+API_TOKEN_SIGNING_KEY="$(cat ../.cache/api-token/reservation.pem)" \
 HTTP_ADDR=127.0.0.1:8082 \
 mise exec -- go run ./cmd/reservation
 ```
@@ -281,7 +314,7 @@ make frontend-dev
 
 It serves the frontend at <http://127.0.0.1:3000>, and reloads a page when its source changes. It calls each API at the port that `compose.yaml` publishes for it, unless the environment names another base URL, one variable for each API (`make/frontend.mk`).
 
-It signs a person in at the stand-in of the local system, which must run. It reaches the stand-in at `https://127.0.0.1:18090`, an address that every machine resolves and that the certificate names, and trusts the certificate, which it copies from the container to `.cache/oidc/ca.pem`. The browser warns once for that address too, as in [Sign in](#sign-in).
+It signs a person in at the stand-in of the local system, which must run, and signs the tokens for the APIs with the key of web in `.cache/api-token/web.pem`, as the frontend of `make up` does. It reaches the stand-in at `https://127.0.0.1:18090`, an address that every machine resolves and that the certificate names, and trusts the certificate, which it copies from the container to `.cache/oidc/ca.pem`. The browser warns once for that address too, as in [Sign in](#sign-in).
 
 <!-- init:remove:begin -->
 With the samples, it calls the APIs at the ports of the table in [Start the system](#start-the-system), or at the ports that `FACILITY_PORT` and `RESERVATION_PORT` name. To call the APIs that you run from their source, set the base URLs: `FACILITY_API_URL=http://127.0.0.1:8081 RESERVATION_API_URL=http://127.0.0.1:8082 make frontend-dev`.
@@ -293,7 +326,7 @@ With the samples, it calls the APIs at the ports of the table in [Start the syst
 
 ## The smoke test, the end-to-end test, and stopping
 
-`make smoke` starts the services if they are not running, and runs the smoke test of `backend/test/smoke/` against them over HTTP. Without a smoke test, it shows that every service starts and is healthy. `make check-all` runs it.
+`make smoke` starts the services if they are not running, and runs the smoke test of `backend/test/smoke/` against them over HTTP. The test signs its tokens with the key of web, which it gets in `API_TOKEN_SIGNING_KEY`. Without a smoke test, it shows that every service starts and is healthy. `make check-all` runs it.
 
 `make e2e` starts the services in the same way, and runs the scenarios of `frontend/e2e/` in a browser with Playwright. `make check-all` runs it too. The browser is Chromium, in the build that the version of Playwright names. The first run with a scenario downloads it into `.cache/ms-playwright/`; `make setup` does not.
 Each scenario signs in at the stand-in as a person of its own, and Playwright accepts the certificate of the stand-in (`ignoreHTTPSErrors` in `frontend/playwright.config.ts`). The scenarios of `frontend/e2e/sign-in.spec.ts` sign in and out, and open the answer of a provider to a sign-in that nobody started.

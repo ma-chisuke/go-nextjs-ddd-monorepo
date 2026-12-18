@@ -17,6 +17,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/apitoken"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/outbox"
 	platformpostgres "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/postgres"
 	eventadapter "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/adapter/event"
@@ -39,11 +40,17 @@ type Deps struct {
 	// FacilityAPIURL is the base URL of the Facility API, which tells the
 	// capacity and the opening hours of each room.
 	FacilityAPIURL string
+	// Verifier checks the token of each request: the issuers whose tokens
+	// the API accepts (TPL-0030).
+	Verifier *apitoken.Verifier
+	// Signer signs the token of each call to the Facility API, as the
+	// process of Reservation.
+	Signer *apitoken.Signer
 }
 
 // NewHandler returns the HTTP handler of the Reservation API.
 func NewHandler(deps Deps) (http.Handler, error) {
-	rooms, err := facility.NewDirectory(facility.Config{BaseURL: deps.FacilityAPIURL})
+	rooms, err := facility.NewDirectory(facility.Config{BaseURL: deps.FacilityAPIURL, Signer: deps.Signer})
 	if err != nil {
 		return nil, err
 	}
@@ -54,7 +61,7 @@ func NewHandler(deps Deps) (http.Handler, error) {
 		app.ClockFunc(deps.Now),
 		app.IDGeneratorFunc(newReservationID),
 	)
-	return reservationhttp.NewHandler(reservations, deps.Logger)
+	return reservationhttp.NewHandler(reservations, deps.Verifier, deps.Logger)
 }
 
 // RelayDeps is what the relay of the outbox of Reservation needs from the

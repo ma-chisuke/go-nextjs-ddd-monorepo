@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/getkin/kin-openapi/openapi3"
+
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/apitoken"
 )
 
 // Routes registers the operations of an API on mux. The generated code of
@@ -19,10 +21,12 @@ import (
 type Routes func(mux *http.ServeMux)
 
 // NewHandler returns the handler of one API: the generated routes behind
-// request validation, with the access log and panic recovery around them, and
-// the health check next to them.
-func NewHandler(doc *openapi3.T, logger *slog.Logger, routes Routes) (http.Handler, error) {
-	validate, err := ValidateRequests(doc)
+// request validation, which verifies the token of each request with
+// verifier, with the access log and panic recovery around them, and the
+// health check next to them. Only the operations of doc need a token; the
+// health check needs none.
+func NewHandler(doc *openapi3.T, verifier *apitoken.Verifier, logger *slog.Logger, routes Routes) (http.Handler, error) {
+	validate, err := ValidateRequests(doc, verifier, logger)
 	if err != nil {
 		return nil, err
 	}
