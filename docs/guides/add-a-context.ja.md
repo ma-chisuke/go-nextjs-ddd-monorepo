@@ -16,7 +16,7 @@
 
    API を持つ文脈では、API の文書 `contracts/http/<context>.openapi.yaml` を書く。`facility.openapi.yaml` から、すべての API に共通する部分をコピーする。`info`・`servers`・コメント付きの `security`・セキュリティスキーム `bearer`・2つの応答（`Problem`、`Unauthenticated`）・スキーマ `Problem` と `InvalidParam` である。セキュリティスキームの説明には、宛先として新しい文脈の名前を書く（TPL-0030）。そのうえで操作を書き、どの操作にも 401 の応答を持たせる。
 
-   API の呼び出し元を、文書のルートの `security` の後に `x-callers` で名指す。Facility と同じく、誰であるかを述べるコメントを付ける。フロントエンドが API を呼ぶなら `web` を、API を呼ぶ文脈ならその文脈を挙げる。種類は名前から決まる（TPL-0033）。API が信頼するのは、これらの呼び出し元のトークンだけであり、ほかの発行者のトークンは信頼しない。名前は `web` か、このリポジトリにあるこの文脈以外の文脈であり、API のクライアントを持つ。フロントエンドなら API の型を import し（[画面を足す](add-a-screen.ja.md)の手順1）、文脈なら文書からクライアントを生成する（手順2）。そのため、呼び出し元はクライアントと同じコミットで名指す。まだ誰も呼ばない API は、最初のクライアントになる呼び出し元を名指し、そのクライアントを同じコミットで足す。
+   API の呼び出し元を、文書のルートの `security` の後に `x-callers` で名指す。Facility と同じく、誰であるかを述べるコメントを付ける。フロントエンドが API を呼ぶなら `web` を、API を呼ぶ文脈ならその文脈を挙げる。種類は名前から決まる（TPL-0033）。API が信頼するのは、これらの呼び出し元のトークンだけであり、ほかの発行者のトークンは信頼しない。AWS では、API のセキュリティグループが 8080 で受け入れるのも、これらの呼び出し元のグループだけである（手順6）。名前は `web` か、このリポジトリにあるこの文脈以外の文脈であり、API のクライアントを持つ。フロントエンドなら API の型を import し（[画面を足す](add-a-screen.ja.md)の手順1）、文脈なら文書からクライアントを生成する（手順2）。そのため、呼び出し元はクライアントと同じコミットで名指す。まだ誰も呼ばない API は、最初のクライアントになる呼び出し元を名指し、そのクライアントを同じコミットで足す。
 
    イベントを受け取る文脈では、`notification.asyncapi.yaml` の形で `contracts/events/<context>.asyncapi.yaml` を書く。受け取るイベントごとに `receive` の操作を置き、発行側の文書のチャネルとメッセージを参照する。ワーカーには API の文書がない。文脈の購読は、`make gen` がこの文書から、インフラとハンドラーのそれぞれに向けて書く。ほかに要るものは、[イベントを変更する](event-changes.ja.md#イベントを購読する)にある。
 
@@ -76,9 +76,10 @@
 6. AWS での文脈のユニットを用意する（TPL-0014、TPL-0015）。どの環境も同じユニットを持つので、次の変更はどれも1回だけ行い、stg と prd の両方に効かせる。
 
    - `infra/live/system.hcl` の `contexts` に文脈の名前を足す。この一覧から、ユニット `registry` がその文脈のイメージのリポジトリを作り、ユニット `database` が2つのロールのシークレットを作る。そのパスワードは、データベースを準備するタスクが設定する。
-   - `infra/live/_units/contexts/<context>.hcl` を書く。手本の文脈のユニットをコピーし、`name` を変える。そして、その文脈が動かすものと呼ぶものを残す。API なら `api` である。ワーカーなら `workers` で、`command` にそのモード（`["relay"]` など。API のない文脈では `[]`）を書く。発行側なら `publishes_events = true` である。受け取る側なら `subscription` で、`infra/subscriptions/<context>.gen.json` を読み込む。これら以外に要る権限は、Notification の `ses:SendEmail` のように `iam_statements` に書く。
+   - `infra/live/_units/contexts/<context>.hcl` を書く。手本の文脈のユニットをコピーし、`name` を変える。そして、その文脈が動かすものと呼ぶものを残す。API なら `api` である。ワーカーなら `workers` で、`command` にそのモード（`["relay"]` など。API のない文脈では `[]`）を書く。発行側なら `publishes_events = true` である。受け取る側なら `subscription` で、`infra/subscriptions/<context>.gen.json` を読み込む。これら以外に要る権限は、Notification の `ses:SendEmail` のように `iam_statements` に書く。`calls` は、手本のどのユニットにもあるとおり、それが読む一覧とともに残す。
    - ツリーのどれか1つの `terragrunt.hcl` を、すべての環境の `infra/live/<environment>/contexts/<context>/terragrunt.hcl` にコピーする。`terragrunt.hcl` はどれも同じファイルである。
-   - ほかの文脈の API を呼ぶなら、その文脈のユニットへの `dependency` を足し、その `api_url` を `environment_variables` に入れる。Reservation のユニットが Facility についてそうしている。フロントエンドが新しい API を呼ぶなら、`infra/live/_units/web.hcl` にも同じことをする。
+   - 文脈は自分のセキュリティグループを持ち、文脈の API とワーカーがそれを共有する（TPL-0033）。ユニットは `infra/callers/<context>.gen.json` を読む。このファイルは、`x-callers` でこの文脈を名指す文書を持つ API を挙げ、`make gen` が書く。ユニットは、それらの API のグループを `calls` として渡す。するとモジュールは、文脈からそれらの API の 8080 への送信を許し、各 API にはそれを受け入れさせる。`calls` に API を手で書いてはならない。API のグループが受け入れるのは、その文書が名指す呼び出し元だけである。呼び出し元ごとのルールはその呼び出し元のユニットが足すので、API のユニットには何も要らない。API のない文脈は、8080 で何も受け入れない。
+   - ほかの文脈の API を呼ぶなら、その文脈のユニットへの `dependency` を足す。モックの出力には `local.mocks.contexts["<other>"]` を使う。そして、その `api_url` を `environment_variables` に入れる。Reservation のユニットが Facility についてそうしている。この依存は、相手の API のグループも `calls` に渡す。その依存なしに API を挙げる一覧があると、ユニットは `validate-live` と `rehearse-infra` で失敗する。フロントエンドが新しい API を呼ぶなら、`infra/live/_units/web.hcl` にも同じように依存を足す。このユニットは `infra/callers/web.gen.json` を読む。
    - 手順4のロールは、AWS では、データベースを準備するタスクが Aurora のマスターユーザーとして作る。このユーザーはスーパーユーザーではない。`db/bootstrap.sql` の Facility の部分は、このユーザーを所有者のロールのメンバーにする。コピーするときは、その部分も残す。
 
    ```sh
@@ -130,7 +131,7 @@
 | 呼ぶ API の `x-callers` にある文脈や web の名前、または名指された呼び出し元のクライアント | `lint-callers`（クライアントに `callers/not-named`、名前に `callers/no-client`） |
 | クライアントが呼ぶ操作の一覧、または一覧の操作が API の文書にあること | `lint-callers`（クライアントかフロントエンドの import に `callers/no-list`、一覧の項目に `callers/unknown-operation` と `callers/duplicate`） |
 | API の環境変数にある呼び出し元の公開鍵 | API が起動を拒み、その変数を挙げる。そのため `make up` が失敗する |
-| 最新の生成コード | `gen-check-api`（`callers.gen.go` がないときも `gen/missing`）、`gen-check-sqlc`、`gen-check-api-ts`（フロントエンドの新しい一覧の TypeScript の型がないときは `gen/missing`）、`gen-check-events`（新しい受け取る側の購読がないときは `gen/missing`）、`gen-check-edges`（文脈の間のつながりの一覧 `docs/generated/edges.md`） |
+| 最新の生成コード | `gen-check-api`（`callers.gen.go` や `infra/callers/<caller>.gen.json` がないときも `gen/missing`）、`gen-check-sqlc`、`gen-check-api-ts`（フロントエンドの新しい一覧の TypeScript の型がないときは `gen/missing`）、`gen-check-events`（新しい受け取る側の購読がないときは `gen/missing`）、`gen-check-edges`（文脈の間のつながりの一覧 `docs/generated/edges.md`） |
 | 用語集、またはその行 | `lint-arch`（`arch/glossary`） |
 | ユースケースの入力の操作者 | `lint-arch`（`arch/actor-input`） |
 | 対訳 | `lint-i18n` |
@@ -143,10 +144,12 @@
 | イベントを発行する文脈の、統合イベントへの詰め替え、送信箱、それらのテスト、または中継 | まだチェックはなく、レビューで見つける（TPL-0013）。`lint-events` が読むのはスキーマと AsyncAPI 文書で、コードは読まない |
 | `infra/live/system.hcl` の `contexts` にある文脈の名前、`infra/live/_units/contexts/` にあるユニットの定義、またはある環境のそのユニット | `lint-infra-live` |
 | あるユニットが読むのにほかのユニットにない出力、またはモジュールが拒む入力 | `validate-live`、`rehearse-infra` |
+| `infra/callers/<caller>.gen.json` が挙げる API のユニットへの、呼び出し元の `dependency` | `validate-live`、`rehearse-infra`（ユニットの `calls` で `Invalid index`） |
+| 呼び出し元を API に届かせるルール、またはどの一覧も挙げない 8080 のルール | `rehearse-infra`（`rehearse/callers`）。エミュレーター上の stg のタスクのグループのルールを、`infra/callers/` と比べる |
 | `tools/schemathesis/schemathesis.toml` にある API のブロック | `test-api-fuzz`。ブロックがあれば許される拒否を、それぞれ指摘する。`title` が文書の `info.title` と違うブロックは無視され、それに気づくチェックはない |
 | `compose.yaml` にある文脈のプロセスのサービス、または `run-locally.md` にあるそのポートの行 | まだチェックはなく、レビューで見つける。`make up`・`make smoke`・`make e2e` が起動するのは、`compose.yaml` にあるサービスだけである |
 | 受け取る側の AsyncAPI 文書が受け取るイベントに対する、ハンドラーの case | `lint-go`（exhaustive） |
 | 受け取る側の AsyncAPI 文書、または `infra/local/main.tf` の `event-subscription` の呼び出しか、ユニットの `subscription` | まだチェックはなく、レビューで見つける（TPL-0013）。購読がないことに `make smoke` が気づくのは、ワーカーの結果を待つときだけである |
 | 文脈の README | まだチェックはなく、レビューで見つける（TPL-0003） |
 
-<!-- i18n-source: add-a-context.md sha256:68c6fdfb2bdf008e6e88f757204ed6be0811f2b612f8b442cbfc3df4e373d039 -->
+<!-- i18n-source: add-a-context.md sha256:6655fe9299a2d3974e530741d9af2e21f987318ec75a2351a8c6d2dbff039dfd -->

@@ -24,8 +24,8 @@ The steps are in [Add a context](add-a-context.md#steps):
 1. Name the calling context in `x-callers` of the API document of the other context (step 1), in the same commit as its client. Without the name, the other API refuses the tokens of the context with 401, and `lint-callers` fails.
 2. Generate the client in `internal/adapter/<other>/`, with the operations that the context calls in `output-options.include-operation-ids` of its `oapi-codegen.yaml`, and the adapter that signs a token of the process of the context for each call and translates the answer into the words of the context (step 2). An operation that the list does not name is not in the client.
 3. Bound the call. Give it a timeout shorter than the time that the server gives the request that it serves, call once in that request, before the transaction of the use case, and answer 503 with a problem of the context and `Retry-After` when the other does not answer in time. No check of the template holds these three for a new client: the tests of the context and review do. Reservation is the model: `NewDirectory` of `adapter/facility/` refuses a timeout longer than half of `httpserver.WriteTimeout`, and a Facility that does not answer becomes the problem facility-unavailable.
-4. Give the calling process the base URL of the other API, its own signing key, and a dependency on the other service in `compose.yaml` and in its unit (steps 3, 5, and 6). Write the page of the new problem in `docs/problems/` (step 9).
-5. Run `make gen`. The map gains a row for each operation of the list.
+4. Give the calling process the base URL of the other API, its own signing key, and a dependency on the other service in `compose.yaml` and in its unit (steps 3, 5, and 6). Write the page of the new problem in `docs/problems/` (step 9). In AWS, the dependency of the unit also gives the security group of the other API, which accepts the context once its list names the API.
+5. Run `make gen`. The map gains a row for each operation of the list, and `infra/callers/<context>.gen.json` gains the other API: from it, the unit of the context lets its tasks reach the other API on port 8080, and the other API accept them (TPL-0033). Without the name in `x-callers`, the security groups refuse the call in AWS before the API reads the token.
 
 ## Keep a copy that events feed
 
@@ -44,7 +44,7 @@ A project with more than one team adds `.github/CODEOWNERS`, with a block for ea
 | Code | `backend/internal/<context>/`, `backend/cmd/<context>/`, `frontend/src/features/<context>/` |
 | Contracts | `contracts/http/<context>.openapi.yaml`, `contracts/events/<context>.asyncapi.yaml`, `contracts/events/<context>/` |
 | Documents | `docs/contexts/<context>/`, `docs/generated/db/<context>/`, and the pages in `docs/problems/` of the problems that the context answers with, each by its name |
-| Units | `infra/live/_units/contexts/<context>.hcl`, `infra/live/*/contexts/<context>/`, `infra/subscriptions/<context>.gen.json` |
+| Units | `infra/live/_units/contexts/<context>.hcl`, `infra/live/*/contexts/<context>/`, `infra/subscriptions/<context>.gen.json`, `infra/callers/<context>.gen.json` |
 
 - The owners of a context review each new caller of its API, because the name of the caller goes into `x-callers` of its API document.
 - What no context owns stays with the team that owns the platform: `backend/internal/platform/`, `frontend/src/lib/`, `infra/modules/`, `make/`, `tools/`, and `docs/`. Put the line of that team first: the last pattern that matches a path decides its owners.

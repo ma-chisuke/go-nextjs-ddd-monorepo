@@ -21,7 +21,8 @@ The models named here belong to the sample contexts of the template, Facility, R
    - add its name to `contexts` in `infra/live/system.hcl`;
    - write `infra/live/_units/contexts/<context>.hcl` from the unit of the model context: change `name`, and keep only what the context runs and calls (`api`, `workers`, `publishes_events`, `subscription`, `iam_statements`). A subscription reads `infra/subscriptions/<context>.gen.json`, as `infra/local/main.tf` does; never write its events by hand;
    - copy any `terragrunt.hcl` of the tree to `infra/live/<environment>/contexts/<context>/terragrunt.hcl` in every environment, unchanged;
-   - when the context calls another API, add a `dependency` on that unit and its `api_url` in `environment_variables`, as Reservation does for Facility; when the frontend calls the new API, change `infra/live/_units/web.hcl` the same way.
+   - when the context calls another API, add a `dependency` on that unit, with `local.mocks.contexts["<other>"]` as its mock outputs, and its `api_url` in `environment_variables`, as Reservation does for Facility; when the frontend calls the new API, change `infra/live/_units/web.hcl` the same way;
+   - keep `calls` as the units of the models have it: the unit reads `infra/callers/<context>.gen.json`, which `make gen` writes from `x-callers`, and passes the security group of each API that it lists from the dependency on that unit. Never name an API in `calls` by hand: the API of a context accepts port 8080 from the groups of the callers that its document names alone (TPL-0033).
 
    Never give a context a public entry: `context-service` has no input for one, and only `infra/modules/web` creates one. Never edit `infra/live/<environment>/env.hcl` for one context, and never add an entry to `.trivyignore.yaml`.
 7. Verify, before you finish:
