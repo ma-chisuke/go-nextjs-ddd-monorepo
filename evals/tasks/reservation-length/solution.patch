@@ -1,38 +1,40 @@
 diff --git a/docs/contexts/reservation/README.ja.md b/docs/contexts/reservation/README.ja.md
 --- a/docs/contexts/reservation/README.ja.md
 +++ b/docs/contexts/reservation/README.ja.md
-@@ -78,12 +78,12 @@
+@@ -83,14 +83,14 @@
  
  | ページ | 見せるもの | 操作 |
  |---|---|---|
--| `/rooms/{roomId}` | 部屋のタイムゾーンでの、ある日付の予約。前後の日付へのリンクと、その日付に部屋を予約するフォームがある | `listReservations`、`bookRoom` |
-+| `/rooms/{roomId}` | 部屋のタイムゾーンでの、ある日付の予約。予約ごとに時間帯と長さを示す。前後の日付へのリンクと、その日付に部屋を予約するフォームがある | `listReservations`、`bookRoom` |
- | `/reservations/{reservationId}` | 予約とその部屋。確定している間は、予約を変更するフォームと取り消すフォームがある | `getReservation`、`rescheduleReservation`、`cancelReservation` |
+-| `/rooms/{roomId}` | 部屋のタイムゾーンでの、ある日付の予約。前後の日付へのリンクと、その日付に部屋を予約するフォームがある。サインインした人の予約には印が付く | `listReservations`、`bookRoom` |
++| `/rooms/{roomId}` | 部屋のタイムゾーンでの、ある日付の予約。予約ごとに時間帯と長さを示す。前後の日付へのリンクと、その日付に部屋を予約するフォームがある。サインインした人の予約には印が付く | `listReservations`、`bookRoom` |
+ | `/reservations/{reservationId}` | 予約とその部屋。確定している間は、予約を変更するフォームと取り消すフォームがあり、それぞれ使える人にだけ見せる | `getReservation`、`rescheduleReservation`、`cancelReservation` |
  
 -- 人は、部屋のタイムゾーンで時間帯を読み、入力する。`period.ts` がそれを API の日時に変え、そのタイムゾーンの時計が飛ばす時刻であれば、そう伝える。
 +- 人は、部屋のタイムゾーンで時間帯を読み、入力する。`period.ts` がそれを API の日時に変え、そのタイムゾーンの時計が飛ばす時刻であれば、そう伝える。予約の長さは、`1 h 30 min` のように、予約の始まりから終わりまでに過ぎる時間で示す。時計が切り替わる時刻をまたぐ予約でも同じである。
+ - 予約するフォームには、主催者の項目がない。サインインした人がどのメールアドレスで予約するかを示す。
+ - ページは、サインインした人が予約の主催者かどうかを示し、誰のメールアドレスも見せない。予約のページは、それぞれのフォームを使える人にだけ見せる（`organizer.ts`）。それでも決めるのは API であり、API が拒めば、not-the-organizer の文言を表示する。
  - 予約するフォームは、フォームを描くときに Next.js のサーバーが作る `Idempotency-Key` を送る。フォームは、そのキーと、そのキーで送った予約のフィンガープリントを持ち続ける。同じ予約をもう一度送っても予約は1回だけで、同じフォームから別の予約を送ると新しいキーになる（`booking.ts`）。
  - 変更するフォームと取り消すフォームは、ページが表示したバージョンを `If-Match` で送る。precondition-failed か reservation-cancelled のときは、ページがメッセージと予約の今の状態を表示する（`changes.ts`）。
  - 人が対処できる problem の種類には、それぞれ専用の文言がある。関係する項目があれば、文言はその項目に出る（`problems.ts`）。ほかの problem は、title と detail をそのまま表示する。
  
--<!-- i18n-source: README.md sha256:db3c50ce67f67910229683dd9707c18bfde5236dbafd412724bb5c45e8ca3455 -->
-+<!-- i18n-source: README.md sha256:e384d547d6f8275fe32364719a92b958a496414be0b44f637bc8c526120e3712 -->
+-<!-- i18n-source: README.md sha256:b49cecbba9924b07579a57ce85c074f69f2360a3b342a90de0bcfb942198f772 -->
++<!-- i18n-source: README.md sha256:87971ccd8052f2d4ce8835ea7dc707a17ddfc266fbe3ff5b63f22b619a503014 -->
 diff --git a/docs/contexts/reservation/README.md b/docs/contexts/reservation/README.md
 --- a/docs/contexts/reservation/README.md
 +++ b/docs/contexts/reservation/README.md
-@@ -78,10 +78,10 @@
+@@ -83,10 +83,10 @@
  
  | Page | What it shows | Operations |
  |---|---|---|
--| `/rooms/{roomId}` | The reservations of the room on one date in its time zone, with links to the dates around it, and the form that books the room on that date | `listReservations`, `bookRoom` |
-+| `/rooms/{roomId}` | The reservations of the room on one date in its time zone, each with its times and its length, with links to the dates around it, and the form that books the room on that date | `listReservations`, `bookRoom` |
- | `/reservations/{reservationId}` | The reservation with its room, and the forms that reschedule and cancel it while it is confirmed | `getReservation`, `rescheduleReservation`, `cancelReservation` |
+-| `/rooms/{roomId}` | The reservations of the room on one date in its time zone, with links to the dates around it, and the form that books the room on that date. The reservations of the person who signed in are marked | `listReservations`, `bookRoom` |
++| `/rooms/{roomId}` | The reservations of the room on one date in its time zone, each with its times and its length, with links to the dates around it, and the form that books the room on that date. The reservations of the person who signed in are marked | `listReservations`, `bookRoom` |
+ | `/reservations/{reservationId}` | The reservation with its room, and, while it is confirmed, the forms that reschedule and cancel it, each for the person who may use it | `getReservation`, `rescheduleReservation`, `cancelReservation` |
  
 -- A person reads and enters the period in the time zone of the room; `period.ts` turns it into the instants of the API, and says when the clocks of the zone skip a time.
 +- A person reads and enters the period in the time zone of the room; `period.ts` turns it into the instants of the API, and says when the clocks of the zone skip a time. The length of a reservation is the time that passes between its instants, such as `1 h 30 min`, even across a change of the clocks.
+ - The form that books has no field for the organizer: it says under which email address the person who signed in books.
+ - The pages say whether the person who signed in organizes a reservation, and show the email address of no one. The page of a reservation offers each form only to the person who may use it (`organizer.ts`); the API decides all the same, and its refusal shows the words of not-the-organizer.
  - The form that books sends an `Idempotency-Key` that the server of Next.js makes when it renders the form, and keeps it with a fingerprint of the booking that went out with it. The same booking, sent again, books once; another booking from the same form gets a new key (`booking.ts`).
- - The forms that reschedule and cancel send the version that the page showed in `If-Match`. On precondition-failed or reservation-cancelled, the page shows a notice and the reservation as it is now (`changes.ts`).
- - Each kind of problem that a person can act on has words of its own, at the field that it is about where there is one (`problems.ts`). Any other problem shows its title and detail as they are.
 diff --git a/frontend/e2e/booking.spec.ts b/frontend/e2e/booking.spec.ts
 --- a/frontend/e2e/booking.spec.ts
 +++ b/frontend/e2e/booking.spec.ts
@@ -43,7 +45,7 @@ diff --git a/frontend/e2e/booking.spec.ts b/frontend/e2e/booking.spec.ts
 +test("the reservations of a day say how long each one lasts", async ({ page }) => {
 +  const room = unique("E2E room");
 +  await registerRoom(page, room);
-+  await bookTomorrow(page, { start: "10:00", end: "11:30", attendees: 2, organizer: organizer() });
++  await bookTomorrow(page, { start: "10:00", end: "11:30", attendees: 2 });
 +  await expect(page.getByText("The room is booked.")).toBeVisible();
 +
 +  // Back on the page of the room, on the day of the reservation.
@@ -75,10 +77,10 @@ diff --git a/frontend/src/app/globals.css b/frontend/src/app/globals.css
 diff --git a/frontend/src/features/reservation/components/day-reservations.tsx b/frontend/src/features/reservation/components/day-reservations.tsx
 --- a/frontend/src/features/reservation/components/day-reservations.tsx
 +++ b/frontend/src/features/reservation/components/day-reservations.tsx
-@@ -5,13 +5,13 @@
- import { currentPerson } from "@/lib/session/server/session";
+@@ -6,15 +6,16 @@
  import { addDays, dayWindow, formatDate } from "@/lib/zoned-time";
  
+ import { isOrganizer } from "../organizer";
 -import { formatTimes, localPeriod } from "../period";
 +import { formatLength, formatTimes, localPeriod } from "../period";
  import type { Room } from "../room";
@@ -86,13 +88,18 @@ diff --git a/frontend/src/features/reservation/components/day-reservations.tsx b
  
  /**
 - * The reservations of a room on one date in the time zone of the room, with
-- * links to the dates before and after. The list streams in behind its own
+- * links to the dates before and after. The reservations that the person who
+- * signed in booked say so; the others name no organizer. The list streams in
+- * behind its own <Suspense>, so the heading and the links show at once.
 + * The reservations of a room on one date in the time zone of the room, each
-+ * with its times and its length, with links to the dates before and after. The list streams in behind its own
-  * <Suspense>, so the heading and the links show at once.
++ * with its times and its length, with links to the dates before and after.
++ * The reservations that the person who signed in booked say so; the others
++ * name no organizer. The list streams in behind its own <Suspense>, so the
++ * heading and the links show at once.
   */
  export function DayReservations({
-@@ -59,6 +59,9 @@
+   room,
+@@ -61,6 +62,9 @@
              <Link href={`/reservations/${reservation.id}`} className="reservation-times">
                {times}
              </Link>

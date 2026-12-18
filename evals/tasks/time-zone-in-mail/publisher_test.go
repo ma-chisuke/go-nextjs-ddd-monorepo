@@ -95,7 +95,6 @@ func TestEvalEventsNameTheTimeZone(t *testing.T) {
 		"startsAt":       start.Format(time.RFC3339),
 		"endsAt":         start.Add(time.Hour).Format(time.RFC3339),
 		"attendees":      3,
-		"organizerEmail": "organizer@example.com",
 	}, apitest.Header("Idempotency-Key", "eval-"+roomID.String()))
 	if res.Status != http.StatusCreated {
 		t.Fatalf("the booking: got status %d, want 201\n%s", res.Status, res.Body)

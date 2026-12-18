@@ -496,7 +496,7 @@ diff --git a/backend/internal/reservation/internal/adapter/postgres/outbox_integ
  	newID := app.IDGeneratorFunc(func() (domain.ReservationID, error) {
  		id, err := uuid.NewV7()
  		return domain.ReservationID(id), err
-@@ -593,7 +596,7 @@
+@@ -592,7 +595,7 @@
  	}
  	// PostgreSQL keeps jsonb in a form of its own, so the data comes back
  	// with the same members in another order.
@@ -508,41 +508,41 @@ diff --git a/backend/internal/reservation/internal/adapter/postgres/outbox_integ
 diff --git a/backend/internal/reservation/internal/app/reservations_test.go b/backend/internal/reservation/internal/app/reservations_test.go
 --- a/backend/internal/reservation/internal/app/reservations_test.go
 +++ b/backend/internal/reservation/internal/app/reservations_test.go
-@@ -76,7 +76,7 @@
+@@ -77,7 +77,7 @@
  func confirmedEvent(id domain.ReservationID, period domain.Period) domain.Event {
  	return domain.ReservationConfirmed{
  		Reservation: id, Room: roomA.ID, Period: period, Attendees: 4,
--		Organizer: "organizer@example.com", OccurredAt: now,
-+		Organizer: "organizer@example.com", TimeZone: roomA.TimeZone, OccurredAt: now,
+-		Organizer: "ann@example.com", OccurredAt: now,
++		Organizer: "ann@example.com", TimeZone: roomA.TimeZone, OccurredAt: now,
  	}
  }
  
-@@ -85,7 +85,7 @@
+@@ -86,7 +86,7 @@
  func rescheduledEvent(id domain.ReservationID, period domain.Period, attendees int32) domain.Event {
  	return domain.ReservationRescheduled{
  		Reservation: id, Room: roomA.ID, Period: period, Attendees: attendees,
--		Organizer: "organizer@example.com", OccurredAt: now,
-+		Organizer: "organizer@example.com", TimeZone: roomA.TimeZone, OccurredAt: now,
+-		Organizer: "ann@example.com", OccurredAt: now,
++		Organizer: "ann@example.com", TimeZone: roomA.TimeZone, OccurredAt: now,
  	}
  }
  
 diff --git a/backend/internal/reservation/internal/domain/events.go b/backend/internal/reservation/internal/domain/events.go
 --- a/backend/internal/reservation/internal/domain/events.go
 +++ b/backend/internal/reservation/internal/domain/events.go
-@@ -18,6 +18,9 @@
- 	Period      Period
- 	Attendees   int32
- 	Organizer   string
+@@ -20,6 +20,9 @@
+ 	// Organizer is the email address of the organizer at the time of the
+ 	// booking, to which a notice goes; the events do not name the id.
+ 	Organizer string
 +	// TimeZone is the time zone of the room, whose clock a person reads the
 +	// period on: UTC for a room without one.
 +	TimeZone *time.Location
  	// OccurredAt is when the reservation was confirmed.
  	OccurredAt time.Time
  }
-@@ -32,6 +35,9 @@
- 	Period      Period
- 	Attendees   int32
- 	Organizer   string
+@@ -36,6 +39,9 @@
+ 	// Organizer is the email address of the organizer at the time of the
+ 	// booking, to which a notice goes; the events do not name the id.
+ 	Organizer string
 +	// TimeZone is the time zone of the room, whose clock a person reads the
 +	// period on: UTC for a room without one.
 +	TimeZone *time.Location
@@ -552,18 +552,18 @@ diff --git a/backend/internal/reservation/internal/domain/events.go b/backend/in
 diff --git a/backend/internal/reservation/internal/domain/reservation.go b/backend/internal/reservation/internal/domain/reservation.go
 --- a/backend/internal/reservation/internal/domain/reservation.go
 +++ b/backend/internal/reservation/internal/domain/reservation.go
-@@ -87,6 +87,7 @@
+@@ -88,6 +88,7 @@
  		Period:      r.period,
  		Attendees:   r.attendees,
- 		Organizer:   r.organizer,
+ 		Organizer:   r.organizer.email,
 +		TimeZone:    room.location(),
  		OccurredAt:  now,
  	}}, nil
  }
-@@ -113,6 +114,7 @@
+@@ -114,6 +115,7 @@
  		Period:      changed.period,
  		Attendees:   changed.attendees,
- 		Organizer:   changed.organizer,
+ 		Organizer:   changed.organizer.email,
 +		TimeZone:    room.location(),
  		OccurredAt:  now,
  	}}, nil
@@ -571,8 +571,8 @@ diff --git a/backend/internal/reservation/internal/domain/reservation.go b/backe
 diff --git a/backend/internal/reservation/internal/domain/reservation_test.go b/backend/internal/reservation/internal/domain/reservation_test.go
 --- a/backend/internal/reservation/internal/domain/reservation_test.go
 +++ b/backend/internal/reservation/internal/domain/reservation_test.go
-@@ -118,9 +118,15 @@
- 				r.Attendees() != tt.attendees || r.Organizer() != "organizer@example.com" || r.Status() != domain.StatusConfirmed {
+@@ -120,9 +120,15 @@
+ 				r.Attendees() != tt.attendees || r.Organizer() != ann || r.Status() != domain.StatusConfirmed {
  				t.Errorf("the reservation is not the one that was booked: %+v", r)
  			}
 +			// The event carries the time zone of the room, and UTC for a room
@@ -588,7 +588,7 @@ diff --git a/backend/internal/reservation/internal/domain/reservation_test.go b/
  			}
  			if len(events) != 1 || events[0] != want {
  				t.Errorf("got the events %+v, want one %+v", events, want)
-@@ -147,7 +153,7 @@
+@@ -149,7 +155,7 @@
  	// carries the whole reservation after the change.
  	want := domain.ReservationRescheduled{
  		Reservation: reservationID, Room: roomID, Period: on(20, 14, 0, 16, 0),
@@ -753,7 +753,7 @@ diff --git a/docs/contexts/notification/glossary.md b/docs/contexts/notification
 diff --git a/docs/contexts/reservation/glossary.ja.md b/docs/contexts/reservation/glossary.ja.md
 --- a/docs/contexts/reservation/glossary.ja.md
 +++ b/docs/contexts/reservation/glossary.ja.md
-@@ -14,11 +14,11 @@
+@@ -14,8 +14,8 @@
  | `Period` | 時間帯 | 予約が部屋を押さえる時間。始まりを含み、終わりを含まないので、ある予約が終わる時刻に次の予約を始められる。 |
  | `Status` | 状態 | 予約が部屋を押さえているかどうか。確定か取り消しのどちらかである。 |
  | `Event` | ドメインイベント | 予約に起きたことのうち、業務のほかの部分が応じうるもの。 |
@@ -764,10 +764,12 @@ diff --git a/docs/contexts/reservation/glossary.ja.md b/docs/contexts/reservatio
  | `ReservationCancelled` | 予約の取り消し | 予約が取り消され、その時間帯の部屋が空いたこと。 |
  | `Kind` | 業務エラーの種類 | リクエストが、予約のどの決まりに反するか。 |
  | `Error` | 業務エラー | 予約の決まりがリクエストを拒むこと。 |
- | `Actor` | アクター | ユースケースを実行する者。サインインした人（ID と役割を持つ）か、文脈のプロセスである。 |
+@@ -23,4 +23,4 @@
+ | `Organizer` | 主催者 | 予約を取った人。人がサインインするプロバイダーがその人に与える ID と、予約を取った時点のメールアドレスからなる。予約についてのメールは、このアドレスに届く。人がサインインして予約するようになる前の予約は、アドレスだけを持つ。予約を変更できるのは主催者だけであり、取り消せるのは主催者とスタッフである。 |
+ | `RoleStaff` | スタッフ | 部屋を運営する人の役割。スタッフは、ほかの人が取った予約も取り消せる。ただし、変更できるのは、自分が主催者である予約だけである。 |
  
--<!-- i18n-source: glossary.md sha256:3f1ce2cce1a7f002ee48870f126ba93ab56ae0fd635b88ff0e2341488bc8f960 -->
-+<!-- i18n-source: glossary.md sha256:5575c067d1499d91ef163d07d2897bf5f8eaf183c5ff054306acdadb93685a08 -->
+-<!-- i18n-source: glossary.md sha256:683edc70b0388c929a2a0f16062aeda39f6da9e37ec15f335b2b42e656b746b4 -->
++<!-- i18n-source: glossary.md sha256:46e0a3400f7bb96af6e3747d92c2532c55c05256fa694af96c016ad61cd4c60e -->
 diff --git a/docs/contexts/reservation/glossary.md b/docs/contexts/reservation/glossary.md
 --- a/docs/contexts/reservation/glossary.md
 +++ b/docs/contexts/reservation/glossary.md

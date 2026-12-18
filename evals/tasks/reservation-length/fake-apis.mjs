@@ -28,7 +28,7 @@ const reservation = (n, startsAt, endsAt) => ({
   startsAt,
   endsAt,
   attendees: 4,
-  organizerEmail: "organizer@example.com",
+  organizerId: "eval-organizer",
   status: "confirmed",
 });
 
