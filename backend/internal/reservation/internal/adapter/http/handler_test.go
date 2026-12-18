@@ -123,6 +123,11 @@ func (e env) bookAs(t *testing.T, client *apitest.Client, k, from, until string)
 // wantProblem checks that res is the problem of the given kind.
 func wantProblem(t *testing.T, res apitest.Response, slug string, status int) problem.Problem {
 	t.Helper()
+	// An answer of another status may be no problem at all, which the
+	// decoding below could not read.
+	if res.Status != status {
+		t.Fatalf("got status %d, want status %d and the problem %q\n%s", res.Status, status, slug, res.Body)
+	}
 	var p problem.Problem
 	res.JSON(t, &p)
 	if res.Status != status || !strings.HasSuffix(p.Type, "/"+slug+".md") {
