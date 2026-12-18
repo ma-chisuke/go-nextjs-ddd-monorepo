@@ -435,6 +435,7 @@ case_gen_check_api__operations() {
   run sed -i.orig -e 's/^    - getRoom$/    - getRoom\
     - listRooms/' "$client/oapi-codegen.yaml"
   fails "$client/client.gen.go:1: [gen/stale]"
+  prints "writes from contracts/http/facility.openapi.yaml and $client/oapi-codegen.yaml."
   run git checkout -q -- "$client/oapi-codegen.yaml"
   drop "$client/oapi-codegen.yaml.orig"
   passes

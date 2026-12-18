@@ -61,7 +61,7 @@ gen_api() {
       tmp=$(mktemp)
       sed "s|^output: .*|output: $tmp.go|" "$config" > "$tmp.yaml"
       (cd "$dir" && go tool -modfile="$root/tools/go.mod" oapi-codegen -config "$tmp.yaml" "$root/$document")
-      cmp -s "$tmp.go" "$dir/$output" || stale "$dir/$output" "$document"
+      cmp -s "$tmp.go" "$dir/$output" || stale "$dir/$output" "$document and $config"
       rm -f "$tmp" "$tmp.yaml" "$tmp.go"
     else
       (cd "$dir" && go tool -modfile="$root/tools/go.mod" oapi-codegen -config oapi-codegen.yaml "$root/$document")
