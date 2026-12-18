@@ -10,6 +10,7 @@
 - ほかの文脈が持つものを必要とする文脈は、その文脈の API に HTTP で問い合わせる。そのクライアントは、相手の API の文書から oapi-codegen が生成する。答えは自分のアダプター `adapter/<other>` が自分の型に変換するので、相手の文脈の型がユースケースやドメインに届くことはない（TPL-0005）。
 - そのクライアントの設定は、文脈が呼ぶ操作を `operationId` で並べ、クライアントはそれらの操作だけを持つ。そのため、相手の API のほかの操作を変えても、その文脈は何も変わらない。フロントエンドも、各 API について呼ぶ操作を同じように並べ、その型はそれらの操作だけを持つ。こうして、どの呼び出し元がどの操作を呼ぶかが一覧からわかる（TPL-0033）。
 - 別の文脈から呼ばれる文脈は、自分では文脈を呼ばない。そのため、1つのリクエストが待つ相手の文脈は、多くても1つである。この決まりでは、web サーバーを文脈に数えない。それ以上を必要とする文脈は、相手のイベントで更新する写しを持つ（TPL-0033）。
+- `make gen` は、文脈の間のつながりを [docs/generated/edges.md](docs/generated/edges.md) に書く。クライアントの一覧からは、誰がどの API のどの操作を呼ぶかを書く。AsyncAPI 文書からは、誰がどの文脈からどのイベントのどのバージョンを受け取るかを書く（TPL-0033）。文脈がいつ別の文脈を呼び、いつ写しを持つかは、[別の文脈に依存する](docs/guides/depend-on-a-context.ja.md)が示す。
 - 文脈は、起きたことを統合イベントでほかの文脈に知らせる（TPL-0013）。どの文脈がそれを受け取るかは知らない。変更から受け取る側の処理までのイベントの道のりは、[イベントの流れ](#イベントの流れ)で追う。
 - API を持たない文脈は、ワーカーとして動く（TPL-0014）。イベントを受け取るワーカーは、自分の文脈のキューからイベントを読む。
 - `frontend/` のフロントエンドは文脈ではない。各文脈を、それぞれに1つの機能を割り当てて画面に見せる。それらの API を呼ぶのはフロントエンドのサーバーだけである（TPL-0014）。詳しくは[フロントエンド](#フロントエンド)で述べる。
@@ -515,6 +516,7 @@ flowchart LR
 | API が信頼するのは、文書の `x-callers` が名指す呼び出し元（web か、自分以外の文脈）のトークンだけである。API のクライアントを持つ文脈やフロントエンドは、その文書に名指され、名指された呼び出し元はどれもクライアントを持つ（TPL-0033） | `lint-contracts` のルール `callers/required`・`callers/unknown`・`callers/own`・`callers/duplicate`。`lint-callers` のルール `callers/not-named` と `callers/no-client`。生成した一覧には `gen-check-api`。各文脈の API のテストは、文書が名指さない発行者のトークンを拒むことを確かめる | `make check` |
 | クライアントは、呼び出し元が API の文書の `operationId` で並べた操作だけを持つ。フロントエンドは、並べていない操作を呼ばない（TPL-0033） | 各クライアントの一覧（`oapi-codegen.yaml` の `output-options.include-operation-ids`、または `frontend/src/lib/api/<context>.operations.yaml`）。`lint-callers` のルール `callers/no-list`・`callers/unknown-operation`・`callers/duplicate`。生成したクライアントと型には `gen-check-api` と `gen-check-api-ts`。フロントエンドの一覧にない操作の呼び出しには TypeScript のコンパイラー（`lint-frontend-types`） | `make check` |
 | 別の文脈から呼ばれる文脈は、自分では文脈を呼ばない（TPL-0033） | `lint-arch` のルール `arch/one-step`。API の文書の `x-callers` が文脈を名指す文脈について、そのクライアント `adapter/<other>/oapi-codegen.yaml` を一つひとつ調べる。`x-callers` とクライアントは、どちらも `tools/internal/callers` を通して読む | `make check` |
+| 文脈の間のつながりの一覧 `docs/generated/edges.md` は、クライアントの操作の一覧と AsyncAPI 文書から `make gen` が書く内容と同じである（TPL-0033） | `gen-check-edges`。一覧の中で違う最初の行を示す | `make check` |
 | API の文書のどの操作も、`security: []` と示さない限りトークンを必要とし、そのときは 401 で答える（TPL-0030） | Redocly CLI のルール `rule/token-required`、`rule/token-requirement`、`rule/token-answer`（`lint-contracts`） | `make check` |
 | 各応答は、ステータス・ヘッダー・本文のすべてで API の文書に合う。problem も例外ではない（TPL-0007 の層4） | API のテストのクライアント `platform/apitest`。すべての応答を kin-openapi で検証する | `make check` |
 | API の文書から生成したリクエストへの答えは、操作が宣言するステータスを持ち、文書が示すメディアタイプ・ヘッダー・本文を持つ。どのリクエストにも 5xx を返さず、文書が許すリクエストを読めないものや正しくないものとして拒まない（TPL-0007 の層5） | チェックアウトからビルドした API に対する Schemathesis（`test-api-fuzz`） | `make check-all` |
@@ -590,4 +592,4 @@ flowchart LR
 - `.trivyignore.yaml` の項目を人が承認していること（TPL-0024）
 - `equivalent-mutants.allow` の行が示す証明を、人が認めていること（TPL-0023）
 
-<!-- i18n-source: ARCHITECTURE.md sha256:674347a8d7e806dff1027672ad7c0ce60665d601e1da48ac0aae8e9b54b4b33e -->
+<!-- i18n-source: ARCHITECTURE.md sha256:6828793574f593c7cbf9abc1741cc839b13d08b38f413ff504dad3c425bf3034 -->
