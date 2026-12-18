@@ -82,6 +82,8 @@ func TestMessages(t *testing.T) {
 	} {
 		writeFile(t, dir, name, content)
 	}
+	// Book.Cancel alone has no line of who did what.
+	wired("booking", "(*app.Holds).Hold")(t, dir)
 	writeFile(t, dir, bookingGlossary, strings.Replace(readFile(t, dir, bookingGlossary), "| `Status` | status | Where a booking stands. |\n", "", 1))
 	writeFile(t, dir, bookingJA, strings.Replace(readFile(t, dir, bookingJA), "| `Status` | 状態 | 予約の状態。 |\n", "", 1))
 	findings, err := Check(t.Context(), dir)
@@ -162,6 +164,11 @@ func TestMessages(t *testing.T) {
 			"alone (go.opentelemetry.io/otel, /trace, /attribute, /codes), and use platform/telemetry for the rest: " +
 			"Start in cmd/, Client for a client of HTTP, telemetrytest in a test; a kit of a vendor belongs in the " +
 			"configuration of the collector, never in the code. See TPL-0035.",
+		RuleUseCaseLine: bookingApp + "/cancel.go:5: [arch/use-case-line] the use case Cancel has no line of who did " +
+			"what: module.go of booking does not hand it to usecase.Change, usecase.ChangeWithoutResult, or usecase.Read. " +
+			"Fix: in module.go, hand the adapter usecase.Change(logger, \"Cancel\", <the value of app>.Cancel, <what it " +
+			"changed>) for a use case that changes something, usecase.ChangeWithoutResult for one that returns an error " +
+			"alone, or usecase.Read(<the value of app>.Cancel) for one that only reads. See TPL-0035.",
 	}
 	for rule, text := range want {
 		if got[rule] != text {

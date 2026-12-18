@@ -111,9 +111,10 @@ func holdsAt(offset int) string {
 	return bookingApp + "/holds.go:" + strconv.Itoa(holdLine+offset)
 }
 
-// withHolds adds the port of the transactions and a use case over it.
+// withHolds adds the port of the transactions and a use case over it, which
+// module.go hands to the package usecase.
 func withHolds(body string) change {
-	return all(put(bookingApp+"/tx.go", bookingTx), put(bookingApp+"/holds.go", holds(body)))
+	return all(put(bookingApp+"/tx.go", bookingTx), put(bookingApp+"/holds.go", holds(body)), wired("booking", "(*app.Holds).Hold"))
 }
 
 // catalogTx is a transaction script of catalog, a context without a domain

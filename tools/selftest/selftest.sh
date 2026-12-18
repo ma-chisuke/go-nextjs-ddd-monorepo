@@ -796,6 +796,76 @@ func (s *Reservations) CountReservations(ctx context.Context, in CountReservatio
     return 0, nil
 }
 EOF
+  # module.go hands every use case to the package usecase (arch/use-case-line).
+  put backend/internal/reservation/count.go << EOF
+package reservation
+
+import (
+    "$(backend_module)/internal/platform/usecase"
+    "$(backend_module)/internal/reservation/internal/app"
+)
+
+var countReservations = usecase.Read((*app.Reservations).CountReservations)
+EOF
+  passes
+}
+
+case_lint_arch__use_case_line() {
+  # A use case that module.go does not hand to the package usecase, so that it
+  # writes no line of who did what.
+  put backend/internal/reservation/internal/app/confirm.go << EOF
+package app
+
+import (
+    "context"
+
+    "$(backend_module)/internal/reservation/internal/domain"
+)
+
+type ConfirmReservationInput struct {
+    Actor       domain.Actor
+    Reservation domain.ReservationID
+}
+
+func (s *Reservations) ConfirmReservation(ctx context.Context, in ConfirmReservationInput) (Versioned, error) {
+    return Versioned{}, nil
+}
+EOF
+  fails 'backend/internal/reservation/internal/app/confirm.go:14: [arch/use-case-line]'
+  # The operations call it on the use cases of app, around module.go.
+  put backend/internal/reservation/internal/adapter/http/confirm.go << EOF
+package http
+
+import (
+    "context"
+
+    "$(backend_module)/internal/reservation/internal/app"
+)
+
+type confirmer struct{ reservations *app.Reservations }
+
+func (c confirmer) confirm(ctx context.Context, in app.ConfirmReservationInput) error {
+    _, err := c.reservations.ConfirmReservation(ctx, in)
+    return err
+}
+EOF
+  fails 'backend/internal/reservation/internal/adapter/http/confirm.go:12: [arch/use-case-line]'
+  drop backend/internal/reservation/internal/adapter/http/confirm.go
+  put backend/internal/reservation/confirm.go << EOF
+package reservation
+
+import (
+    "$(backend_module)/internal/platform/usecase"
+    "$(backend_module)/internal/reservation/internal/app"
+)
+
+func confirmReservation(reservations *app.Reservations) any {
+    return usecase.Change(nil, "ConfirmReservation", reservations.ConfirmReservation,
+        func(in app.ConfirmReservationInput, _ app.Versioned) usecase.Changed {
+            return usecase.Changed{AggregateID: usecase.ID(in.Reservation)}
+        })
+}
+EOF
   passes
 }
 
@@ -998,6 +1068,53 @@ func Print(a, b int) {
 EOF
   fails 'forbidigo'
   drop tools/sample/print.go
+  passes
+}
+
+case_lint_go__log_fields() {
+  # A line that names the actor otherwise than the table of TPL-0035 does.
+  good_go
+  put_go tools/sample/log.go << 'EOF'
+package sample
+
+import (
+    "context"
+    "log/slog"
+)
+
+// Log writes who acted.
+func Log(ctx context.Context, logger *slog.Logger) {
+    logger.InfoContext(ctx, "acted", slog.String("user_id", "person-1"))
+}
+EOF
+  fails 'the "user_id" key is forbidden'
+  put_go tools/sample/log.go << 'EOF'
+package sample
+
+import (
+    "context"
+    "log/slog"
+)
+
+// Log writes who acted.
+func Log(ctx context.Context, logger *slog.Logger) {
+    logger.InfoContext(ctx, "acted", slog.String("actorId", "person-1"))
+}
+EOF
+  fails 'keys should be written in snake_case'
+  put_go tools/sample/log.go << 'EOF'
+package sample
+
+import (
+    "context"
+    "log/slog"
+)
+
+// Log writes who acted.
+func Log(ctx context.Context, logger *slog.Logger) {
+    logger.InfoContext(ctx, "acted", slog.String("actor_id", "person-1"))
+}
+EOF
   passes
 }
 

@@ -28,12 +28,13 @@ func TestCheckActorInput(t *testing.T) {
 		},
 		{
 			name: "actor-input fires on parameters after the context, on nothing after it, and on an input that is no struct",
-			change: put(bookingApp+"/more.go", useCase(
+			change: all(put(bookingApp+"/more.go", useCase(
 				"func (b *Book) Cancel(ctx context.Context, room string, why string) error { return nil }\n\n"+
 					"func Ping(ctx context.Context) error { return nil }\n\n"+
 					"type Rooms []string\n\n"+
 					"func Count(ctx context.Context, rooms Rooms) int { return len(rooms) }\n\n"+
 					"func Twice(ctx, again context.Context) error { return nil }")),
+				wired("booking", "(*app.Book).Cancel", "app.Ping", "app.Count", "app.Twice")),
 			want: []string{
 				at(bookingApp+"/more.go", useCaseLine), at(bookingApp+"/more.go", "13"),
 				at(bookingApp+"/more.go", "17"), at(bookingApp+"/more.go", "19"),
@@ -41,9 +42,10 @@ func TestCheckActorInput(t *testing.T) {
 		},
 		{
 			name: "actor-input fires on a field Actor of another type",
-			change: put(bookingApp+"/more.go", useCase(
+			change: all(put(bookingApp+"/more.go", useCase(
 				"type CancelInput struct {\n\tActor string\n}\n\n"+
 					"func (b *Book) Cancel(ctx context.Context, in CancelInput) error { return nil }")),
+				wired("booking", "(*app.Book).Cancel")),
 			want: []string{at(bookingApp+"/more.go", "15")},
 		},
 		{
@@ -63,6 +65,7 @@ func TestCheckActorInput(t *testing.T) {
 					"type Repo struct{}\n\nfunc (Repo) Save(ctx context.Context, room string) error { return nil }\n"),
 				put(bookingHTTP+"/more.go", "package http\n\nimport \"context\"\n\n"+
 					"func Serve(ctx context.Context, room string) error { return nil }\n"),
+				wired("booking", "(*app.Book).Cancel"),
 			),
 		},
 		{
@@ -78,6 +81,7 @@ func TestCheckActorInput(t *testing.T) {
 				edit(catalogJA, "| `MaxCapacity` | 最大の定員 | どの部屋にも入れる人数の上限。 |\n",
 					"| `MaxCapacity` | 最大の定員 | どの部屋にも入れる人数の上限。 |\n"+
 						"| `Actor` | アクター | ユースケースを実行する者。 |\n| `FindInput` | 検索内容 | 部屋を探すのに要るもの。 |\n"),
+				wired("catalog", "(*app.Rooms).Find"),
 			),
 		},
 	})

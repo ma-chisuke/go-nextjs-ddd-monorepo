@@ -8,8 +8,10 @@
 // database alone (TPL-0032), use cases that do not read the data of an
 // integration event (TPL-0031), use cases that take the actor in their
 // input, never from a context (TPL-0030), synchronous calls between
-// contexts that go one step deep (TPL-0033), and telemetry that platform
-// alone sets up and sends, so that no context names a vendor (TPL-0035).
+// contexts that go one step deep (TPL-0033), telemetry that platform alone
+// sets up and sends, so that no context names a vendor, and use cases that
+// module.go hands to the package that writes the line of who did what
+// (TPL-0035).
 //
 // Every rule derives from the directory layout, so a new context needs no
 // configuration:
@@ -62,6 +64,7 @@ const (
 	RuleActorContext      = "arch/actor-context"
 	RuleOneStep           = "arch/one-step"
 	RuleTelemetryImport   = "arch/telemetry-import"
+	RuleUseCaseLine       = "arch/use-case-line"
 )
 
 // The decision records that explain the rules.
@@ -135,6 +138,7 @@ func Check(ctx context.Context, dir string) ([]finding.Finding, error) {
 	c.checkBegin()
 	c.checkEventData(d)
 	c.checkActors(d)
+	c.checkUseCaseLines(d)
 	if err := c.checkOneStep(); err != nil {
 		return nil, err
 	}
