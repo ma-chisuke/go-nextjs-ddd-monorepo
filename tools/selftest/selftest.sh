@@ -882,6 +882,18 @@ EOF
   passes
 }
 
+case_test_infra_callers() {
+  # A script that finds nothing must fail its tests: the rule that let every
+  # task call every API goes unseen.
+  put tools/scripts/infra-callers.sh << 'EOF'
+#!/usr/bin/env bash
+exit 0
+EOF
+  fails 'FAIL services'
+  run git checkout -q -- tools/scripts/infra-callers.sh
+  passes
+}
+
 case_test_schema_remote() {
   # A script that runs check-jsonschema once, and says nothing of its own,
   # must fail its tests.

@@ -65,7 +65,7 @@ validate-terraform:
 # The environments (infra/live/): the units that Terragrunt runs, one state
 # each, for stg and prd (TPL-0015). The steps are in tools/scripts/infra.sh.
 
-CHECK_TARGETS += lint-infra-live test-infra-findings
+CHECK_TARGETS += lint-infra-live test-infra-findings test-infra-callers
 CHECK_ALL_TARGETS += validate-live rehearse-infra
 
 INFRA := tools/scripts/infra.sh
@@ -75,7 +75,7 @@ INFRA := tools/scripts/infra.sh
 # subscriptions from contracts/events/, and the APIs that each caller may
 # call from contracts/http/.
 LIVE_SOURCES := "infra/live/*" "infra/modules/*" "contracts/events/*" "contracts/http/*" "tools/scripts/infra.sh" \
-	"tools/scripts/infra-findings.sh"
+	"tools/scripts/infra-findings.sh" "tools/scripts/infra-callers.sh"
 
 .PHONY: infra-lock infra-bootstrap infra-plan deploy
 
@@ -89,6 +89,13 @@ lint-infra-live:
 test-infra-findings:
 	@$(TASK) $@ 'if [ -n "$$($(FILES) "tools/scripts/infra-findings.sh" "tools/tests/infra_findings_test.sh")" ]; then tools/tests/infra_findings_test.sh; fi'
 
+# The script that compares the rules on port 8080 of the security groups of the
+# tasks with the lists of infra/callers/, tried on the rules that the
+# rehearsal of the samples applied: a rule of the group that every task joins,
+# a caller that no list names, a missing call, and rules wider than a call.
+test-infra-callers:
+	@$(TASK) $@ 'if [ -n "$$($(FILES) "tools/scripts/infra-callers.sh" "tools/tests/infra_callers_test.sh")" ]; then tools/tests/infra_callers_test.sh; fi'
+
 # `terraform validate` of every unit, as Terragrunt builds it, with the
 # outputs of the other units mocked. One environment stands for all, because
 # they have the same units (lint-infra-live). It needs no account and no Docker;
@@ -100,7 +107,10 @@ validate-live:
 # are applied to AWS Emulator, in the order of a deployment, and the units of
 # prd are planned against it. A module that does not apply, a unit that reads
 # an output that another unit does not have, or a value of an env.hcl that a
-# module rejects fails here (TPL-0017). make/aws.mk starts the emulator first.
+# module rejects fails here (TPL-0017). So does a rule on port 8080 between the
+# groups of the tasks of stg that the lists of infra/callers/ do not name, or a
+# call that they name without its rules (TPL-0033). make/aws.mk starts the
+# emulator first.
 rehearse-infra:
 	@$(TASK) $@ 'if [ -n "$$($(FILES) $(LIVE_SOURCES))" ]; then $(INFRA) rehearse; fi'
 

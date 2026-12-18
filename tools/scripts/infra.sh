@@ -40,8 +40,10 @@
 #
 # `rehearse` does 1, 2, and 4 with the definitions of stg against AWS
 # Emulator, without images and without the task: the emulator keeps what
-# Terraform creates and runs no containers. It then plans prd there, which
-# checks the values of prd/env.hcl against the validations of the modules.
+# Terraform creates and runs no containers. It compares the rules on port 8080
+# of the security groups of the tasks with the lists of infra/callers/
+# (TPL-0033). It then plans prd there, which checks the values of prd/env.hcl
+# against the validations of the modules.
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
@@ -391,8 +393,35 @@ emulator_certificate() {
   printf '%s\n' "$arn"
 }
 
+# verify_callers <directory for its files>: the rules on port 8080 of the
+# security groups of the tasks of stg, as the units applied them, against the
+# lists of infra/callers/ (tools/scripts/infra-callers.sh). The emulator keeps
+# the rules and enforces none: this proves which rules the units create, not
+# that a task reaches an API or is refused.
+verify_callers() {
+  local region names file ids
+  region=$(region_of stg)
+  names=stg-services
+  for file in infra/callers/*.gen.json; do
+    names="$names,stg-$(basename "$file" .gen.json)"
+  done
+  aws ec2 describe-security-groups --region "$region" --filters "Name=group-name,Values=$names" \
+    --query 'SecurityGroups[].[GroupId,GroupName]' --output text > "$1/groups"
+  ids=$(cut -f 1 "$1/groups" | paste -s -d , -)
+  : > "$1/rules"
+  if [ -n "$ids" ]; then
+    aws ec2 describe-security-group-rules --region "$region" --filters "Name=group-id,Values=$ids" \
+      --output json | jq -r '.SecurityGroupRules[] | [.GroupId,
+        (if .IsEgress then "egress" else "ingress" end), .IpProtocol,
+        (.FromPort | tostring), (.ToPort | tostring), .ReferencedGroupInfo.GroupId // "-",
+        .CidrIpv4 // "-", .CidrIpv6 // "-", .PrefixListId // "-",
+        ([.Tags // [] | .[] | select(.Key == "Unit") | .Value] | first // "-")] | @tsv' > "$1/rules"
+  fi
+  tools/scripts/infra-callers.sh "$live/stg" "$1/groups" "$1/rules"
+}
+
 rehearse() {
-  local log environment
+  local log environment work
   # The endpoint of every AWS service, the CA of the emulator, and
   # placeholder credentials. root.hcl refuses an endpoint that is not on this
   # machine, and no credentials of a real account stay in the environment.
@@ -419,6 +448,13 @@ rehearse() {
     echo "infra: stg does not apply to AWS Emulator" >&2
     exit 1
   fi
+  work=$(mktemp -d)
+  if ! verify_callers "$work"; then
+    rm -rf "$log" "$work"
+    echo "infra: the security groups of stg do not hold the calls of infra/callers/" >&2
+    exit 1
+  fi
+  rm -rf "$work"
   for environment in $(environments); do
     [ "$environment" != stg ] || continue
     if ! run_all emulator "$environment" plan -no-color -lock=false > "$log" 2>&1; then
