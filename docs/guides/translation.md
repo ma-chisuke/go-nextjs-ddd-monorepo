@@ -139,6 +139,9 @@ Use these Japanese terms. The table grows when a new term appears; add the term 
 | operation (of an API document) | 操作 |
 | health check | ヘルスチェック |
 | access log | アクセスログ |
+| trace (of OpenTelemetry), trace id | トレース、トレースの ID |
+| span (of a trace), span id | スパン、スパンの ID |
+| collector (of OpenTelemetry) | コレクター |
 | wire (the parts of a context, in `module.go`) | 組み立てる |
 | generator (of code) | 生成器 |
 | owner role, runtime role (of a context) | 所有者のロール、実行時のロール |

@@ -33,13 +33,13 @@
 | ほかの文脈の生成したクライアントと、この文脈の言葉への変換。クライアントは、`oapi-codegen.yaml` の `output-options.include-operation-ids` に並べた操作だけを持ち、呼び出しのたびにこの文脈のプロセスのトークンに署名する（`apitoken.Signer.Authorize`） | `internal/adapter/<other>/` |
 | 外のサービス（メールサーバーなど）へのポートのアダプター | `internal/adapter/<name>/`。たとえば `adapter/smtp/` |
 
-すべての文脈が使い、どの文脈のものでもないコードは `internal/platform/` に置く。たとえば、接続プール・競合のあとで関数をやり直すトランザクション・イベントを受け取る側の受信箱（`postgres`）、イベントの封筒（`event`）、中継（`outbox`）、AWS のアダプター（`awsconfig`・`awsevents`）である。保存期間を過ぎたものを削除するジョブ（`retention`）と、呼び出し元を示すトークン（`apitoken`）も、ここにある。
+すべての文脈が使い、どの文脈のものでもないコードは `internal/platform/` に置く。たとえば、接続プール・競合のあとで関数をやり直すトランザクション・イベントを受け取る側の受信箱（`postgres`）、イベントの封筒（`event`）、中継（`outbox`）、AWS のアダプター（`awsconfig`・`awsevents`）である。保存期間を過ぎたものを削除するジョブ（`retention`）と、呼び出し元を示すトークン（`apitoken`）も、ここにある。OpenTelemetry のトレース（`telemetry`）もここにある。`cmd/<context>` は `telemetry.Start` を呼び、ほかの API のクライアントは HTTP クライアントを `telemetry.Client` で包む。slog の呼び出しはどれもコンテキストを渡し、その行に `trace_id` と `span_id` を持たせる（TPL-0035）。
 
 ## チェックが守らせる決まり
 
 - `arch/context-import`・`arch/one-step`：ほかの文脈のパッケージを import しない。その API を生成したクライアントで呼ぶか、イベントを使う（TPL-0005）。API の文書の `x-callers` が文脈を名指す文脈は、文脈のクライアント `adapter/<other>/oapi-codegen.yaml` を持たない。そのような文脈は、イベントで更新する写しを持つ。2段目が要るなら、利用者の決定記録で認める。（TPL-0033）
 - `arch/module-import`：`module.go` のパッケージを import するのは `cmd/<context>` だけである。（TPL-0005）
-- `arch/platform-import`：`platform/` はどの文脈も import しない。（TPL-0004）
+- `arch/platform-import`：`platform/` はどの文脈も import しない。（TPL-0004）`arch/telemetry-import`：`platform/` の外は、OpenTelemetry の API（`otel`・`trace`・`attribute`・`codes`）だけを import する。X-Ray や Datadog のような監視のベンダーのキットは import しない。（TPL-0035）
 - `arch/layer`：`adapter` は `app` と `domain` を、`app` は `domain` を import し、アダプターどうしは import し合わない。`app` が自分の `adapter/postgres` を import してよいのは、`domain` のない文脈だけである。（TPL-0003、TPL-0004）
 - `arch/domain-purity`・`arch/domain-clock`：ドメインは標準ライブラリのうち許したパッケージだけを import し、時計を読まない。時刻と新しい ID は引数で受け取る。（TPL-0004）
 - `arch/route-registration`：生成コードと `platform/httpserver` の外で `Handle` や `HandleFunc` を呼ばない。代わりに API の文書に操作を足す。（TPL-0007）
@@ -51,10 +51,10 @@
 - `arch/actor-input`・`arch/actor-context`：ユースケースとは、最初の引数が `context.Context` である次の関数をいう。文脈のパッケージ `app` のエクスポートされた関数と、そのパッケージのエクスポートされた型のエクスポートされたメソッドである。ユースケースは、そのあとに入力を1つ受け取る。入力は構造体であり、型の名前が `Actor` であるフィールド `Actor` を持つ。コンテキストを受け取らない関数と、エクスポートされていない関数は、ユースケースではない。`domain` と `app` のパッケージは、`platform/apitoken` を import せず、`context.Context` の値をメソッド `Value` で読まない。コンテキストは、期限と取り消しのためだけに受け渡す。これらのルールが見るのはパッケージ自身のコードであり、ほかのパッケージの補助関数や、アダプターがコンテキストを読むポートは見ない。（TPL-0030）
 - `gen-check-api`・`gen-check-sqlc`・`gen-check-events`・`gen-check-edges`：生成コードとつながりの一覧は、`make gen` が書く内容と同じである。（TPL-0007、TPL-0031、TPL-0033）
 - exhaustive：受け取る側のハンドラーは、その AsyncAPI 文書が受け取る各イベントに case を持つ（TPL-0031）。`problems_test.go` とともに、業務エラーの種類にはそれぞれ problem があり、problem にはそれぞれ `docs/problems/` のページがあることも守らせる（TPL-0008）。
-- `platform/apitest`：API のテストはこのクライアントを通す。クライアントは、すべての応答を API の文書に照らして検証し、どのリクエストにも役割のない人のトークンを付ける。`As` で作るクライアントは、役割を持つ別の人のトークンを付ける。人のトークンは、アドレス `apitest.Email(person)` を示す。ハンドラーとテストの鍵は、`apitest.PublicKeys` と `apitest.Signer` が渡す。（TPL-0007、TPL-0030）
+- `platform/apitest`：API のテストはこのクライアントを通す。クライアントは、すべての応答を API の文書に照らして検証し、どの problem にもトレースの ID が `trace_id` にあることを求め（TPL-0035）、どのリクエストにも役割のない人のトークンを付ける。`As` で作るクライアントは、役割を持つ別の人のトークンを付ける。人のトークンは、アドレス `apitest.Email(person)` を示す。ハンドラーとテストの鍵は、`apitest.PublicKeys` と `apitest.Signer` が渡す。（TPL-0007、TPL-0030）
 - `platform/httpserver` と `lint-contracts`（ルール `rule/token-*`）：どの操作も、API の文書が `security: []` と示さない限り有効なトークンを必要とし、応答 401 を宣言する。トークンのないリクエストは、ハンドラーが動く前に 401 と problem unauthenticated を受け取る。`lint-contracts` と `lint-callers` のルール `callers/*`、および `gen-check-api` により、API の文書は、呼び出し元を `x-callers` で名指す。名前は web か自分以外の文脈であり、どれも一度だけ書く。API のクライアント（`adapter/<other>/oapi-codegen.yaml`）を持つ文脈と、API の型をモジュールが import するフロントエンドは、その文書に名指される。名指された呼び出し元は、どれもそうしたクライアントを持つ。`make gen` はその一覧を `adapter/http/callers.gen.go` に書く。アダプターの `NewHandler` は、その一覧と、`cmd/<context>` が `apitoken.ReadPublicKeys` で読む鍵から、`apitoken.Trust` で検証器を作る。呼び出し元の鍵が欠けていれば、起動を拒む。API のテストは同じ `NewHandler` に `apitest.PublicKeys` を渡すので、テストが信頼する発行者は API と変わらない。ほかの文脈のクライアントの `oapi-codegen.yaml` は、文脈が呼ぶ操作を並べる。並べる先は `output-options.include-operation-ids` で、項目は文書の `operationId` である。クライアントはそれらの操作だけを持つ。操作を呼ぶ前に一覧へ足し、`make gen` を実行する。`lint-callers` は、一覧のないクライアント（`callers/no-list`）と、文書にない項目（`callers/unknown-operation`）や二度ある項目（`callers/duplicate`）で失敗する。（TPL-0030、TPL-0033）
 - `lint-events`・`lint-events-breaking`：各イベントの JSON Schema は正しい形をしており、その文脈の AsyncAPI 文書にメッセージがあり、そのバージョンを受け取る側が読める形でしか変わらない。それ以外の変更は新しいバージョンにする。発行側の AsyncAPI 文書の封筒は、`sequence` と `factid` を必須とし、`traceparent` を定める。印 `x-personal-data` の付いたプロパティを受け取る文脈は、データを何日間保存するかを宣言する。そのワーカーが保存したものを `PersonalDataRetention` のあとで削除することは、レビューで確かめる。（TPL-0013、TPL-0031）
 - `eventtest.AssertMatchesContract`：発行側の詰め替えのテストは、各統合イベントをこれに通す。詰め替えに case のないドメインイベントがあると、その変更は失敗し、詰め替えのテストも失敗する。（TPL-0013、TPL-0031）
 - `make check-all` の `lint-sql-plan`・`lint-sqlc`・`lint-db-docs`：スキーマの変更ごとの安全な DDL、prepare できるクエリ、すべてのテーブルと列のコメント。（TPL-0010、TPL-0011、TPL-0023）
 
-<!-- i18n-source: AGENTS.md sha256:11910c4c383c6e3c37e009186d02fd8e0ef1a262ebe57756ead74f5461bec661 -->
+<!-- i18n-source: AGENTS.md sha256:b20517b60dd7a31b75552db60cba35e83a1afa0b50e5a5cbc931d17d01485d6e -->

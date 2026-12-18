@@ -273,6 +273,10 @@ mise exec -- go run ./cmd/<context> relay
 
 1つの送信箱の上で複数の中継が動けるので、この中継と `make up` の中継はイベントを分け合う。メールを送るワーカーは Mailpit に SMTP で送る必要があり、そこに届くのはコンテナだけなので、そのワーカーは `make up` で動かす。
 
+バックエンドのどのプロセスも、`OTEL_EXPORTER_OTLP_ENDPOINT` が指すコレクターへ、トレースを OTLP over HTTP で送る。
+自分のコレクターへ送るなら、`OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318` のように指定する。
+この変数がなければ何も送らない。手元のシステムはこの状態である（TPL-0035）。
+
 <!-- init:remove:begin -->
 見本では、1つ目のターミナルで Facility を起動する。Facility の文書は web と Reservation を名指すので、両方の鍵が要る。
 
@@ -349,4 +353,4 @@ AWS Emulator のバージョンを更新する Renovate のルールはまだな
 2. `EMULATOR_VERSION` と、2つのチェックサム `EMULATOR_SHA256_ARM64` と `EMULATOR_SHA256_AMD64` を変える。各パッケージ（`aarch64` 用と `x86_64` 用）のチェックサムは、`curl --location <パッケージの URL> | shasum -a 256` で得る。パッケージの URL は、Dockerfile の `RUN` 命令にある。
 3. `make up` でイメージをビルドしてエミュレーターのコンテナを作り直し、`make test-integration smoke rehearse-infra` を実行する。新しいバージョンがテンプレートの頼る動きを続けているかは、次のものでわかる。エミュレーターを呼ぶ結合テスト（`platform/awsevents` や Amazon SES へのアダプターのものなど）、スモークテスト、リハーサルである。パッケージがチェックサムや AWS の署名に合わなければ、ビルドが失敗する。
 
-<!-- i18n-source: run-locally.md sha256:d3edd2fa669bdd704c41f59e27bce1039b75f34a30e8438d0efd6c6586a4d2bd -->
+<!-- i18n-source: run-locally.md sha256:531b7aacdfc445ff7fb4f7a77e709824fa18af9c0c924a0dabe35ad9abda262e -->
