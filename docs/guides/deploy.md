@@ -95,13 +95,24 @@ Three checks run the environments without an account, and CI runs them on every 
 
 The rehearsal is not a deployment. The emulator keeps what Terraform creates and starts no task, so it pushes no image and prepares no database, and three inputs differ from AWS: the emulator knows Aurora PostgreSQL up to version 17, it lacks the endpoint of the API of Amazon SES, and it never issues a certificate, so the rehearsal requests one itself and hands it to the unit `web`.
 The emulator keeps the rules of the security groups and enforces none, so the rehearsal proves which rules the units create, not that a task reaches an API or is refused.
+In the same way, it keeps the policy of each VPC endpoint, with the account of the emulator in its conditions, and no request passes through an endpoint: the rehearsal proves that the policies apply, not what they let through.
 `make test-db-image` covers the task that prepares the database: it builds the image and runs it against the local PostgreSQL.
 
 ## What the first apply must confirm
 
-- **The start of a task.** Pulling the image through the endpoints, reading the secret of the database, and resolving the name of another context, such as `http://<context>:8080`, through Service Connect.
+- **The endpoints take their policies.** Before the first apply, ask AWS whether the service of each endpoint of the unit `network` accepts an endpoint policy. The documentation does not say so for `ecs-agent` and `events` ([README of the module](../../infra/modules/network/README.md)). Every line must end in `True`. A service that answers `False` takes no policy, so TPL-0033 cannot hold for its endpoint: [report it to the template](template-feedback.md) before you apply.
+
+  ```sh
+  region=ap-northeast-1 # the Region of env.hcl
+  aws ec2 describe-vpc-endpoint-services --region "$region" \
+    --service-names $(printf "com.amazonaws.$region.%s " s3 ecr.api ecr.dkr logs secretsmanager ecs-agent events sqs email) \
+    --query 'ServiceDetails[].[ServiceName,VpcEndpointPolicySupported]' --output text
+  ```
+
+- **The start of a task, through the policies of the endpoints (TPL-0033).** That each service starts and stays running: it pulled its image (`ecr.api`, `ecr.dkr`, and the bucket of the layers through `s3`), read the secret of the database (`secretsmanager`), and its log group shows lines of its process and of the proxy of Service Connect (`logs`). That the proxy got its configuration (`ecs-agent`), so that a task resolves the name of another context, such as `http://<context>:8080`. That a relay publishes an event, and that its consumer receives it and, in the samples, sends its mail (`events`, `sqs`, `email`).
 - **The security groups between the tasks.** That a caller reaches the API that its list names on port 8080, through the proxies of Service Connect, and that a task of a context that the document does not name, such as the worker of Notification calling Facility, gets no connection. The emulator enforces no rule.
-- **The endpoint of the API of Amazon SES.** Its service name, `email`, follows the documentation of SES, which does not spell the name out ([README of the module](../../infra/modules/network/README.md)).
+- **What a refused call looks like.** A call that the policy of an endpoint refuses fails with an access denied error that names the endpoint policy: `<principal> is not authorized to perform: <action> … because no VPC endpoint policy allows the <action> action` ([Troubleshoot access denied error messages](https://docs.aws.amazon.com/IAM/latest/UserGuide/troubleshoot_access-denied.html) in the IAM User Guide; some services leave the type of the policy out). A task that could not pull its image or read its secret stops, and `aws ecs describe-tasks` gives the reason in `stoppedReason`; a process writes the error to its log group. The principal and the action in the message show which call the policies do not foresee, such as one by a principal of AWS outside the account. A policy that lets every principal through gives up TPL-0033: [report the call to the template](template-feedback.md) with the message instead.
+- **The endpoint of the API of Amazon SES.** Its service name, `email`, is the one that the guide of Amazon SES names where it describes endpoint policies; no environment has created it yet ([README of the module](../../infra/modules/network/README.md)).
 - **The subjects of the tokens.** Whether AWS accepts the subject of a pull request and of an Environment in the form that the roles expect ([README of the module](../../infra/modules/github-oidc/README.md)).
 - **The plan with the read-only role.** Whether `ReadOnlyAccess` is enough to refresh every resource, the versions of the secrets in particular.
 - **Aurora.** The engine version, the pause at 0 ACU, and the time that the task that prepares the database waits while the cluster resumes.

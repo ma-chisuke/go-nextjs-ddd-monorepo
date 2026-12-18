@@ -11,8 +11,10 @@
 # By default nothing in the private subnets can reach the internet either.
 # The tasks reach the AWS services that they call through VPC endpoints (AWS
 # PrivateLink), so their traffic stays inside the VPC, and their security
-# groups allow no address outside it. A NAT gateway is there for the team
-# whose context calls a service outside AWS (var.nat_gateways).
+# groups allow no address outside it. The policies of the endpoints let
+# through the principals and the resources of the account alone (TPL-0033).
+# A NAT gateway is there for the team whose context calls a service outside
+# AWS (var.nat_gateways).
 
 locals {
   zones = { for index, zone in var.availability_zones : zone => index }
@@ -28,6 +30,10 @@ locals {
   # interface endpoint.
   endpoint_zones = var.interface_endpoints_in_every_zone ? var.availability_zones : [var.availability_zones[0]]
 }
+
+data "aws_caller_identity" "current" {}
+
+data "aws_partition" "current" {}
 
 data "aws_region" "current" {}
 
@@ -165,6 +171,82 @@ resource "aws_route_table_association" "database" {
 
 # Endpoints -----------------------------------------------------------------
 
+# What may pass through the endpoints (TPL-0033). An endpoint policy grants
+# nothing: it bounds what a request through the endpoint may do, on top of
+# the policies of the role and of the resource. These let through a request
+# of a principal of this account to a resource of this account, so a task
+# that is taken over can neither carry data to a bucket, a queue, or a secret
+# of another account, nor bring in the credentials of another account.
+#
+# The tasks call through the endpoints as roles of this account: ECS pulls
+# the image, writes the logs, and reads the secrets with the task execution
+# role, and the processes call EventBridge, SQS, and Amazon SES with the task
+# role. aws:PrincipalAccount is in the context of every request, and
+# aws:ResourceAccount in that of most actions; the actions that lack it are
+# none that the tasks call (the IAM User Guide, "AWS global condition context
+# keys").
+#
+# The layers of an image are the exception. Amazon ECR keeps them in a
+# bucket of AWS in each Region, and the task downloads them with a URL that
+# an account of Amazon ECR signed, so neither the principal nor the bucket
+# is of this account (the Amazon ECR User Guide, "Minimum Amazon S3 Bucket
+# Permissions for Amazon ECR").
+#
+# The README lists what the documentation of AWS does not settle, such as the
+# principal with which the proxy of Service Connect calls through ecs-agent.
+locals {
+  account_id = data.aws_caller_identity.current.account_id
+  ecr_layers = "arn:${data.aws_partition.current.partition}:s3:::prod-${data.aws_region.current.region}-starport-layer-bucket/*"
+}
+
+# The policy of every interface endpoint, of a service added to
+# interface_endpoints too.
+data "aws_iam_policy_document" "interface_endpoints" {
+  statement {
+    sid       = "ThisAccountAlone"
+    effect    = "Allow"
+    actions   = ["*"]
+    resources = ["*"]
+
+    # Any principal, which the conditions bind to this account. A gateway
+    # endpoint takes no other form of the principal.
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "aws:PrincipalAccount"
+      values   = [local.account_id]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "aws:ResourceAccount"
+      values   = [local.account_id]
+    }
+  }
+}
+
+# The policy of the gateway endpoint of Amazon S3: the statement of the
+# interface endpoints, and the reading of the layers of the images.
+data "aws_iam_policy_document" "s3_endpoint" {
+  source_policy_documents = [data.aws_iam_policy_document.interface_endpoints.json]
+
+  statement {
+    sid       = "ReadTheLayersOfImages"
+    effect    = "Allow"
+    actions   = ["s3:GetObject"]
+    resources = [local.ecr_layers]
+
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+  }
+}
+
 # The layers of a container image come from Amazon S3, through a gateway
 # endpoint, which costs nothing. A security group names Amazon S3 by the
 # prefix list of this endpoint.
@@ -173,6 +255,7 @@ resource "aws_vpc_endpoint" "s3" {
   service_name      = "com.amazonaws.${data.aws_region.current.region}.s3"
   vpc_endpoint_type = "Gateway"
   route_table_ids   = [for table in aws_route_table.private : table.id]
+  policy            = data.aws_iam_policy_document.s3_endpoint.json
 
   tags = {
     Name = "${var.environment}-s3"
@@ -212,6 +295,7 @@ resource "aws_vpc_endpoint" "interface" {
   subnet_ids          = [for zone in local.endpoint_zones : aws_subnet.private[zone].id]
   security_group_ids  = [aws_security_group.endpoints.id]
   private_dns_enabled = true
+  policy              = data.aws_iam_policy_document.interface_endpoints.json
 
   tags = {
     Name = "${var.environment}-${each.key}"
