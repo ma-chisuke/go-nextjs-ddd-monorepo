@@ -8,7 +8,7 @@ The words below are those of the [glossary](glossary.md).
 
 Core. The booking rules are what sets the product apart, and they depend on each other: the time zone of a room decides on which day a period falls, that day decides the opening hours, and an overlap can arise between two requests that arrive at the same moment.
 So Reservation has a domain model with ports and adapters (TPL-0003, TPL-0004).
-The aggregate `Reservation` in `internal/domain/` applies the rules without I/O, and takes the current time and new ids as arguments. The use cases in `internal/app/` load what it needs through ports. Each reads, decides, and stores inside a function that runs in one transaction, again after a conflict with another transaction (TPL-0032).
+The aggregate `Reservation` in `internal/domain/` applies the rules without I/O, and takes the current time and new ids as arguments. The use cases in `internal/app/` load what it needs through ports. Each takes who runs it, the `Actor` of the domain, in its input (TPL-0030); the operations build it from the caller of the request, and no rule of Reservation looks at it yet. Each reads, decides, and stores inside a function that runs in one transaction, again after a conflict with another transaction (TPL-0032).
 
 ## Public API
 

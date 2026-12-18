@@ -115,6 +115,8 @@ backend/internal/<context>/
 
 ワーカーのユースケースを呼ぶのは API の操作ではなく、キューからイベントを受け取る側であり、`module.go` の `NewHandler` が返す `event.Handler` を通して呼ぶ。この `event.Handler` は `adapter/event/` のハンドラーである。ハンドラーは各イベントのデータを読み、その文脈の言葉でユースケースを呼ぶ（TPL-0031）。
 
+どのユースケースも、自分を実行する者であるアクターを、入力のフィールド `Actor` として受け取る。アクターは、ID と役割を持つ人か、文脈のプロセスである（TPL-0030）。アクターを作るのは、ユースケースを呼ぶアダプターである。API の操作は、リクエストのトークンが示す呼び出し元からアクターを作る。イベントのハンドラーと、古いデータの削除のような定期の処理は、自分の文脈のプロセスをアクターにする。`domain` と `app` のコードは、アクターもほかのどの値も `context.Context` から読まない。型 `Actor` は各文脈が `domain` で宣言し、ドメイン層のない文脈では `app` で宣言する。役割による決まりは、ある役割を持つ人だけにユースケースの実行を許すものであり、文脈の関数として書く。ユースケースは最初にそれを呼ぶ。
+
 `lint-arch` は、ディレクトリ `internal/domain/` があるかどうかで2つの種類を見分ける。`app` が自分の `adapter/postgres` を import してよいのは、このディレクトリのない文脈だけである。
 
 <!-- init:remove:begin -->
@@ -297,10 +299,10 @@ sequenceDiagram
 <!-- init:remove:end -->
 1. `cmd/<context>` は、設定を環境変数から読み（`platform/config`）、接続プールを開く（`platform/postgres`）。設定には、API が信頼するトークンの発行者と、その公開鍵も含まれる（`platform/apitoken`）。そして、`module.go` が組み立てたハンドラーを動かす（`platform/httpserver.Run`）。発行者がなければ、起動を拒む。
 2. `platform/httpserver.NewHandler` は、すべてのリクエストをアクセスログと panic からの回復で包み、ヘルスチェック `GET /healthz` には自分で答える。ヘルスチェックはトークンを必要とせず、API の文書の外にある。ほかのリクエストはすべて、`Authorization: Bearer` にトークンを必要とする。例外は、文書が開いていると示す操作（`security: []`）だけである。トークンは JWT であり、API が信頼する発行者がこの API に宛てて ES256 で署名し、まだ終わっていないものでなければならない。そうしたトークンがなければ、API は 401 と [unauthenticated](docs/problems/unauthenticated.ja.md) で答える。その detail は理由を示さず、理由はログに残る。そのあと、リクエストの残りを kin-openapi で API の文書に照らして検証する。文書が許さないリクエストには、文脈のコードが動く前に problem で答える。呼び出し元（役割を持つ人か、文脈のプロセス）は、リクエストのコンテキストを通って操作に届き、アクセスログはその種類と ID を記録する（TPL-0030）。
-3. `adapter/http/api.gen.go` の生成コードは、`http.ServeMux` の上でリクエストを振り分け、パラメーターと本文をデコードして生成された型に入れ、`adapter/http/handler.go` の操作を呼ぶ。操作はそれらの型をユースケースの入力に詰め替えるだけで、ほかのことはしない。
+3. `adapter/http/api.gen.go` の生成コードは、`http.ServeMux` の上でリクエストを振り分け、パラメーターと本文をデコードして生成された型に入れ、`adapter/http/handler.go` の操作を呼ぶ。操作は、リクエストの呼び出し元からアクターを作り（`apitoken.CallerFrom`）、アクターとそれらの型をユースケースの入力に詰め替えるだけで、ほかのことはしない。呼び出し元のないリクエストが操作に届くのは不具合であり、500 で応答する。
 4. 中核の文脈では、`app` のユースケースが、ドメインが必要とするものをポートを通して得る。新しい ID、時刻、ほかの文脈の答えもここに含む。次に、ポート `Transactions` を通して、1つのトランザクションで関数を実行する（TPL-0032）。関数は、トランザクションのストアを通して読み、ドメインを呼ぶ。ドメインは決まりを適用し、結果とそのドメインイベントを返す。関数は結果を保存し、詰め替えがドメインイベントから作った統合イベントも一緒に保存する。
 5. `adapter/postgres` のストアは、sqlc が `queries/*.sql` から生成したクエリで読み書きする。関数が nil を返せば、`platform/postgres` がトランザクションをコミットする。関数が読んだあとで行が変わっていた書き込み、直列化の失敗、デッドロックのあとは、関数を読み取りからやり直す。実行は3回までであり、使い切ると API は 409 と [too-many-conflicts](docs/problems/too-many-conflicts.ja.md) で応答する。クライアントが読んだバージョンは、もう最新でなければ業務エラーになる。やり直しても、それは変わらない。その間にほかのリクエストが保存した変更とぶつかる変更は、`schema.sql` の制約が拒み、イベントも保存されない。
-6. 戻りでは、`adapter/http/problems.go` が `domain` や `app` の業務エラーを対応する problem に変える。それを `platform/httpserver.ResponseError` が `application/problem+json` として書く。そのほかのエラーはログに書かれ、原因を何も明かさない 500 になる。
+6. 戻りでは、`adapter/http/problems.go` が `domain` や `app` の業務エラーを対応する problem に変える。役割による決まりが求める役割をアクターが持たなければ、problem は [forbidden](docs/problems/forbidden.ja.md)（403）になる。それを `platform/httpserver.ResponseError` が `application/problem+json` として書く。そのほかのエラーはログに書かれ、原因を何も明かさない 500 になる。
 
 補完の文脈へのリクエストも同じ流れをたどる。ただし手順4と5は1つになり、ユースケースが生成したクエリを自分で呼ぶ。
 
@@ -329,7 +331,7 @@ sequenceDiagram
     bus->>queue: Notification のルールが $.detail を送る
     worker->>queue: ReceiveMessage
     worker->>handler: handle(envelope)
-    handler->>app: NotifyConfirmation(fact, confirmation)
+    handler->>app: NotifyConfirmation(the process of Notification, fact, confirmation)
     app->>db: notifications に INSERT（fact_id は一意）
     app->>mail: SMTP または SES
     app->>db: コミット
@@ -352,8 +354,8 @@ Notification のルールは3つの型をキュー `notification-events` に送�
 3. `platform/awsevents.Publisher` は、`PutEvents` で各イベントをバス `contexts` に載せる。エントリーの `source` と `detail-type` は封筒の `source` と `type` であり、`detail` は封筒である。中継が動き始める前に、`Publisher.Ready` がバスのあることを確かめる。
 4. 受け取る各文脈のルールは、`infra/modules/event-subscription` が作る。このルールは受け取る型を `source` と `detail-type` で選び、`detail` だけを受け取る側のキュー `<context>-events` に送る。`detail` は封筒である。
 5. 受け取る側のワーカーは `platform/awsevents.Consumer` を動かす。これはロングポーリングでメッセージを待ち、各メッセージの本文を封筒として読み、自分の文脈の `event.Handler` を呼ぶ。メッセージを消すのは、ハンドラーが nil を返したあとだけである。そうでなければ、SQS は可視性タイムアウトのあとでメッセージをもう一度見せ、5回受け取られたあとで `<context>-events-dlq` に移す。
-6. 受け取る側のハンドラーは `internal/adapter/event/` にあり、その文脈のモデル変換装置である。ハンドラーはイベントのデータを読み、文脈の言葉に詰め替えて、ユースケースを呼ぶ（TPL-0031）。読まない型のイベントにはエラーを返すので、そのイベントはデッドレターキューに行き着く。ユースケースは、自分の仕事と同じトランザクションの中で、イベントの `factid` を文脈の受信箱に記録する。受信箱は文脈のスキーマにあるテーブルであり、その中で事実の ID は一意である。ユースケースは、受信箱にすでにある事実を飛ばす。`platform/postgres` は2つの形を用意する。データベースの中の効果には `HandleFact` を使う。これは `Run` の関数として動き、衝突のあとでやり直す。メールのようなデータベースの外の効果には `ActOnFact` を使う。これは、事実を記録し、効果を起こし、コミットするまでを1回だけ実行する。同じ事実が2回目に届くと、同じ封筒でもイベントの別のバージョンでも、記録が見つかるので何もしない。
-7. ワーカーは、キューを読む処理と並べて `platform/retention.Pruner` を動かす。これは `module.go` の `NewPruner` が組み立てる。起動したときと、その後の1時間ごとに、文脈がイベントから保存したもののうち、個人データの保存期間を過ぎたものを削除する。期間は文脈の AsyncAPI 文書が宣言し、キューとデッドレターキューも同じ日数に従う（TPL-0031）。
+6. 受け取る側のハンドラーは `internal/adapter/event/` にあり、その文脈のモデル変換装置である。ハンドラーはイベントのデータを読み、文脈の言葉に詰め替えて、文脈のプロセスとしてユースケースを呼ぶ（TPL-0030、TPL-0031）。読まない型のイベントにはエラーを返すので、そのイベントはデッドレターキューに行き着く。ユースケースは、自分の仕事と同じトランザクションの中で、イベントの `factid` を文脈の受信箱に記録する。受信箱は文脈のスキーマにあるテーブルであり、その中で事実の ID は一意である。ユースケースは、受信箱にすでにある事実を飛ばす。`platform/postgres` は2つの形を用意する。データベースの中の効果には `HandleFact` を使う。これは `Run` の関数として動き、衝突のあとでやり直す。メールのようなデータベースの外の効果には `ActOnFact` を使う。これは、事実を記録し、効果を起こし、コミットするまでを1回だけ実行する。同じ事実が2回目に届くと、同じ封筒でもイベントの別のバージョンでも、記録が見つかるので何もしない。
+7. ワーカーは、キューを読む処理と並べて `platform/retention.Pruner` を動かす。これは `module.go` の `NewPruner` が文脈のユースケースの上に組み立て、そのユースケースは文脈のプロセスとして動く。起動したときと、その後の1時間ごとに、文脈がイベントから保存したもののうち、個人データの保存期間を過ぎたものを削除する。期間は文脈の AsyncAPI 文書が宣言し、キューとデッドレターキューも同じ日数に従う（TPL-0031）。
 
 配信は少なくとも1回であり、イベントは順序が入れ替わって届くこともある。そのため、受け取る側はどれも冪等である（TPL-0013）。状態を保つ受け取る側は、1つの `subject` のイベントの `sequence` を比べる。封筒の `time` は、読む人のためのものである（TPL-0031）。
 AWS では、バスとキューは手元と同じモジュールから、ユニット `platform` と、受け取る各文脈のユニット `contexts/<context>` が作る（[インフラ](#インフラ)）。手元の環境では、Terraform がそれらを AWS Emulator に適用する（`infra/local/`、TPL-0015、TPL-0017）。
@@ -520,6 +522,8 @@ flowchart LR
 | 受け取る側は、受け取るイベントのすべての例を読める（TPL-0013） | JSON Schema のすべての例をハンドラーに渡す、受け取る側のハンドラーのテスト（`internal/adapter/event/events_test.go`） | `make check` |
 | 受け取る側は、読まない型のイベントにエラーを返す。そのイベントはデッドレターキューに行き着く（TPL-0031） | 受け取る側のハンドラーのテスト | `make check` |
 | `app` は封筒を受け渡すだけで、イベントのデータを読まない。データの形を知るのは `adapter/event/` だけである（TPL-0031） | `lint-arch` のルール `arch/event-data`（封筒を import する `app` のすべてのパッケージについて。テストは除く） | `make check` |
+| どのユースケースもアクターを入力のフィールド `Actor` として受け取り、`domain` と `app` のコードは、アクターもほかのどの値もコンテキストから読まない（TPL-0030） | `lint-arch` のルール `arch/actor-input`（最初の引数が `context.Context` である、`app` のエクスポートされた関数とメソッドについて）と `arch/actor-context`（`domain` と `app` での `platform/apitoken` の import と、コンテキストの `Value` の呼び出しについて。テストは除く） | `make check` |
+| 役割を必要とする操作は、その役割を持たない人と文脈のプロセスを 403 で拒む（TPL-0030） | 役割による決まりの単体テストと、その操作の API テスト | `make check` |
 | イベントは、その変更がコミットされたときに限り保存される（TPL-0013） | 変更のトランザクションの中で送信箱に書くこと。発行側のストアの結合テスト | `make check-all` |
 | ユースケースは、データベースの処理を1つのトランザクションで実行し、競合のあとはやり直す。クライアントが古いバージョンを読んだ変更は、決してやり直さない（TPL-0032） | `platform/postgres.Run` と、その単体テスト、各競合を起こす結合テスト。`app/apptest` の偽物を使うユースケースのテスト。2つの変更がぶつかる、ストアの結合テスト | `make check`、`make check-all` |
 | トランザクションの関数は、受け取ったストアを通してデータベースだけに触れ、2つ目のトランザクションを始めない（TPL-0032） | `lint-arch` のルール `arch/transaction-port` と `arch/transaction-nested`。関数そのものが使うポートを見つけ、関数が呼ぶ補助関数の中のポートは見ない | `make check` |
@@ -576,4 +580,4 @@ flowchart LR
 - `.trivyignore.yaml` の項目を人が承認していること（TPL-0024）
 - `equivalent-mutants.allow` の行が示す証明を、人が認めていること（TPL-0023）
 
-<!-- i18n-source: ARCHITECTURE.md sha256:864ac1ad15c0e4a4566d32e161f2f0c8341ed094fcc1019d1833a548111526b1 -->
+<!-- i18n-source: ARCHITECTURE.md sha256:856af6ad9cc99696e5c655dbec244167c3afd45d3793c309c39097feafb6b163 -->

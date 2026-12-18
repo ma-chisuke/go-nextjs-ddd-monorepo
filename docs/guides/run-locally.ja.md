@@ -97,8 +97,8 @@ curl -i -H "Authorization: Bearer $(make -s api-token API=<context>)" http://127
 
 ブラウザーが使うサービスは、フロントエンドだけである。API を呼ぶのはフロントエンドのサーバーで、ブラウザーはそのサーバーとだけ通信する（TPL-0014）。
 
-1. <http://127.0.0.1:13000> を開き、[サインインする](#サインインする)。最初の画面は Facility の部屋の一覧である。
-2. 「Register a room」を選び、名前・定員・利用時間・タイムゾーンを入れて部屋を登録する。続いて新しい部屋のページが開く。部屋と、そのタイムゾーンでの1日分の予約と、部屋を予約するフォームがある。
+1. <http://127.0.0.1:13000> を開き、[サインインする](#サインインする)。アドレスは、`staff-1@example.com` のように `staff` で始まるものにする。部屋を登録するのはスタッフだけである。最初の画面は Facility の部屋の一覧である。
+2. 「Register a room」を選び（画面はこれをスタッフにだけ示す）、名前・定員・利用時間・タイムゾーンを入れて部屋を登録する。続いて新しい部屋のページが開く。部屋と、そのタイムゾーンでの1日分の予約と、部屋を予約するフォームがある。
 3. 「Next day」を選び、時間帯・参加人数・主催者のメールアドレスを入れて、「Book the room」を選ぶ。続いて予約のページが開き、予約を変更するフォームと取り消すフォームがある。
 4. 予約を変更し、それから取り消す。どちらのフォームも、ページが表示している予約のバージョンを送る。古くなったページ（2つ目のタブなど）からの変更にはメッセージが出て、ページは予約の今の状態を表示する。
 
@@ -108,16 +108,16 @@ curl -i -H "Authorization: Bearer $(make -s api-token API=<context>)" http://127
 
 どの呼び出しも、人 `someone` の新しいトークンを付ける（[トークンを付けて API を呼ぶ](#トークンを付けて-api-を呼ぶ)）。
 
-1. Facility に部屋を登録する。
+1. Facility に部屋を登録する。部屋を登録するのはスタッフだけなので、役割 `staff` を持つ人として呼ぶ（`ROLES=staff`）。
 
    ```sh
    curl -i -X POST http://127.0.0.1:18081/rooms \
-     -H "Authorization: Bearer $(make -s api-token API=facility)" \
+     -H "Authorization: Bearer $(make -s api-token API=facility ROLES=staff)" \
      -H 'Content-Type: application/json' \
      -d '{"name":"Aoba","capacity":8,"openFrom":"09:00","openUntil":"18:00","timeZone":"Asia/Tokyo"}'
    ```
 
-   答えは `201 Created` で、本文に部屋が、`Location` にその URL が入る。その ID を控える。
+   答えは `201 Created` で、本文に部屋が、`Location` にその URL が入る。`ROLES=staff` がなければ、答えは problem [forbidden](../problems/forbidden.ja.md) を持つ `403 Forbidden` になる。部屋の ID を控える。
 
    ```sh
    room=<部屋の ID>
@@ -352,4 +352,4 @@ AWS Emulator のバージョンを更新する Renovate のルールはまだな
 2. `EMULATOR_VERSION` と、2つのチェックサム `EMULATOR_SHA256_ARM64` と `EMULATOR_SHA256_AMD64` を変える。各パッケージ（`aarch64` 用と `x86_64` 用）のチェックサムは、`curl --location <パッケージの URL> | shasum -a 256` で得る。パッケージの URL は、Dockerfile の `RUN` 命令にある。
 3. `make up` でイメージをビルドしてエミュレーターのコンテナを作り直し、`make test-integration smoke rehearse-infra` を実行する。新しいバージョンがテンプレートの頼る動きを続けているかは、次のものでわかる。エミュレーターを呼ぶ結合テスト（`platform/awsevents` や Amazon SES へのアダプターのものなど）、スモークテスト、リハーサルである。パッケージがチェックサムや AWS の署名に合わなければ、ビルドが失敗する。
 
-<!-- i18n-source: run-locally.md sha256:18c515db90fde87f9e9aa5421e1416f30b9199fd135f39054ee0417f38279697 -->
+<!-- i18n-source: run-locally.md sha256:bb5a1ee9822501b9d69adbd54a42f794d37fa4758ff4a77707babe8aaf84be2f -->
