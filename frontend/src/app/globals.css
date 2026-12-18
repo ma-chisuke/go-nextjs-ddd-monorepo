@@ -36,6 +36,11 @@ body {
 }
 
 .site-header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem var(--space);
+  align-items: center;
+  justify-content: space-between;
   padding: var(--space);
   border-bottom: 1px solid var(--line);
   background: var(--surface);
@@ -45,6 +50,15 @@ body {
   color: inherit;
   font-weight: 600;
   text-decoration: none;
+}
+
+/* The person who signed in, and the button that signs out. */
+.signed-in {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem var(--space);
+  align-items: center;
+  color: var(--muted);
 }
 
 main {

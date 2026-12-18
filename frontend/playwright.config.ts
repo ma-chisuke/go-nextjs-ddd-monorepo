@@ -23,6 +23,10 @@ export default defineConfig({
   expect: { timeout: 10_000 },
   use: {
     baseURL: process.env.WEB_URL ?? "http://127.0.0.1:13000",
+    // The stand-in provider of OpenID Connect, where the scenarios sign in,
+    // serves https with a certificate of its own that no browser trusts
+    // (compose.yaml). The frontend itself is http on this machine.
+    ignoreHTTPSErrors: true,
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },

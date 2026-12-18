@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 
 import { ProblemNotice } from "@/lib/components/problem-notice";
+import { currentPerson } from "@/lib/session/server/session";
 import { addDays, dayWindow, formatDate } from "@/lib/zoned-time";
 
 import { formatTimes, localPeriod } from "../period";
@@ -38,6 +39,7 @@ export function DayReservations({
 }
 
 async function ReservationList({ room, date }: { room: Room; date: string }) {
+  await currentPerson();
   const reservations = await listReservations(room.id, dayWindow(date, room.timeZone));
   if (!reservations.ok) {
     return <ProblemNotice problem={reservations.problem} />;

@@ -36,7 +36,7 @@ diff --git a/docs/contexts/reservation/README.md b/docs/contexts/reservation/REA
 diff --git a/frontend/e2e/booking.spec.ts b/frontend/e2e/booking.spec.ts
 --- a/frontend/e2e/booking.spec.ts
 +++ b/frontend/e2e/booking.spec.ts
-@@ -81,6 +81,20 @@
+@@ -94,6 +94,20 @@
    await expect(page.getByRole("link", { name: "13:30 to 14:30" })).toHaveCount(0);
  });
  
@@ -60,7 +60,7 @@ diff --git a/frontend/e2e/booking.spec.ts b/frontend/e2e/booking.spec.ts
 diff --git a/frontend/src/app/globals.css b/frontend/src/app/globals.css
 --- a/frontend/src/app/globals.css
 +++ b/frontend/src/app/globals.css
-@@ -273,6 +273,11 @@
+@@ -287,6 +287,11 @@
    text-decoration: line-through;
  }
  
@@ -75,8 +75,8 @@ diff --git a/frontend/src/app/globals.css b/frontend/src/app/globals.css
 diff --git a/frontend/src/features/reservation/components/day-reservations.tsx b/frontend/src/features/reservation/components/day-reservations.tsx
 --- a/frontend/src/features/reservation/components/day-reservations.tsx
 +++ b/frontend/src/features/reservation/components/day-reservations.tsx
-@@ -4,13 +4,13 @@
- import { ProblemNotice } from "@/lib/components/problem-notice";
+@@ -5,13 +5,13 @@
+ import { currentPerson } from "@/lib/session/server/session";
  import { addDays, dayWindow, formatDate } from "@/lib/zoned-time";
  
 -import { formatTimes, localPeriod } from "../period";
@@ -92,7 +92,7 @@ diff --git a/frontend/src/features/reservation/components/day-reservations.tsx b
   * <Suspense>, so the heading and the links show at once.
   */
  export function DayReservations({
-@@ -57,6 +57,9 @@
+@@ -59,6 +59,9 @@
              <Link href={`/reservations/${reservation.id}`} className="reservation-times">
                {times}
              </Link>

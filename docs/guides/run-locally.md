@@ -18,7 +18,7 @@ make up
 1. PostgreSQL 18, with `db/bootstrap.sql`, `db/local.sql`, and the `schema.sql` of each context applied (`tools/scripts/db.sh up`).
 2. AWS Emulator, built from `infra/local/aws-emulator/Dockerfile` (TPL-0017).
 3. The event bus `contexts`, and the queue of each context that consumes events, with its dead-letter queue and its rule, which Terraform creates in the emulator from `infra/local/` (`tools/scripts/aws.sh apply`). The first apply after the emulator starts takes about 25 seconds for each queue, because the AWS provider waits that long after it creates one. An apply without changes takes a few seconds.
-4. Mailpit, every process of every context, built from `backend/Dockerfile`, and the frontend, built from `frontend/Dockerfile`. `make up` waits until each one is healthy.
+4. Mailpit, the stand-in for the provider of OpenID Connect (`oidc`), every process of every context, built from `backend/Dockerfile`, and the frontend, built from `frontend/Dockerfile`. `make up` waits until each one is healthy.
 5. If step 2 started the emulator anew, a restart of the services that call it, so that they read its new CA ([When AWS Emulator restarts](#when-aws-emulator-restarts)).
 
 <!-- init:remove:begin -->
@@ -34,6 +34,7 @@ Each service listens on the loopback address only:
 | PostgreSQL | `127.0.0.1:15432` | `POSTGRES_PORT` |
 | AWS Emulator | `https://localhost:19297` | `AWS_PORT` |
 | Mailpit, its web interface | `http://127.0.0.1:18025` | `MAILPIT_PORT` |
+| The stand-in provider of OpenID Connect (`oidc`) | `https://oidc.localhost:18090` | `OIDC_PORT` |
 | The frontend (`web`) | `http://127.0.0.1:13000` | `WEB_PORT` |
 
 <!-- init:remove:begin -->
@@ -50,15 +51,34 @@ The API of a context publishes a port of its own, which its service in `compose.
 Every published port lies below 32768, and a port that you choose with a variable should too. From 32768 up, Linux and macOS hand out ports by themselves, also to outgoing connections. A test that holds a connection to PostgreSQL can then sit on the port that a service is about to publish, and the service fails to start with "address already in use".
 
 Check: `curl -i http://127.0.0.1:13000/healthz` answers `200 OK`, the `/healthz` of each API answers `204 No Content`, and `docker compose ps` shows every service as healthy.
+The service `oidc-certificate` is the exception: it makes the certificate of the stand-in, and exits.
 
 <!-- init:remove:begin -->
 With the samples, `curl -i http://127.0.0.1:18081/healthz` and `curl -i http://127.0.0.1:18082/healthz` are the health checks of the two APIs.
 
+<!-- init:remove:end -->
+## Sign in
+
+Every page of the frontend asks a person to sign in first (TPL-0030). In the local system, the provider of OpenID Connect is a stand-in: mock-oauth2-server, the service `oidc` of `compose.yaml`, which signs in under any name with no password.
+
+1. Open <http://127.0.0.1:13000>. The frontend sends the browser to the login page of the stand-in, at `https://oidc.localhost:18090`.
+2. The first time, the browser warns that the connection is not private: it does not trust the certificate of the stand-in. Go on to the site, in Chrome with "Advanced" and then "Proceed to oidc.localhost (unsafe)".
+3. Type an email address, such as `alice@example.com`, and choose "Sign-in". The frontend shows the page that you opened, with the address and "Sign out" in its header.
+
+An address that begins with `staff`, such as `staff-1@example.com`, also has the role `staff`: the stand-in puts it in the claim `groups`, which `OIDC_ROLES_CLAIM` names. A name without `@` has no email address, and the frontend refuses the sign-in. The session ends one hour after the sign-in, or with "Sign out".
+
+Why the browser warns: openid-client, the library with which the frontend signs a person in, reaches a provider over https alone. So the stand-in serves https, with a certificate for `oidc.localhost`, `localhost`, and `127.0.0.1` that the service `oidc-certificate` made on this machine. The frontend trusts it (`NODE_EXTRA_CA_CERTS`); the browser has no reason to. The volume `oidc-tls` keeps the certificate from one start to the next, also after `make down`, so the browser warns again only when it forgets that you went on, or when the volume is removed.
+
+Open the frontend at `127.0.0.1`, not at `localhost`. The stand-in sends the browser back to the origin that `WEB_ORIGIN` names, and the cookie of a sign-in that started at another address does not go there: the frontend shows "Signing in failed".
+
+The stand-in builds the URLs of its endpoints from the address at which it is reached, so the browser and the frontend reach it under one name, `oidc.localhost`: the frontend through a network alias of Compose, and the browser on the loopback address. So the browser must resolve `oidc.localhost` to the loopback address. Chromium, the browser of `make e2e`, does on macOS, whose resolver answers every name under `localhost` with the loopback address; no other browser or system has been checked. Where the name does not resolve, a line `127.0.0.1 oidc.localhost` in `/etc/hosts` makes it.
+
+<!-- init:remove:begin -->
 ## Book a room in the browser
 
 The frontend is the only service that a browser needs. Its server calls the APIs, and the browser talks to it alone (TPL-0014).
 
-1. Open <http://127.0.0.1:13000>. The first screen lists the rooms of Facility.
+1. Open <http://127.0.0.1:13000>, and [sign in](#sign-in). The first screen lists the rooms of Facility.
 2. Choose "Register a room", and register a room with a name, a capacity, its opening hours, and a time zone. The page of the new room follows: the room, its reservations on one day in its time zone, and a form that books it.
 3. Choose "Next day", fill in the period, the attendees, and the email of the organizer, and choose "Book the room". The page of the reservation follows, with forms that reschedule and cancel it.
 4. Reschedule the reservation, then cancel it. Each form sends the version of the reservation that the page shows. A change from a page that is out of date, such as a second tab, gets a notice, and the page shows the reservation as it is now.
@@ -261,6 +281,8 @@ make frontend-dev
 
 It serves the frontend at <http://127.0.0.1:3000>, and reloads a page when its source changes. It calls each API at the port that `compose.yaml` publishes for it, unless the environment names another base URL, one variable for each API (`make/frontend.mk`).
 
+It signs a person in at the stand-in of the local system, which must run. It reaches the stand-in at `https://127.0.0.1:18090`, an address that every machine resolves and that the certificate names, and trusts the certificate, which it copies from the container to `.cache/oidc/ca.pem`. The browser warns once for that address too, as in [Sign in](#sign-in).
+
 <!-- init:remove:begin -->
 With the samples, it calls the APIs at the ports of the table in [Start the system](#start-the-system), or at the ports that `FACILITY_PORT` and `RESERVATION_PORT` name. To call the APIs that you run from their source, set the base URLs: `FACILITY_API_URL=http://127.0.0.1:8081 RESERVATION_API_URL=http://127.0.0.1:8082 make frontend-dev`.
 
@@ -274,6 +296,7 @@ With the samples, it calls the APIs at the ports of the table in [Start the syst
 `make smoke` starts the services if they are not running, and runs the smoke test of `backend/test/smoke/` against them over HTTP. Without a smoke test, it shows that every service starts and is healthy. `make check-all` runs it.
 
 `make e2e` starts the services in the same way, and runs the scenarios of `frontend/e2e/` in a browser with Playwright. `make check-all` runs it too. The browser is Chromium, in the build that the version of Playwright names. The first run with a scenario downloads it into `.cache/ms-playwright/`; `make setup` does not.
+Each scenario signs in at the stand-in as a person of its own, and Playwright accepts the certificate of the stand-in (`ignoreHTTPSErrors` in `frontend/playwright.config.ts`). The scenarios of `frontend/e2e/sign-in.spec.ts` sign in and out, and open the answer of a provider to a sign-in that nobody started.
 
 ```sh
 make smoke
@@ -283,10 +306,10 @@ make e2e
 Each of the two tests stops the services that it started, and leaves those that ran before, such as the services of `make up`. When both run at once, as in `make check-all`, the second waits for the first.
 
 <!-- init:remove:begin -->
-With the samples, the smoke test runs one booking across Facility and Reservation over HTTP, checks every response against the two API documents, and waits for the three mails of the booking in Mailpit. In the main scenario of `make e2e`, a person registers a room, books it, reschedules, and cancels, and gets the three mails. Three more scenarios send what a form refuses: a period that is booked already, a change from a page that is out of date, and a form that is not filled in.
+With the samples, the smoke test runs one booking across Facility and Reservation over HTTP, checks every response against the two API documents, and waits for the three mails of the booking in Mailpit. In the main scenario of `make e2e`, a person registers a room, books it, reschedules, and cancels, and gets the three mails. Three more scenarios send what a form refuses: a period that is booked already, a change from a page that is out of date, and a form that is not filled in. One sends a form after the session ended, and registers nothing.
 
 <!-- init:remove:end -->
-`make down` stops every container, and keeps the data of PostgreSQL. The state of AWS Emulator and the mail in Mailpit are gone. `make db-down` deletes the data of PostgreSQL.
+`make down` stops every container, and keeps the data of PostgreSQL and the certificate of the stand-in. The state of AWS Emulator and the mail in Mailpit are gone. `make db-down` deletes the data of PostgreSQL.
 
 ## Update AWS Emulator
 

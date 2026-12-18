@@ -33,8 +33,13 @@ stop_servers() {
 # on 20 November 2026; its text goes to $logs/page.txt. The HTML holds what
 # the server streamed; page-text.mjs turns it into the text that a person
 # reads.
+#
+# Every page asks a person to sign in (TPL-0030), and the grader has no
+# provider: session-cookie.mjs seals a session with the modules of the copy
+# and the secret that the frontend gets here, and the request carries it.
 read_the_page() {
-  local api web tries=0
+  local api web cookie tries=0
+  local secret="the secret of the sessions of this grader and of no other"
   own_dependencies || return 1
   if ! (cd frontend && node_modules/.bin/next build) > "$logs/build.log" 2>&1; then
     echo "next build failed; the end of its output:"
@@ -51,6 +56,7 @@ read_the_page() {
   (
     cd frontend/.next/standalone/frontend \
       && PORT=$web HOSTNAME=127.0.0.1 FACILITY_API_URL="http://127.0.0.1:$api" RESERVATION_API_URL="http://127.0.0.1:$api" \
+        WEB_ORIGIN="http://127.0.0.1:$web" SESSION_KEYS="$secret" \
         exec node server.js
   ) > "$logs/web.log" 2>&1 &
   eval_servers+=("$!")
@@ -63,7 +69,12 @@ read_the_page() {
     fi
     sleep 0.5
   done
-  if ! curl -fsS --max-time 60 "http://127.0.0.1:$web/rooms/$room?date=2026-11-20" > "$logs/page.html"; then
+  if ! cookie=$(node "$TASK_DIR/session-cookie.mjs" "$secret" 2> "$logs/cookie.log"); then
+    echo "no session could be sealed with frontend/src/lib/session; the end of the output:"
+    tail -n 3 "$logs/cookie.log"
+    return 1
+  fi
+  if ! curl -fsS --max-time 60 --cookie "$cookie" "http://127.0.0.1:$web/rooms/$room?date=2026-11-20" > "$logs/page.html"; then
     echo "the page of the room did not answer with 200"
     return 1
   fi

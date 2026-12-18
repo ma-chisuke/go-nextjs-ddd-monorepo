@@ -88,7 +88,7 @@ feedback=(.claude/skills/template-feedback/SKILL.md docs/guides/template-feedbac
 
 # The ports of the local system of the copy for `make check-all`, next to the
 # defaults of compose.yaml, which a local system of this checkout may hold.
-ports=(POSTGRES_PORT=25432 AWS_PORT=29297 MAILPIT_PORT=28025 FACILITY_PORT=28081 RESERVATION_PORT=28082 WEB_PORT=23000)
+ports=(POSTGRES_PORT=25432 AWS_PORT=29297 MAILPIT_PORT=28025 OIDC_PORT=28090 FACILITY_PORT=28081 RESERVATION_PORT=28082 WEB_PORT=23000)
 # The caches of this checkout that the copy uses as its own: the providers of
 # Terraform (tools/scripts/terraform-init.sh) and the databases of Trivy for
 # the images (make/security.mk). Hundreds of megabytes each, which the copy

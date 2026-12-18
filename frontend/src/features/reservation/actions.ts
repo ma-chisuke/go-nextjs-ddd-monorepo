@@ -1,12 +1,15 @@
 "use server";
 
 // The Server Functions of Reservation. Each one is a public entry point that
-// anyone can post to: it narrows every value of the form before it calls the
-// API, and it returns what the form shows for an expected failure instead of
-// throwing. A form imports them, so they live outside server/.
+// anyone can post to: it reads the session before anything else, narrows
+// every value of the form before it calls the API, and returns what the form
+// shows for an expected failure instead of throwing. A form imports them, so
+// they live outside server/.
 
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
+
+import { currentPerson } from "@/lib/session/server/session";
 
 import { bookingFailed, needsNewKey, readBooking, type BookingState } from "./booking";
 import { changeFailed, readCancellation, readReschedule, type ChangeState } from "./changes";
@@ -26,6 +29,7 @@ function newKey(): string {
  * reservation. booking.ts explains which Idempotency-Key each submit sends.
  */
 export async function bookRoom(_previous: BookingState, form: FormData): Promise<BookingState> {
+  await currentPerson();
   const read = readBooking(form, newKey);
   if (!read.ok) {
     return read.state;
@@ -52,6 +56,7 @@ export async function rescheduleReservation(
   _previous: ChangeState,
   form: FormData,
 ): Promise<ChangeState> {
+  await currentPerson();
   const read = readReschedule(form);
   if (!read.ok) {
     return read.state;
@@ -77,6 +82,7 @@ export async function cancelReservation(
   _previous: ChangeState,
   form: FormData,
 ): Promise<ChangeState> {
+  await currentPerson();
   const read = readCancellation(form);
   if (!read.ok) {
     return read.state;

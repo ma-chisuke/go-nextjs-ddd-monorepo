@@ -4,7 +4,20 @@
 // Functions, and with the streamed parts of a page.
 import { expect, test } from "@playwright/test";
 
-import { bookTomorrow, expectMail, field, organizer, registerRoom, unique } from "./support";
+import {
+  bookTomorrow,
+  expectMail,
+  field,
+  organizer,
+  registerRoom,
+  signIn,
+  unique,
+} from "./support";
+
+// Each scenario is a person who signed in, a person of that scenario alone.
+test.beforeEach(async ({ page }) => {
+  await signIn(page);
+});
 
 test("a person registers a room, books it, reschedules, and cancels, and gets the mails", async ({
   page,

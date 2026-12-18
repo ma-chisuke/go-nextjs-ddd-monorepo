@@ -96,10 +96,19 @@ test-mutation-frontend:
 mutant-frontend: ## Run one mutant that test-mutation-frontend found: make mutant-frontend ID=<mutant>
 	@tools/scripts/mutation.sh frontend-mutant "$(ID)"
 
-# The development server of Next.js, against the APIs of the local system
-# (`make up`), on http://127.0.0.1:3000. It finds each API at the port that
-# compose.yaml publishes, unless the environment names another URL: one
-# NAME=URL per API.
+# The development server of Next.js, against the APIs and the stand-in
+# provider of OpenID Connect of the local system (`make up`), on
+# http://127.0.0.1:3000. It finds each API at the port that compose.yaml
+# publishes, unless the environment names another URL: one NAME=URL per API.
+# It reaches the stand-in at 127.0.0.1, which the certificate of the stand-in
+# names and every host resolves, and trusts that certificate, which
+# `stack.sh oidc-ca` copies from the container. The client and the secrets
+# are those of the web container (compose.yaml).
+FRONTEND_DEV_ENV := OIDC_ISSUER_URL=https://127.0.0.1:$${OIDC_PORT:-18090}/default \
+	OIDC_CLIENT_ID=web OIDC_CLIENT_SECRET='the client secret of the local system' \
+	OIDC_ROLES_CLAIM=groups WEB_ORIGIN=http://127.0.0.1:3000 \
+	SESSION_KEYS='the secret of the sessions of the local system and of no other' \
+	NODE_EXTRA_CA_CERTS=$(CURDIR)/.cache/oidc/ca.pem
 FRONTEND_DEV_API_URLS :=
 # init:remove:begin
 FRONTEND_DEV_API_URLS += FACILITY_API_URL=$${FACILITY_API_URL:-http://127.0.0.1:$${FACILITY_PORT:-18081}}
@@ -107,4 +116,5 @@ FRONTEND_DEV_API_URLS += RESERVATION_API_URL=$${RESERVATION_API_URL:-http://127.
 # init:remove:end
 
 frontend-dev: ## Run the frontend from source against the local system
-	@cd frontend && $(FRONTEND_DEV_API_URLS) $(FRONTEND_BIN)/next dev --hostname 127.0.0.1
+	@$(STACK) oidc-ca
+	@cd frontend && $(FRONTEND_DEV_ENV) $(FRONTEND_DEV_API_URLS) $(FRONTEND_BIN)/next dev --hostname 127.0.0.1

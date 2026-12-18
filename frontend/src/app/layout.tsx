@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
+
+import { SignedIn } from "@/lib/session/signed-in";
 
 import "./globals.css";
 
@@ -17,6 +19,10 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           <Link href="/" className="site-name">
             Room booking
           </Link>
+          {/* The session belongs to the request: it streams in after the static shell. */}
+          <Suspense fallback={null}>
+            <SignedIn />
+          </Suspense>
         </header>
         <main>{children}</main>
       </body>

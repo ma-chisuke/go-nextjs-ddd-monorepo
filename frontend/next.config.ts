@@ -29,6 +29,11 @@ const config: NextConfig = {
   // agents what that block says: read the documentation that comes with the
   // installed Next.js, in node_modules/next/dist/docs/.
   agentRules: false,
+
+  // `next dev` would also write a block on upgrade reminders into AGENTS.md,
+  // and would stop for a reminder when an agent runs it. Renovate proposes
+  // the upgrades here, and `scan-deps` reports the advisories (TPL-0023).
+  experimental: { agentUpgrade: false },
 };
 
 export default config;

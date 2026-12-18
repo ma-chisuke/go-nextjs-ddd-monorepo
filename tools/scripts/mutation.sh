@@ -153,6 +153,19 @@ run_go_mutant() {
     --run-mutant-id="${id#"$module"/}" "./$(dirname "${file#"$module"/}")"
 }
 
+# StrykerJS runs the tests in a copy of frontend/ under $report_dir/stryker
+# (frontend/stryker.config.mjs), and gives that copy the node_modules of the
+# frontend only where it is a directory. In a copy of the repository it is a
+# link (tools/scripts/copy.sh), and a test that imports a package, such as
+# jose, then finds none. Node looks for a package in the node_modules of each
+# directory above a module, so a link above the copies of StrykerJS serves
+# every one of them.
+link_packages() {
+  if [ -L frontend/node_modules ]; then
+    ln -sfn "$root/frontend/node_modules" "$report_dir/node_modules"
+  fi
+}
+
 # The modules of the frontend that frontend/stryker.config.mjs names, or only
 # the modules given, as paths from the root such as frontend/src/lib/input.ts.
 # A run of some modules leaves out the allowances of the other modules.
@@ -170,6 +183,7 @@ run_frontend() {
 
   mkdir -p "$report_dir"
   rm -f "$report"
+  link_packages
   if ! (cd frontend && STRYKER_REPORT="$root/$report" "${stryker[@]}" ${narrow[@]+"${narrow[@]}"}) > "$log" 2>&1; then
     echo "frontend: StrykerJS failed; its output follows. Fix: make the unit tests pass with \`make test-frontend\` first."
     sed 's/^/    /' "$log"
@@ -211,6 +225,7 @@ run_frontend_mutant() {
 
   mkdir -p "$report_dir"
   rm -f "$report"
+  link_packages
   if ! (cd frontend && STRYKER_REPORT="$root/$report" "${stryker[@]}" --mutate "${file#frontend/}:$range") > "$log" 2>&1; then
     echo "frontend: StrykerJS failed; its output follows."
     sed 's/^/    /' "$log"
