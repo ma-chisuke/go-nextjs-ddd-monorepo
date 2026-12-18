@@ -39,8 +39,23 @@ variable "subnet_ids" {
 }
 
 variable "services_security_group_id" {
-  description = "The ID of the security group that every task of the environment joins. It lets the task call the APIs of the contexts and reach the AWS services through the endpoints of the VPC."
+  description = "The ID of the security group that every task of the environment joins. It lets the task reach the AWS services through the endpoints of the VPC, and call no API."
   type        = string
+}
+
+variable "calls" {
+  description = <<-EOT
+    The APIs of the contexts that the server may call, by the name of their context, each with the ID of the security group of that context: `security_group_id` of its unit, such as `{ facility = "sg-0123456789abcdef0" }`.
+    The unit passes the APIs that `infra/callers/web.gen.json` lists: `make gen` writes it from `x-callers` of the API documents, and an API is there when its document names web (TPL-0033).
+    For each, the module lets the group of the tasks send to port 8080 of the group of that API, and the group of that API accept port 8080 from the group of the tasks. No other rule lets the server reach an API.
+  EOT
+  type        = map(string)
+  default     = {}
+
+  validation {
+    condition     = alltrue([for name in keys(var.calls) : can(regex("^[a-z][a-z0-9]*(-[a-z0-9]+)*$", name))])
+    error_message = "Name each API by its context, in lowercase letters, digits, and single hyphens, such as facility."
+  }
 }
 
 variable "domain_name" {

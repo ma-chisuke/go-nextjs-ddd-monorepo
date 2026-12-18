@@ -15,6 +15,15 @@ mock_provider "aws" {
   }
 }
 
+# The group of the tasks, which AWS would name during the apply.
+override_resource {
+  target          = aws_security_group.tasks
+  override_during = plan
+  values = {
+    id = "sg-0web"
+  }
+}
+
 variables {
   environment                = "test"
   image                      = "111111111111.dkr.ecr.ap-northeast-1.amazonaws.com/web:0123456789abcdef"
@@ -31,6 +40,12 @@ variables {
   environment_variables = {
     RESERVATION_API_URL = "http://reservation:8080"
     FACILITY_API_URL    = "http://facility:8080"
+  }
+
+  # The documents of both APIs name web in x-callers (TPL-0033).
+  calls = {
+    facility    = "sg-0facility"
+    reservation = "sg-0reservation"
   }
 }
 
@@ -79,6 +94,58 @@ run "the_tasks_are_private" {
   assert {
     condition     = aws_vpc_security_group_egress_rule.to_tasks.cidr_ipv4 == null
     error_message = "The load balancer sends to the tasks alone."
+  }
+}
+
+# The server reaches the APIs whose documents name web, and each of them
+# accepts it, on 8080, by group (TPL-0033).
+run "the_server_reaches_the_apis_that_it_may_call_alone" {
+  command = plan
+
+  assert {
+    condition = (
+      toset(keys(aws_vpc_security_group_egress_rule.calls)) == toset(["facility", "reservation"])
+      && alltrue([
+        for name, rule in aws_vpc_security_group_egress_rule.calls :
+        rule.security_group_id == "sg-0web" && rule.referenced_security_group_id == "sg-0${name}"
+        && rule.from_port == 8080 && rule.to_port == 8080 && rule.ip_protocol == "tcp"
+      ])
+    )
+    error_message = "The group of the tasks may send to the group of each API in calls, on 8080, and to no other API."
+  }
+
+  assert {
+    condition = (
+      toset(keys(aws_vpc_security_group_ingress_rule.calls)) == toset(["facility", "reservation"])
+      && alltrue([
+        for name, rule in aws_vpc_security_group_ingress_rule.calls :
+        rule.security_group_id == "sg-0${name}" && rule.referenced_security_group_id == "sg-0web"
+        && rule.from_port == 8080 && rule.to_port == 8080 && rule.ip_protocol == "tcp"
+        && rule.cidr_ipv4 == null && rule.cidr_ipv6 == null && rule.prefix_list_id == null
+      ])
+    )
+    error_message = "The group of each API in calls accepts the group of the tasks on 8080, by group, and the module lets the server into no other API."
+  }
+
+  assert {
+    condition = alltrue([
+      for rule in aws_vpc_security_group_egress_rule.calls :
+      rule.cidr_ipv4 == null && rule.cidr_ipv6 == null && rule.prefix_list_id == null
+    ])
+    error_message = "A rule of the server names a security group, never an address range."
+  }
+}
+
+run "a_server_that_calls_no_api_gets_no_rule" {
+  command = plan
+
+  variables {
+    calls = {}
+  }
+
+  assert {
+    condition     = length(aws_vpc_security_group_egress_rule.calls) == 0 && length(aws_vpc_security_group_ingress_rule.calls) == 0
+    error_message = "Without an API to call, the server gets no rule on 8080."
   }
 }
 

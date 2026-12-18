@@ -2,7 +2,7 @@
 # ECS service on Fargate, behind the one load balancer that the internet can
 # reach. Everything else of the system is private. The browser talks to this
 # server alone, and the server calls the APIs of the contexts by name through
-# Service Connect.
+# Service Connect: those whose documents name web, and no other (TPL-0033).
 #
 # Only this module creates a public entry. Trivy reports a load balancer
 # that faces the internet, and .trivyignore.yaml allows that finding for the
@@ -13,6 +13,10 @@ locals {
   name           = "${var.environment}-web"
   container_name = "web"
   port           = 3000
+
+  # The port on which the API of every context listens (the module
+  # context-service).
+  api_port = 8080
 }
 
 data "aws_region" "current" {}
@@ -176,8 +180,9 @@ resource "aws_route53_record" "site" {
 
 # Tasks ---------------------------------------------------------------------
 
-# The tasks accept requests from the load balancer alone. What they may call
-# is in the security group of the services, which they also join.
+# The tasks accept requests from the load balancer alone. They reach AWS
+# through the security group of the services, which they also join, and the
+# APIs of `calls` through the rules below.
 resource "aws_security_group" "tasks" {
   name        = local.name
   description = "The tasks of the web front end."
@@ -194,6 +199,34 @@ resource "aws_vpc_security_group_ingress_rule" "from_load_balancer" {
   referenced_security_group_id = aws_security_group.load_balancer.id
   from_port                    = local.port
   to_port                      = local.port
+  ip_protocol                  = "tcp"
+}
+
+# The APIs that the server may call, and only those: the APIs whose
+# documents name web in x-callers, which `make gen` writes for the unit of
+# web (TPL-0033). This module creates both rules of each call, because the
+# units of the APIs are applied first and cannot know the group of the
+# tasks. The proxy of Service Connect in the task connects to the proxy in a
+# task of the API on the container port of the API.
+resource "aws_vpc_security_group_egress_rule" "calls" {
+  for_each = var.calls
+
+  security_group_id            = aws_security_group.tasks.id
+  description                  = "The API of the context ${each.key}."
+  referenced_security_group_id = each.value
+  from_port                    = local.api_port
+  to_port                      = local.api_port
+  ip_protocol                  = "tcp"
+}
+
+resource "aws_vpc_security_group_ingress_rule" "calls" {
+  for_each = var.calls
+
+  security_group_id            = each.value
+  description                  = "The API, from the tasks of the web front end."
+  referenced_security_group_id = aws_security_group.tasks.id
+  from_port                    = local.api_port
+  to_port                      = local.api_port
   ip_protocol                  = "tcp"
 }
 
@@ -364,7 +397,8 @@ resource "aws_ecs_service" "this" {
   }
 
   # A client of Service Connect: the server resolves the names of the
-  # contexts, and offers no name itself.
+  # contexts, and offers no name itself. The rules of `calls` let it reach
+  # the APIs that it may call alone.
   service_connect_configuration {
     enabled   = true
     namespace = var.namespace_arn

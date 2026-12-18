@@ -63,6 +63,11 @@ variables {
 
   services_security_group_id = "sg-0services"
 
+  # The document of Facility names Reservation in x-callers (TPL-0033).
+  calls = {
+    facility = "sg-0facility"
+  }
+
   database = {
     security_group_id = "sg-0database"
     secret_arn        = "arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:test/reservation-AbCdEf"
@@ -190,10 +195,20 @@ run "nothing_can_be_reached_from_outside" {
   }
 
   assert {
-    condition = alltrue([
-      for rule in [aws_vpc_security_group_egress_rule.database, aws_vpc_security_group_ingress_rule.database] :
-      rule.cidr_ipv4 == null && rule.cidr_ipv6 == null && rule.prefix_list_id == null
-    ])
+    condition = alltrue(concat(
+      [
+        for rule in [aws_vpc_security_group_egress_rule.database, aws_vpc_security_group_ingress_rule.database] :
+        rule.cidr_ipv4 == null && rule.cidr_ipv6 == null && rule.prefix_list_id == null
+      ],
+      [
+        for rule in values(aws_vpc_security_group_egress_rule.calls) :
+        rule.cidr_ipv4 == null && rule.cidr_ipv6 == null && rule.prefix_list_id == null
+      ],
+      [
+        for rule in values(aws_vpc_security_group_ingress_rule.calls) :
+        rule.cidr_ipv4 == null && rule.cidr_ipv6 == null && rule.prefix_list_id == null
+      ],
+    ))
     error_message = "A rule of the context names a security group, never an address range."
   }
 
@@ -213,6 +228,45 @@ run "nothing_can_be_reached_from_outside" {
       service.network_configuration[0].security_groups == toset(["sg-0context", "sg-0services"])
     ])
     error_message = "A task joins the group of its context and the group of the services."
+  }
+}
+
+# Reservation calls Facility, whose document names it (TPL-0033): the group of
+# Reservation may send to the group of Facility on 8080, the group of
+# Facility accepts it, and nothing more.
+run "the_context_reaches_the_apis_that_it_may_call_alone" {
+  command = plan
+
+  assert {
+    condition = (
+      toset(keys(aws_vpc_security_group_egress_rule.calls)) == toset(["facility"])
+      && aws_vpc_security_group_egress_rule.calls["facility"].security_group_id == "sg-0context"
+      && aws_vpc_security_group_egress_rule.calls["facility"].referenced_security_group_id == "sg-0facility"
+      && aws_vpc_security_group_egress_rule.calls["facility"].from_port == 8080
+      && aws_vpc_security_group_egress_rule.calls["facility"].to_port == 8080
+      && aws_vpc_security_group_egress_rule.calls["facility"].ip_protocol == "tcp"
+    )
+    error_message = "The group of the context may send to the group of each API in calls, on 8080, and to no other API."
+  }
+
+  assert {
+    condition = (
+      toset(keys(aws_vpc_security_group_ingress_rule.calls)) == toset(["facility"])
+      && aws_vpc_security_group_ingress_rule.calls["facility"].security_group_id == "sg-0facility"
+      && aws_vpc_security_group_ingress_rule.calls["facility"].referenced_security_group_id == "sg-0context"
+      && aws_vpc_security_group_ingress_rule.calls["facility"].from_port == 8080
+      && aws_vpc_security_group_ingress_rule.calls["facility"].to_port == 8080
+      && aws_vpc_security_group_ingress_rule.calls["facility"].ip_protocol == "tcp"
+    )
+    error_message = "The group of each API in calls accepts the group of the context on 8080, and the module lets the context into no other API."
+  }
+
+  assert {
+    condition = (
+      alltrue([for rule in values(aws_vpc_security_group_ingress_rule.calls) : rule.security_group_id != aws_security_group.this.id])
+      && aws_vpc_security_group_ingress_rule.database.security_group_id != aws_security_group.this.id
+    )
+    error_message = "The module lets nothing into the group of its own context: the unit of each caller of the API adds the rule for that caller."
   }
 }
 
@@ -407,6 +461,7 @@ run "a_worker_alone_that_consumes" {
       SMTP_ADDR = "email-smtp.ap-northeast-1.amazonaws.com:587"
     }
     publishes_events = false
+    calls            = {}
     subscription = {
       sources     = ["/contexts/reservation"]
       event_types = ["reservation.ReservationConfirmed.v1", "reservation.ReservationCancelled.v1"]
@@ -457,6 +512,11 @@ run "a_worker_alone_that_consumes" {
   }
 
   assert {
+    condition     = length(aws_vpc_security_group_egress_rule.calls) == 0 && length(aws_vpc_security_group_ingress_rule.calls) == 0
+    error_message = "A context that may call no API has no rule on 8080, and nothing lets a task into its group: it has no API."
+  }
+
+  assert {
     condition     = [for statement in local.task_statements : statement.sid] == ["ConsumeEvents", null]
     error_message = "A context that consumes and does not publish may use its queue, and what iam_statements add; not the bus."
   }
@@ -480,6 +540,7 @@ run "an_api_alone_calls_no_aws_service" {
     workers               = {}
     publishes_events      = false
     environment_variables = {}
+    calls                 = {}
   }
 
   assert {
@@ -496,6 +557,18 @@ run "an_api_alone_calls_no_aws_service" {
     condition     = length(module.subscription) == 0
     error_message = "A context without a subscription has no queue."
   }
+}
+
+run "a_call_of_the_own_api_is_rejected" {
+  command = plan
+
+  variables {
+    calls = {
+      reservation = "sg-0context"
+    }
+  }
+
+  expect_failures = [var.calls]
 }
 
 run "a_plain_database_url_is_rejected" {

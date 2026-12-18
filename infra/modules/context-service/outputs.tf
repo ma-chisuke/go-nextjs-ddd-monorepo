@@ -4,7 +4,7 @@ output "api_url" {
 }
 
 output "security_group_id" {
-  description = "The ID of the security group of the context, which its tasks join besides the group of the services. A rule that only this context needs, such as one to a service outside AWS, belongs here."
+  description = "The ID of the security group of the context, which its tasks join besides the group of the services. The unit of each caller of the API of the context passes it in `calls`, so that the group accepts the calls of that caller (TPL-0033). A rule that only this context needs, such as one to a service outside AWS, belongs here."
   value       = aws_security_group.this.id
 }
 

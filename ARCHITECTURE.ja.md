@@ -447,6 +447,7 @@ flowchart LR
 <!-- init:remove:end -->
 - `compose.yaml` の各プロセスは、同じイメージと同じコマンドで、ECS のサービスとして動く。文脈の API はサービス `<context>` であり、各ワーカーはサービス `<context>-<worker>` である（[プロセス](#プロセス)）。1つの文脈のサービスは、タスク実行ロールとタスクロールを1つずつ共有する。タスクロールが許すのは、その文脈が呼ぶものだけである（TPL-0014）。
 - インターネットから届くのは、モジュール `web` のロードバランサーだけである。API にはロードバランサーもパブリックアドレスもない。サービスは、ECS Service Connect を通して `http://<context>:8080` で API を呼ぶ。Docker Compose の中と同じアドレスである（TPL-0014）。
+- 各文脈は自分のセキュリティグループを持ち、文脈の API とワーカーがそれを共有する。web のタスクも自分のグループを持つ。文脈の API が 8080 で受け入れるのは、文書の `x-callers` が名指す呼び出し元のグループだけである。そのため、web や文脈のタスク（リレーとワーカーを含む）が届くのは、web やその文脈を名指す文書を持つ API だけである（TPL-0033）。すべてのタスクが加わるユニット `platform` のグループは、VPC のエンドポイントにしか届かない。
 - 非公開サブネットには、インターネットへの経路がない。タスクは VPC エンドポイントを通して AWS のサービスに届き、VPC の外のアドレス範囲を名指しするセキュリティグループはない（TPL-0014）。
 - 各サービスは、Secrets Manager にある実行時のロールのシークレットから `DATABASE_URL` を受け取る。クラスターにリーダーがある間は、リーダーエンドポイントの `DATABASE_READ_URL` も受け取る（TPL-0032）。クラスターは、stg では 0 ACU からの Aurora Serverless v2、prd では provisioned のインスタンス2つである（TPL-0016）。
 - イベントバスはユニット `platform` が作る。受け取る文脈のキュー、デッドレターキュー、ルールは、その文脈のユニットが作る。どちらも、手元の環境が適用するのと同じモジュールを使う（TPL-0013）。
@@ -462,11 +463,12 @@ flowchart LR
 | `registry` | `registry` | イメージごとの Amazon ECR のリポジトリ。各文脈のもの、`web`、`db` である |
 | `database` | `database` | Aurora のクラスター、各文脈のロールのシークレット、データベースを準備するタスク |
 | `platform` | `platform` | ECS のクラスター、Service Connect の名前空間、イベントバス（`event-bus`）、サービスのセキュリティグループ |
-| `contexts/<context>` | `context-service` | 1つの文脈のサービス、ロール、ログ、購読（`event-subscription`） |
-| `web` | `web` | Next.js のサービス、公開のロードバランサー、その証明書と DNS レコード |
+| `contexts/<context>` | `context-service` | 1つの文脈のサービス、ロール、ログ、セキュリティグループ、購読（`event-subscription`）。その文脈が呼んでよい API を呼ぶためのルール |
+| `web` | `web` | Next.js のサービス、公開のロードバランサー、その証明書と DNS レコード。サーバーが呼んでよい API を呼ぶためのルール |
 
 - `infra/live/<environment>/<unit>/terragrunt.hcl` は、どれも同じファイルである。ユニットが作るものは `infra/live/_units/<unit>.hcl` に、環境が何であるかはその `env.hcl` に、すべてに共通のもの（文脈の一覧など）は `infra/live/system.hcl` にある。
 - `infra/live/root.hcl` は、各ユニットに3つのものを与える。S3 の state、その環境のアカウントしか受け付けない provider、`providers.lock.hcl` のチェックサムを伴う `infra/live/providers.hcl` の provider である。
+- `infra/callers/<caller>.gen.json` は、`web` と各文脈が呼んでよい API を持つ。`make gen` が API の文書の `x-callers` から書く（TPL-0033）。呼び出し元のユニットは自分のファイルを読み、各 API のグループをその文脈のユニットから受け取る。API のアドレスのために、もともとそのユニットに依存している。そして、呼び出しごとに2つのルールを作る。自分のグループの送信のルールと、API のグループの受信のルールである。そのため、API のユニットは呼び出し元について何も要らず、呼び出し元より先に適用される。
 
 ### デプロイ
 
@@ -493,6 +495,7 @@ flowchart LR
 
 <!-- init:remove:begin -->
 見本で受け取る文脈は Notification だけであり、その購読はユニット `contexts/notification` と `infra/local/` が作る。
+ユニット `contexts/reservation` は Reservation に Facility を呼ばせ、ユニット `web` はサーバーに両方の API を呼ばせる。Notification のグループは、8080 で何も受け入れない。
 
 <!-- init:remove:end -->
 ## 決まりと、それを守らせるもの
@@ -559,6 +562,7 @@ flowchart LR
 | 人がブラウザーで行うことは、画面から変更の結果まで動く。拒まれた変更は画面の言葉で表示される（TPL-0008、TPL-0017） | `make e2e`。`frontend/e2e/` のシナリオを、Playwright と Chromium で手元のシステムに対して実行する | `make check-all` |
 | どの文脈の API にも、VPC の外からは届かない（TPL-0014） | `infra/modules/context-service` のテスト（`validate-terraform`）。公開のロードバランサーを `infra/modules/web/main.tf` に限って認める Trivy（`scan-config`、`.trivyignore.yaml`） | `make check`・`make check-all` |
 | どのタスクも、VPC の外のアドレス範囲には送らない（TPL-0014） | Trivy のチェック AWS-0104（`scan-config`）。モジュールのテスト | `make check`・`make check-all` |
+| 文脈の API が 8080 で受け入れるのは、文書が名指す呼び出し元のセキュリティグループだけである。すべてのタスクが加わるグループのルールは、このポートを指定しない（TPL-0033） | `infra/callers/` の一覧。`gen-check-api` が `x-callers` と一致させる。`infra/modules/context-service`・`web`・`platform` のテスト（`validate-terraform`）。`rehearse-infra` は、stg のユニットが適用したタスクのグループについて、8080 のルールをすべてその一覧と比べる | `make check`・`make check-all` |
 | デプロイが再起動するのは、変わった文脈だけである（TPL-0014） | 元になるファイルのハッシュで付ける各イメージのタグ（`tools/scripts/images.sh`）。文脈の元になるファイルが欠けないようにする、`lint-arch` のルール `arch/context-import` | `make check` |
 | stg と prd は同じユニットを持ち、どの `terragrunt.hcl` も同じファイルで、どの `env.hcl` も同じキーを設定し、どの文脈にもユニットがある（TPL-0015） | `lint-infra-live` | `make check` |
 | ほかのユニットの出力をモックにして、どのユニットも組み立てて検証できる（TPL-0015） | `validate-live` | `make check-all` |
@@ -592,4 +596,4 @@ flowchart LR
 - `.trivyignore.yaml` の項目を人が承認していること（TPL-0024）
 - `equivalent-mutants.allow` の行が示す証明を、人が認めていること（TPL-0023）
 
-<!-- i18n-source: ARCHITECTURE.md sha256:6828793574f593c7cbf9abc1741cc839b13d08b38f413ff504dad3c425bf3034 -->
+<!-- i18n-source: ARCHITECTURE.md sha256:53285e71f41a29313d22f18b1f5ead9c0bbc51eb5dbe33a1d21b5a34b2a61f7a -->
