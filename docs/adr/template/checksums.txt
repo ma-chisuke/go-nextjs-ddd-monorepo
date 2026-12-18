@@ -56,8 +56,8 @@ d5946e6a64c2d81b5ba8fbe9958f82af5e89fc38fe89c173389e8f6423159b3f  TPL-0028-relea
 ac0839fffbd7a4c61dab34d89b74227b1d0c88cb126242ab5d18f38f0c843b24  TPL-0028-release-when-a-round-of-feedback-closes.md
 da25268c398bc3df20d6331a675e63dcf101da20572ac7ef66cc088902e7690e  TPL-0029-take-a-later-version-as-a-diff.ja.md
 0eec65bacc4dece377a17d8140928b8f5cb545c68350a4f81952dd48387df430  TPL-0029-take-a-later-version-as-a-diff.md
-117027e51d5c888aa31abb9c6f8820d3d1b18ae74e144b6fcf81ff017107ddcf  TPL-0030-who-acts-reaches-an-api-as-a-signed-token.ja.md
-5a0b5e96526caa8018802e442db579b98af39b02fd5b7a99e4f24dfd824c695f  TPL-0030-who-acts-reaches-an-api-as-a-signed-token.md
+f67eb842dda66769ae3160a9fc0b4608d9c71e99b256ef3db89d1b52a3d640c1  TPL-0030-who-acts-reaches-an-api-as-a-signed-token.ja.md
+2a7237216aa2e7c44d8849eee93e20829d504ef1f2f7dc3b3e4f91f59ebc7d20  TPL-0030-who-acts-reaches-an-api-as-a-signed-token.md
 250b9997e5d1e1c23575ef38532d2de02fdaef142b2f31afb291ff31964a106c  TPL-0031-events-carry-a-sequence-and-a-fact-id.ja.md
 da1c6d6753202acff348ca8a2af0a68f4af600fce88f975ddc222a4dee9bf02a  TPL-0031-events-carry-a-sequence-and-a-fact-id.md
 841e954f571f3d26aca5aa1f1ee0300d746afbf1e8298fd8f805b10750b3a5bd  TPL-0032-a-use-case-runs-a-function-in-one-transaction.ja.md

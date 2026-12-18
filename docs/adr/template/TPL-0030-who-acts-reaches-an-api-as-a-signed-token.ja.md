@@ -181,8 +181,9 @@ AWS でのサインイン：
 - AWS Emulator がユーザープールのドメインのエンドポイントを提供しないことは、利用者の報告（[issue 63](https://github.com/aws/aws-emulator/issues/63)）による。2026-12-10 に読んだもので、公式の文書の記述ではない。
 - 文脈から別の文脈への呼び出しの決まりは、2026-12-18 に加えた。実装が Reservation から Facility への呼び出しに行き当たったが、最初の本文はこれを扱っていなかった。選ばなかった案は2つある。1つは人のトークンを次へ渡す案で、理由は決まりに書いたとおりである。もう1つは Facility の読み取りの操作を開いたままにする案である。この案は、守るべき呼び出しのやり方を示さない。そのため、呼び出し元を示すヘッダーや、すべての文脈で共有するシークレットが真っ先に選ばれてしまう。
 - トークンのメールアドレスと、ID で示す主催者は、2026-12-18 に加えた。実装が Notification のメールに行き当たったためである。Reservation には主催者のアドレスが要るが、トークンは ID と役割しか示していなかった。選ばなかった案は2つある。1つは、web がセッションから埋めるリクエストのフィールドである。この案では、API は署名で守られていない場所から人のアドレスを受け取る。もう1つは、ID を持たずにアドレスで人を見分ける案である。この案では、アドレスの変わった人は自分の予約を失う。サインインより前の予約には主催者の ID がない。列は空を許し、そのような予約は誰も変更できず、取り消せるのはスタッフだけである。
+- 「[テナントを足す](../../guides/add-tenants.ja.md)」は、製品がテナントを足す場所と、それぞれの場所で決めることを示す。
 - ライブラリは、TPL-0023 に従って実装のときに選ぶ。2026-12-10 の候補は、Next.js では `openid-client` と `jose`、Go では `golang-jwt/jwt`、代役では `mock-oauth2-server` である。
 - [OpenID Connect Core 1.0](https://openid.net/specs/openid-connect-core-1_0.html)、[RFC 7636](https://www.rfc-editor.org/rfc/rfc7636)（PKCE）、[RFC 7519](https://www.rfc-editor.org/rfc/rfc7519)（JWT）、[RFC 8725](https://www.rfc-editor.org/rfc/rfc8725)（JWT のベストプラクティス）。
 - TPL-0004（ドメインは I/O を知らない）、TPL-0014（プライベートな API と1つの公開の入口）、TPL-0017（手元のシステム）。
 
-<!-- i18n-source: TPL-0030-who-acts-reaches-an-api-as-a-signed-token.md sha256:5a0b5e96526caa8018802e442db579b98af39b02fd5b7a99e4f24dfd824c695f -->
+<!-- i18n-source: TPL-0030-who-acts-reaches-an-api-as-a-signed-token.md sha256:2a7237216aa2e7c44d8849eee93e20829d504ef1f2f7dc3b3e4f91f59ebc7d20 -->
