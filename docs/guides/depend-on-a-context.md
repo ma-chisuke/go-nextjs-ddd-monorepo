@@ -1,0 +1,51 @@
+# Depend on another context
+
+A context that needs what another context holds either calls the API of the other, or keeps a copy that the events of the other feed (TPL-0005).
+Choose before you write either, because the rules of TPL-0033 allow each in different cases, and a call that breaks the rule of one step fails `make check`.
+This guide gives those rules, and links to the guides that hold the steps of each way.
+The models named here belong to the sample contexts of the template, Facility, Reservation, and Notification; in a repository where `make init` removed them, the `README.md` at the root says where to read them.
+
+## Read the map of the edges first
+
+`make gen` writes the edges between the contexts into [docs/generated/edges.md](../generated/edges.md): who calls which operations of which API, and who receives which versions of which events from whom.
+Its sources are the list of the operations of each client of an API and the AsyncAPI documents, so it changes only with them; `gen-check-edges` fails while it differs from what `make gen` writes.
+Read it for the two contexts of the new edge: whether a context calls the context that is to call, and whether the context that is to be called calls a context itself.
+
+## Call or copy
+
+- Call the other context when the decision of the context needs the value of this moment, and the context accepts that it cannot decide while the other is down. Reservation calls Facility for the capacity, the opening hours, and the time zone of a room at each booking.
+- Keep a copy that the events of the other feed when the context must work while the other is down, or when the value changes seldom and a value that is a moment old does no harm.
+- A context that another context calls calls no context itself, so a request waits for one other context at most. The web server is no context in this rule. A call is therefore allowed only when no context calls the context that is to call, and when the context that is to be called calls no context. Otherwise keep a copy, or record in a decision record of the project why the second step is needed. `lint-arch` fails on the second step (`arch/one-step`).
+
+## Call the API of another context
+
+The steps are in [Add a context](add-a-context.md#steps):
+
+1. Name the calling context in `x-callers` of the API document of the other context (step 1), in the same commit as its client. Without the name, the other API refuses the tokens of the context with 401, and `lint-callers` fails.
+2. Generate the client in `internal/adapter/<other>/`, with the operations that the context calls in `output-options.include-operation-ids` of its `oapi-codegen.yaml`, and the adapter that signs a token of the process of the context for each call and translates the answer into the words of the context (step 2). An operation that the list does not name is not in the client.
+3. Bound the call. Give it a timeout shorter than the time that the server gives the request that it serves, call once in that request, before the transaction of the use case, and answer 503 with a problem of the context and `Retry-After` when the other does not answer in time. No check of the template holds these three for a new client: the tests of the context and review do. Reservation is the model: `NewDirectory` of `adapter/facility/` refuses a timeout longer than half of `httpserver.WriteTimeout`, and a Facility that does not answer becomes the problem facility-unavailable.
+4. Give the calling process the base URL of the other API, its own signing key, and a dependency on the other service in `compose.yaml` and in its unit (steps 3, 5, and 6). Write the page of the new problem in `docs/problems/` (step 9).
+5. Run `make gen`. The map gains a row for each operation of the list.
+
+## Keep a copy that events feed
+
+1. Let the other context publish the event that the copy needs: [Add an event](event-changes.md#add-an-event). A context does not know its consumers, so the publisher changes only when it has no such event yet.
+2. Subscribe the context to the event: a `receive` operation in its AsyncAPI document, its subscription, and its handler, as [Subscribe to events](event-changes.md#subscribe-to-events) describes.
+3. Keep the copy in a table of the context, which its handler writes: add the table as [Change a schema](change-a-schema.md) describes. Store the `sequence` of the event with each row, and drop an event whose `sequence` is lower than the stored one, because events can arrive out of order ([The envelope](event-changes.md#the-envelope)). Record each fact in the inbox of the context, because an event can arrive twice. A copy of personal data is deleted in time ([Keep personal data for a limited time](event-changes.md#keep-personal-data-for-a-limited-time)).
+4. Run `make gen`. The map gains a row for each version of an event that the context receives.
+
+## Owners by context
+
+The template has no `CODEOWNERS`: one team owns every context of a project (TPL-0033).
+A project with more than one team adds `.github/CODEOWNERS`, with a block for each context that names the team that owns it at the paths of the context:
+
+| What | Paths of the context `<context>` |
+|---|---|
+| Code | `backend/internal/<context>/`, `backend/cmd/<context>/`, `frontend/src/features/<context>/` |
+| Contracts | `contracts/http/<context>.openapi.yaml`, `contracts/events/<context>.asyncapi.yaml`, `contracts/events/<context>/` |
+| Documents | `docs/contexts/<context>/`, `docs/generated/db/<context>/`, and the pages in `docs/problems/` of the problems that the context answers with, each by its name |
+| Units | `infra/live/_units/contexts/<context>.hcl`, `infra/live/*/contexts/<context>/`, `infra/subscriptions/<context>.gen.json` |
+
+- The owners of a context review each new caller of its API, because the name of the caller goes into `x-callers` of its API document.
+- What no context owns stays with the team that owns the platform: `backend/internal/platform/`, `frontend/src/lib/`, `infra/modules/`, `make/`, `tools/`, and `docs/`. Put the line of that team first: the last pattern that matches a path decides its owners.
+- `CODEOWNERS` asks the owners for a review, and stops a merge only when the ruleset of the default branch requires an approving review from code owners. The ruleset of the template requires no approving review ([Configure the repository on GitHub](github-settings.md#ruleset-of-the-default-branch)), so a project with owners changes it.

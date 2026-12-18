@@ -1982,6 +1982,48 @@ case_gen_check_events() {
   passes
 }
 
+# The map of the edges between the contexts, which make gen writes from the
+# lists of the clients and from the AsyncAPI documents (TPL-0033): a map that
+# an operation added to a list left stale, then a line of it edited by hand,
+# then a map that does not exist. Each finding names the first line that
+# differs.
+case_gen_check_edges() {
+  local map=docs/generated/edges.md
+  local client=backend/internal/reservation/internal/adapter/facility/oapi-codegen.yaml
+  local line row
+  line=$(grep -n '^    n_reservation -->' "$COPY/$map" | cut -d : -f 1)
+  row=$(grep -nxF "| web | facility | \`getRoom\` |" "$COPY/$map" | cut -d : -f 1)
+  run sed -i.orig -e 's/^    - getRoom$/    - getRoom\
+    - listRooms/' "$client"
+  fails "$map:$line: [gen/stale] the map is not what make gen writes"
+  run git checkout -q -- "$client"
+  drop "$client.orig"
+  run sed -i.orig -e "${row}s/getRoom/getRooms/" "$map"
+  fails "$map:$row: [gen/stale]"
+  run git checkout -q -- "$map"
+  drop "$map.orig"
+  drop "$map"
+  fails "$map:1: [gen/missing] the map of the edges between the contexts does not exist"
+  run git checkout -q -- "$map"
+  passes
+}
+
+# A version that a consumer no longer receives leaves the map stale, and make
+# gen takes it out.
+case_gen_check_edges__events() {
+  local map=docs/generated/edges.md
+  local consumer=contracts/events/notification.asyncapi.yaml
+  local line
+  line=$(grep -n '^    n_reservation -\.->' "$COPY/$map" | cut -d : -f 1)
+  run sed -i.orig -e '/^  receiveReservationCancelled:$/,$d' "$consumer"
+  fails "$map:$line: [gen/stale]"
+  run "$make_cmd" --no-print-directory gen-edges
+  passes
+  if grep -qF 'reservation.ReservationCancelled.v1' "$COPY/$map"; then
+    die "make gen-edges left reservation.ReservationCancelled.v1 in $map"
+  fi
+}
+
 case_lint_events__envelope() {
   # An envelope that does not require sequence, then one without factid.
   run sed -i.orig -e 's/, sequence, factid, data]/, factid, data]/' contracts/events/reservation.asyncapi.yaml

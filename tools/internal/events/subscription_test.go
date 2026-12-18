@@ -232,3 +232,26 @@ func TestLintChecksTheSubscriptions(t *testing.T) {
 		})
 	}
 }
+
+func TestParseType(t *testing.T) {
+	tests := []struct {
+		in     string
+		want   Type
+		wantOK bool
+	}{
+		{"facility.RoomCleaned.v2", Type{Context: "facility", Name: "RoomCleaned", Version: 2}, true},
+		{"facility.RoomCleaned.v10", Type{Context: "facility", Name: "RoomCleaned", Version: 10}, true},
+		{"facility.RoomCleaned", Type{}, false},
+		{"facility.roomCleaned.v1", Type{}, false},
+		{"facility.RoomCleaned.v0", Type{}, false},
+		{"facility.RoomCleaned.v99999999999999999999", Type{}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.in, func(t *testing.T) {
+			got, ok := ParseType(tt.in)
+			if got != tt.want || ok != tt.wantOK {
+				t.Errorf("ParseType(%q) = %+v, %t; want %+v, %t", tt.in, got, ok, tt.want, tt.wantOK)
+			}
+		})
+	}
+}

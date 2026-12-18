@@ -253,3 +253,9 @@ Use these Japanese terms. The table grows when a new term appears; add the term 
 | role (of a person, such as staff) | 役割 |
 | process (of a context, as the caller of an API or the actor of a use case) | プロセス |
 | staff (the role, and the people who have it) | スタッフ |
+| edge (between two contexts: a call, or an event that one receives from another) | つながり |
+| map (of the edges between the contexts, `docs/generated/edges.md`) | つながりの一覧 |
+| copy (of what another context holds, which its events feed) | 写し |
+| step (of a chain of synchronous calls between contexts) | 段 |
+| code owner (`CODEOWNERS`) | コードオーナー |
+| platform (what no context owns) | 基盤 |

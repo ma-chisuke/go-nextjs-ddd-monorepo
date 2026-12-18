@@ -1,7 +1,9 @@
 # API contracts: Redocly CLI lints the OpenAPI 3.1 documents in contracts/http
 # and the AsyncAPI 3.0 documents in contracts/events. Settings: redocly.yaml.
 # oasdiff finds the breaking changes of each OpenAPI document. The Go tool in
-# tools/cmd/callers checks who may call each API (TPL-0033).
+# tools/cmd/callers checks who may call each API, and the one in
+# tools/cmd/edges writes the map of the edges between the contexts
+# (TPL-0033).
 
 CHECK_TARGETS += lint-contracts lint-contracts-breaking lint-callers
 
@@ -99,3 +101,24 @@ lint-events:
 lint-events-breaking:
 	@$(TASK) $@ 'if [ -n "$$($(FILES) $(EVENT_SOURCES))" ]; then \
 		$(FILES) "contracts/events/*.json" | tools/scripts/events-breaking.sh; fi'
+
+# The map of the edges between the contexts, docs/generated/edges.md
+# (TPL-0033): who calls which operations of which API, from the list of the
+# operations of each client, and who receives which versions of which events
+# from whom, from the AsyncAPI documents. The Go tool in tools/cmd/edges
+# reads both through the packages of the callers and the events commands.
+# Like every generated file, the map itself is in no scope (.lintignore), so
+# the check runs when one of its sources is in scope, and every run over all
+# files runs it.
+GEN_TARGETS += gen-edges
+CHECK_TARGETS += gen-check-edges
+
+EDGES := cd tools && go run ./cmd/edges -root "$(CURDIR)"
+EDGES_SOURCES := "*oapi-codegen.yaml" "frontend/src/lib/api/*.operations.yaml" "contracts/events/*.asyncapi.yaml" \
+	"tools/cmd/edges/*" "tools/internal/edges/*" "tools/internal/callers/*" "tools/internal/events/*"
+
+gen-edges:
+	@$(EDGES) gen
+
+gen-check-edges:
+	@$(TASK) $@ 'if [ -n "$$($(FILES) $(EDGES_SOURCES))" ]; then $(EDGES) gen-check; fi'

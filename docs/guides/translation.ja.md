@@ -253,5 +253,11 @@
 | role（staff など、人の） | 役割 |
 | process（API の呼び出し元やユースケースの操作者としての、文脈の） | プロセス |
 | staff（役割と、それを持つ人） | スタッフ |
+| edge（2つの文脈の間の、呼び出しか、一方が他方から受け取るイベント） | つながり |
+| map（文脈の間のつながりの、`docs/generated/edges.md`） | つながりの一覧 |
+| copy（ほかの文脈が持つものの、そのイベントで更新する） | 写し |
+| step（文脈の間の同期の呼び出しの連鎖の） | 段 |
+| code owner（`CODEOWNERS`） | コードオーナー |
+| platform（どの文脈も持たないもの） | 基盤 |
 
-<!-- i18n-source: translation.md sha256:6ff69b16f1dcd45daa75c430fa5d4fe0d6686f08850f3e0ee05fef68cbb2b4b8 -->
+<!-- i18n-source: translation.md sha256:ec758bd7a8de28fd6bb4516b72051732ee5a8174df7b44473492f295ff16654f -->
