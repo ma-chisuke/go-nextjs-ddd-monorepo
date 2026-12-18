@@ -62,6 +62,25 @@ oas3_1Rules:
         - "401"
     message: An operation that needs a token answers 401 with the problem unauthenticated (TPL-0030).
 
+# The rules above are those of OpenAPI 3.1, so a document of an older version
+# would pass without them, and without the requirement of a token.
+oas3_0Rules:
+  rule/openapi-3-1:
+    subject:
+      type: Root
+      property: openapi
+    assertions:
+      pattern: /^3\.1\./
+    message: An API document is an OpenAPI 3.1 document; the rules of this repository are written for that version alone.
+oas2Rules:
+  rule/openapi-3-1:
+    subject:
+      type: Root
+      property: swagger
+    assertions:
+      pattern: /^3\.1\./
+    message: An API document is an OpenAPI 3.1 document; the rules of this repository are written for that version alone.
+
 async3Rules:
   # Events travel over EventBridge and SQS, where IAM controls access, and an
   # AsyncAPI security scheme cannot describe IAM.

@@ -1390,6 +1390,7 @@ case_lint_db_docs() {
 # requirement of the root. $2: a security requirement of getRoom, as YAML in
 # flow style, such as "[]"; nothing leaves it out. $3: "no-401" leaves out
 # the answer 401 of getRoom.
+# $4: the version of OpenAPI, 3.1.0 unless given.
 good_openapi() {
   local root="
 security:
@@ -1416,7 +1417,7 @@ security:
     unauthorized=""
   fi
   put contracts/http/facility.openapi.yaml << EOF
-openapi: 3.1.0
+openapi: ${4:-3.1.0}
 info:
   title: Facility API
   version: 1.0.0
@@ -1503,6 +1504,10 @@ case_lint_contracts__tokens() {
   passes
   good_openapi
   passes
+  # The rules are those of OpenAPI 3.1: a document of another version would
+  # pass without them.
+  good_openapi no-root '' '' 3.0.3
+  fails 'contracts/http/facility.openapi.yaml:1: [rule/openapi-3-1]'
 }
 
 # A small API document. $1: info.version. $2: the request property floor, as
