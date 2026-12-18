@@ -5,7 +5,7 @@ Instructions for coding agents in `frontend/`, in addition to the root [AGENTS.m
 ## Read the documentation of the installed Next.js first
 
 This app runs Next.js 16 with the App Router, React 19, and TypeScript 6 (`package.json`). Next.js 16 differs from what you may know, and the app uses Cache Components, partial prefetching, and typed routes (`next.config.ts`).
-Before you write code, read the guide for it under `node_modules/next/dist/docs/01-app/` in this directory: the documentation of the installed version. `next dev` would write a block that says so into this file; `next.config.ts` turns that off (`agentRules: false`).
+Before you write code, read the guide for it under `node_modules/next/dist/docs/app/` in this directory: the documentation of the installed version. `next dev` would write a block that says so into this file; `next.config.ts` turns that off (`agentRules: false`).
 
 ## Commands
 

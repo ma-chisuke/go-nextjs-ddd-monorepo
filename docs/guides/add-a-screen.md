@@ -5,7 +5,7 @@ The steps name the files of a context `<context>` under `frontend/src/`; [ARCHIT
 The facility feature (`features/facility/`) is the small example: a list, a page, and a form that registers a room. The reservation feature is the large one: a form with an idempotency key, and forms that send a version.
 The models named here belong to the sample contexts of the template, Facility, Reservation, and Notification; in a repository where `make init` removed them, the `README.md` at the root says where to read them.
 
-Next.js 16 differs from what you may know. Before you write a part, read its guide under `frontend/node_modules/next/dist/docs/01-app/`.
+Next.js 16 differs from what you may know. Before you write a part, read its guide under `frontend/node_modules/next/dist/docs/app/`.
 
 ## Steps
 

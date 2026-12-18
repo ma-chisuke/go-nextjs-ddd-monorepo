@@ -5,7 +5,7 @@
 ## 最初に、インストールされた Next.js の文書を読む
 
 このアプリは、Next.js 16 の App Router、React 19、TypeScript 6 で動く（`package.json`）。Next.js 16 は読み手の知っている Next.js と違うことがあり、このアプリは Cache Components、partial prefetching、型付きのルートを使う（`next.config.ts`）。
-コードを書く前に、このディレクトリの `node_modules/next/dist/docs/01-app/` から該当するガイドを読む。これはインストールされたバージョンの文書である。`next dev` はそう指示するブロックをこのファイルに書き込むが、`next.config.ts` がそれを止めている（`agentRules: false`）。
+コードを書く前に、このディレクトリの `node_modules/next/dist/docs/app/` から該当するガイドを読む。これはインストールされたバージョンの文書である。`next dev` はそう指示するブロックをこのファイルに書き込むが、`next.config.ts` がそれを止めている（`agentRules: false`）。
 
 ## コマンド
 
@@ -52,4 +52,4 @@
 - すでにあるページに足す新しいフォームには、`e2e/` のシナリオがある。ページの表示を変えるだけなら、ロジックの単体テストがあればよく、そのためのシナリオは要らない。
 - CSS は `app/globals.css` の素の CSS で書き、コンポーネントライブラリも日付のライブラリも使わない。既知の制限は、ガイド[画面を足す](../docs/guides/add-a-screen.ja.md#既知の制限)にある。
 
-<!-- i18n-source: AGENTS.md sha256:67781549a3894bea60919a42badfefa6fc639b37a754bacc68735bd229f6a8a9 -->
+<!-- i18n-source: AGENTS.md sha256:62e0128255fa2a82a5106e625649deff914ffa9e4beadef880f1182170bc1ccf -->

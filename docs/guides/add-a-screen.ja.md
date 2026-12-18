@@ -5,7 +5,7 @@
 小さい例は facility の機能（`features/facility/`）で、一覧・ページ・部屋を登録するフォームからなる。大きい例は reservation の機能で、冪等キーを持つフォームと、バージョンを送るフォームがある。
 ここで手本に挙げるものは、テンプレートの見本の文脈である Facility・Reservation・Notification にある。`make init` が見本を取り除いたリポジトリでは、見本を読める場所をルートの `README.md` が示す。
 
-Next.js 16 は、読み手の知っている Next.js と違うことがある。ある部分を書く前に、`frontend/node_modules/next/dist/docs/01-app/` からそのガイドを読む。
+Next.js 16 は、読み手の知っている Next.js と違うことがある。ある部分を書く前に、`frontend/node_modules/next/dist/docs/app/` からそのガイドを読む。
 
 ## 手順
 
@@ -87,4 +87,4 @@ Next.js 16 は、読み手の知っている Next.js と違うことがある。
 - 単体テストは、純粋なロジックのモジュールを対象とする。コンポーネントとサーバー関数は、`make e2e` がブラウザーでテストするだけである。
 - テンプレートには、デザインシステムもサインインもない。CSS は素の CSS（`app/globals.css`）で、コンポーネントライブラリは使わない。どちらも、テンプレートをコピーしたチームが選ぶ。
 
-<!-- i18n-source: add-a-screen.md sha256:fac387ceda2aa0c9e656e4ddf0663e4ae18338c4d2cd219c905c7b4d4b70de8b -->
+<!-- i18n-source: add-a-screen.md sha256:ac6e038e9281afb2ce8c75838c4d9e0d6052d0d912c561959e0052d8915d4c28 -->
