@@ -182,9 +182,10 @@ describe("the Idempotency-Key", () => {
     // the booking, from an implementation of its own. They changed once, when
     // the organizer left the request (version 0.4.0 of the Reservation API):
     // the API then compared the person instead, so no booking from before
-    // that release could be repeated anyway.
+    // that release could be repeated anyway. The second value starts with a
+    // zero, which the fingerprint keeps.
     assert.equal(fingerprint, "eaefea7b");
-    assert.equal(bookingFingerprint({ ...request, attendees: 32 }), "4c21a68c");
+    assert.equal(bookingFingerprint({ ...request, attendees: 70 }), "03b78b7e");
   });
 
   test("a key that booked something else needs a new key", () => {
