@@ -69,7 +69,8 @@ The documents that the policies follow, read on 2026-12-19:
 
 The tests in `tests/` plan the module against a mock of the AWS provider, so `make check-all` runs them without an AWS account (`validate-terraform`).
 They assert that each endpoint has its policy, that each statement that allows names the account of the provider, and that the gateway endpoint allows reading the bucket of the layers alone beyond that.
-The mock renders no policy, so they read the statements as the module writes them.
+The mock renders no policy, so they read the statements as the module writes them, and assert that no document that a policy merges replaces or adds a statement.
+The rehearsal applies the policies to AWS Emulator, which keeps them and enforces none ([Deploy to AWS](../../../docs/guides/deploy.md#without-an-aws-account)).
 
 <!-- BEGIN_TF_DOCS -->
 ## Requirements

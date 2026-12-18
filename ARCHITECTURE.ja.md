@@ -449,6 +449,7 @@ flowchart LR
 - インターネットから届くのは、モジュール `web` のロードバランサーだけである。API にはロードバランサーもパブリックアドレスもない。サービスは、ECS Service Connect を通して `http://<context>:8080` で API を呼ぶ。Docker Compose の中と同じアドレスである（TPL-0014）。
 - 各文脈は自分のセキュリティグループを持ち、文脈の API とワーカーがそれを共有する。web のタスクも自分のグループを持つ。文脈の API が 8080 で受け入れるのは、文書の `x-callers` が名指す呼び出し元のグループだけである。そのため、web や文脈のタスク（リレーとワーカーを含む）が届くのは、web やその文脈を名指す文書を持つ API だけである（TPL-0033）。すべてのタスクが加わるユニット `platform` のグループは、VPC のエンドポイントにしか届かない。
 - 非公開サブネットには、インターネットへの経路がない。タスクは VPC エンドポイントを通して AWS のサービスに届き、VPC の外のアドレス範囲を名指しするセキュリティグループはない（TPL-0014）。
+  各エンドポイントのポリシーが通すのは、自分のアカウントのプリンシパルが自分のアカウントのリソースを呼ぶ要求である。Amazon S3 のゲートウェイエンドポイントは、それに加えて、Amazon ECR が AWS のバケットに置くイメージのレイヤーの読み取りを通す。そのため、タスクは別のアカウントのリソースに届かず、別のアカウントの認証情報も使えない（TPL-0033、[モジュールの README](infra/modules/network/README.ja.md)）。
 - 各サービスは、Secrets Manager にある実行時のロールのシークレットから `DATABASE_URL` を受け取る。クラスターにリーダーがある間は、リーダーエンドポイントの `DATABASE_READ_URL` も受け取る（TPL-0032）。クラスターは、stg では 0 ACU からの Aurora Serverless v2、prd では provisioned のインスタンス2つである（TPL-0016）。
 - イベントバスはユニット `platform` が作る。受け取る文脈のキュー、デッドレターキュー、ルールは、その文脈のユニットが作る。どちらも、手元の環境が適用するのと同じモジュールを使う（TPL-0013）。
 
@@ -563,6 +564,7 @@ flowchart LR
 | どの文脈の API にも、VPC の外からは届かない（TPL-0014） | `infra/modules/context-service` のテスト（`validate-terraform`）。公開のロードバランサーを `infra/modules/web/main.tf` に限って認める Trivy（`scan-config`、`.trivyignore.yaml`） | `make check`・`make check-all` |
 | どのタスクも、VPC の外のアドレス範囲には送らない（TPL-0014） | Trivy のチェック AWS-0104（`scan-config`）。モジュールのテスト | `make check`・`make check-all` |
 | 文脈の API が 8080 で受け入れるのは、文書が名指す呼び出し元のセキュリティグループだけである。すべてのタスクが加わるグループのルールは、このポートを指定しない（TPL-0033） | `infra/callers/` の一覧。`gen-check-api` が `x-callers` と一致させる。`infra/modules/context-service`・`web`・`platform` のテスト（`validate-terraform`）。`rehearse-infra` は、stg のユニットが適用したタスクのグループについて、8080 のルールをすべてその一覧と比べる | `make check`・`make check-all` |
+| 各 VPC エンドポイントが通すのは、自分のアカウントのプリンシパルが自分のアカウントのリソースを呼ぶ要求である。Amazon S3 のゲートウェイエンドポイントは、それ以外には Amazon ECR のレイヤーのバケットの読み取りだけを通す（TPL-0033） | `infra/modules/network` のテスト（`validate-terraform`） | `make check-all` |
 | デプロイが再起動するのは、変わった文脈だけである（TPL-0014） | 元になるファイルのハッシュで付ける各イメージのタグ（`tools/scripts/images.sh`）。文脈の元になるファイルが欠けないようにする、`lint-arch` のルール `arch/context-import` | `make check` |
 | stg と prd は同じユニットを持ち、どの `terragrunt.hcl` も同じファイルで、どの `env.hcl` も同じキーを設定し、どの文脈にもユニットがある（TPL-0015） | `lint-infra-live` | `make check` |
 | ほかのユニットの出力をモックにして、どのユニットも組み立てて検証できる（TPL-0015） | `validate-live` | `make check-all` |
@@ -596,4 +598,4 @@ flowchart LR
 - `.trivyignore.yaml` の項目を人が承認していること（TPL-0024）
 - `equivalent-mutants.allow` の行が示す証明を、人が認めていること（TPL-0023）
 
-<!-- i18n-source: ARCHITECTURE.md sha256:cec395b9d7374ec303a87c8ab8a2f769a90ddaa289e299abbe7baca36988d629 -->
+<!-- i18n-source: ARCHITECTURE.md sha256:e958f34a439006a43107347534e1b19ce5fc0512538293d5f814c899b8fe79bb -->
