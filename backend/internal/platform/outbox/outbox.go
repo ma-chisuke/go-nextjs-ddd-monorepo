@@ -13,6 +13,10 @@
 // The package knows neither the table nor the broker. The context implements
 // Source over its own table, and an adapter of the platform implements
 // Publisher over the broker.
+//
+// Each publication has a span of its own, a child of the span that recorded
+// the event, so the trace of the request that caused the event shows when the
+// event left (TPL-0035).
 package outbox
 
 import (
@@ -21,7 +25,10 @@ import (
 	"log/slog"
 	"time"
 
+	"go.opentelemetry.io/otel/codes"
+
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/event"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/telemetry"
 )
 
 // Source is the outbox of one context.
@@ -149,14 +156,10 @@ func (r *Relay) Flush(ctx context.Context) (int, error) {
 	for {
 		var failures []error
 		published, err := r.source.Drain(ctx, r.config.Batch, func(ctx context.Context, e event.Envelope) error {
-			if err := r.publisher.Publish(ctx, e); err != nil {
+			if err := r.publish(ctx, e); err != nil {
 				failures = append(failures, err)
-				r.logger.WarnContext(ctx, "an event was not published and stays in the outbox",
-					slog.String("event_id", e.ID.String()), slog.String("event_type", e.Type), slog.Any("error", err))
 				return err
 			}
-			r.logger.InfoContext(ctx, "an event was published",
-				slog.String("event_id", e.ID.String()), slog.String("event_type", e.Type))
 			return nil
 		})
 		if err != nil {
@@ -172,6 +175,22 @@ func (r *Relay) Flush(ctx context.Context) (int, error) {
 			return total, nil
 		}
 	}
+}
+
+// publish hands one event to the publisher, in the span of its publication,
+// and logs the outcome in that span.
+func (r *Relay) publish(ctx context.Context, e event.Envelope) error {
+	ctx, span := telemetry.StartPublishing(ctx, e)
+	defer span.End()
+	if err := r.publisher.Publish(ctx, e); err != nil {
+		span.SetStatus(codes.Error, err.Error())
+		r.logger.WarnContext(ctx, "an event was not published and stays in the outbox",
+			slog.String("event_id", e.ID.String()), slog.String("event_type", e.Type), slog.Any("error", err))
+		return err
+	}
+	r.logger.InfoContext(ctx, "an event was published",
+		slog.String("event_id", e.ID.String()), slog.String("event_type", e.Type))
+	return nil
 }
 
 func (r *Relay) prune(ctx context.Context, now time.Time) {

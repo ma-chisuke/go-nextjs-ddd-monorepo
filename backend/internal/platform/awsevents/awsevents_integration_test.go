@@ -24,10 +24,12 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	sqstypes "github.com/aws/aws-sdk-go-v2/service/sqs/types"
 	"github.com/google/uuid"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/awsconfig/awstest"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/awsevents"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/event"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/telemetry/telemetrytest"
 )
 
 const (
@@ -237,6 +239,11 @@ func TestAPublishedEventReachesTheHandlerOfASubscriber(t *testing.T) {
 	// The rule selects the confirmed reservations: the other event must not
 	// arrive.
 	other, wanted := envelope(t, cancelledType), envelope(t, confirmedType)
+	// The request that recorded the event, whose trace the handler continues
+	// (TPL-0035).
+	_, recording := telemetrytest.Start(t, "a request")
+	recording.End()
+	wanted.TraceParent = "00-" + recording.SpanContext().TraceID().String() + "-" + recording.SpanContext().SpanID().String() + "-01"
 	for _, e := range []event.Envelope{other, wanted} {
 		if err := publisher.Publish(t.Context(), e); err != nil {
 			t.Fatal(err)
@@ -245,10 +252,12 @@ func TestAPublishedEventReachesTheHandlerOfASubscriber(t *testing.T) {
 
 	var mu sync.Mutex
 	var handled []event.Envelope
-	consume(t, cfg, sub.queueURL, func(_ context.Context, e event.Envelope) error {
+	var spans []trace.SpanContext
+	consume(t, cfg, sub.queueURL, func(ctx context.Context, e event.Envelope) error {
 		mu.Lock()
 		defer mu.Unlock()
 		handled = append(handled, e)
+		spans = append(spans, trace.SpanContextFromContext(ctx))
 		return nil
 	})
 	eventually(t, "the handler got the event", func() bool {
@@ -267,8 +276,16 @@ func TestAPublishedEventReachesTheHandlerOfASubscriber(t *testing.T) {
 	}
 	got := handled[0]
 	if got.ID != wanted.ID || got.Source != wanted.Source || got.Type != wanted.Type || got.Subject != wanted.Subject ||
-		!got.Time.Equal(wanted.Time) || got.SpecVersion != wanted.SpecVersion || got.DataContentType != wanted.DataContentType {
+		!got.Time.Equal(wanted.Time) || got.SpecVersion != wanted.SpecVersion || got.DataContentType != wanted.DataContentType ||
+		got.TraceParent != wanted.TraceParent {
 		t.Errorf("the handler got %+v, want %+v", got, wanted)
+	}
+	if spans[0].TraceID() != recording.SpanContext().TraceID() {
+		t.Errorf("the handler ran in the trace %s, want %s, the trace of the envelope", spans[0].TraceID(), recording.SpanContext().TraceID())
+	}
+	if handling := telemetrytest.Named(recording.SpanContext().TraceID(), "process "+confirmedType); len(handling) != 1 ||
+		handling[0].Parent.SpanID() != recording.SpanContext().SpanID() || handling[0].SpanContext.SpanID() != spans[0].SpanID() {
+		t.Errorf("the trace of the envelope has the spans of the handling %+v, want one, the span of the handler, a child of the request", handling)
 	}
 	var gotData, wantData map[string]any
 	if err := json.Unmarshal(got.Data, &gotData); err != nil {

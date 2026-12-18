@@ -1,0 +1,90 @@
+# The API of the tests of the traces: operations whose answers come from each
+# place that writes a problem, and one that needs a token.
+openapi: 3.1.0
+info:
+  title: Traces
+  version: 0.1.0
+servers:
+  - url: /
+security: []
+paths:
+  /items/{itemId}:
+    get:
+      operationId: getItem
+      parameters:
+        - name: itemId
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        "200":
+          description: The item.
+        "400":
+          description: The request cannot be read.
+        "422":
+          description: The request is not valid.
+  /items:
+    post:
+      operationId: addItem
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+                  maxLength: 10
+      responses:
+        "204":
+          description: The item was added.
+        "400":
+          description: The request cannot be read.
+        "415":
+          description: The body is not JSON.
+        "422":
+          description: The request is not valid.
+  /secret:
+    get:
+      operationId: getSecret
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: The secret.
+        "401":
+          description: The request has no valid token.
+  /failures/request:
+    get:
+      operationId: failRequest
+      responses:
+        "400":
+          description: The generated code could not read the request.
+  /failures/operation:
+    get:
+      operationId: failOperation
+      responses:
+        "500":
+          description: The operation failed.
+  /failures/problem:
+    get:
+      operationId: answerProblem
+      responses:
+        "409":
+          description: The operation answered with a problem.
+  /failures/panic:
+    get:
+      operationId: panic
+      responses:
+        "500":
+          description: The operation panicked.
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

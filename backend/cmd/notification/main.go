@@ -14,6 +14,10 @@
 //	HTTP_ADDR         the address of the health check (default ":8080")
 //	LOG_LEVEL         debug, info, warn, or error (default "info")
 //
+// The traces go where the standard variables of OpenTelemetry say, such as
+// OTEL_EXPORTER_OTLP_ENDPOINT, and stay in the process without them (package
+// telemetry).
+//
 // The worker sends its mail over SMTP when SMTP_ADDR is set, as the local
 // environment does to Mailpit, and through Amazon SES when it is not, as in
 // AWS. Its log says at start which of the two it uses. With SES, a verified
@@ -41,7 +45,11 @@ import (
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/httpserver"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/logging"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/postgres"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/telemetry"
 )
+
+// service names the process in its log and in its traces.
+const service = "notification"
 
 func main() {
 	httpserver.Main("notification", run)
@@ -58,10 +66,15 @@ func run(ctx context.Context, getenv func(string) string, stdout io.Writer) erro
 	if err := env.Err(); err != nil {
 		return err
 	}
-	logger, err := logging.New(stdout, logLevel, "notification")
+	logger, err := logging.New(stdout, logLevel, service)
 	if err != nil {
 		return err
 	}
+	stopTraces, err := telemetry.Start(ctx, getenv, service, logger)
+	if err != nil {
+		return err
+	}
+	defer stopTraces()
 	cfg, err := awsconfig.Load(ctx, getenv)
 	if err != nil {
 		return err

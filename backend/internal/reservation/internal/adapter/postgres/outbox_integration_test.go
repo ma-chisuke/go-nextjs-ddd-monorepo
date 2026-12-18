@@ -24,6 +24,7 @@ import (
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/event/eventtest"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/outbox"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/outbox/outboxtest"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/telemetry/telemetrytest"
 	eventadapter "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/adapter/event"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/adapter/postgres"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/app"
@@ -542,7 +543,10 @@ func TestPruneRemovesOnlyOldPublishedEvents(t *testing.T) {
 // relay of the platform publishes it once, as its contract says.
 func TestTheRelayPublishesABooking(t *testing.T) {
 	store, room, pool := newStore(t)
-	ctx := t.Context()
+	// The booking runs in the span of its request, whose trace its event
+	// carries on (TPL-0035).
+	ctx, request := telemetrytest.Start(t, "POST /reservations")
+	defer request.End()
 	rooms := apptest.NewRooms(domain.Room{ID: room, Capacity: 8, Hours: domain.OpeningHours{Closes: domain.NewTimeOfDay(23, 0)}})
 	newID := app.IDGeneratorFunc(func() (domain.ReservationID, error) {
 		id, err := uuid.NewV7()
@@ -606,5 +610,12 @@ func TestTheRelayPublishesABooking(t *testing.T) {
 	}
 	if !isPublished(t, pool, booked.Reservation) {
 		t.Error("the outbox does not mark the event as published")
+	}
+	traced := request.SpanContext()
+	if want := "00-" + traced.TraceID().String() + "-" + traced.SpanID().String() + "-01"; e.TraceParent != want {
+		t.Errorf("the relay published the traceparent %q, want %q, the span of the request that booked", e.TraceParent, want)
+	}
+	if spans := telemetrytest.Named(traced.TraceID(), "publish "+typeConfirmed); len(spans) != 1 || spans[0].Parent.SpanID() != traced.SpanID() {
+		t.Errorf("the trace of the request has the spans of the publication %+v, want one, a child of the request", spans)
 	}
 }

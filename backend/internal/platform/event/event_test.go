@@ -87,6 +87,37 @@ func TestParseReturnsWhatNewMade(t *testing.T) {
 	}
 }
 
+// A consumer handles an event whose traceparent is no W3C trace context, in
+// a new trace: the trace is no part of the fact (TPL-0035). A publisher
+// still never writes one, since Validate refuses it.
+func TestParseDropsATraceParentOfAnotherForm(t *testing.T) {
+	made, err := event.New(id, factID, "/contexts/reservation", "reservation.ReservationCancelled.v1", "reservation-1", event.Sequence(1), at, struct{}{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, traceParent := range []string{
+		"trace-1",
+		"00-4BF92F3577B34DA6A3CE929D0E0E4736-1D2E3F4051627384-01",
+	} {
+		made.TraceParent = traceParent
+		if err := made.Validate(); err == nil || !strings.Contains(err.Error(), "traceparent") {
+			t.Errorf("Validate of an envelope with the traceparent %q = %v, want an error about it", traceParent, err)
+		}
+		raw, err := json.Marshal(made)
+		if err != nil {
+			t.Fatal(err)
+		}
+		parsed, err := event.Parse(raw)
+		if err != nil {
+			t.Errorf("Parse refused the envelope with the traceparent %q: %v", traceParent, err)
+			continue
+		}
+		if parsed.TraceParent != "" || parsed.ID != made.ID {
+			t.Errorf("Parse = %+v, want the envelope without its traceparent %q", parsed, traceParent)
+		}
+	}
+}
+
 func TestNewRefusesDataThatIsNotJSON(t *testing.T) {
 	if _, err := event.New(id, factID, "/contexts/reservation", "reservation.X.v1", "reservation-1", event.Sequence(1), at, func() {}); err == nil {
 		t.Error("New took data that cannot be marshaled")
@@ -152,9 +183,6 @@ func TestParseRefusesWhatIsNotAnEnvelope(t *testing.T) {
 		{"a sequence that is a number", strings.Replace(valid, `"0000000000000000001"`, `1`, 1), "not an envelope"},
 		{"no fact id", strings.Replace(valid, `"factid":"0193a6f0-7b5c-7e2a-9c3d-1f2e3d4c5b6c",`, "", 1), "factid is missing"},
 		{"a fact id that is no UUID", strings.Replace(valid, "0193a6f0-7b5c-7e2a-9c3d-1f2e3d4c5b6c", "42", 1), "not an envelope"},
-		{"a traceparent of another form", strings.Replace(valid, `"data"`, `"traceparent":"trace-1","data"`, 1), "traceparent"},
-		{"a traceparent in upper case", strings.Replace(valid, `"data"`,
-			`"traceparent":"00-4BF92F3577B34DA6A3CE929D0E0E4736-1D2E3F4051627384-01","data"`, 1), "traceparent"},
 		{"no data", strings.Replace(valid, `,"data":{}`, "", 1), "data is not JSON"},
 	}
 	for _, tt := range tests {

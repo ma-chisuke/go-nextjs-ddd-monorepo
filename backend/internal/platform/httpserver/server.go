@@ -8,11 +8,15 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/getkin/kin-openapi/openapi3"
+	"github.com/getkin/kin-openapi/routers"
+	"github.com/getkin/kin-openapi/routers/gorillamux"
 
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/apitoken"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/telemetry"
 )
 
 // Routes registers the operations of an API on mux. The generated code of
@@ -22,11 +26,16 @@ type Routes func(mux *http.ServeMux)
 
 // NewHandler returns the handler of one API: the generated routes behind
 // request validation, which verifies the token of each request with
-// verifier, with the access log and panic recovery around them, and the
-// health check next to them. Only the operations of doc need a token; the
-// health check needs none.
+// verifier, with the access log and panic recovery around them, all inside
+// the span of the server of the request (TPL-0035), and the health check
+// next to them. Only the operations of doc need a token; the health check
+// needs none.
 func NewHandler(doc *openapi3.T, verifier *apitoken.Verifier, logger *slog.Logger, routes Routes) (http.Handler, error) {
 	validate, err := ValidateRequests(doc, verifier, logger)
+	if err != nil {
+		return nil, err
+	}
+	router, err := gorillamux.NewRouter(doc)
 	if err != nil {
 		return nil, err
 	}
@@ -38,10 +47,31 @@ func NewHandler(doc *openapi3.T, verifier *apitoken.Verifier, logger *slog.Logge
 	// platform that runs the service. It answers without touching the
 	// database, so that it never keeps a paused database awake (TPL-0016).
 	// Docker Compose and ECS call it every few seconds, so it stays out of
-	// the access log.
+	// the access log, and makes no span.
 	handleHealth(root)
-	root.Handle("/", AccessLog(logger)(Recover(logger)(validate(api))))
+	// The span is outermost, so that the access log, a panic, and every
+	// problem carry the ids of the trace of the request.
+	root.Handle("/", telemetry.Server(AccessLog(logger)(Recover(logger)(validate(api))), spanName(router)))
 	return root, nil
+}
+
+// spanName returns the name of the span of the server of a request: the
+// method and the route of the operation that it addresses in the API
+// document, such as "GET /rooms/{roomId}", or the method alone for a request
+// that addresses no operation. A method that HTTP does not define is named
+// "HTTP", as the semantic conventions of OpenTelemetry say, so that a
+// made-up method makes no name of its own.
+func spanName(router routers.Router) func(*http.Request) string {
+	return func(r *http.Request) string {
+		method := r.Method
+		if !slices.Contains(methods, method) {
+			method = "HTTP"
+		}
+		if route, _, err := router.FindRoute(r); err == nil {
+			return method + " " + route.Path
+		}
+		return method
+	}
 }
 
 // handleHealth serves the health check on mux.

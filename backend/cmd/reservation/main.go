@@ -32,6 +32,10 @@
 // The local environment also points the relay at AWS Emulator, with the
 // variables that package awsconfig describes.
 //
+// The traces of the API and of the relay go where the standard variables of
+// OpenTelemetry say, such as OTEL_EXPORTER_OTLP_ENDPOINT, and stay in the
+// process without them (package telemetry).
+//
 // With the argument healthcheck, it asks the process that runs on this host
 // for its health (GET /healthz on HTTP_ADDR) and exits with 0 when the process
 // is healthy and 1 when it is not. The container image, which has no shell,
@@ -54,7 +58,14 @@ import (
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/httpserver"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/logging"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/postgres"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/telemetry"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation"
+)
+
+// The names of the two processes in their logs and in their traces.
+const (
+	apiService   = "reservation"
+	relayService = "reservation-relay"
 )
 
 func main() {
@@ -75,10 +86,15 @@ func run(ctx context.Context, getenv func(string) string, stdout io.Writer) erro
 	if err != nil {
 		return err
 	}
-	logger, err := logging.New(stdout, logLevel, "reservation")
+	logger, err := logging.New(stdout, logLevel, apiService)
 	if err != nil {
 		return err
 	}
+	stopTraces, err := telemetry.Start(ctx, getenv, apiService, logger)
+	if err != nil {
+		return err
+	}
+	defer stopTraces()
 	db, err := postgres.OpenDB(ctx, databaseURL, databaseReadURL)
 	if err != nil {
 		return err
@@ -110,10 +126,15 @@ func runRelay(ctx context.Context, getenv func(string) string, stdout io.Writer)
 	if err := env.Err(); err != nil {
 		return err
 	}
-	logger, err := logging.New(stdout, logLevel, "reservation-relay")
+	logger, err := logging.New(stdout, logLevel, relayService)
 	if err != nil {
 		return err
 	}
+	stopTraces, err := telemetry.Start(ctx, getenv, relayService, logger)
+	if err != nil {
+		return err
+	}
+	defer stopTraces()
 	cfg, err := awsconfig.Load(ctx, getenv)
 	if err != nil {
 		return err

@@ -8,6 +8,10 @@
 //	HTTP_ADDR          the address to listen on (default ":8080")
 //	LOG_LEVEL          debug, info, warn, or error (default "info")
 //
+// The traces go where the standard variables of OpenTelemetry say, such as
+// OTEL_EXPORTER_OTLP_ENDPOINT, and stay in the process without them (package
+// telemetry).
+//
 // The tokens that the API accepts (TPL-0030, TPL-0033): those of the callers
 // that x-callers of contracts/http/facility.openapi.yaml names, and of no
 // other issuer. The public keys of each are required:
@@ -36,7 +40,11 @@ import (
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/httpserver"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/logging"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/postgres"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/telemetry"
 )
+
+// service names the process in its log and in its traces.
+const service = "facility"
 
 func main() {
 	httpserver.Main("facility", run)
@@ -51,10 +59,15 @@ func run(ctx context.Context, getenv func(string) string, stdout io.Writer) erro
 	if err := env.Err(); err != nil {
 		return err
 	}
-	logger, err := logging.New(stdout, logLevel, "facility")
+	logger, err := logging.New(stdout, logLevel, service)
 	if err != nil {
 		return err
 	}
+	stopTraces, err := telemetry.Start(ctx, getenv, service, logger)
+	if err != nil {
+		return err
+	}
+	defer stopTraces()
 	db, err := postgres.OpenDB(ctx, databaseURL, databaseReadURL)
 	if err != nil {
 		return err

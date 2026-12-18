@@ -22,6 +22,7 @@ import (
 
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/apitoken"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/problem"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/telemetry"
 )
 
 var registerFormats sync.Once
@@ -78,6 +79,7 @@ func ValidateRequests(doc *openapi3.T, verifier *apitoken.Verifier, logger *slog
 				problem.Write(w, problem.New(problem.NotFound, ""))
 				return
 			}
+			telemetry.SetRoute(r.Context(), route.Path)
 			// The caller of this request, once its token is verified; nil for
 			// an open operation.
 			var caller *apitoken.Caller

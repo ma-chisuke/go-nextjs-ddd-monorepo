@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/event"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/telemetry"
 )
 
 // events implements app.EventStore over the queries of one transaction: it
@@ -18,12 +19,17 @@ import (
 type events struct{ q *Queries }
 
 // Add writes the envelopes into the outbox, in the transaction of the change.
-// The row repeats the subject and the sequence of the envelope in columns of
-// their own, by which the relay keeps the order of the events of one
-// reservation (TPL-0031); the sequence is the version that the statement of
-// the change returned. An envelope that is not valid fails the whole change.
+// Each envelope carries the trace of ctx, the request that made the change,
+// in its traceparent, so that the relay and each consumer continue it
+// (TPL-0035). The row repeats the subject and the sequence of the envelope in
+// columns of their own, by which the relay keeps the order of the events of
+// one reservation (TPL-0031); the sequence is the version that the statement
+// of the change returned. An envelope that is not valid fails the whole
+// change.
 func (s events) Add(ctx context.Context, envelopes []event.Envelope, at time.Time) error {
+	traceParent := telemetry.TraceParent(ctx)
 	for _, e := range envelopes {
+		e.TraceParent = traceParent
 		if err := e.Validate(); err != nil {
 			return fmt.Errorf("store reservation: %w", err)
 		}
