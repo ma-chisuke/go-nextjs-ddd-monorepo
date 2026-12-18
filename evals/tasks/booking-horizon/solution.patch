@@ -164,12 +164,12 @@ diff --git a/docs/contexts/reservation/README.ja.md b/docs/contexts/reservation/
  - 参加人数は1人以上で、部屋の定員に収まる。
  - 時間帯は、部屋のタイムゾーンで読んだ、ある1日の利用時間の中に収まる。
  - 1つの部屋の確定した予約どうしは重ならない。まずユースケースが確かめ、同じ瞬間に保存しようとした2つのリクエストの間では、排他制約 `reservations_no_overlap` が決める。
-@@ -93,4 +93,4 @@
+@@ -95,4 +95,4 @@
  - 変更するフォームと取り消すフォームは、ページが表示したバージョンを `If-Match` で送る。precondition-failed か reservation-cancelled のときは、ページがメッセージと予約の今の状態を表示する（`changes.ts`）。
  - 人が対処できる problem の種類には、それぞれ専用の文言がある。関係する項目があれば、文言はその項目に出る（`problems.ts`）。ほかの problem は、title と detail をそのまま表示する。
  
--<!-- i18n-source: README.md sha256:b6987b1d969bc87e3f84cc0335b6a659e7d56898977dbb9b45f7d120cc3022f3 -->
-+<!-- i18n-source: README.md sha256:a8f1fe9e0ae84f9bd66f9f15b5090f4af4dee896af17a539a0eec05ceb5eee80 -->
+-<!-- i18n-source: README.md sha256:02ccfc0851740365e98eefb315a7f94ad10383817d4a752e6e11084f02082cd1 -->
++<!-- i18n-source: README.md sha256:4a00f9074008bc6a12f7c2bdc68d49a40f890455624436b4cce0e101f5678781 -->
 diff --git a/docs/contexts/reservation/README.md b/docs/contexts/reservation/README.md
 --- a/docs/contexts/reservation/README.md
 +++ b/docs/contexts/reservation/README.md

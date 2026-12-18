@@ -6,8 +6,9 @@
 // that ties each context to the words of its business (TPL-0003),
 // transactions that platform/postgres alone opens, whose functions touch the
 // database alone (TPL-0032), use cases that do not read the data of an
-// integration event (TPL-0031), and use cases that take the actor in their
-// input, never from a context (TPL-0030).
+// integration event (TPL-0031), use cases that take the actor in their
+// input, never from a context (TPL-0030), and synchronous calls between
+// contexts that go one step deep (TPL-0033).
 //
 // Every rule derives from the directory layout, so a new context needs no
 // configuration:
@@ -24,7 +25,9 @@
 //	            └── adapter/<name>/ http, postgres, event, or a client
 //
 // The packages come from `go list -json ./...` in backend/, and the imports,
-// calls, and declarations from go/parser.
+// calls, and declarations from go/parser. Who calls the API of a context, and
+// which contexts generate clients, come from package callers, which reads the
+// API documents in contracts/http/ and the configurations of oapi-codegen.
 package arch
 
 import (
@@ -56,6 +59,7 @@ const (
 	RuleEventData         = "arch/event-data"
 	RuleActorInput        = "arch/actor-input"
 	RuleActorContext      = "arch/actor-context"
+	RuleOneStep           = "arch/one-step"
 )
 
 // The decision records that explain the rules.
@@ -68,6 +72,7 @@ const (
 	seeActors       = "TPL-0030"
 	seeEvents       = "TPL-0031"
 	seeTransactions = "TPL-0032"
+	seeCallers      = "TPL-0033"
 )
 
 const (
@@ -127,6 +132,9 @@ func Check(ctx context.Context, dir string) ([]finding.Finding, error) {
 	c.checkBegin()
 	c.checkEventData(d)
 	c.checkActors(d)
+	if err := c.checkOneStep(); err != nil {
+		return nil, err
+	}
 	if err := c.checkSQL(); err != nil {
 		return nil, err
 	}

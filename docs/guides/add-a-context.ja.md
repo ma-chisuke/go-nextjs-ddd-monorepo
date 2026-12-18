@@ -39,7 +39,7 @@
      - 送信箱の結合テスト `outbox_integration_test.go` と、`store_integration_test.go` のうち各変更のイベントを確かめるテスト。
 
    生成された `*.gen.go` のファイルはコピーせず、`make gen` を実行する。API を持つ文脈では、`gen-backend.sh` が、ディレクトリ `adapter/http/` と文脈の名前から API の文書を見つける。そして、`x-callers` の呼び出し元を `adapter/http/callers.gen.go` に書く。`NewHandler` は、そこから `apitoken.Trust` で API のトークンの検証器を作る。`gen-frontend.sh` は、フロントエンドのための API の TypeScript の型 `frontend/src/lib/api/<context>.gen.ts` を書く。文脈に画面を持たせるには、[画面を足す](add-a-screen.ja.md)に従う。
-   ほかの文脈の API を呼ぶには、`internal/adapter/<other>/oapi-codegen.yaml` を足す。中身は Reservation の `adapter/facility/` と同じく、`client: true` と `models: true` である。`make gen` は、そのために `contracts/http/<other>.openapi.yaml` を読む。クライアントは、呼び出しのたびに文脈のプロセスのトークンに署名する。`adapter/facility/directory.go` と同じく、`WithRequestEditorFn(signer.Authorize("<other>"))` を使う。`*apitoken.Signer` は、`module.go` が `Deps` で受け取る（TPL-0030）。同じコミットで、`contracts/http/<other>.openapi.yaml` の `x-callers` にこの文脈を名指す。名指すまでは、`lint-callers` がクライアントで失敗し（`callers/not-named`）、相手の API はこの文脈のトークンを 401 で拒む（TPL-0033）。
+   ほかの文脈の API を呼ぶには、`internal/adapter/<other>/oapi-codegen.yaml` を足す。中身は Reservation の `adapter/facility/` と同じく、`client: true` と `models: true` である。`make gen` は、そのために `contracts/http/<other>.openapi.yaml` を読む。クライアントは、呼び出しのたびに文脈のプロセスのトークンに署名する。`adapter/facility/directory.go` と同じく、`WithRequestEditorFn(signer.Authorize("<other>"))` を使う。`*apitoken.Signer` は、`module.go` が `Deps` で受け取る（TPL-0030）。同じコミットで、`contracts/http/<other>.openapi.yaml` の `x-callers` にこの文脈を名指す。名指すまでは、`lint-callers` がクライアントで失敗し（`callers/not-named`）、相手の API はこの文脈のトークンを 401 で拒む（TPL-0033）。別の文脈から呼ばれる文脈は、自分では文脈を呼ばない。API の文書の `x-callers` が文脈を名指す文脈のクライアントでは、それぞれ `lint-arch` が失敗する（`arch/one-step`）。そのような文脈は、代わりに相手のイベントで更新する写しを持つ（TPL-0033）。
    ワーカーは、Notification と同じく、`internal/adapter/event/` のハンドラーで各イベントのデータを読む。このハンドラーがワーカーのモデル変換装置である。ハンドラーは、文脈のプロセス（`app.ProcessActor("<context>")` か `domain.ProcessActor("<context>")`）としてユースケースを呼ぶ。`NewPruner` の処理も同じである。配信は少なくとも1回であり、1つの事実がイベントの2つのバージョンで届くこともある。そのため、ワーカーのユースケースは、処理した各イベントの `factid` を文脈の受信箱に記録する（TPL-0013、TPL-0031）。受信箱は `schema.sql` のテーブルであり、記録は効果と同じトランザクションの中で行う。受信箱の2つの形は、[イベントを変更する](event-changes.ja.md#イベントを購読する)が示す。イベントの個人データを保存するワーカーは、`module.go` の `NewPruner` を通じて、それを期限までに削除する（[個人データを保存する期間を決める](event-changes.ja.md#個人データを保存する期間を決める)）。
    中核の文脈では、その `internal/domain` と `internal/app` を `make/go.mk` の `MUTATION_PACKAGES` に加える。そうすれば、それらのテストがコードの変更に気づくことを `test-mutation` が確かめる（[ミューテーションテスト](mutation-tests.ja.md)）。
 
@@ -148,4 +148,4 @@
 | 受け取る側の AsyncAPI 文書、または `infra/local/main.tf` の `event-subscription` の呼び出しか、ユニットの `subscription` | まだチェックはなく、レビューで見つける（TPL-0013）。購読がないことに `make smoke` が気づくのは、ワーカーの結果を待つときだけである |
 | 文脈の README | まだチェックはなく、レビューで見つける（TPL-0003） |
 
-<!-- i18n-source: add-a-context.md sha256:9e85292db18fe5fa4e24fca54f9b18ca8173e646189987e6567c99e70f7933d2 -->
+<!-- i18n-source: add-a-context.md sha256:133134b6d681484c374aa5bb70694807a8eabff9f0f8d674b3cf903ce2ea1057 -->

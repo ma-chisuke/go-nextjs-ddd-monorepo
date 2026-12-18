@@ -147,6 +147,32 @@ func TestClientsSayWhatToDo(t *testing.T) {
 	}
 }
 
+// The clients of the contexts are the configurations of oapi-codegen in an
+// adapter of another context, in the order of their paths: not the server of
+// a context's own API, and not the frontend.
+func TestContextClients(t *testing.T) {
+	billingClient := "backend/internal/notification/internal/adapter/billing/oapi-codegen.yaml"
+	files := with(sample(), map[string]string{
+		billingClient: "package: billing\n",
+		"backend/internal/notification/internal/adapter/http/oapi-codegen.yaml": "package: http\n",
+		"backend/internal/notification/internal/adapter/smtp/smtp.go":           "package smtp\n",
+	})
+	got, err := ContextClients(repository(files))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []ContextClient{
+		{Context: "notification", API: "billing", Path: billingClient},
+		{Context: "reservation", API: "facility", Path: facilityClient},
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+	if got, err := ContextClients(repository(nil)); err != nil || len(got) != 0 {
+		t.Errorf("a repository without a backend has the clients %+v and %v", got, err)
+	}
+}
+
 func TestClientsOfARepositoryWithoutContexts(t *testing.T) {
 	findings, err := Clients(repository(map[string]string{"README.md": "# A project\n"}))
 	if err != nil || len(findings) != 0 {

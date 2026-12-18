@@ -37,7 +37,7 @@ Code that every context uses and no context owns goes in `internal/platform/`, s
 
 ## Rules that the checks enforce
 
-- `arch/context-import`: no import of a package of another context; call its API through a generated client, or use events. (TPL-0005)
+- `arch/context-import`, `arch/one-step`: no import of a package of another context; call its API through a generated client, or use events (TPL-0005). A context whose API document names a context in `x-callers` has no client of a context, `adapter/<other>/oapi-codegen.yaml`: it keeps a copy that events feed, or a decision record of the project allows the second step. (TPL-0033)
 - `arch/module-import`: only `cmd/<context>` imports the package of `module.go`. (TPL-0005)
 - `arch/platform-import`: `platform/` imports no context. (TPL-0004)
 - `arch/layer`: `adapter` imports `app` and `domain`, `app` imports `domain`, and adapters do not import each other. Only in a context without `domain` may `app` import its `adapter/postgres`. (TPL-0003, TPL-0004)

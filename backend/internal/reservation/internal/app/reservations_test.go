@@ -684,6 +684,107 @@ func TestTooManyConflicts(t *testing.T) {
 	wantAppKind(t, err, app.KindReservationNotFound)
 }
 
+// A request that needs a room asks Facility once, before the function of its
+// transaction: a function that runs again after a conflict does not ask
+// again, and neither does a booking that looks for its key again after the
+// store refused its write (TPL-0032, TPL-0033). A request that needs no room
+// does not ask.
+func TestFacilityIsAskedOnceForEachRequest(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	asked := func(rooms *apptest.Rooms, call func()) int {
+		before := rooms.Asked()
+		call()
+		return rooms.Asked() - before
+	}
+
+	f.store.Meanwhile(nothing)
+	var booked app.Versioned
+	n := asked(f.rooms, func() {
+		if functions := runs(f.store, func() { booked = f.book(t, "k1", on(10, 11)) }); functions != 3 {
+			t.Errorf("the booking ran %d functions, want 3: the look for the key, and two runs of the booking", functions)
+		}
+	})
+	if n != 1 {
+		t.Errorf("a booking whose function ran twice asked Facility %d times, want once", n)
+	}
+
+	f.store.Meanwhile(nothing, nothing, nothing)
+	n = asked(f.rooms, func() {
+		_, err := f.uc.BookRoom(t.Context(), booking("k2", on(12, 13)))
+		wantAppKind(t, err, app.KindTooManyConflicts)
+	})
+	if n != 1 {
+		t.Errorf("a booking whose function ran %d times asked Facility %d times, want once", apptest.Tries, n)
+	}
+
+	attendees := int32(6)
+	f.store.Meanwhile(nothing)
+	n = asked(f.rooms, func() {
+		in := app.RescheduleReservationInput{Actor: ann, Reservation: booked.Reservation.ID(), Read: 1, Attendees: &attendees}
+		if functions := runs(f.store, func() {
+			if _, err := f.uc.RescheduleReservation(t.Context(), in); err != nil {
+				t.Error(err)
+			}
+		}); functions != 3 {
+			t.Errorf("the rescheduling ran %d functions, want 3: the first read, and two runs of the change", functions)
+		}
+	})
+	if n != 1 {
+		t.Errorf("a rescheduling whose function ran twice asked Facility %d times, want once", n)
+	}
+
+	f.rooms.Fail(fmt.Errorf("%w: Facility does not answer", app.ErrRoomsUnavailable))
+	n = asked(f.rooms, func() {
+		_, err := f.uc.BookRoom(t.Context(), booking("k3", on(14, 15)))
+		wantAppKind(t, err, app.KindFacilityUnavailable)
+	})
+	if n != 1 {
+		t.Errorf("a booking that Facility did not answer asked it %d times, want once", n)
+	}
+	f.rooms.Fail(nil)
+
+	n = asked(f.rooms, func() {
+		f.book(t, "k1", on(10, 11))
+		if _, err := f.uc.GetReservation(t.Context(), app.GetReservationInput{Actor: ann, Reservation: booked.Reservation.ID()}); err != nil {
+			t.Error(err)
+		}
+		if _, _, err := f.uc.ListReservations(t.Context(), app.ListReservationsInput{Actor: ann, Limit: 10}); err != nil {
+			t.Error(err)
+		}
+		cancel := app.CancelReservationInput{Actor: ann, Reservation: booked.Reservation.ID(), Read: 2}
+		if _, err := f.uc.CancelReservation(t.Context(), cancel); err != nil {
+			t.Error(err)
+		}
+	})
+	if n != 0 {
+		t.Errorf("a repeated booking, a read, a list, and a cancellation asked Facility %d times, want never", n)
+	}
+
+	// The store refuses the write of a booking whose checks missed another
+	// booking of the slot, and the use case looks for its key again.
+	store := &apptest.Store{}
+	ids := &apptest.IDs{}
+	if _, err := app.New(store, store.Mapping(), apptest.NewRooms(roomA), apptest.NewClock(now), ids).BookRoom(t.Context(), booking("k1", on(10, 11))); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"k2", "k1"} {
+		rooms := apptest.NewRooms(roomA)
+		race := &racing{}
+		uc := app.New(withStores{Store: store, wrap: race.wrap}, store.Mapping(), rooms, apptest.NewClock(now), ids)
+		_, err := uc.BookRoom(t.Context(), booking(key, on(10, 11)))
+		if key == "k1" && err != nil {
+			t.Errorf("a repeat that lost the race got %v, want the reservation of the first booking", err)
+		}
+		if key == "k2" {
+			wantAppKind(t, err, app.KindRoomAlreadyBooked)
+		}
+		if n := rooms.Asked(); n != 1 {
+			t.Errorf("a booking with the key %s that the store refused asked Facility %d times, want once", key, n)
+		}
+	}
+}
+
 func TestCancelReservation(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

@@ -388,12 +388,14 @@ func (m *Mapping) eventOf(e event.Envelope) domain.Event {
 	return m.events[e.FactID]
 }
 
-// Rooms implements app.RoomDirectory over a fixed set of rooms. Set Err to
-// make every lookup fail with it, as when Facility does not answer.
+// Rooms implements app.RoomDirectory over a fixed set of rooms. Fail makes
+// every lookup fail, as when Facility does not answer, and Asked counts the
+// lookups, each of which would be a call of Facility.
 type Rooms struct {
 	mu    sync.Mutex
 	rooms map[domain.RoomID]domain.Room
 	err   error
+	asked int
 }
 
 var _ app.RoomDirectory = (*Rooms)(nil)
@@ -414,10 +416,19 @@ func (d *Rooms) Fail(err error) {
 	d.err = err
 }
 
+// Asked returns how often the directory was asked for a room, failed
+// lookups included.
+func (d *Rooms) Asked() int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.asked
+}
+
 // Room returns the room with the id, or app.ErrUnknownRoom.
 func (d *Rooms) Room(_ context.Context, id domain.RoomID) (domain.Room, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	d.asked++
 	if d.err != nil {
 		return domain.Room{}, d.err
 	}

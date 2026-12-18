@@ -796,6 +796,23 @@ EOF
   passes
 }
 
+case_lint_arch__one_step() {
+  # Facility, which Reservation calls, gets a client of another context: a
+  # call from Reservation would wait for a second call.
+  local client=backend/internal/facility/internal/adapter/notification/oapi-codegen.yaml
+  put "$client" << 'EOF'
+package: notification
+output: client.gen.go
+generate:
+  client: true
+  models: true
+EOF
+  fails "$client:1: [arch/one-step]"
+  prints 'names reservation among the callers of facility'
+  drop backend/internal/facility/internal/adapter/notification
+  passes
+}
+
 case_test_commit_msg() {
   # A script that accepts every subject must fail its tests.
   put tools/scripts/commit-msg.sh << 'EOF'
