@@ -103,12 +103,14 @@ mutant-frontend: ## Run one mutant that test-mutation-frontend found: make mutan
 # It reaches the stand-in at 127.0.0.1, which the certificate of the stand-in
 # names and every host resolves, and trusts that certificate, which
 # `stack.sh oidc-ca` copies from the container. The client and the secrets
-# are those of the web container (compose.yaml).
+# are those of the web container (compose.yaml), and so is the key with which
+# it signs the tokens for the APIs, which `stack.sh keys` keeps in .cache/.
 FRONTEND_DEV_ENV := OIDC_ISSUER_URL=https://127.0.0.1:$${OIDC_PORT:-18090}/default \
 	OIDC_CLIENT_ID=web OIDC_CLIENT_SECRET='the client secret of the local system' \
 	OIDC_ROLES_CLAIM=groups WEB_ORIGIN=http://127.0.0.1:3000 \
 	SESSION_KEYS='the secret of the sessions of the local system and of no other' \
-	NODE_EXTRA_CA_CERTS=$(CURDIR)/.cache/oidc/ca.pem
+	NODE_EXTRA_CA_CERTS=$(CURDIR)/.cache/oidc/ca.pem \
+	API_TOKEN_SIGNING_KEY="$$(cat '$(CURDIR)/.cache/api-token/web.pem')"
 FRONTEND_DEV_API_URLS :=
 # init:remove:begin
 FRONTEND_DEV_API_URLS += FACILITY_API_URL=$${FACILITY_API_URL:-http://127.0.0.1:$${FACILITY_PORT:-18081}}
@@ -117,4 +119,5 @@ FRONTEND_DEV_API_URLS += RESERVATION_API_URL=$${RESERVATION_API_URL:-http://127.
 
 frontend-dev: ## Run the frontend from source against the local system
 	@$(STACK) oidc-ca
+	@$(STACK) keys
 	@cd frontend && $(FRONTEND_DEV_ENV) $(FRONTEND_DEV_API_URLS) $(FRONTEND_BIN)/next dev --hostname 127.0.0.1

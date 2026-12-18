@@ -7,7 +7,8 @@
 #
 # The script
 #   1. builds the command of each context that has an API document,
-#      backend/cmd/<context>, from the source of this checkout,
+#      backend/cmd/<context>, from the source of this checkout, and the
+#      command that makes keys and signs tokens (apitoken),
 #   2. creates a database of its own anew on the local PostgreSQL, with every
 #      schema (db.sh init), so that the APIs start empty and never meet the
 #      data of another checkout or of the local system,
@@ -16,6 +17,9 @@
 #      above the ports that Docker Compose publishes. Each API gets the URL of
 #      every API, such as FACILITY_API_URL, as in Docker Compose. No relay
 #      runs: the APIs write their events to the outbox, and nothing reads it.
+#      Each API trusts the tokens of web, for people, and of each context, as
+#      a process (TPL-0030), and signs its own calls as its context, with key
+#      pairs that are made once and kept in .cache/api-fuzz/keys/,
 # init:remove:begin
 #      Then it registers rooms through the Facility API, and writes their ids
 #      and instants of tomorrow and yesterday into dictionaries of
@@ -23,7 +27,8 @@
 #      (the seed data below says why and what),
 # init:remove:end
 #   4. runs Schemathesis on each document against its API, with the settings
-#      of tools/schemathesis/schemathesis.toml,
+#      of tools/schemathesis/schemathesis.toml and a token of a person for the
+#      API,
 #   5. prints one line per finding, `<document>:<line>: [schemathesis/<check>]
 #      <message>`, at the line of the operation (tools/schemathesis/findings.jq),
 #      and fails when there is one,
@@ -127,11 +132,26 @@ trap 'exit 130' INT TERM
 
 # 1. The commands, from the source of this checkout.
 mkdir -p "$bin"
-packages=()
+packages=(./internal/platform/apitoken/cmd/apitoken)
 for context in "${contexts[@]}"; do
   packages+=("./cmd/$context")
 done
 (cd backend && go build -o "$root/$bin/" "${packages[@]}")
+
+# The key pairs of the issuers of tokens: web, and every context.
+keys=$cache/keys
+"$bin/apitoken" keys -dir "$keys" web "${contexts[@]}"
+
+# token <context> <lifetime>: a token of a person for the API of the context,
+# as the frontend signs one.
+token() {
+  "$bin/apitoken" sign -key "$keys/web.pem" -issuer web -audience "$1" -person api-fuzz -lifetime "$2"
+}
+
+# The variable of the public keys of an issuer, as package apitoken names it.
+public_keys_variable() {
+  printf 'API_TOKEN_PUBLIC_KEYS_%s' "$(printf '%s' "$1" | tr '[:lower:]-' '[:upper:]_')"
+}
 
 # 2. A new database, with every schema.
 drop_database
@@ -181,7 +201,7 @@ wait_for_apis() {
 }
 
 start_apis() {
-  local context i urls=()
+  local context i urls=() trust=() issuers=web:people
   ports=()
   for context in "${contexts[@]}"; do
     ports+=("$(free_port)")
@@ -189,11 +209,17 @@ start_apis() {
   for context in "${contexts[@]}"; do
     urls+=("$(printf '%s' "$context" | tr '[:lower:]' '[:upper:]')_API_URL=$(url_of "$context")")
   done
+  trust+=("$(public_keys_variable web)=$(cat "$keys/web.pub.pem")")
+  for context in "${contexts[@]}"; do
+    issuers+=",$context:process"
+    trust+=("$(public_keys_variable "$context")=$(cat "$keys/$context.pub.pem")")
+  done
   for i in "${!contexts[@]}"; do
     context=${contexts[$i]}
     rm -rf "${cache:?}/$context"
     mkdir -p "$cache/$context"
-    env "${urls[@]}" \
+    env "${urls[@]}" "${trust[@]}" API_TOKEN_ISSUERS="$issuers" \
+      API_TOKEN_SIGNING_KEY="$(cat "$keys/$context.pem")" \
       DATABASE_URL="postgres://${context}_runtime:${context}_runtime@$host:$port/$database?sslmode=disable" \
       HTTP_ADDR="127.0.0.1:${ports[$i]}" \
       "$bin/$context" > "$cache/$context/api.log" 2>&1 &
@@ -263,9 +289,11 @@ mkdir -p "$data"
 
 # register_room <JSON of a new room>: registers the room and prints its id.
 register_room() {
-  local answer
+  local answer authorization
+  authorization="Authorization: Bearer $(token facility 1m)"
   if ! answer=$(curl --silent --show-error --fail-with-body --max-time 10 \
-    --header 'Content-Type: application/json' --data "$1" "$(url_of facility)/rooms" 2>&1); then
+    --header 'Content-Type: application/json' --header "$authorization" \
+    --data "$1" "$(url_of facility)/rooms" 2>&1); then
     echo "api-fuzz: Facility did not register the room $1: $answer" >&2
     return 1
   fi
@@ -321,7 +349,12 @@ operation_lines() {
   ' "$1" | jq -Rn '[inputs | split("\t") | {(.[0]): (.[1] | tonumber)}] | add // {}'
 }
 
-# 4 and 5. Schemathesis on each document, one after the other.
+# 4 and 5. Schemathesis on each document, one after the other. Every request
+# carries one token of a person, which lasts an hour, longer than a run: the
+# frontend signs one for each call, which lasts a minute, and the APIs check
+# that a token has not ended, not how far ahead its end lies. The check
+# ignored_auth sends some requests without it, or with another, and expects
+# 401.
 status=0
 for context in "${contexts[@]}"; do
   doc="contracts/http/$context.openapi.yaml"
@@ -329,9 +362,11 @@ for context in "${contexts[@]}"; do
   url=$(url_of "$context")
   rm -rf "${dir:?}/run" "${dir:?}/events.ndjson"
   mkdir -p "$dir/run"
+  authorization="Authorization: Bearer $(token "$context" 1h)"
   code=0
   (cd "$dir/run" && schemathesis --config-file "$root/tools/schemathesis/schemathesis.toml" --no-color \
-    run "$root/$doc" --url "$url" --report ndjson --report-ndjson-path "$root/$dir/events.ndjson") \
+    run "$root/$doc" --url "$url" --header "$authorization" \
+    --report ndjson --report-ndjson-path "$root/$dir/events.ndjson") \
     > "$dir/output.txt" 2>&1 || code=$?
   findings=""
   if [ -f "$dir/events.ndjson" ]; then

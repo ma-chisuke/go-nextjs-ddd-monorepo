@@ -27,6 +27,14 @@
 #                          the provider of OpenID Connect to
 #                          .cache/oidc/ca.pem, for the frontend on this host
 #                          (make frontend-dev)
+#        stack.sh keys     make the key pairs of the issuers of tokens of the
+#                          local system, where they are missing (see below)
+#        stack.sh token <context> [<person> [<roles>]]
+#                          print a token for the API of the context, which
+#                          web signs for the person (someone, unless given)
+#                          with the roles (separated by commas), for a request
+#                          with curl (make api-token). It lasts a minute, or
+#                          the duration in LIFETIME, such as 10m.
 #
 # Each service publishes its port on the loopback address; compose.yaml holds
 # the defaults, and a variable of each service changes its port, such as
@@ -42,6 +50,47 @@ pins=$(tools/scripts/lock-pins.sh pnpm)
 while IFS= read -r pin; do
   export "${pin?}"
 done <<< "$pins"
+
+# The key pairs of the issuers of the tokens with which a caller says who it
+# is to an API (TPL-0030): web, which the frontend signs as, and each context
+# that calls the API of another. They are made once on this machine, by the
+# command apitoken of backend/, and kept in .cache/api-token/, which Git
+# ignores: <issuer>.pem, the private key, and <issuer>.pub.pem, the public
+# key. The services get them through the environment alone, as in AWS:
+# compose.yaml reads the variables LOCAL_API_TOKEN_SIGNING_KEY_<ISSUER> and
+# LOCAL_API_TOKEN_PUBLIC_KEYS_<ISSUER> that keys() exports, and without them
+# an API refuses to start. The checkouts on this machine share the Compose
+# project: the services trust the keys of the checkout that started them.
+token_dir=.cache/api-token
+token_issuers=(web)
+# init:remove:begin
+token_issuers+=(reservation)
+# init:remove:end
+
+apitoken() {
+  (cd backend && go run ./internal/platform/apitoken/cmd/apitoken "$@")
+}
+
+keys() {
+  local issuer name
+  apitoken keys -dir "$PWD/$token_dir" "${token_issuers[@]}"
+  for issuer in "${token_issuers[@]}"; do
+    name=$(printf '%s' "$issuer" | tr '[:lower:]-' '[:upper:]_')
+    export "LOCAL_API_TOKEN_SIGNING_KEY_$name=$(cat "$token_dir/$issuer.pem")"
+    export "LOCAL_API_TOKEN_PUBLIC_KEYS_$name=$(cat "$token_dir/$issuer.pub.pem")"
+  done
+}
+
+# A token of a person for the API of a context, as the frontend signs one.
+token() {
+  if [ -z "${1:-}" ]; then
+    echo "usage: stack.sh token <context> [<person> [<roles>]]" >&2
+    exit 2
+  fi
+  keys
+  apitoken sign -key "$PWD/$token_dir/web.pem" -issuer web -audience "$1" \
+    -person "${2:-someone}" -roles "${3:-}" -lifetime "${LIFETIME:-1m}"
+}
 
 # The services of the product, which compose.yaml builds from this
 # repository, with their images: "<service> <image>" per line. They are the
@@ -201,8 +250,9 @@ finish() {
 
 # One scenario across the APIs over HTTP, and the mail that follows from it
 # (backend/test/smoke). The test reads the base URL of each service from the
-# environment. Without a test, the system has started, and that is all there
-# is to prove.
+# environment, and signs its tokens as web, with the key of web that the
+# services trust. Without a test, the system has started, and that is all
+# there is to prove.
 smoke() {
   if [ -z "$(find backend/test/smoke -name '*_test.go' 2> /dev/null)" ]; then
     echo "stack: every service is healthy; backend/test/smoke/ holds no smoke test to run"
@@ -214,7 +264,8 @@ smoke() {
   # init:remove:end
   (
     cd backend
-    env "${urls[@]}" go test -tags smoke -count=1 -v ./test/smoke/
+    env "${urls[@]}" API_TOKEN_SIGNING_KEY="$LOCAL_API_TOKEN_SIGNING_KEY_WEB" \
+      go test -tags smoke -count=1 -v ./test/smoke/
   )
 }
 
@@ -255,6 +306,7 @@ oidc_ca() {
 
 case "${1:-}" in
   up)
+    keys
     up
     ;;
   down)
@@ -267,16 +319,24 @@ case "${1:-}" in
     images
     ;;
   smoke)
+    keys
     with_system smoke
     ;;
   e2e)
+    keys
     with_system e2e
     ;;
   oidc-ca)
     oidc_ca
     ;;
+  keys)
+    keys
+    ;;
+  token)
+    token "${@:2}"
+    ;;
   *)
-    echo "usage: stack.sh up|down|build|images|smoke|e2e|oidc-ca" >&2
+    echo "usage: stack.sh up|down|build|images|smoke|e2e|oidc-ca|keys|token" >&2
     exit 2
     ;;
 esac
