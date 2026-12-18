@@ -11,6 +11,7 @@ import { DayReservations } from "@/features/reservation/components/day-reservati
 import { ProblemNotice } from "@/lib/components/problem-notice";
 import { isUuid } from "@/lib/input";
 import { problemKind } from "@/lib/problem";
+import { currentPerson } from "@/lib/session/server/session";
 import { dateIn, isDate } from "@/lib/zoned-time";
 
 import { reservationRoom } from "../../_compose/reservation-room";
@@ -18,6 +19,7 @@ import { reservationRoom } from "../../_compose/reservation-room";
 type Props = PageProps<"/rooms/[roomId]">;
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  await currentPerson();
   const { roomId } = await params;
   const room = isUuid(roomId) ? await getRoom(roomId) : undefined;
   return { title: room?.ok ? room.value.name : "Room" };
@@ -43,6 +45,7 @@ export default function RoomPage({ params, searchParams }: Props) {
 }
 
 async function RoomScreen({ params, searchParams }: Pick<Props, "params" | "searchParams">) {
+  await currentPerson();
   const { roomId } = await params;
   if (!isUuid(roomId)) {
     notFound();

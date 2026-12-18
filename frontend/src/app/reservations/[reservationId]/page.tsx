@@ -11,6 +11,7 @@ import { getReservation } from "@/features/reservation/server/reservations";
 import { ProblemNotice } from "@/lib/components/problem-notice";
 import { isUuid } from "@/lib/input";
 import { problemKind } from "@/lib/problem";
+import { currentPerson } from "@/lib/session/server/session";
 
 import { reservationRoom } from "../../_compose/reservation-room";
 
@@ -38,6 +39,7 @@ export default function ReservationPage({ params, searchParams }: Props) {
 }
 
 async function ReservationScreen({ params, searchParams }: Pick<Props, "params" | "searchParams">) {
+  await currentPerson();
   const { reservationId } = await params;
   if (!isUuid(reservationId)) {
     notFound();
