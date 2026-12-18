@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"go.yaml.in/yaml/v4"
@@ -33,6 +34,31 @@ type Subscription struct {
 // typeName is the type of an event in its CloudEvents envelope, as
 // event.eventType writes it: its context, its name, and its version.
 var typeName = regexp.MustCompile(`^([a-z]+)\.([A-Z][A-Za-z0-9]*)\.v([1-9][0-9]*)$`)
+
+// Type is the type of an event in its CloudEvents envelope,
+// <context>.<Name>.v<N>, in its parts.
+type Type struct {
+	// Context is the context that publishes the event.
+	Context string
+	// Name is the name of the event, in UpperCamelCase.
+	Name string
+	// Version is the version of the event, from 1.
+	Version int
+}
+
+// ParseType returns the parts of the type of an event, and false for a
+// string of another form. Every type of a Subscription has this form.
+func ParseType(s string) (Type, bool) {
+	m := typeName.FindStringSubmatch(s)
+	if m == nil {
+		return Type{}, false
+	}
+	version, err := strconv.Atoi(m[3])
+	if err != nil {
+		return Type{}, false
+	}
+	return Type{Context: m[1], Name: m[2], Version: version}, true
+}
 
 // Subscriptions returns the subscription of each context whose AsyncAPI
 // document in fsys receives an event, by context. An operation that does not
