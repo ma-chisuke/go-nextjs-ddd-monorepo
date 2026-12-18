@@ -10,6 +10,13 @@ Notification has no domain layer (TPL-0003), so the identifiers belong to its `a
 | `Notifier.NotifyConfirmation` | notify of a confirmation | Send the organizer the mail that the reservation is confirmed, and record it in the inbox, unless the mail of that fact was sent before. |
 | `Notifier.NotifyRescheduling` | notify of a rescheduling | Send the organizer the mail that the reservation is rescheduled, with its new period and attendees, and record it in the inbox, unless the mail of that fact was sent before. |
 | `Notifier.NotifyCancellation` | notify of a cancellation | Send the organizer the mail that the reservation is cancelled, and record it in the inbox, unless the mail of that fact was sent before. |
+| `NotifyConfirmationInput` | notice of a confirmation | What notifying of a confirmation needs: the actor who notifies, the fact that the event reports, and the confirmation. |
+| `NotifyReschedulingInput` | notice of a rescheduling | What notifying of a rescheduling needs: the actor who notifies, the fact that the event reports, and the rescheduling. |
+| `NotifyCancellationInput` | notice of a cancellation | What notifying of a cancellation needs: the actor who notifies, the fact that the event reports, and the cancellation. |
+| `Retention` | retention | The use case that deletes what Notification may no longer keep: the records of the mails that it sent, with the addresses that they went to, 14 days after each mail was sent. |
+| `Retention.DeleteMails` | delete old mails | Delete the records of the mails that were sent before an instant. |
+| `DeleteMailsInput` | deletion of old mails | What deleting old mails needs: the actor who deletes them, and the instant before which the mails were sent. |
+| `Actor` | actor | Who runs a use case: a person, with an id and roles, or the process of a context. Notification has no API, so its own process runs every use case of it. |
 | `Booking` | booking | What Notification knows of a reservation: its id, the id of its room, its period, and its organizer, as the events of Reservation tell them. |
 | `Booking.Organizer` | organizer | The email address of the person who made the booking, to whom the mail goes. |
 | `Confirmation` | confirmation | A room was booked: the new reservation holds it for its period, with this many attendees. |

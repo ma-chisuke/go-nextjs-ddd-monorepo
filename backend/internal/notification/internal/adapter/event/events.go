@@ -32,10 +32,14 @@ var ErrUnknownType = errors.New("the type is not one that Notification reads")
 
 // Notifier is what the handler calls: the use cases of app.Notifier.
 type Notifier interface {
-	NotifyConfirmation(ctx context.Context, fact platformevent.Fact, c app.Confirmation) error
-	NotifyRescheduling(ctx context.Context, fact platformevent.Fact, r app.Rescheduling) error
-	NotifyCancellation(ctx context.Context, fact platformevent.Fact, c app.Cancellation) error
+	NotifyConfirmation(ctx context.Context, in app.NotifyConfirmationInput) error
+	NotifyRescheduling(ctx context.Context, in app.NotifyReschedulingInput) error
+	NotifyCancellation(ctx context.Context, in app.NotifyCancellationInput) error
 }
+
+// process is the actor of every use case that the handler calls: the
+// process of Notification, which handles the events (TPL-0030).
+var process = app.ProcessActor("notification")
 
 // NewHandler returns the handler of the events that Notification receives.
 // It hands each event of a type that it reads, with its fact, to a use case
@@ -62,19 +66,31 @@ func handle(ctx context.Context, notifier Notifier, e platformevent.Envelope) er
 		if err := read(e.Data, &c); err != nil {
 			return err
 		}
-		return notifier.NotifyConfirmation(ctx, e.Fact(), app.Confirmation{Booking: c.translate(), Attendees: c.Attendees})
+		return notifier.NotifyConfirmation(ctx, app.NotifyConfirmationInput{
+			Actor:        process,
+			Fact:         e.Fact(),
+			Confirmation: app.Confirmation{Booking: c.translate(), Attendees: c.Attendees},
+		})
 	case reservationReservationRescheduledV1:
 		var r rescheduling
 		if err := read(e.Data, &r); err != nil {
 			return err
 		}
-		return notifier.NotifyRescheduling(ctx, e.Fact(), app.Rescheduling{Booking: r.translate(), Attendees: r.Attendees})
+		return notifier.NotifyRescheduling(ctx, app.NotifyReschedulingInput{
+			Actor:        process,
+			Fact:         e.Fact(),
+			Rescheduling: app.Rescheduling{Booking: r.translate(), Attendees: r.Attendees},
+		})
 	case reservationReservationCancelledV1:
 		var c cancellation
 		if err := read(e.Data, &c); err != nil {
 			return err
 		}
-		return notifier.NotifyCancellation(ctx, e.Fact(), app.Cancellation{Booking: c.translate()})
+		return notifier.NotifyCancellation(ctx, app.NotifyCancellationInput{
+			Actor:        process,
+			Fact:         e.Fact(),
+			Cancellation: app.Cancellation{Booking: c.translate()},
+		})
 	default:
 		return ErrUnknownType
 	}

@@ -39,26 +39,53 @@ func NewNotifier(db *platformpostgres.DB, mailer Mailer, now func() time.Time, l
 	return &Notifier{db: db, mailer: mailer, now: now, logger: logger}
 }
 
+// NotifyConfirmationInput is what NotifyConfirmation needs.
+type NotifyConfirmationInput struct {
+	// Actor is who notifies: the process of Notification.
+	Actor Actor
+	// Fact is the fact that the event reports, which sends its mail once.
+	Fact         event.Fact
+	Confirmation Confirmation
+}
+
 // NotifyConfirmation sends the organizer the mail that the reservation is
 // confirmed, unless the mail of the fact was sent before. It returns an error
 // when the mail or the database fails: the event then comes again.
-func (n *Notifier) NotifyConfirmation(ctx context.Context, fact event.Fact, c Confirmation) error {
-	return n.notify(ctx, fact, confirmedMail(c))
+func (n *Notifier) NotifyConfirmation(ctx context.Context, in NotifyConfirmationInput) error {
+	return n.notify(ctx, in.Fact, confirmedMail(in.Confirmation))
+}
+
+// NotifyReschedulingInput is what NotifyRescheduling needs.
+type NotifyReschedulingInput struct {
+	// Actor is who notifies: the process of Notification.
+	Actor Actor
+	// Fact is the fact that the event reports, which sends its mail once.
+	Fact         event.Fact
+	Rescheduling Rescheduling
 }
 
 // NotifyRescheduling sends the organizer the mail that the reservation was
 // rescheduled, with its new period and attendees, unless the mail of the fact
 // was sent before. It returns an error when the mail or the database fails:
 // the event then comes again.
-func (n *Notifier) NotifyRescheduling(ctx context.Context, fact event.Fact, r Rescheduling) error {
-	return n.notify(ctx, fact, rescheduledMail(r))
+func (n *Notifier) NotifyRescheduling(ctx context.Context, in NotifyReschedulingInput) error {
+	return n.notify(ctx, in.Fact, rescheduledMail(in.Rescheduling))
+}
+
+// NotifyCancellationInput is what NotifyCancellation needs.
+type NotifyCancellationInput struct {
+	// Actor is who notifies: the process of Notification.
+	Actor Actor
+	// Fact is the fact that the event reports, which sends its mail once.
+	Fact         event.Fact
+	Cancellation Cancellation
 }
 
 // NotifyCancellation sends the organizer the mail that the reservation is
 // cancelled, unless the mail of the fact was sent before. It returns an error
 // when the mail or the database fails: the event then comes again.
-func (n *Notifier) NotifyCancellation(ctx context.Context, fact event.Fact, c Cancellation) error {
-	return n.notify(ctx, fact, cancelledMail(c))
+func (n *Notifier) NotifyCancellation(ctx context.Context, in NotifyCancellationInput) error {
+	return n.notify(ctx, in.Fact, cancelledMail(in.Cancellation))
 }
 
 // notify sends m once for the fact, through the inbox of Notification, the
@@ -102,19 +129,40 @@ func (n *Notifier) notify(ctx context.Context, fact event.Fact, m Message) error
 	return nil
 }
 
+// Retention deletes what Notification may no longer keep: the records of
+// the mails that it sent, with the addresses that they went to. The worker
+// runs it while it runs (platform/retention).
+type Retention struct {
+	db *platformpostgres.DB
+}
+
+// NewRetention returns the use case. db connects as the runtime role of
+// Notification.
+func NewRetention(db *platformpostgres.DB) *Retention {
+	return &Retention{db: db}
+}
+
+// DeleteMailsInput is what DeleteMails needs.
+type DeleteMailsInput struct {
+	// Actor is who deletes the mails: the process of Notification.
+	Actor Actor
+	// Before is the instant before which the mails were sent.
+	Before time.Time
+}
+
 // DeleteMails deletes the records of the mails that were sent before the
 // instant, with the addresses that they went to, and returns their number. An
 // event of a fact whose record is gone sends its mail again, so a record must
 // stay for at least as long as the queues keep a message.
-func DeleteMails(ctx context.Context, db *platformpostgres.DB, before time.Time) (int64, error) {
+func (r *Retention) DeleteMails(ctx context.Context, in DeleteMailsInput) (int64, error) {
 	var deleted int64
-	err := platformpostgres.Run(ctx, db, queries, func(q *postgres.Queries) error {
+	err := platformpostgres.Run(ctx, r.db, queries, func(q *postgres.Queries) error {
 		var err error
-		deleted, err = q.DeleteNotifications(ctx, before)
+		deleted, err = q.DeleteNotifications(ctx, in.Before)
 		return err
 	})
 	if err != nil {
-		return 0, fmt.Errorf("notification: delete the mails sent before %s: %w", before.Format(time.RFC3339), err)
+		return 0, fmt.Errorf("notification: delete the mails sent before %s: %w", in.Before.Format(time.RFC3339), err)
 	}
 	return deleted, nil
 }
