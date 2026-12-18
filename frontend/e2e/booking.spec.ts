@@ -11,12 +11,14 @@ import {
   organizer,
   registerRoom,
   signIn,
+  staff,
   unique,
 } from "./support";
 
-// Each scenario is a person who signed in, a person of that scenario alone.
+// Each scenario is a person who signed in, a person of that scenario alone,
+// of the staff, who registers the rooms that the scenario books.
 test.beforeEach(async ({ page }) => {
-  await signIn(page);
+  await signIn(page, "/", staff());
 });
 
 test("a person registers a room, books it, reschedules, and cancels, and gets the mails", async ({

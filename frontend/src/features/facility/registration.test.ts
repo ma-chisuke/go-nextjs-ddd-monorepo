@@ -4,8 +4,10 @@ import { test } from "node:test";
 import type { Problem } from "../../lib/problem.ts";
 import {
   blankRegistration,
+  mayRegisterRooms,
   readRegistration,
   registrationProblem,
+  registrationRefused,
   type RoomValues,
 } from "./registration.ts";
 
@@ -97,6 +99,30 @@ test("the name and the time zone may be as long as the API document allows", () 
   const zone = readRegistration(form({ ...filledIn, timeZone: "x".repeat(65) }));
   assert.equal(zone.ok, false);
   assert.equal(zone.state.fieldErrors.timeZone, "Choose a time zone.");
+});
+
+test("only a person with the role staff may register a room", () => {
+  assert.equal(mayRegisterRooms({ roles: ["staff"] }), true);
+  assert.equal(mayRegisterRooms({ roles: ["auditor", "staff"] }), true);
+  assert.equal(mayRegisterRooms({ roles: [] }), false);
+  assert.equal(mayRegisterRooms({ roles: ["auditor"] }), false);
+  assert.equal(mayRegisterRooms({ roles: ["Staff", "staff-of-another-site"] }), false);
+});
+
+test("a person who may not register a room reads why, and which role it needs", () => {
+  assert.deepEqual(registrationRefused, {
+    title: "Only staff registers rooms.",
+    detail:
+      "Registering a room needs the role staff, which you do not have. If you run rooms, ask for the role where you sign in, then sign in again.",
+  });
+});
+
+test("a refusal of the API shows the same words as the screen", () => {
+  const state = registrationProblem(
+    problem("forbidden", 403, { detail: "Registering a room needs the role staff." }),
+    values,
+  );
+  assert.deepEqual(state, { values, fieldErrors: {}, notice: registrationRefused });
 });
 
 test("a taken name shows as a notice about the name", () => {

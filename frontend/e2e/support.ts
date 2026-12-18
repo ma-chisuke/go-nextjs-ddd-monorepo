@@ -27,12 +27,15 @@ export async function signInAs(page: Page, email: string): Promise<void> {
 }
 
 /**
- * Opens the path as a person of this scenario alone: the frontend asks the
- * person to sign in, and shows the path after the sign-in. Returns the email
- * address of the person.
+ * Opens the path as a person of this scenario alone, with the email address
+ * if one is given: the frontend asks the person to sign in, and shows the
+ * path after the sign-in. Returns the email address of the person.
  */
-export async function signIn(page: Page, path = "/"): Promise<string> {
-  const email = `${unique("e2e")}@example.com`;
+export async function signIn(
+  page: Page,
+  path = "/",
+  email = `${unique("e2e")}@example.com`,
+): Promise<string> {
   await page.goto(path);
   await signInAs(page, email);
   return email;
@@ -45,8 +48,18 @@ export function organizer(): string {
 }
 
 /**
+ * The email address of a person of the staff of this scenario alone: the
+ * stand-in provider gives the role staff to a name that begins with staff
+ * (compose.yaml). Only staff registers a room.
+ */
+export function staff(): string {
+  return `staff-${unique("e2e")}@example.com`;
+}
+
+/**
  * Registers a room through the screens, open from 08:00 to 20:00 in Tokyo for
- * six people, and ends on the page of the room.
+ * six people, and ends on the page of the room. The person who signed in is
+ * of the staff (staff()).
  */
 export async function registerRoom(page: Page, name: string): Promise<void> {
   await page.goto("/");
