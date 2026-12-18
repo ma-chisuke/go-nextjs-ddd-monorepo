@@ -71,9 +71,9 @@ export interface paths {
          *     Only the organizer of the reservation, the person who booked it,
          *     reschedules it. The API answers anyone else, a person with the role
          *     `staff` included, and the process of a context, with 403 and the
-         *     problem `not-the-organizer`, before it looks at `If-Match` and at the
-         *     state of the reservation. No one reschedules a reservation without
-         *     `organizerId`.
+         *     problem `not-the-organizer`, before it compares the version in
+         *     `If-Match` with the reservation and looks at its state. No one
+         *     reschedules a reservation without `organizerId`.
          */
         patch: operations["rescheduleReservation"];
         trace?: never;
@@ -97,8 +97,8 @@ export interface paths {
          *     it, and so does a person with the role `staff`, also a reservation
          *     that another person booked or that has no `organizerId`. The API
          *     answers anyone else, and the process of a context, with 403 and the
-         *     problem `not-the-organizer`, before it looks at `If-Match` and at the
-         *     state of the reservation.
+         *     problem `not-the-organizer`, before it compares the version in
+         *     `If-Match` with the reservation and looks at its state.
          */
         post: operations["cancelReservation"];
         delete?: never;
