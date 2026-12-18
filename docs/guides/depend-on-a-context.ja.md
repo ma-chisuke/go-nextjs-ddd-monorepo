@@ -22,7 +22,7 @@
 手順は、[文脈を足す](add-a-context.ja.md#手順)にある。
 
 1. 相手の文脈の API の文書で、`x-callers` に呼ぶ側の文脈を名指す（手順1）。クライアントと同じコミットで行う。名指さなければ、相手の API はこの文脈のトークンを 401 で拒み、`lint-callers` が失敗する。
-2. `internal/adapter/<other>/` にクライアントを生成する（手順2）。文脈が呼ぶ操作は、`oapi-codegen.yaml` の `output-options.include-operation-ids` に並べる。その上に、呼び出しのたびに文脈のプロセスのトークンに署名し、答えを文脈の言葉に詰め替えるアダプターを書く。一覧が名指さない操作は、クライアントにない。
+2. `internal/adapter/<other>/` にクライアントを生成する（手順2）。文脈が呼ぶ操作は、`oapi-codegen.yaml` の `output-options.include-operation-ids` に並べる。その上に、呼び出しのたびに文脈のプロセスのトークンに署名し、答えを文脈の言葉に詰め替えるアダプターを書く。一覧が名指さない操作は、クライアントにない。生成したクライアントには、`telemetry.Client` で包んだ HTTP クライアントを渡す。こうすると、各呼び出しはリクエストのトレースのスパンになり、`traceparent` でトレースを相手の API へ運ぶ（TPL-0035）。手本は Reservation の `NewDirectory` である。これを欠いたクライアントに気づくチェックはなく、トレースはその呼び出しで途切れる。
 3. 呼び出しに限りを設ける。呼び出しのタイムアウトは、その呼び出しが応えるリクエストにサーバーが与える時間より短くする。そのリクエストの中では、ユースケースのトランザクションの前に1回だけ呼ぶ。相手が時間内に答えなければ、文脈の problem と `Retry-After` を付けて 503 で答える。新しいクライアントについて、この3つを守るテンプレートのチェックはない。守るのは、文脈のテストとレビューである。手本は Reservation である。`adapter/facility/` の `NewDirectory` は、`httpserver.WriteTimeout` の半分より長いタイムアウトを拒む。答えない Facility は、problem の facility-unavailable になる。
 4. 呼ぶ側のプロセスに、相手の API のベース URL、自分の署名鍵、相手のサービスへの依存を与える。与える場所は、`compose.yaml` とそのユニットである（手順3、5、6）。新しい problem のページを `docs/problems/` に書く（手順9）。AWS では、ユニットの依存が相手の API のセキュリティグループも渡す。そのグループは、一覧がその API を挙げたときに、この文脈を受け入れる。
 5. `make gen` を実行する。クライアントの一覧に並べた各操作について、つながりの一覧に行が増える。`infra/callers/<context>.gen.json` には相手の API が増える。文脈のユニットは、そこから、タスクが相手の API の 8080 に届き、相手の API がそれを受け入れるようにする（TPL-0033）。`x-callers` に名前がなければ、AWS では、API がトークンを読む前にセキュリティグループが呼び出しを拒む。
@@ -50,4 +50,4 @@
 - どの文脈も持たないものは、基盤を持つチームに残す。`backend/internal/platform/`、`frontend/src/lib/`、`infra/modules/`、`make/`、`tools/`、`docs/` である。パスのコードオーナーを決めるのは、そのパスに合う最後のパターンなので、このチームの行を先頭に置く。
 - `CODEOWNERS` は、コードオーナーにレビューを求める。マージを止めるのは、デフォルトブランチのルールセットが、コードオーナーによる承認のレビューを求める場合だけである。テンプレートのルールセットは、承認のレビューを求めない（[GitHub のリポジトリを設定する](github-settings.ja.md#デフォルトブランチのルールセット)）。そのため、コードオーナーを置く利用者は、ルールセットを変える。
 
-<!-- i18n-source: depend-on-a-context.md sha256:911031e706a93d5e07fe75f2f810df01ab8ae1f92198767f2b4b0d40275ea3a5 -->
+<!-- i18n-source: depend-on-a-context.md sha256:6f6340196259fe7649cce04f61b4bd4f8a9830aed44b26a3d33988f16a4be8e0 -->

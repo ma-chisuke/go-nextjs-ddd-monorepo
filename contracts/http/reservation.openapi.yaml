@@ -2,7 +2,7 @@
 openapi: 3.1.0
 info:
   title: Reservation API
-  version: 0.4.0
+  version: 0.4.1
   summary: Bookings of rooms.
   description: |
     The Reservation context books rooms, reschedules the bookings, and
@@ -534,7 +534,7 @@ components:
     Problem:
       type: object
       description: A problem, as RFC 9457 describes.
-      required: [type, title, status]
+      required: [type, title, status, trace_id]
       properties:
         type:
           type: string
@@ -562,6 +562,15 @@ components:
           maxItems: 100
           items:
             $ref: "#/components/schemas/InvalidParam"
+        trace_id:
+          type: string
+          pattern: ^[0-9a-f]{32}$
+          description: >-
+            The id of the trace of the request, 32 hexadecimal characters: the
+            field trace_id of every line that the API logged about the request.
+            A person who reports the problem quotes it, and the people who run
+            the service find the request by it.
+          examples: [4bf92f3577b34da6a3ce929d0e0e4736]
     InvalidParam:
       type: object
       description: One part of the request that is not valid.

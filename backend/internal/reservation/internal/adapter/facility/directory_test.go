@@ -16,10 +16,12 @@ import (
 	"github.com/getkin/kin-openapi/openapi3filter"
 	"github.com/getkin/kin-openapi/routers"
 	"github.com/getkin/kin-openapi/routers/gorillamux"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/apitest"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/apitoken"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/httpserver"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/telemetry/telemetrytest"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/adapter/facility"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/app"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/domain"
@@ -40,7 +42,7 @@ const aoba = `{
 
 func facilityProblem(slug string, status string) string {
 	return `{"type": "https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/blob/main/docs/problems/` + slug + `.md",
-		"title": "A problem", "status": ` + status + `}`
+		"title": "A problem", "status": ` + status + `, "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736"}`
 }
 
 // answer is what the stand-in for Facility answers.
@@ -185,6 +187,40 @@ func TestRoomFailures(t *testing.T) {
 				t.Errorf("got %v, want %v", err, tt.want)
 			}
 		})
+	}
+}
+
+// A request to Facility continues the trace of the request of Reservation
+// that asks: it has a span of the client, a child of the span of its
+// context, and carries that span to Facility in the header traceparent
+// (TPL-0035).
+func TestRoomCarriesTheTraceToFacility(t *testing.T) {
+	t.Parallel()
+	heard := make(chan string, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		heard <- r.Header.Get("traceparent")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, aoba)
+	}))
+	t.Cleanup(server.Close)
+	ctx, span := telemetrytest.Start(t, "book a room")
+	if _, err := newDirectory(t, server.URL).Room(ctx, roomID); err != nil {
+		t.Fatal(err)
+	}
+	span.End()
+	request := span.SpanContext()
+	got := <-heard
+	clients := telemetrytest.Named(request.TraceID(), "GET")
+	if len(clients) != 1 {
+		t.Fatalf("the trace has %d spans GET of the client, want 1; Facility heard the traceparent %q", len(clients), got)
+	}
+	client := clients[0]
+	if client.Parent.SpanID() != request.SpanID() || client.SpanKind != trace.SpanKindClient {
+		t.Errorf("the span of the client has the parent %s and the kind %s, want %s and client", client.Parent.SpanID(), client.SpanKind, request.SpanID())
+	}
+	want := "00-" + request.TraceID().String() + "-" + client.SpanContext.SpanID().String() + "-01"
+	if got != want {
+		t.Errorf("Facility heard the traceparent %q, want %q: the trace of the request, from the span of the client", got, want)
 	}
 }
 

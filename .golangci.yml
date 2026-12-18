@@ -102,6 +102,11 @@ linters:
     nolintlint:
       require-explanation: true
       require-specific: true
+    sloglint:
+      # A line written while a request or an event is handled carries the ids
+      # of its trace, which come from the context (TPL-0035): a call of slog
+      # where a context is in scope passes it, with InfoContext and the like.
+      context: scope
     revive:
       rules:
         - name: blank-imports

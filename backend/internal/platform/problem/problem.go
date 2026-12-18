@@ -1,12 +1,19 @@
 // Package problem writes the errors of an HTTP API as problem details
 // (RFC 9457, application/problem+json). See docs/adr/template/TPL-0008.
+//
+// Every problem carries the id of the trace of its request as the member
+// trace_id, the name of the field of the log that holds it, so that a person
+// who quotes the id finds every line of the request (TPL-0035).
 package problem
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+
+	"go.opentelemetry.io/otel/trace"
 )
 
 // MediaType is the media type of a problem.
@@ -89,6 +96,9 @@ type Problem struct {
 	Detail   string         `json:"detail,omitempty"`
 	Instance string         `json:"instance,omitempty"`
 	Errors   []InvalidParam `json:"errors,omitempty"`
+	// TraceID is the id of the trace of the request, 32 hexadecimal
+	// characters, which Write takes from the context of the request.
+	TraceID string `json:"trace_id,omitempty"`
 }
 
 // New returns an occurrence of the kind t with the given detail.
@@ -119,9 +129,17 @@ func From(err error) (p *Problem, ok bool) {
 	return New(InternalError, ""), false
 }
 
-// Write writes p as the response.
-func Write(w http.ResponseWriter, p *Problem) {
-	body, err := json.Marshal(p)
+// Write writes p as the response to the request whose context is ctx, with
+// the id of the trace of ctx as its member trace_id. Every problem of an API
+// leaves through Write: the middleware of the platform, the handlers of the
+// generated code, and the operations, which return a problem as an error.
+func Write(ctx context.Context, w http.ResponseWriter, p *Problem) {
+	answer := *p
+	answer.TraceID = ""
+	if span := trace.SpanContextFromContext(ctx); span.HasTraceID() {
+		answer.TraceID = span.TraceID().String()
+	}
+	body, err := json.Marshal(answer)
 	if err != nil {
 		// A Problem holds only strings and an int, so this cannot happen.
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)

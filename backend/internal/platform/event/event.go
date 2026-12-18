@@ -74,8 +74,10 @@ type Envelope struct {
 	// versions of an event, while each has an ID of its own.
 	FactID uuid.UUID `json:"factid"`
 	// TraceParent is the W3C trace context of the request that caused the
-	// change, the extension attribute traceparent of CloudEvents. It is
-	// empty until the services fill it.
+	// change, the extension attribute traceparent of CloudEvents: the store
+	// that records the event for the outbox writes it, and the relay and each
+	// consumer continue its trace (TPL-0035). It is empty when the change
+	// came from no trace.
 	TraceParent string `json:"traceparent,omitempty"`
 	// Data is what happened, as the JSON Schema of Type defines it.
 	Data json.RawMessage `json:"data"`
@@ -158,11 +160,16 @@ func New(id, factID uuid.UUID, source, eventType, subject, sequence string, at t
 	return e, nil
 }
 
-// Parse reads an envelope from JSON and validates it.
+// Parse reads an envelope from JSON and validates it. A traceparent that is
+// not a W3C trace context is dropped, not refused: the trace is no part of
+// the fact, and the consumer handles the event in a new trace (TPL-0035).
 func Parse(raw []byte) (Envelope, error) {
 	var e Envelope
 	if err := json.Unmarshal(raw, &e); err != nil {
 		return Envelope{}, fmt.Errorf("event: not an envelope: %w", err)
+	}
+	if !traceParentForm.MatchString(e.TraceParent) {
+		e.TraceParent = ""
 	}
 	if err := e.Validate(); err != nil {
 		return Envelope{}, err

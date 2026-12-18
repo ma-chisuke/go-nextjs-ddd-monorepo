@@ -8,6 +8,6 @@ API は、RFC 9457 の形式のこの problem を、HTTP のステータスコ�
 
 ## 対処
 
-時間をおいて、もう一度試す。それでも続くときは、リクエストの時刻を添えて、サービスの運用者に知らせる。
+時間をおいて、もう一度試す。それでも続くときは、problem の `trace_id` を添えて、サービスの運用者に知らせる。運用者のログのうち、このリクエストについての行は同じ ID を持つ。
 
-<!-- i18n-source: internal-error.md sha256:0821c64f636325a1ab9a0d1f7ecc140e9b2cde64400e2470e84bb4b70e8c76dd -->
+<!-- i18n-source: internal-error.md sha256:f822f862eb7e7c58416fc9e023f7a8124e97204a361a7b47f45b0a507f72a5be -->

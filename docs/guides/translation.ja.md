@@ -139,6 +139,9 @@
 | operation（API の文書の） | 操作 |
 | health check | ヘルスチェック |
 | access log | アクセスログ |
+| trace（OpenTelemetry の）、trace id | トレース、トレースの ID |
+| span（トレースの）、span id | スパン、スパンの ID |
+| collector（OpenTelemetry の） | コレクター |
 | wire（`module.go` で文脈の部品を） | 組み立てる |
 | generator（コードの） | 生成器 |
 | owner role、runtime role（文脈の） | 所有者のロール、実行時のロール |
@@ -260,4 +263,4 @@
 | code owner（`CODEOWNERS`） | コードオーナー |
 | platform（どの文脈も持たないもの） | 基盤 |
 
-<!-- i18n-source: translation.md sha256:ec758bd7a8de28fd6bb4516b72051732ee5a8174df7b44473492f295ff16654f -->
+<!-- i18n-source: translation.md sha256:c7270693c5b8b4e091db32168cbda85cc673ff24c96beb228de10d6f8c2501fa -->

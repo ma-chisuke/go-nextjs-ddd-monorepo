@@ -6,7 +6,10 @@
 //
 // A client sends its requests to a handler in memory (New), or over the
 // network to a server that runs elsewhere, such as a service in Docker Compose
-// (NewRemote). Both check the responses in the same way.
+// (NewRemote). Both check the responses in the same way, and expect the id of
+// the trace of the request in every problem, as the member trace_id
+// (TPL-0035). New sets up the traces of the test process for that, as
+// telemetry.Start does in a service (telemetrytest).
 //
 // Each request carries a new token of the person PersonID from the issuer
 // web, for the API of the client, as the server of Next.js sends one
@@ -24,6 +27,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -35,6 +39,8 @@ import (
 
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/apitoken"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/httpserver"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/problem"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/telemetry/telemetrytest"
 )
 
 // Client sends requests to a handler in memory, or to a server over the
@@ -63,6 +69,7 @@ const remoteTimeout = 10 * time.Second
 // Signer for web.
 func New(t *testing.T, doc *openapi3.T, handler http.Handler, audience string) *Client {
 	t.Helper()
+	telemetrytest.Install()
 	c := newClient(t, doc, Signer(t, apitoken.Web), audience)
 	c.handler = handler
 	return c
@@ -205,9 +212,11 @@ func (c *Client) send(req *http.Request) Response {
 // validate checks the response against the operation that the request
 // addressed. A request that addresses no operation has no documented
 // responses; its answer must still be a problem, and a 405 names the methods
-// that the URL has in Allow (RFC 9110, section 15.5.6).
+// that the URL has in Allow (RFC 9110, section 15.5.6). Every problem carries
+// the id of a trace.
 func (c *Client) validate(req *http.Request, res Response) {
 	c.t.Helper()
+	c.checkTraceID(req, res)
 	route, pathParams, err := c.router.FindRoute(req)
 	if err != nil {
 		if ct := res.Header.Get("Content-Type"); res.Status < 400 || ct != "application/problem+json" {
@@ -237,5 +246,26 @@ func (c *Client) validate(req *http.Request, res Response) {
 	}
 	if err := openapi3filter.ValidateResponse(context.Background(), input); err != nil {
 		c.t.Errorf("apitest: the response of %s %s (%d) does not match the API document: %v\n%s", req.Method, req.URL.Path, res.Status, err, res.Body)
+	}
+}
+
+// traceIDForm is the form of the id of a trace in a problem: 32 hexadecimal
+// characters in lower case, as W3C Trace Context writes it.
+var traceIDForm = regexp.MustCompile(`^[0-9a-f]{32}$`)
+
+// checkTraceID fails the test when the response is a problem without the id
+// of a trace in its member trace_id: an id of 32 hexadecimal characters that
+// are not all zero (TPL-0035).
+func (c *Client) checkTraceID(req *http.Request, res Response) {
+	c.t.Helper()
+	if res.Header.Get("Content-Type") != problem.MediaType {
+		return
+	}
+	var answer struct {
+		TraceID string `json:"trace_id"`
+	}
+	if err := json.Unmarshal(res.Body, &answer); err != nil ||
+		!traceIDForm.MatchString(answer.TraceID) || strings.Trim(answer.TraceID, "0") == "" {
+		c.t.Errorf("apitest: the problem of %s %s (%d) has no id of a trace in trace_id\n%s", req.Method, req.URL.Path, res.Status, res.Body)
 	}
 }

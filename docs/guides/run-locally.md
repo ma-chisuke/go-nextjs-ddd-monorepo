@@ -273,6 +273,8 @@ mise exec -- go run ./cmd/<context> relay
 
 Several relays can run on one outbox, so this one and the one of `make up` share the events. A worker that sends mail needs Mailpit over SMTP, which only the containers reach, so run it with `make up`.
 
+Every process of the backend sends its traces with OTLP over HTTP to the collector that `OTEL_EXPORTER_OTLP_ENDPOINT` names, such as `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318` for a collector of your own, and sends nothing without the variable, as in the local system (TPL-0035).
+
 <!-- init:remove:begin -->
 With the samples, start Facility in one terminal. Its document names web and Reservation, so it needs the keys of both:
 

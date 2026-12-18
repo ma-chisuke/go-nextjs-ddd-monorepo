@@ -88,7 +88,7 @@ func Recover(logger *slog.Logger) func(http.Handler) http.Handler {
 						slog.Any("panic", v),
 						slog.String("stack", string(debug.Stack())),
 					)
-					problem.Write(w, problem.New(problem.InternalError, ""))
+					problem.Write(ctx, w, problem.New(problem.InternalError, ""))
 				}
 			}()
 			next.ServeHTTP(w, r)
@@ -98,8 +98,8 @@ func Recover(logger *slog.Logger) func(http.Handler) http.Handler {
 
 // RequestError is the handler that the generated strict server calls when it
 // cannot read a request: a parameter or a body that does not decode.
-func RequestError(w http.ResponseWriter, _ *http.Request, err error) {
-	problem.Write(w, problem.New(problem.MalformedRequest, err.Error()))
+func RequestError(w http.ResponseWriter, r *http.Request, err error) {
+	problem.Write(r.Context(), w, problem.New(problem.MalformedRequest, err.Error()))
 }
 
 // ResponseError returns the handler that the generated strict server calls
@@ -111,6 +111,6 @@ func ResponseError(logger *slog.Logger) func(http.ResponseWriter, *http.Request,
 		if !ok {
 			logger.ErrorContext(r.Context(), "operation failed", slog.Any("error", err))
 		}
-		problem.Write(w, p)
+		problem.Write(r.Context(), w, p)
 	}
 }

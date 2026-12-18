@@ -11,10 +11,13 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"go.opentelemetry.io/otel/codes"
 
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/event"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/logging"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/outbox"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/outbox/outboxtest"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/telemetry/telemetrytest"
 )
 
 // events returns n events, each about a subject of its own.
@@ -57,7 +60,7 @@ func ids(events []event.Envelope) []uuid.UUID {
 }
 
 func relay(source outbox.Source, publisher outbox.Publisher, log *bytes.Buffer, now func() time.Time, config outbox.Config) *outbox.Relay {
-	return outbox.NewRelay(source, publisher, slog.New(slog.NewJSONHandler(log, nil)), now, config)
+	return outbox.NewRelay(source, publisher, slog.New(logging.Traced(slog.NewJSONHandler(log, nil))), now, config)
 }
 
 func TestFlushPublishesEveryWaitingEventInOrder(t *testing.T) {
@@ -247,5 +250,42 @@ func TestRunKeepsGoingWhenTheOutboxFails(t *testing.T) {
 	}
 	if !strings.Contains(log.String(), "the database is away") {
 		t.Errorf("the failure was not logged: %s", log.String())
+	}
+}
+
+// The relay publishes each event in a span of its own, a child of the span
+// that recorded the event, whose status tells whether the broker took it;
+// an event without a trace is published in a new one (TPL-0035).
+func TestFlushPublishesEachEventInTheSpanOfItsTrace(t *testing.T) {
+	source, publisher := &outboxtest.Source{}, &outboxtest.Publisher{}
+	_, recording := telemetrytest.Start(t, "a request")
+	recording.End()
+	traced, refused, untraced := newEvent(t, "a", 1), newEvent(t, "b", 1), newEvent(t, "c", 1)
+	traceParent := "00-" + recording.SpanContext().TraceID().String() + "-" + recording.SpanContext().SpanID().String() + "-01"
+	traced.TraceParent, refused.TraceParent = traceParent, traceParent
+	source.Add(traced, refused, untraced)
+	publisher.Refuse = func(e event.Envelope) bool { return e.ID == refused.ID }
+	var log bytes.Buffer
+	if _, err := relay(source, publisher, &log, time.Now, outbox.Config{}).Flush(t.Context()); !errors.Is(err, outboxtest.ErrRefused) {
+		t.Fatalf("Flush returned %v, want the error of the broker", err)
+	}
+
+	spans := telemetrytest.Named(recording.SpanContext().TraceID(), "publish reservation.ReservationConfirmed.v1")
+	if len(spans) != 2 {
+		t.Fatalf("the trace of the request has %d spans of a publication, want 2", len(spans))
+	}
+	for _, s := range spans {
+		if s.Parent.SpanID() != recording.SpanContext().SpanID() {
+			t.Errorf("a span of a publication has the parent %s, want %s", s.Parent.SpanID(), recording.SpanContext().SpanID())
+		}
+	}
+	if spans[0].Status.Code != codes.Unset || spans[1].Status.Code != codes.Error {
+		t.Errorf("the spans have the status %v and %v, want unset, and an error for the refused event", spans[0].Status, spans[1].Status)
+	}
+	if got := publisher.Published(); len(got) != 2 || got[0].TraceParent != traceParent || got[1].TraceParent != "" {
+		t.Errorf("the published events carry %v, want the traceparent of the request as it was recorded", got)
+	}
+	if !strings.Contains(log.String(), `"trace_id":"`+recording.SpanContext().TraceID().String()+`"`) {
+		t.Errorf("the log of the relay does not carry the trace of the request: %s", log.String())
 	}
 }

@@ -41,8 +41,9 @@ type importEdge struct {
 }
 
 // checkImports applies the rules on imports: context-import, module-import,
-// platform-import, layer, actor-context, and domain-purity. Each bad import
-// gets one finding, from the first rule that it breaks in that order.
+// platform-import, layer, actor-context, telemetry-import, and
+// domain-purity. Each bad import gets one finding, from the first rule that
+// it breaks in that order.
 func (c *checker) checkImports() {
 	for _, p := range c.module.packages {
 		for _, f := range p.files {
@@ -57,7 +58,7 @@ func (c *checker) checkImports() {
 					e.dir = path.Join(backendDir, rel)
 					e.loc = locate(rel)
 				}
-				if !c.judgeBoundary(e) && !c.judgeActorImport(e) {
+				if !c.judgeBoundary(e) && !c.judgeActorImport(e) && !c.judgeTelemetry(e) {
 					c.judgePurity(e)
 				}
 			}

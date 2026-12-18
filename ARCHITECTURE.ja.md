@@ -81,6 +81,12 @@ flowchart LR
 <!-- init:remove:end -->
 - `platform/httpserver.Main` は、文脈のコマンドか、引数で名前を指定したモード（`httpserver.Mode`）か、ヘルスチェック（`<command> healthcheck`）を動かす。コマンドは設定を環境変数から読み、その変数の一覧は `backend/cmd/<context>/main.go` の先頭のコメントにある。
 - API は `platform/httpserver.Run` の上で動く。ワーカーは `platform/httpserver.RunWorker` の上で動き、仕事と並んで `GET /healthz` に答える。そのため、イメージのヘルスチェックは、API もワーカーも同じ方法で見張れる。ワーカーのヘルスチェックが示すのは、プロセスが動いていることだけである。データベースやブローカーに届かないワーカーは、正常のまま失敗をログに書き、試し直す。
+- バックエンドのどのプロセスも、`platform/logging` でログを JSON の行として書く。その `service` フィールドはプロセスの名前である。
+  作業は `platform/telemetry` を通して OpenTelemetry でトレースし、同じ名前を使う（TPL-0035）。
+  `telemetry.Start` は、スパンを protobuf の OTLP over HTTP で送る。送り先は、`OTEL_EXPORTER_OTLP_ENDPOINT` か `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` が指す。`OTEL_TRACES_SAMPLER` などの OpenTelemetry のほかの変数も読む。
+  送り先がなければエクスポーターを作らない。手元のシステムとテストはこの状態であり、それでもスパンとその ID はある。
+  トレースは W3C Trace Context の `traceparent` だけで運び、baggage は使わない。呼び出し元から API へ、API からほかの API へ、イベントの封筒を通って受け取る側へ運ぶ。
+  スパンの中で書いたログの行は、どれも最上位に `trace_id` と `span_id` を持ち、どの problem も `trace_id` を持つ。
 - 中継やワーカーのように AWS を呼ぶプロセスは、`platform/awsconfig` で AWS SDK の設定を読む。設定はリージョンと、手元では AWS Emulator のエンドポイントとその CA である（TPL-0017）。AWS では、SDK はいつもの名前で各サービスに届き、その名前は VPC エンドポイントに解決される。
 - フロントエンドのイメージは `frontend/Dockerfile` がビルドする。中身は、`next build` の standalone の出力を distroless の Node に載せたものである。サーバーは、各文脈の API のベース URL を、文脈ごとの変数 `<CONTEXT>_API_URL` から読む。API 宛てのトークンの署名に使う鍵は、`API_TOKEN_SIGNING_KEY` から読む。そのヘルスチェック `GET /healthz` は 200 を返し、API を呼ばない。そのため、止まっている文脈があってもフロントエンドは再起動されない。イメージにシェルがないので、このチェックは Node が実行する（`healthcheck.mjs`）。
 
@@ -304,11 +310,11 @@ sequenceDiagram
 
 <!-- init:remove:end -->
 1. `cmd/<context>` は、設定を環境変数から読み（`platform/config`）、接続プールを開く（`platform/postgres`）。設定には、API の呼び出し元の公開鍵も含まれる（`platform/apitoken`）。そして、`module.go` が組み立てたハンドラーを動かす（`platform/httpserver.Run`）。API が信頼するのは、API の文書の `x-callers` が名指す呼び出し元のトークンだけであり、ほかの発行者のトークンは信頼しない。`make gen` はその一覧を `adapter/http/callers.gen.go` に書き、ハンドラーはそこから検証器を作る（TPL-0033）。呼び出し元の鍵が欠けていれば、起動を拒む。
-2. `platform/httpserver.NewHandler` は、すべてのリクエストをアクセスログと panic からの回復で包み、ヘルスチェック `GET /healthz` には自分で答える。ヘルスチェックはトークンを必要とせず、API の文書の外にある。ほかのリクエストはすべて、`Authorization: Bearer` にトークンを必要とする。例外は、文書が開いていると示す操作（`security: []`）だけである。トークンは JWT であり、API が信頼する発行者がこの API に宛てて ES256 で署名し、まだ終わっていないものでなければならない。そうしたトークンがなければ、API は 401 と [unauthenticated](docs/problems/unauthenticated.ja.md) で答える。その detail は理由を示さず、理由はログに残る。そのあと、リクエストの残りを kin-openapi で API の文書に照らして検証する。文書が許さないリクエストには、文脈のコードが動く前に problem で答える。呼び出し元（ID、メールアドレス、役割を持つ人か、文脈のプロセス）は、リクエストのコンテキストを通って操作に届く。アクセスログはその種類と ID を記録し、アドレスは記録しない（TPL-0030）。
+2. `platform/httpserver.NewHandler` は、すべてのリクエストをサーバーのスパン・アクセスログ・panic からの回復で包み、ヘルスチェック `GET /healthz` には自分で答える。ヘルスチェックはトークンを必要とせず、API の文書の外にあり、スパンを作らない。スパンは、リクエストのヘッダー `traceparent` が示すトレースを引き継ぎ、なければトレースを始める。スパンの名前は、メソッドと、API の文書での操作のルートである。たとえば `GET /orders/{orderId}` であり、ID を含むパスは名前にしない（TPL-0035）。ほかのリクエストはすべて、`Authorization: Bearer` にトークンを必要とする。例外は、文書が開いていると示す操作（`security: []`）だけである。トークンは JWT であり、API が信頼する発行者がこの API に宛てて ES256 で署名し、まだ終わっていないものでなければならない。そうしたトークンがなければ、API は 401 と [unauthenticated](docs/problems/unauthenticated.ja.md) で答える。その detail は理由を示さず、理由はログに残る。そのあと、リクエストの残りを kin-openapi で API の文書に照らして検証する。文書が許さないリクエストには、文脈のコードが動く前に problem で答える。呼び出し元（ID、メールアドレス、役割を持つ人か、文脈のプロセス）は、リクエストのコンテキストを通って操作に届く。アクセスログはその種類と ID を記録し、アドレスは記録しない（TPL-0030）。
 3. `adapter/http/api.gen.go` の生成コードは、`http.ServeMux` の上でリクエストを振り分け、パラメーターと本文をデコードして生成された型に入れ、`adapter/http/handler.go` の操作を呼ぶ。操作は、リクエストの呼び出し元から操作者を作り（`apitoken.CallerFrom`）、操作者とそれらの型をユースケースの入力に詰め替えるだけで、ほかのことはしない。呼び出し元のないリクエストが操作に届くのは不具合であり、500 で応答する。
 4. 中核の文脈では、`app` のユースケースが、ドメインが必要とするものをポートを通して得る。新しい ID、時刻、ほかの文脈の答えもここに含む。次に、ポート `Transactions` を通して、1つのトランザクションで関数を実行する（TPL-0032）。関数は、トランザクションのストアを通して読み、ドメインを呼ぶ。ドメインは決まりを適用し、結果とそのドメインイベントを返す。関数は結果を保存し、詰め替えがドメインイベントから作った統合イベントも一緒に保存する。
 5. `adapter/postgres` のストアは、sqlc が `queries/*.sql` から生成したクエリで読み書きする。関数が nil を返せば、`platform/postgres` がトランザクションをコミットする。関数が読んだあとで行が変わっていた書き込み、直列化の失敗、デッドロックのあとは、関数を読み取りからやり直す。実行は3回までであり、使い切ると API は 409 と [too-many-conflicts](docs/problems/too-many-conflicts.ja.md) で応答する。クライアントが読んだバージョンは、もう最新でなければ業務エラーになる。やり直しても、それは変わらない。その間にほかのリクエストが保存した変更とぶつかる変更は、`schema.sql` の制約が拒み、イベントも保存されない。
-6. 戻りでは、`adapter/http/problems.go` が `domain` や `app` の業務エラーを対応する problem に変える。役割による決まりが求める役割を操作者が持たなければ、problem は [forbidden](docs/problems/forbidden.ja.md)（403）になる。対象による決まりが操作者を拒めば、文脈の problem が 403 とともに返る。それを `platform/httpserver.ResponseError` が `application/problem+json` として書く。そのほかのエラーはログに書かれ、原因を何も明かさない 500 になる。
+6. 戻りでは、`adapter/http/problems.go` が `domain` や `app` の業務エラーを対応する problem に変える。役割による決まりが求める役割を操作者が持たなければ、problem は [forbidden](docs/problems/forbidden.ja.md)（403）になる。対象による決まりが操作者を拒めば、文脈の problem が 403 とともに返る。それを `platform/httpserver.ResponseError` が `application/problem+json` として書く。そのほかのエラーはログに書かれ、原因を何も明かさない 500 になる。リクエストの検証の problem も含め、どの problem も `problem.Write` が書く。`problem.Write` は、リクエストのトレースの ID を `trace_id` として加える。リクエストについてのログの行も、同じ ID を持つ（TPL-0035）。
 
 補完の文脈へのリクエストも同じ流れをたどる。ただし手順4と5は1つになり、ユースケースが生成したクエリを自分で呼ぶ。
 
@@ -355,11 +361,11 @@ Notification のルールは3つの型をキュー `notification-events` に送�
 そのハンドラーは `adapter/event/` にあり、各イベントのデータを読んで `Notifier` のユースケースを呼ぶ。ユースケースは、イベントの事実の ID を Notification の受信箱 `notifications` に記録し、`Mailer` でメールを送る。`notifications` の一意インデックスは2つ目の記録を拒む。
 
 <!-- init:remove:end -->
-1. 発行側のユースケースは、変更の関数の中で、その変更のドメインイベントを詰め替えに渡す。詰め替えは `app` のポートの裏にあり、`adapter/event/` が実装する（TPL-0031）。詰め替えは、各ドメインイベントの統合イベントを返す。文脈の中にとどまるドメインイベントには、それを示す case があり、統合イベントを返さない。1つのイベントの2つのバージョンのように、複数を返すこともある。統合イベントは CloudEvents 1.0 の封筒（`platform/event`）である。その `type` は `<context>.<Name>.v<N>`、`source` は `/contexts/<context>` である。`data` は、`contracts/events/<context>/` にあるその型の JSON Schema に合う。封筒は、変更の SQL 文が返した、変更のあとの集約のバージョンを `sequence` として持つ。伝える事実の ID は `factid` として持つ。1つのドメインイベントの封筒は、どれも同じ `sequence` と `factid` を持つ。ユースケースは封筒をイベントのストア（`adapter/postgres/events.go`）に渡す。ストアは、変更のトランザクションの中で封筒をテーブル `outbox` に書く。各封筒の `subject` と `sequence` は、それぞれ専用の列にも書く。詰め替えに case のないドメインイベントがあれば、変更は失敗する。
-2. 中継は、発行側のコマンドのモード `<context> relay` である。中継は、文脈の送信箱（`adapter/postgres.Outbox`）の上で `platform/outbox.Relay` を動かす。これを組み立てるのは `module.go` の `NewRelay` である。中継は1秒ごとに、待っているイベントを id の順に最大20件、`FOR UPDATE SKIP LOCKED` で取る。そのため、複数の中継を同時に動かせる。ただし、同じ `subject` のより前のイベントが待っているあいだは、そのイベントを取らない。より前のイベントとは、`sequence` がより低いイベントである。そのため、1つの集約のイベントは順に出ていく。ほかの subject のイベントは止まらずに進む（TPL-0031）。中継は各イベントを発行側に渡し、発行できたものに同じトランザクションの中で印を付ける。1回分のイベントを発行できたあいだは、続けて次の分を取る。ブローカーが拒んだイベントは送信箱に残り、同じ subject のあとのイベントを止め、次に見たときにもう一度試される。発行済みのイベントは、7日後に消す。
+1. 発行側のユースケースは、変更の関数の中で、その変更のドメインイベントを詰め替えに渡す。詰め替えは `app` のポートの裏にあり、`adapter/event/` が実装する（TPL-0031）。詰め替えは、各ドメインイベントの統合イベントを返す。文脈の中にとどまるドメインイベントには、それを示す case があり、統合イベントを返さない。1つのイベントの2つのバージョンのように、複数を返すこともある。統合イベントは CloudEvents 1.0 の封筒（`platform/event`）である。その `type` は `<context>.<Name>.v<N>`、`source` は `/contexts/<context>` である。`data` は、`contracts/events/<context>/` にあるその型の JSON Schema に合う。封筒は、変更の SQL 文が返した、変更のあとの集約のバージョンを `sequence` として持つ。伝える事実の ID は `factid` として持つ。1つのドメインイベントの封筒は、どれも同じ `sequence` と `factid` を持つ。ユースケースは封筒をイベントのストア（`adapter/postgres/events.go`）に渡す。ストアは、変更のトランザクションの中で封筒をテーブル `outbox` に書く。各封筒の `subject` と `sequence` は、それぞれ専用の列にも書く。ストアは、変更のスパンの `traceparent` を各封筒に書き込み、イベントがリクエストのトレースを引き継ぐようにする。詰め替えもユースケースも、これには触れない（TPL-0035）。詰め替えに case のないドメインイベントがあれば、変更は失敗する。
+2. 中継は、発行側のコマンドのモード `<context> relay` である。中継は、文脈の送信箱（`adapter/postgres.Outbox`）の上で `platform/outbox.Relay` を動かす。これを組み立てるのは `module.go` の `NewRelay` である。中継は1秒ごとに、待っているイベントを id の順に最大20件、`FOR UPDATE SKIP LOCKED` で取る。そのため、複数の中継を同時に動かせる。ただし、同じ `subject` のより前のイベントが待っているあいだは、そのイベントを取らない。より前のイベントとは、`sequence` がより低いイベントである。そのため、1つの集約のイベントは順に出ていく。ほかの subject のイベントは止まらずに進む（TPL-0031）。中継は各イベントを、自分のスパン `publish <type>` の中で発行側に渡す。このスパンは、封筒の `traceparent` が示すスパンの子である。発行できたものには、同じトランザクションの中で印を付ける。中継は `traceparent` を変えないので、受け取る側もリクエストのトレースを引き継ぐ（TPL-0035）。1回分のイベントを発行できたあいだは、続けて次の分を取る。ブローカーが拒んだイベントは送信箱に残り、同じ subject のあとのイベントを止め、次に見たときにもう一度試される。発行済みのイベントは、7日後に消す。
 3. `platform/awsevents.Publisher` は、`PutEvents` で各イベントをバス `contexts` に載せる。エントリーの `source` と `detail-type` は封筒の `source` と `type` であり、`detail` は封筒である。中継が動き始める前に、`Publisher.Ready` がバスのあることを確かめる。
 4. 受け取る各文脈のルールは、`infra/modules/event-subscription` が作る。このルールは受け取る型を `source` と `detail-type` で選び、`detail` だけを受け取る側のキュー `<context>-events` に送る。`detail` は封筒である。
-5. 受け取る側のワーカーは `platform/awsevents.Consumer` を動かす。これはロングポーリングでメッセージを待ち、各メッセージの本文を封筒として読み、自分の文脈の `event.Handler` を呼ぶ。メッセージを消すのは、ハンドラーが nil を返したあとだけである。そうでなければ、SQS は可視性タイムアウトのあとでメッセージをもう一度見せ、5回受け取られたあとで `<context>-events-dlq` に移す。
+5. 受け取る側のワーカーは `platform/awsevents.Consumer` を動かす。これはロングポーリングでメッセージを待ち、各メッセージの本文を封筒として読み、自分の文脈の `event.Handler` をスパン `process <type>` の中で呼ぶ。このスパンは、封筒の `traceparent` が示すスパンの子である。`traceparent` がない封筒や、W3C Trace Context が受け付けない値を持つ封筒は、新しいトレースを始め、何も失敗させない（TPL-0035）。メッセージを消すのは、ハンドラーが nil を返したあとだけである。そうでなければ、SQS は可視性タイムアウトのあとでメッセージをもう一度見せ、5回受け取られたあとで `<context>-events-dlq` に移す。
 6. 受け取る側のハンドラーは `internal/adapter/event/` にあり、その文脈のモデル変換装置である。ハンドラーはイベントのデータを読み、文脈の言葉に詰め替えて、文脈のプロセスとしてユースケースを呼ぶ（TPL-0030、TPL-0031）。読まない型のイベントにはエラーを返すので、そのイベントはデッドレターキューに行き着く。ユースケースは、自分の仕事と同じトランザクションの中で、イベントの `factid` を文脈の受信箱に記録する。受信箱は文脈のスキーマにあるテーブルであり、その中で事実の ID は一意である。ユースケースは、受信箱にすでにある事実を飛ばす。`platform/postgres` は2つの形を用意する。データベースの中の効果には `HandleFact` を使う。これは `Run` の関数として動き、衝突のあとでやり直す。メールのようなデータベースの外の効果には `ActOnFact` を使う。これは、事実を記録し、効果を起こし、コミットするまでを1回だけ実行する。同じ事実が2回目に届くと、同じ封筒でもイベントの別のバージョンでも、記録が見つかるので何もしない。
 7. ワーカーは、キューを読む処理と並べて `platform/retention.Pruner` を動かす。これは `module.go` の `NewPruner` が文脈のユースケースの上に組み立て、そのユースケースは文脈のプロセスとして動く。起動したときと、その後の1時間ごとに、文脈がイベントから保存したもののうち、個人データの保存期間を過ぎたものを削除する。期間は文脈の AsyncAPI 文書が宣言し、キューとデッドレターキューも同じ日数に従う（TPL-0031）。
 
@@ -509,6 +515,9 @@ flowchart LR
 | 文脈は、ほかの文脈のパッケージを import しない（TPL-0005） | Go のコンパイラー（`internal/<context>/internal/` の下のパッケージについて）。`lint-arch` のルール `arch/context-import`（すべてのパッケージとすべてのテストについて） | `make check` |
 | `module.go` のパッケージを import するのは `cmd/<context>` だけである（TPL-0005） | `lint-arch` のルール `arch/module-import` | `make check` |
 | `platform/` はどの文脈も知らない（TPL-0004） | `lint-arch` のルール `arch/platform-import` | `make check` |
+| OpenTelemetry の SDK・エクスポーター・プロパゲーター・計装と、X-Ray・CloudWatch・Datadog・New Relic のような監視のベンダーのキットを import するのは、`platform/` だけである。ほかのコードは、OpenTelemetry の API（`otel`・`trace`・`attribute`・`codes`）だけを使う。文脈のコードはどのベンダーも名指さない（TPL-0035） | `lint-arch` のルール `arch/telemetry-import`。`platform/` の外のすべてのパッケージが対象で、テストとコマンドも含む | `make check` |
+| リクエスト、その API がほかの API を呼ぶこと、リクエストが引き起こすイベント、その発行、その処理は、1つのトレースを共有する。スパンの中で書いたログの行は、どれもトレースとスパンの ID を持つ（TPL-0035） | メモリーの中のエクスポーター（`telemetrytest`）を使う、`platform/telemetry`・`platform/logging`・`platform/outbox`・`platform/httpserver` のテスト。ほかの API の各クライアントのテスト。`platform/awsevents` と、各発行側の中継の結合テスト | `make check`、`make check-all` |
+| コンテキストがある場所では、slog の呼び出しはコンテキストを渡す。その行がトレースの ID を持つためである（TPL-0035） | sloglint の `context: scope`（`lint-go`） | `make check` |
 | 依存は内側を向く。`adapter` から `app`、`app` から `domain` へ向かい、アダプターどうしは import し合わない（TPL-0004） | `lint-arch` のルール `arch/layer` | `make check` |
 | ドメインは I/O をせず、時計を読まない（TPL-0004） | `lint-arch` のルール `arch/domain-purity`（標準ライブラリのパッケージの許可リスト）と `arch/domain-clock`（`time.Now` などを禁じる） | `make check` |
 | API の文書の各操作には、正しい型のハンドラーがある（TPL-0006） | Go のコンパイラー。oapi-codegen が生成する strict server のインターフェースを通して調べる | `make check` |
@@ -523,6 +532,7 @@ flowchart LR
 | 文脈の間のつながりの一覧 `docs/generated/edges.md` は、クライアントの操作の一覧と AsyncAPI 文書から `make gen` が書く内容と同じである（TPL-0033） | `gen-check-edges`。一覧の中で違う最初の行を示す | `make check` |
 | API の文書のどの操作も、`security: []` と示さない限りトークンを必要とし、そのときは 401 で答える（TPL-0030） | Redocly CLI のルール `rule/token-required`、`rule/token-requirement`、`rule/token-answer`（`lint-contracts`） | `make check` |
 | 各応答は、ステータス・ヘッダー・本文のすべてで API の文書に合う。problem も例外ではない（TPL-0007 の層4） | API のテストのクライアント `platform/apitest`。すべての応答を kin-openapi で検証する | `make check` |
+| どの problem も、リクエストのトレースの ID を `trace_id` に持つ（TPL-0008、TPL-0035） | problem を書く唯一の場所である `problem.Write`。API のテストとスモークテストで、ID のない problem を失敗させる `platform/apitest`。ID を必須にする、各 API の文書のスキーマ `Problem` | `make check`、`make check-all` |
 | API の文書から生成したリクエストへの答えは、操作が宣言するステータスを持ち、文書が示すメディアタイプ・ヘッダー・本文を持つ。どのリクエストにも 5xx を返さず、文書が許すリクエストを読めないものや正しくないものとして拒まない（TPL-0007 の層5） | チェックアウトからビルドした API に対する Schemathesis（`test-api-fuzz`） | `make check-all` |
 | 業務エラーにはそれぞれ専用の problem があり、problem にはそれぞれ `docs/problems/` のページがある（TPL-0008） | `problems.go` の switch に対するリンター exhaustive と、`problems_test.go` のテスト | `make check` |
 | API の文書のエラーの応答は `application/problem+json` である（TPL-0008） | Redocly CLI のルール `rule/problem-details-only`（`lint-contracts`） | `make check` |
@@ -598,4 +608,4 @@ flowchart LR
 - `.trivyignore.yaml` の項目を人が承認していること（TPL-0024）
 - `equivalent-mutants.allow` の行が示す証明を、人が認めていること（TPL-0023）
 
-<!-- i18n-source: ARCHITECTURE.md sha256:e958f34a439006a43107347534e1b19ce5fc0512538293d5f814c899b8fe79bb -->
+<!-- i18n-source: ARCHITECTURE.md sha256:5a50bf699f98a54633ef6e542647f06673a95be2921ace19eb2975efbbc1aa1a -->

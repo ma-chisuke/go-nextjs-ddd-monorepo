@@ -46,6 +46,10 @@
    確認：`make check`。`lint-arch` はすべてのルールをディレクトリから導くので、新しい文脈に設定は要らない。
 
 3. コマンド `backend/cmd/<context>/main.go` を書く。`module.go` のパッケージを import してよいのは、このコマンドだけである。
+   API・ワーカー・モードのどのプロセスも、`logging.New` でロガーを作り、その `service` に `reservation-relay` のようなプロセスの名前を与える。
+   次に、同じ名前で `telemetry.Start` を呼んでトレースを始め、`Start` が返す関数を defer する。この関数は、待っているスパンを送る（TPL-0035）。
+   `Start` は、`OTEL_EXPORTER_OTLP_ENDPOINT` などの OpenTelemetry の変数を読む。送り先がなければ、プロセスはスパンを送らない。
+   トレースのないプロセスに気づくチェックはない。そのプロセスのスパンも、ログの ID も欠ける。
 
    - API なら、`cmd/facility/main.go` をもとにする。コマンドは `DATABASE_URL`・省いてよい `DATABASE_READ_URL`・`HTTP_ADDR`・`LOG_LEVEL` を読む。さらに、`apitoken.ReadPublicKeys` を `<context>.NewHandler` に渡す。`NewHandler` は、API の文書が名指す呼び出し元ごとに、公開鍵を `API_TOKEN_PUBLIC_KEYS_<ISSUER>` から読む。その鍵が1つでも欠ければ、API は起動しない。`postgres.OpenDB` でデータベースを開き、`time/tzdata` を import し、`<context>.NewHandler` を `httpserver.Run` で動かす。ほかの API を呼ぶ API は、`cmd/reservation/main.go` と同じく、自分の秘密鍵 `API_TOKEN_SIGNING_KEY` も `apitoken.ReadSigner` で読む。
    - ワーカーなら、`cmd/notification/main.go` をもとにする。コマンドはさらにキュー（`EVENTS_QUEUE_URL`）とリージョン（`AWS_REGION`）を読み、`awsconfig.Load` で AWS SDK の設定を読み込む。そして、`platform/awsevents` の受け取る側を、文脈のハンドラーとともに `httpserver.RunWorker` の中で動かす。文脈に `NewPruner` があれば、そのジョブも並べて動かす。`httpserver.RunWorker` は、ヘルスチェックにも答える。
@@ -152,4 +156,4 @@
 | 受け取る側の AsyncAPI 文書、または `infra/local/main.tf` の `event-subscription` の呼び出しか、ユニットの `subscription` | まだチェックはなく、レビューで見つける（TPL-0013）。購読がないことに `make smoke` が気づくのは、ワーカーの結果を待つときだけである |
 | 文脈の README | まだチェックはなく、レビューで見つける（TPL-0003） |
 
-<!-- i18n-source: add-a-context.md sha256:6655fe9299a2d3974e530741d9af2e21f987318ec75a2351a8c6d2dbff039dfd -->
+<!-- i18n-source: add-a-context.md sha256:0838e3d3e47f3e358f3664e2754eef12c8230ac8bedc5640f3c7a3d2e08f2fa1 -->

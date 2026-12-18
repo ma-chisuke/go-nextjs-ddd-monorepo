@@ -18,6 +18,7 @@ import (
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/apitoken"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/httpserver"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/problem"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/telemetry"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/app"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/domain"
 )
@@ -56,7 +57,9 @@ type Config struct {
 	// Timeout bounds each request. Zero means DefaultTimeout, and a
 	// timeout longer than MaxTimeout is refused.
 	Timeout time.Duration
-	// HTTPClient sends the requests. Nil means a client of its own.
+	// HTTPClient sends the requests. Nil means a client of its own. Either
+	// way, each request carries the trace of its context to Facility
+	// (TPL-0035).
 	HTTPClient *http.Client
 }
 
@@ -89,7 +92,7 @@ func NewDirectory(cfg Config) (*Directory, error) {
 	if httpClient == nil {
 		httpClient = &http.Client{Timeout: timeout}
 	}
-	client, err := NewClientWithResponses(cfg.BaseURL, WithHTTPClient(httpClient),
+	client, err := NewClientWithResponses(cfg.BaseURL, WithHTTPClient(telemetry.Client(httpClient)),
 		WithRequestEditorFn(cfg.Signer.Authorize(audience)))
 	if err != nil {
 		return nil, fmt.Errorf("facility: %w", err)

@@ -14,7 +14,7 @@ Follow `docs/guides/add-an-endpoint.md`. It has the steps, the files, and the ch
 3. If the change breaks an existing client, read `docs/guides/api-changes.md` before you go on. `make check` then fails in `lint-frontend-types` at each call of the frontend that the change breaks: fix those screens in the same change.
 4. Follow the guide step by step.
 5. Verify, before you finish:
-   - every status that the operation can answer is declared in the API document, and the API tests send a request for each problem;
+   - every status that the operation can answer is declared in the API document, and the API tests send a request for each problem; the client of `platform/apitest` fails a problem without `trace_id`, so write every problem through `problem.Write`, which `httpserver.ResponseError` calls, never by hand (TPL-0035);
    - each new kind of business error has a case in `problems.go` and a page `docs/problems/<slug>.md` with its translation;
    - each newly exported type of `domain` (or of `app` in a supporting context) has a row in both glossaries;
    - the table of operations in the README of the context, and its translation, name the operation;

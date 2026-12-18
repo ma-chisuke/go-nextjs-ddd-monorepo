@@ -22,6 +22,7 @@ import (
 
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/apitoken"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/problem"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/telemetry"
 )
 
 var registerFormats sync.Once
@@ -71,13 +72,14 @@ func ValidateRequests(doc *openapi3.T, verifier *apitoken.Verifier, logger *slog
 				// A 405 names the methods that the URL has (RFC 9110,
 				// section 15.5.6).
 				w.Header().Set("Allow", strings.Join(allowedMethods(router, r), ", "))
-				problem.Write(w, problem.New(problem.MethodNotAllowed, ""))
+				problem.Write(r.Context(), w, problem.New(problem.MethodNotAllowed, ""))
 				return
 			}
 			if err != nil {
-				problem.Write(w, problem.New(problem.NotFound, ""))
+				problem.Write(r.Context(), w, problem.New(problem.NotFound, ""))
 				return
 			}
+			telemetry.SetRoute(r.Context(), route.Path)
 			// The caller of this request, once its token is verified; nil for
 			// an open operation.
 			var caller *apitoken.Caller
@@ -101,15 +103,15 @@ func ValidateRequests(doc *openapi3.T, verifier *apitoken.Verifier, logger *slog
 				if reason := refusedToken(err); reason != nil {
 					logger.InfoContext(r.Context(), "the request has no valid token", slog.String("reason", reason.Error()))
 					w.Header().Set("WWW-Authenticate", "Bearer")
-					problem.Write(w, problem.New(problem.Unauthenticated,
+					problem.Write(r.Context(), w, problem.New(problem.Unauthenticated,
 						"Send a token that an issuer which this API trusts signed for it, in the header Authorization as Bearer."))
 					return
 				}
-				problem.Write(w, requestProblem(r.Context(), err))
+				problem.Write(r.Context(), w, requestProblem(r.Context(), err))
 				return
 			}
 			if err := wholeNumbersAsIntegers(r); err != nil {
-				problem.Write(w, problem.New(problem.MalformedRequest, "The request body cannot be read: "+err.Error()))
+				problem.Write(r.Context(), w, problem.New(problem.MalformedRequest, "The request body cannot be read: "+err.Error()))
 				return
 			}
 			if caller != nil {

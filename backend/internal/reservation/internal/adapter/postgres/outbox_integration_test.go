@@ -24,6 +24,7 @@ import (
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/event/eventtest"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/outbox"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/outbox/outboxtest"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/telemetry/telemetrytest"
 	eventadapter "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/adapter/event"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/adapter/postgres"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/app"
@@ -548,7 +549,11 @@ func TestTheRelayPublishesABooking(t *testing.T) {
 		id, err := uuid.NewV7()
 		return domain.ReservationID(id), err
 	})
-	booked, err := app.New(store, eventadapter.NewMapping(), rooms, apptest.NewClock(at.Add(-24*time.Hour)), newID).BookRoom(ctx, app.BookRoomInput{
+	// The booking runs in the span of its request, whose trace its event
+	// carries on (TPL-0035).
+	inRequest, request := telemetrytest.Start(t, "POST /reservations")
+	defer request.End()
+	booked, err := app.New(store, eventadapter.NewMapping(), rooms, apptest.NewClock(at.Add(-24*time.Hour)), newID).BookRoom(inRequest, app.BookRoomInput{
 		Actor:          domain.PersonActor("it-organizer", "organizer@example.com", nil),
 		IdempotencyKey: "relay-" + uuid.UUID(room).String(),
 		Room:           room,
@@ -606,5 +611,12 @@ func TestTheRelayPublishesABooking(t *testing.T) {
 	}
 	if !isPublished(t, pool, booked.Reservation) {
 		t.Error("the outbox does not mark the event as published")
+	}
+	traced := request.SpanContext()
+	if want := "00-" + traced.TraceID().String() + "-" + traced.SpanID().String() + "-01"; e.TraceParent != want {
+		t.Errorf("the relay published the traceparent %q, want %q, the span of the request that booked", e.TraceParent, want)
+	}
+	if spans := telemetrytest.Named(traced.TraceID(), "publish "+typeConfirmed); len(spans) != 1 || spans[0].Parent.SpanID() != traced.SpanID() {
+		t.Errorf("the trace of the request has the spans of the publication %+v, want one, a child of the request", spans)
 	}
 }

@@ -8,8 +8,10 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	"github.com/aws/aws-sdk-go-v2/service/sqs/types"
+	"go.opentelemetry.io/otel/codes"
 
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/event"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/telemetry"
 )
 
 // ConsumerConfig sets the pace of a Consumer. A zero field takes its default.
@@ -111,7 +113,8 @@ func (c *Consumer) receive(ctx context.Context) []types.Message {
 }
 
 // handle hands one message to the handler, and deletes it when the handler
-// took it.
+// took it. The event is handled in a span that continues the trace of its
+// envelope (TPL-0035), and the lines of the log about it carry its ids.
 func (c *Consumer) handle(ctx context.Context, message types.Message, handle event.Handler) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), c.config.HandleTimeout)
 	defer cancel()
@@ -123,8 +126,11 @@ func (c *Consumer) handle(ctx context.Context, message types.Message, handle eve
 			messageID, slog.Any("error", err))
 		return
 	}
+	ctx, span := telemetry.StartHandling(ctx, e)
+	defer span.End()
 	attrs := []any{messageID, slog.String("event_id", e.ID.String()), slog.String("event_type", e.Type)}
 	if err := handle(ctx, e); err != nil {
+		span.SetStatus(codes.Error, err.Error())
 		c.logger.WarnContext(ctx, "an event was not handled and comes again", append(attrs, slog.Any("error", err))...)
 		return
 	}

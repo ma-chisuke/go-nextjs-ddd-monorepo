@@ -12,7 +12,7 @@ Besides the attributes of CloudEvents, the envelope carries three extension attr
 
 - `sequence`: the version of the aggregate that `subject` names, after the change that the event reports. `event.Sequence` writes it in 19 digits with leading zeros, so that two sequences compare as strings in the order of their changes. In the transaction of the change, the use case hands the mapping the version that the statement of the change returned, and the mapping writes it into the envelope.
 - `factid`: the id of the fact that the event reports. Every envelope that reports the same fact carries the same value, while `id` identifies one envelope. A consumer deduplicates by `factid`, in its inbox.
-- `traceparent`: the W3C trace context of the request that caused the change. It is optional, and no service fills it yet.
+- `traceparent`: the W3C trace context of the request that caused the change (TPL-0035). The store of events of the publisher writes it from the context of the change, the relay publishes the event in a span that is a child of it, and the consumer handles the event in a span that continues it; neither the mapping nor a use case touches it. It is optional: a consumer handles an envelope without it, or with one that W3C Trace Context does not accept, in a new trace.
 
 The relay publishes the events of one `subject` in the order of their `sequence`: it does not publish an event while an earlier event of its subject waits in the outbox, and events of other subjects go on (TPL-0031).
 The bus behind it promises no order (TPL-0013).

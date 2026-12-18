@@ -220,6 +220,11 @@ export interface components {
             instance?: string;
             /** @description The parts of the request that are not valid. */
             errors?: components["schemas"]["InvalidParam"][];
+            /**
+             * @description The id of the trace of the request, 32 hexadecimal characters: the field trace_id of every line that the API logged about the request. A person who reports the problem quotes it, and the people who run the service find the request by it.
+             * @example 4bf92f3577b34da6a3ce929d0e0e4736
+             */
+            trace_id: string;
         };
         /** @description One part of the request that is not valid. */
         InvalidParam: {

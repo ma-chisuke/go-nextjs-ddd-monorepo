@@ -1,0 +1,43 @@
+# The API of the test of one trace through a request, a call to another API,
+# and an event: one operation, which needs a token.
+openapi: 3.1.0
+info:
+  title: Orders
+  version: 0.1.0
+servers:
+  - url: /
+security:
+  - bearer: []
+paths:
+  /orders:
+    post:
+      operationId: takeOrder
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [item]
+              properties:
+                item:
+                  type: string
+      responses:
+        "202":
+          description: The order was taken.
+        "401":
+          description: The request has no valid token.
+          headers:
+            WWW-Authenticate:
+              required: true
+              schema:
+                type: string
+          content:
+            application/problem+json:
+              schema:
+                type: object
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
