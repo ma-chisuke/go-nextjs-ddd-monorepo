@@ -85,7 +85,10 @@ docker compose logs --no-log-prefix reservation notification | jq -c 'select(.ag
 ロググループに書き込める者は、ユースケースの行に見える行を足せる。アカウントの中でそのロググループへの `logs:PutLogEvents` を持つ者がそうである。たとえば文脈の実行ロールであり、ECS はこのロールでタスクの出力を送る。そのため、タスクの中で動くどのコードも行を足せる。
 ロググループやそのストリームを削除できる者、保持期間を縮められる者は、行を消せる。
 
-持ちこたえる記録が要る製品は、次の AWS の仕組みを足せる。テンプレートはどれも作らない。文書は 2026-12-19 に読んだ。
+行は、誰も手を加えなくても欠けることがある。
+行は、ユースケースが戻ったあとに書かれる。そのため、変更のコミットと行のあいだでプロセスが止まると、その変更の行は残らない。
+
+変更されない記録が要る製品は、次の AWS の仕組みを足せる。テンプレートはどれも作らない。文書は 2026-12-19 に読んだ。
 
 - [ロググループの削除保護](https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/protecting-log-groups-from-deletion.html)：有効なあいだ、CloudWatch Logs は、誰かが無効にするまでロググループとそのログストリームの削除を拒む。既定では無効であり、行を足すことは防がない。
 - [サブスクリプションフィルター](https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/SubscriptionFilters.html)は、ロググループの行を、届くたびに Amazon Data Firehose へ送る。Firehose はそれを Amazon S3 のバケットに書く。
@@ -113,4 +116,4 @@ API の文書にないパスへのリクエストは、`http.route` を持たな
 この値は、ブローカーがイベントを拒むあいだと、あるイベントがその集約の後続のイベントを止めているあいだに増える（TPL-0031）。
 クエリが失敗すると、中継はそれをログに書き、その収集では値を報告しない。
 
-<!-- i18n-source: observe.md sha256:add38cac09c775eb1582d90e975e3d2137d9dc0ce3805830e459106f52a980fb -->
+<!-- i18n-source: observe.md sha256:5409af716fd5248f825b8842621f9a1ffaecb551562c3866767004dfebb6991d -->

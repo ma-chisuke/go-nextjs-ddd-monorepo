@@ -72,6 +72,8 @@ docker compose logs --no-log-prefix reservation notification | jq -c 'select(.ag
 
 The record of who did what is a log, and the template does not protect it against change (TPL-0035). Whoever may write to a log group can add a line that looks like the line of a use case: anyone with `logs:PutLogEvents` on it in the account, such as the execution role of the context, with which ECS sends the output of its tasks, and so any code that runs in a task. Whoever may delete a log group or its streams, or shorten its retention, can remove lines.
 
+A line can also be missing without anyone's doing. The line is written after the use case returns, so a process that stops between the commit of a change and the line leaves the change without its line.
+
 A product that needs a record that holds can add these mechanisms of AWS; the template builds none of them. The documents were read on 2026-12-19.
 
 - [Deletion protection of a log group](https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/protecting-log-groups-from-deletion.html): while it is on, CloudWatch Logs refuses to delete the log group and its log streams, until someone turns it off. It is off by default, and it does not keep anyone from adding lines.
