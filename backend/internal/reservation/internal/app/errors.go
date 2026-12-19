@@ -66,6 +66,21 @@ func (e *Error) Unwrap() error {
 	return e.Err
 }
 
+// Refused reports whether the error is a refusal, a problem of the caller's
+// making, rather than a failure of the system: the line of the use case says
+// which (TPL-0035). The switch has no default, so that the linter
+// (exhaustive) asks a new Kind for its answer; the failures, and a kind that
+// the switch does not know, fall through to false.
+func (e *Error) Refused() bool {
+	switch e.Kind {
+	case KindReservationNotFound, KindUnknownRoom, KindRoomAlreadyBooked, KindVersionMismatch,
+		KindIdempotencyKeyReused, KindInvalidCursor, KindForbidden:
+		return true
+	case KindFacilityUnavailable, KindTooManyConflicts:
+	}
+	return false
+}
+
 func newError(kind Kind, detail string) *Error {
 	return &Error{Kind: kind, Detail: detail}
 }

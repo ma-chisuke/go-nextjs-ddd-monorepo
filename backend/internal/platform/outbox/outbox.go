@@ -28,6 +28,7 @@ import (
 	"go.opentelemetry.io/otel/codes"
 
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/event"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/logging"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/telemetry"
 )
 
@@ -53,6 +54,10 @@ type Source interface {
 	// Prune deletes the events that were published before the instant, and
 	// returns their number.
 	Prune(ctx context.Context, before time.Time) (int64, error)
+	// Oldest returns when the oldest event that waits in the outbox was
+	// stored, and false when no event waits. The relay reports its age as a
+	// metric at each collection (TPL-0035), so it is one cheap query.
+	Oldest(ctx context.Context) (time.Time, bool, error)
 }
 
 // Publisher hands one event to the broker. It returns nil only when the
@@ -120,8 +125,19 @@ func NewRelay(source Source, publisher Publisher, logger *slog.Logger, now func(
 
 // Run relays events until ctx is canceled, and then returns nil. A failure of
 // the outbox or of the broker is logged, and the relay tries again after the
-// interval: the events wait in the outbox meanwhile.
+// interval: the events wait in the outbox meanwhile. While it runs, the
+// metric telemetry.OutboxAgeMetric reports how long the oldest event has
+// waited (TPL-0035), which grows while the broker or the relay fails.
 func (r *Relay) Run(ctx context.Context) error {
+	stopGauge, err := telemetry.ObserveOutboxAge(r.oldestAge)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err := stopGauge(); err != nil {
+			r.logger.WarnContext(context.WithoutCancel(ctx), "the gauge of the outbox could not stop", slog.Any("error", err))
+		}
+	}()
 	r.logger.InfoContext(ctx, "the relay of the outbox runs",
 		slog.Duration("interval", r.config.Interval), slog.Int("batch", r.config.Batch))
 	tick := time.NewTicker(r.config.Interval)
@@ -142,6 +158,20 @@ func (r *Relay) Run(ctx context.Context) error {
 		case <-tick.C:
 		}
 	}
+}
+
+// oldestAge returns how long the oldest event of the outbox has waited, 0
+// when none waits, and false when the outbox cannot tell, which it logs.
+func (r *Relay) oldestAge(ctx context.Context) (time.Duration, bool) {
+	at, waiting, err := r.source.Oldest(ctx)
+	if err != nil {
+		r.logger.WarnContext(ctx, "the relay could not read the age of the oldest event", slog.Any("error", err))
+		return 0, false
+	}
+	if !waiting {
+		return 0, true
+	}
+	return max(r.now().Sub(at), 0), true
 }
 
 // Flush publishes the events that wait in the outbox now, batch after batch,
@@ -185,12 +215,21 @@ func (r *Relay) publish(ctx context.Context, e event.Envelope) error {
 	if err := r.publisher.Publish(ctx, e); err != nil {
 		span.SetStatus(codes.Error, err.Error())
 		r.logger.WarnContext(ctx, "an event was not published and stays in the outbox",
-			slog.String("event_id", e.ID.String()), slog.String("event_type", e.Type), slog.Any("error", err))
+			append(envelopeAttrs(e), slog.Any("error", err))...)
 		return err
 	}
-	r.logger.InfoContext(ctx, "an event was published",
-		slog.String("event_id", e.ID.String()), slog.String("event_type", e.Type))
+	r.logger.InfoContext(ctx, "an event was published", envelopeAttrs(e)...)
 	return nil
+}
+
+// envelopeAttrs are the fields of a line that name the envelope e: its id,
+// its type, and the id of its fact (TPL-0035).
+func envelopeAttrs(e event.Envelope) []any {
+	return []any{
+		slog.String(logging.EventIDKey, e.ID.String()),
+		slog.String(logging.EventTypeKey, e.Type),
+		slog.String(logging.FactIDKey, e.FactID.String()),
+	}
 }
 
 func (r *Relay) prune(ctx context.Context, now time.Time) {

@@ -262,5 +262,17 @@
 | step（文脈の間の同期の呼び出しの連鎖の） | 段 |
 | code owner（`CODEOWNERS`） | コードオーナー |
 | platform（どの文脈も持たないもの） | 基盤 |
+| metric（OpenTelemetry の）。gauge、histogram（メトリクスの種類） | メトリクス。ゲージ、ヒストグラム |
+| attribute（メトリクスやスパンの） | 属性 |
+| series（メトリクスの、属性の値の組1つ分） | 系列 |
+| line（ログの）、field（ログの行の） | ログの行、フィールド |
+| line of a use case。record of who did what | ユースケースの行。誰が何をしたかの記録 |
+| outcome（ユースケースの）：succeeded、refused、failed | 結果：成功、拒否、失敗 |
+| log group、log stream（CloudWatch Logs の） | ロググループ、ログストリーム |
+| deletion protection（ロググループの） | 削除保護 |
+| subscription filter（CloudWatch Logs の） | サブスクリプションフィルター |
+| trail（CloudTrail の）。management event | 証跡。管理イベント |
+| execution role（ECS のタスクの） | 実行ロール |
+| telemetry（プロセスのトレースとメトリクス） | テレメトリー |
 
-<!-- i18n-source: translation.md sha256:c7270693c5b8b4e091db32168cbda85cc673ff24c96beb228de10d6f8c2501fa -->
+<!-- i18n-source: translation.md sha256:9c2c55ec8c3140c1b5a6fdea57ced3fd6ceb93d36687ebf8770909e0bd74301c -->

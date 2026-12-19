@@ -18,6 +18,7 @@ import (
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/apitoken"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/httpserver"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/problem"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/usecase"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/app"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/domain"
 )
@@ -34,8 +35,20 @@ const retryAfterSeconds = 10
 // cases. It translates between the types of the API document and the types
 // of the use cases and the domain, and nothing else.
 type operations struct {
-	reservations *app.Reservations
+	reservations UseCases
 	logger       *slog.Logger
+}
+
+// UseCases are the use cases of app that the operations call, as module.go
+// hands them over: through usecase.Change, each one that changes something
+// writes the line of who did what, and through usecase.Read the others
+// (TPL-0035).
+type UseCases struct {
+	BookRoom              func(context.Context, app.BookRoomInput) (app.Versioned, error)
+	GetReservation        func(context.Context, app.GetReservationInput) (app.Versioned, error)
+	ListReservations      func(context.Context, app.ListReservationsInput) ([]domain.Reservation, string, error)
+	RescheduleReservation func(context.Context, app.RescheduleReservationInput) (app.Versioned, error)
+	CancelReservation     func(context.Context, app.CancelReservationInput) (app.Versioned, error)
 }
 
 var _ StrictServerInterface = (*operations)(nil)
@@ -48,8 +61,12 @@ func Document() (*openapi3.T, error) {
 // NewHandler returns the HTTP handler of the Reservation API. It accepts the
 // tokens of the callers that its API document names and of no other issuer,
 // with the public keys of each from keys, and fails when keys has none for a
-// caller, so that the API does not start (TPL-0030, TPL-0033).
-func NewHandler(reservations *app.Reservations, keys apitoken.PublicKeys, logger *slog.Logger) (http.Handler, error) {
+// caller, so that the API does not start (TPL-0030, TPL-0033). It fails as
+// well when reservations lacks a use case.
+func NewHandler(reservations UseCases, keys apitoken.PublicKeys, logger *slog.Logger) (http.Handler, error) {
+	if err := usecase.Complete(reservations); err != nil {
+		return nil, err
+	}
 	verifier, err := apitoken.Trust(audience, callers, keys)
 	if err != nil {
 		return nil, err

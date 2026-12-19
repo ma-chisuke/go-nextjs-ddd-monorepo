@@ -1,7 +1,15 @@
 diff --git a/backend/internal/facility/internal/adapter/http/handler.go b/backend/internal/facility/internal/adapter/http/handler.go
 --- a/backend/internal/facility/internal/adapter/http/handler.go
 +++ b/backend/internal/facility/internal/adapter/http/handler.go
-@@ -122,6 +122,19 @@
+@@ -37,6 +37,7 @@
+ // (TPL-0035).
+ type UseCases struct {
+ 	RegisterRoom func(context.Context, app.RegisterRoomInput) (app.Room, error)
++	RenameRoom   func(context.Context, app.RenameRoomInput) (app.Room, error)
+ 	GetRoom      func(context.Context, app.GetRoomInput) (app.Room, error)
+ 	ListRooms    func(context.Context, app.ListRoomsInput) ([]app.Room, string, error)
+ }
+@@ -137,6 +138,19 @@
  	return GetRoom200JSONResponse(roomResponse(room)), nil
  }
  
@@ -24,7 +32,18 @@ diff --git a/backend/internal/facility/internal/adapter/http/handler.go b/backen
 diff --git a/backend/internal/facility/internal/adapter/http/handler_test.go b/backend/internal/facility/internal/adapter/http/handler_test.go
 --- a/backend/internal/facility/internal/adapter/http/handler_test.go
 +++ b/backend/internal/facility/internal/adapter/http/handler_test.go
-@@ -198,6 +198,136 @@
+@@ -33,7 +33,9 @@
+ // tests read the answers, and the tests of module.go the lines of the use
+ // cases.
+ func useCases(rooms *app.Rooms) facilityhttp.UseCases {
+-	return facilityhttp.UseCases{RegisterRoom: rooms.RegisterRoom, GetRoom: rooms.GetRoom, ListRooms: rooms.ListRooms}
++	return facilityhttp.UseCases{
++		RegisterRoom: rooms.RegisterRoom, RenameRoom: rooms.RenameRoom, GetRoom: rooms.GetRoom, ListRooms: rooms.ListRooms,
++	}
+ }
+ 
+ // newClientOver returns a client of the Facility API over fake, in the name
+@@ -205,6 +207,136 @@
  	wantProblem(t, client.Do(http.MethodGet, "/rooms/not-a-uuid", nil), "validation-error", http.StatusUnprocessableEntity)
  }
  
@@ -161,7 +180,7 @@ diff --git a/backend/internal/facility/internal/adapter/http/handler_test.go b/b
  func TestListRoomsInPages(t *testing.T) {
  	t.Parallel()
  	client := newClient(t)
-@@ -264,6 +394,7 @@
+@@ -271,6 +403,7 @@
  		{http.MethodPost, "/rooms", newRoom("Aoba")},
  		{http.MethodGet, "/rooms", nil},
  		{http.MethodGet, "/rooms/0193a6f0-7b5c-7e2a-9c3d-000000000001", nil},
@@ -315,6 +334,42 @@ diff --git a/backend/internal/facility/internal/app/rooms_integration_test.go b/
  func TestListRoomsInTheDatabase(t *testing.T) {
  	t.Parallel()
  	rooms, prefix, _ := newRooms(t)
+diff --git a/backend/internal/facility/module.go b/backend/internal/facility/module.go
+--- a/backend/internal/facility/module.go
++++ b/backend/internal/facility/module.go
+@@ -45,6 +45,10 @@
+ 			func(_ app.RegisterRoomInput, room app.Room) usecase.Changed {
+ 				return usecase.Changed{AggregateID: usecase.ID(room.ID)}
+ 			}),
++		RenameRoom: usecase.Change(deps.Logger, "RenameRoom", rooms.RenameRoom,
++			func(_ app.RenameRoomInput, room app.Room) usecase.Changed {
++				return usecase.Changed{AggregateID: usecase.ID(room.ID)}
++			}),
+ 		GetRoom:   usecase.Read(rooms.GetRoom),
+ 		ListRooms: usecase.Read(rooms.ListRooms),
+ 	}, deps.PublicKeys, deps.Logger)
+diff --git a/backend/internal/facility/module_test.go b/backend/internal/facility/module_test.go
+--- a/backend/internal/facility/module_test.go
++++ b/backend/internal/facility/module_test.go
+@@ -124,6 +124,18 @@
+ 			t.Errorf("the error has no line of its own:\n%s", log.String())
+ 		}
+ 	})
++	t.Run("a rename refused", func(t *testing.T) {
++		t.Parallel()
++		client, log := newAPI(t, unreachable(t))
++		res := client.As("guest-1").Do(http.MethodPatch, "/rooms/0193a6f0-7b5c-7e2a-9c3d-1f2e3d4c5b6a", map[string]any{"name": "Aoba"})
++		if res.Status != http.StatusForbidden {
++			t.Fatalf("got status %d, want 403\n%s", res.Status, res.Body)
++		}
++		wantLine(t, log, map[string]any{
++			logging.UseCaseKey: "RenameRoom", logging.ActorKindKey: logging.ActorPerson, logging.ActorIDKey: "guest-1",
++			logging.OutcomeKey: logging.OutcomeRefused, "level": "INFO",
++		})
++	})
+ 	t.Run("reading", func(t *testing.T) {
+ 		t.Parallel()
+ 		client, log := newAPI(t, unreachable(t))
 diff --git a/contracts/http/facility.openapi.yaml b/contracts/http/facility.openapi.yaml
 --- a/contracts/http/facility.openapi.yaml
 +++ b/contracts/http/facility.openapi.yaml

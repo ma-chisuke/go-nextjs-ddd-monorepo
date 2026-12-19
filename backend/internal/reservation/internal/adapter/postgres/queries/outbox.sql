@@ -37,3 +37,13 @@ WHERE id = ANY(sqlc.arg(ids)::uuid[]) AND published_at IS NULL;
 -- name: DeletePublishedEvents :execrows
 DELETE FROM outbox
 WHERE published_at < sqlc.arg(before)::timestamptz;
+
+-- name: OldestUnpublishedEvent :one
+-- When the oldest event that waits was recorded, for the metric of the relay
+-- (TPL-0035): one row of the index of the events that wait, the first by id,
+-- a UUID version 7 that grows with the time of the change.
+SELECT waiting.created_at
+FROM outbox AS waiting
+WHERE waiting.published_at IS NULL
+ORDER BY waiting.id
+LIMIT 1;

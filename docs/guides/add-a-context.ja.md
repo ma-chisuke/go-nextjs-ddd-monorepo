@@ -27,7 +27,8 @@
 2. 手本の文脈のコードを `backend/internal/<context>/` にコピーし、古い名前を含むものの名前を変える。
 
    - `module.go`。`Deps` と `NewHandler` を持つ。API の `NewHandler` は `http.Handler` を返し、ワーカーの `NewHandler` は、Notification と同じく `event.Handler`（`platform/event`）を返す。
-   - `internal/app/`。ユースケースと業務エラーである。中核の文脈と、ポートを持つ補完の文脈（Notification の `Mailer` など）では、ポートと、`app/apptest/` のメモリ上の偽物も含む。
+     各ユースケースは、`platform/usecase` の `usecase.Change`・`usecase.ChangeWithoutResult`・`usecase.Read` のどれかを通して、アダプターの構造体 `UseCases` に入れて渡す。これで、何かを変えるユースケースは誰が何をしたかの行を書く（TPL-0035、[エンドポイントを足す](add-an-endpoint.ja.md)の手順6）。
+   - `internal/app/`。ユースケースと業務エラーである。業務エラーのメソッド `Refused` は、拒否とシステムの失敗を区別する。中核の文脈と、ポートを持つ補完の文脈（Notification の `Mailer` など）では、ポートと、`app/apptest/` のメモリ上の偽物も含む。
    - `internal/domain/`。中核の文脈だけに置く。
    - 文脈の型 `Actor`。`domain/actor.go` に置き、ドメイン層のない文脈では `app/actor.go` に置く。操作者はユースケースを実行する者であり、ID と役割を持つ人か、文脈のプロセスである（TPL-0030）。どのユースケースも、操作者を入力のフィールド `Actor` として受け取る。
    - `internal/adapter/http/`。API を持つ文脈だけに置く。変えずに使う `oapi-codegen.yaml` と、`handler.go`・`problems.go`・`problems_test.go` である。`handler.go` の関数 `actor` は、リクエストの呼び出し元からユースケースの操作者を作る。
@@ -35,7 +36,7 @@
    - イベントを発行する文脈では、Reservation がイベントのために持つ次のもの（TPL-0013）。
      - `module.go` の `RelayDeps` と `NewRelay`。文脈の送信箱の上に `platform/outbox` の中継を組み立てる。
      - `internal/adapter/event/` の `events.go` と、そのテスト `events_test.go`。`events.go` は `app` のポート `EventMapping` を実装する詰め替えであり、各ドメインイベントを統合イベントに詰め替える（TPL-0031）。`module.go` がこれをユースケースに渡す。
-     - `internal/adapter/postgres/` の次のもの。変更の封筒を、その変更と同じトランザクションで送信箱に書くストア `events.go` である。次に、中継がイベントを取り出す `outbox.go` と `queries/outbox.sql`、インデックス・`GRANT`・コメントを含む `schema.sql` のテーブル `outbox` である。
+     - `internal/adapter/postgres/` の次のもの。変更の封筒を、その変更と同じトランザクションで送信箱に書くストア `events.go` である。次に、中継がイベントと、待っているいちばん古いイベントの経過時間を取り出す `outbox.go` と `queries/outbox.sql`、インデックス・`GRANT`・コメントを含む `schema.sql` のテーブル `outbox` である。
      - 送信箱の結合テスト `outbox_integration_test.go` と、`store_integration_test.go` のうち各変更のイベントを確かめるテスト。
 
    生成された `*.gen.go` のファイルはコピーせず、`make gen` を実行する。API を持つ文脈では、`gen-backend.sh` が、ディレクトリ `adapter/http/` と文脈の名前から API の文書を見つける。そして、`x-callers` の呼び出し元を `adapter/http/callers.gen.go` に書く。`NewHandler` は、そこから `apitoken.Trust` で API のトークンの検証器を作る。フロントエンドが API の操作を並べる一覧は、`frontend/src/lib/api/<context>.operations.yaml` である。一覧があれば、`gen-frontend.sh` が一覧の操作の TypeScript の型を `frontend/src/lib/api/<context>.gen.ts` に書く。文脈に画面を持たせるには、[画面を足す](add-a-screen.ja.md)に従う。
@@ -47,9 +48,9 @@
 
 3. コマンド `backend/cmd/<context>/main.go` を書く。`module.go` のパッケージを import してよいのは、このコマンドだけである。
    API・ワーカー・モードのどのプロセスも、`logging.New` でロガーを作り、その `service` に `reservation-relay` のようなプロセスの名前を与える。
-   次に、同じ名前で `telemetry.Start` を呼んでトレースを始め、`Start` が返す関数を defer する。この関数は、待っているスパンを送る（TPL-0035）。
-   `Start` は、`OTEL_EXPORTER_OTLP_ENDPOINT` などの OpenTelemetry の変数を読む。送り先がなければ、プロセスはスパンを送らない。
-   トレースのないプロセスに気づくチェックはない。そのプロセスのスパンも、ログの ID も欠ける。
+   次に、同じ名前で `telemetry.Start` を呼んでトレースとメトリクスを始め、`Start` が返す関数を defer する。この関数は、待っているスパンとメトリクスを送る（TPL-0035）。
+   `Start` は、`OTEL_EXPORTER_OTLP_ENDPOINT` などの OpenTelemetry の変数を読む。送り先がなければ、プロセスはスパンを送らず、メトリクスを記録しない。
+   テレメトリーのないプロセスに気づくチェックはない。そのプロセスのスパンも、メトリクスも、ログの ID も欠ける。
 
    - API なら、`cmd/facility/main.go` をもとにする。コマンドは `DATABASE_URL`・省いてよい `DATABASE_READ_URL`・`HTTP_ADDR`・`LOG_LEVEL` を読む。さらに、`apitoken.ReadPublicKeys` を `<context>.NewHandler` に渡す。`NewHandler` は、API の文書が名指す呼び出し元ごとに、公開鍵を `API_TOKEN_PUBLIC_KEYS_<ISSUER>` から読む。その鍵が1つでも欠ければ、API は起動しない。`postgres.OpenDB` でデータベースを開き、`time/tzdata` を import し、`<context>.NewHandler` を `httpserver.Run` で動かす。ほかの API を呼ぶ API は、`cmd/reservation/main.go` と同じく、自分の秘密鍵 `API_TOKEN_SIGNING_KEY` も `apitoken.ReadSigner` で読む。
    - ワーカーなら、`cmd/notification/main.go` をもとにする。コマンドはさらにキュー（`EVENTS_QUEUE_URL`）とリージョン（`AWS_REGION`）を読み、`awsconfig.Load` で AWS SDK の設定を読み込む。そして、`platform/awsevents` の受け取る側を、文脈のハンドラーとともに `httpserver.RunWorker` の中で動かす。文脈に `NewPruner` があれば、そのジョブも並べて動かす。`httpserver.RunWorker` は、ヘルスチェックにも答える。
@@ -156,4 +157,4 @@
 | 受け取る側の AsyncAPI 文書、または `infra/local/main.tf` の `event-subscription` の呼び出しか、ユニットの `subscription` | まだチェックはなく、レビューで見つける（TPL-0013）。購読がないことに `make smoke` が気づくのは、ワーカーの結果を待つときだけである |
 | 文脈の README | まだチェックはなく、レビューで見つける（TPL-0003） |
 
-<!-- i18n-source: add-a-context.md sha256:0838e3d3e47f3e358f3664e2754eef12c8230ac8bedc5640f3c7a3d2e08f2fa1 -->
+<!-- i18n-source: add-a-context.md sha256:cbcd7c71253fca526c32d40d2dec87539eb592d51309d2521bbbec6e1539abb3 -->

@@ -8,9 +8,9 @@
 //	HTTP_ADDR          the address to listen on (default ":8080")
 //	LOG_LEVEL          debug, info, warn, or error (default "info")
 //
-// The traces go where the standard variables of OpenTelemetry say, such as
-// OTEL_EXPORTER_OTLP_ENDPOINT, and stay in the process without them (package
-// telemetry).
+// The traces and the metrics go where the standard variables of
+// OpenTelemetry say, such as OTEL_EXPORTER_OTLP_ENDPOINT; without them, the
+// traces stay in the process and no metric is recorded (package telemetry).
 //
 // The tokens that the API accepts (TPL-0030, TPL-0033): those of the callers
 // that x-callers of contracts/http/facility.openapi.yaml names, and of no
@@ -63,11 +63,11 @@ func run(ctx context.Context, getenv func(string) string, stdout io.Writer) erro
 	if err != nil {
 		return err
 	}
-	stopTraces, err := telemetry.Start(ctx, getenv, service, logger)
+	stopTelemetry, err := telemetry.Start(ctx, getenv, service, logger)
 	if err != nil {
 		return err
 	}
-	defer stopTraces()
+	defer stopTelemetry()
 	db, err := postgres.OpenDB(ctx, databaseURL, databaseReadURL)
 	if err != nil {
 		return err

@@ -1,7 +1,8 @@
-// Package telemetrytest sets up the traces of a test process with an
-// exporter in memory: the code under test starts and ends its spans as in a
-// service, a line of its log and a problem carry their ids, and the test
-// reads the spans of a trace (TPL-0035).
+// Package telemetrytest sets up the traces and the metrics of a test process
+// in memory: the code under test starts and ends its spans and records its
+// metrics as in a service, a line of its log and a problem carry the ids of
+// its spans, and the test reads the spans of a trace and the metrics that
+// the process recorded (TPL-0035).
 package telemetrytest
 
 import (
@@ -11,6 +12,8 @@ import (
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/propagation"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
@@ -28,17 +31,48 @@ var (
 			sdktrace.WithSampler(sdktrace.ParentBased(sdktrace.AlwaysSample())),
 		)
 	})
+	// reader collects the metrics of the test process when a test asks.
+	reader = sdkmetric.NewManualReader()
+	// meters records the metrics of the test process for reader.
+	meters = sync.OnceValue(func() *sdkmetric.MeterProvider {
+		return sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	})
 )
 
 // Install makes the tracer provider of the test process keep every span that
 // ends in memory, as telemetry.Start makes the one of a service send them,
-// with the same propagator. The tests of a process share the exporter, and
-// each reads the spans of its own traces (Spans). A test that sets up
-// another provider, such as one of telemetry.Start, calls Install when it
-// ends, to give the others theirs back.
+// with the same propagator, and its meter provider record every metric. The
+// tests of a process share the exporter and the metrics, and each reads the
+// spans of its own traces (Spans) and the data points of its own attributes
+// (Metric). A test that sets up another provider, such as one of
+// telemetry.Start, calls Install when it ends, to give the others theirs
+// back. An instrument, such as that of the requests that a handler of
+// telemetry.Server serves, takes the meter provider of the moment at which
+// it is made: install it before.
 func Install() {
 	otel.SetTracerProvider(provider())
+	otel.SetMeterProvider(meters())
 	otel.SetTextMapPropagator(propagation.TraceContext{})
+}
+
+// Metric collects the metrics of the test process, and returns the one with
+// the name, or false when no instrument with the name has recorded anything
+// since Install. Its data points are those of every test of the process;
+// a gauge holds those that its callbacks observe now.
+func Metric(tb testing.TB, name string) (metricdata.Metrics, bool) {
+	tb.Helper()
+	var collected metricdata.ResourceMetrics
+	if err := reader.Collect(tb.Context(), &collected); err != nil {
+		tb.Fatalf("the metrics of the test process cannot be collected: %v", err)
+	}
+	for _, scope := range collected.ScopeMetrics {
+		for _, m := range scope.Metrics {
+			if m.Name == name {
+				return m, true
+			}
+		}
+	}
+	return metricdata.Metrics{}, false
 }
 
 // Start installs the tracer provider of the test process, and starts a span

@@ -12,7 +12,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/notification/internal/adapter/event"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/notification/internal/app"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/notification/internal/app/apptest"
 	platformevent "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/event"
@@ -31,7 +30,7 @@ func handlerInTheDatabase(t *testing.T) (platformevent.Handler, *apptest.Mailer,
 	pool := postgrestest.Open(t, "notification")
 	mailer := &apptest.Mailer{}
 	notifier := app.NewNotifier(platformpostgres.NewDB(pool), mailer, func() time.Time { return now }, slog.New(slog.DiscardHandler))
-	return event.NewHandler(notifier), mailer, pool
+	return newHandler(t, notifier), mailer, pool
 }
 
 const confirmedData = `{
@@ -221,7 +220,7 @@ func TestOldMailsAreDeleted(t *testing.T) {
 		t.Helper()
 		e := confirmed(t, pool)
 		notifier := app.NewNotifier(db, &apptest.Mailer{}, func() time.Time { return at }, slog.New(slog.DiscardHandler))
-		if err := event.NewHandler(notifier)(t.Context(), e); err != nil {
+		if err := newHandler(t, notifier)(t.Context(), e); err != nil {
 			t.Fatal(err)
 		}
 		return e

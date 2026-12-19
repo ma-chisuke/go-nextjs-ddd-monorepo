@@ -176,8 +176,14 @@ func TestSendRefusesWhatSESMustNotReceive(t *testing.T) {
 	for name, change := range tests {
 		msg := message()
 		change(&msg)
-		if err := mailer.Send(t.Context(), msg); err == nil {
+		err := mailer.Send(t.Context(), msg)
+		if err == nil {
 			t.Errorf("%s: Send = nil, want an error", name)
+			continue
+		}
+		// The error reaches the log of the worker: it holds no address.
+		if strings.Contains(err.Error(), "@example.com") || strings.Contains(err.Error(), "@例え.jp") {
+			t.Errorf("%s: the error holds the recipient: %v", name, err)
 		}
 	}
 	if n := len(client.calls()); n != 0 {

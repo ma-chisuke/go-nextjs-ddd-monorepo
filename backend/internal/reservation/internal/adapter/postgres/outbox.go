@@ -2,14 +2,17 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/event"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/logging"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/outbox"
 	platformpostgres "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/postgres"
 )
@@ -72,7 +75,7 @@ func (o *Outbox) Drain(ctx context.Context, limit int, publish func(context.Cont
 			e, err := envelopeOf(row)
 			if err != nil {
 				o.logger.ErrorContext(ctx, "an event of the outbox cannot be read, and stays in the outbox",
-					slog.String("event_id", row.ID.String()), slog.Any("error", err))
+					slog.String(logging.EventIDKey, row.ID.String()), slog.Any("error", err))
 				continue
 			}
 			// The relay logs the error of publish, and the event stays.
@@ -116,6 +119,19 @@ func envelopeOf(row LockUnpublishedEventsRow) (event.Envelope, error) {
 		return event.Envelope{}, fmt.Errorf("the row %s has the sequence %d, and its event %q", row.ID, *row.Sequence, e.Sequence)
 	}
 	return e, nil
+}
+
+// Oldest implements outbox.Source with one row of the index of the events
+// that wait.
+func (o *Outbox) Oldest(ctx context.Context) (time.Time, bool, error) {
+	at, err := o.queries.OldestUnpublishedEvent(ctx)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return time.Time{}, false, nil
+	}
+	if err != nil {
+		return time.Time{}, false, fmt.Errorf("the oldest event of the outbox: %w", err)
+	}
+	return at, true, nil
 }
 
 // Prune implements outbox.Source.

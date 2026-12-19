@@ -107,6 +107,53 @@ linters:
       # of its trace, which come from the context (TPL-0035): a call of slog
       # where a context is in scope passes it, with InfoContext and the like.
       context: scope
+      # The names of the fields of a log are a contract: the searches and the
+      # dashboards of a project depend on them (TPL-0035). Every key is in
+      # snake case, as the fields of the table of TPL-0035 are, so traceId,
+      # TraceID, trace-id, and trace.id are refused. The keys below are near
+      # misses of the fields of that table, each named by a constant of
+      # backend/internal/platform/logging (fields.go): write the field of the
+      # table instead, such as actor_id for user_id, or outcome for result.
+      key-naming-case: snake
+      forbidden-keys:
+        # trace_id, span_id
+        - trace
+        - traceid
+        - request_id
+        - correlation_id
+        - span
+        - spanid
+        # service
+        - service_name
+        - svc
+        - app
+        # event_id, event_type, fact_id
+        - eventid
+        - eventtype
+        - factid
+        - fact
+        # actor_kind, actor_id
+        - actorkind
+        - actor_type
+        - caller_kind
+        - actorid
+        - actor
+        - caller
+        - caller_id
+        - user
+        - user_id
+        - userid
+        - uid
+        - person_id
+        - principal
+        - principal_id
+        - sub
+        # use_case, outcome
+        - usecase
+        - use_case_name
+        - usecase_name
+        - result
+        - success
     revive:
       rules:
         - name: blank-imports

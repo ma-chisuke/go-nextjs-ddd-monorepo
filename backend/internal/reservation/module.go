@@ -20,6 +20,7 @@ import (
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/apitoken"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/outbox"
 	platformpostgres "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/postgres"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/usecase"
 	eventadapter "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/adapter/event"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/adapter/facility"
 	reservationhttp "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/adapter/http"
@@ -33,7 +34,8 @@ type Deps struct {
 	// DB is the database of Reservation, connected as its runtime role. The
 	// use cases run their work there in transactions (TPL-0032).
 	DB *platformpostgres.DB
-	// Logger receives the access log and the errors of the context.
+	// Logger receives the access log, the line of each use case that changes
+	// something, and the errors of the context.
 	Logger *slog.Logger
 	// Now gives the current time.
 	Now func() time.Time
@@ -63,7 +65,25 @@ func NewHandler(deps Deps) (http.Handler, error) {
 		app.ClockFunc(deps.Now),
 		app.IDGeneratorFunc(newReservationID),
 	)
-	return reservationhttp.NewHandler(reservations, deps.PublicKeys, deps.Logger)
+	// Each use case that changes something writes the line of who did what,
+	// with the id of the reservation that it made or was asked to change
+	// (TPL-0035).
+	return reservationhttp.NewHandler(reservationhttp.UseCases{
+		BookRoom: usecase.Change(deps.Logger, "BookRoom", reservations.BookRoom,
+			func(_ app.BookRoomInput, booked app.Versioned) usecase.Changed {
+				return usecase.Changed{AggregateID: usecase.ID(booked.Reservation.ID())}
+			}),
+		GetReservation:   usecase.Read(reservations.GetReservation),
+		ListReservations: usecase.Read(reservations.ListReservations),
+		RescheduleReservation: usecase.Change(deps.Logger, "RescheduleReservation", reservations.RescheduleReservation,
+			func(in app.RescheduleReservationInput, _ app.Versioned) usecase.Changed {
+				return usecase.Changed{AggregateID: usecase.ID(in.Reservation)}
+			}),
+		CancelReservation: usecase.Change(deps.Logger, "CancelReservation", reservations.CancelReservation,
+			func(in app.CancelReservationInput, _ app.Versioned) usecase.Changed {
+				return usecase.Changed{AggregateID: usecase.ID(in.Reservation)}
+			}),
+	}, deps.PublicKeys, deps.Logger)
 }
 
 // RelayDeps is what the relay of the outbox of Reservation needs from the

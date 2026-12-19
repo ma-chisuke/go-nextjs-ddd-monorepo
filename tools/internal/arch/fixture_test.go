@@ -33,6 +33,7 @@ const (
 	bookingAPI      = "contracts/http/booking.openapi.yaml"
 	catalogAPI      = "contracts/http/catalog.openapi.yaml"
 	platformClock   = "backend/internal/platform/clock"
+	platformUseCase = "backend/internal/platform/usecase"
 	bookingGlossary = "docs/contexts/booking/glossary.md"
 	bookingJA       = "docs/contexts/booking/glossary.ja.md"
 	catalogGlossary = "docs/contexts/catalog/glossary.md"
@@ -103,10 +104,36 @@ func System() time.Time {
 }
 `,
 
+		// The line of who did what, around each use case (TPL-0035).
+		platformUseCase + "/usecase.go": `package usecase
+
+import (
+	"context"
+	"log/slog"
+)
+
+// Changed names what a use case changed.
+type Changed struct{ AggregateID string }
+
+// Change writes the line of a use case that returns a result.
+func Change[In, Out any](logger *slog.Logger, name string, run func(context.Context, In) (Out, error), changed func(In, Out) Changed) func(context.Context, In) (Out, error) {
+	return run
+}
+
+// ChangeWithoutResult writes the line of a use case that returns an error.
+func ChangeWithoutResult[In any](logger *slog.Logger, name string, run func(context.Context, In) error, changed func(In) Changed) func(context.Context, In) error {
+	return run
+}
+
+// Read writes no line.
+func Read[F any](run F) F { return run }
+`,
+
 		// booking: a core context.
 		"backend/internal/booking/module.go": `package booking
 
 import (
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -114,12 +141,14 @@ import (
 	"` + imp("backend/internal/booking/internal/adapter/catalog") + `"
 	bookinghttp "` + imp(bookingHTTP) + `"
 	"` + imp(bookingPostgres) + `"
+	"` + imp(platformUseCase) + `"
 )
 
 // NewHandler wires the context.
 func NewHandler(client *http.Client) http.Handler {
 	book := app.NewBook(postgres.New(), catalog.New(client), time.Now)
-	return bookinghttp.NewHandler(book)
+	return bookinghttp.NewHandler(usecase.ChangeWithoutResult(slog.Default(), "Do", book.Do,
+		func(in app.BookInput) usecase.Changed { return usecase.Changed{AggregateID: in.Room} }))
 }
 `,
 		"backend/internal/booking/module_test.go": `package booking_test
@@ -264,13 +293,14 @@ func HandlerFromMux(m *http.ServeMux) {
 		bookingHTTP + "/handler.go": `package http
 
 import (
+	"context"
 	"net/http"
 
 	"` + imp(bookingApp) + `"
 )
 
-// NewHandler returns the API.
-func NewHandler(book *app.Book) http.Handler {
+// NewHandler returns the API over the use case that books a room.
+func NewHandler(book func(context.Context, app.BookInput) error) http.Handler {
 	mux := http.NewServeMux()
 	HandlerFromMux(mux)
 	_ = book
@@ -291,7 +321,7 @@ import (
 func TestHandler(t *testing.T) {
 	fake := http.NewServeMux()
 	fake.HandleFunc("GET /rooms/{id}", func(http.ResponseWriter, *http.Request) {})
-	_ = bookinghttp.NewHandler(app.NewBook(postgrestest.New(), nil, nil))
+	_ = bookinghttp.NewHandler(app.NewBook(postgrestest.New(), nil, nil).Do)
 }
 `,
 		bookingPostgres + "/repo.go": `package postgres

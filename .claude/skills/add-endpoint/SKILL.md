@@ -15,7 +15,8 @@ Follow `docs/guides/add-an-endpoint.md`. It has the steps, the files, and the ch
 4. Follow the guide step by step.
 5. Verify, before you finish:
    - every status that the operation can answer is declared in the API document, and the API tests send a request for each problem; the client of `platform/apitest` fails a problem without `trace_id`, so write every problem through `problem.Write`, which `httpserver.ResponseError` calls, never by hand (TPL-0035);
-   - each new kind of business error has a case in `problems.go` and a page `docs/problems/<slug>.md` with its translation;
+   - each new kind of business error has a case in `problems.go` and a page `docs/problems/<slug>.md` with its translation, and a new `app.Kind` says in `Refused` whether it is a refusal of the caller's making or a failure of the system;
+   - `module.go` hands a use case that changes something to `usecase.Change` or `usecase.ChangeWithoutResult` under its name, with the id of what it changed, and one that changes nothing to `usecase.Read`; `lint-arch` (`arch/use-case-line`) checks that each use case goes through one of them, not that a use case behind `usecase.Read` changes nothing (TPL-0035);
    - each newly exported type of `domain` (or of `app` in a supporting context) has a row in both glossaries;
    - the table of operations in the README of the context, and its translation, name the operation;
    - a caller that is to call the new operation lists its `operationId` before it calls it: a context in `output-options.include-operation-ids` of the `oapi-codegen.yaml` of its client, the frontend in `frontend/src/lib/api/<context>.operations.yaml`; an operation that the change renamed is renamed in each list too (`lint-callers`, `callers/unknown-operation`);

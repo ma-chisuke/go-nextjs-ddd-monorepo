@@ -21,6 +21,7 @@ import (
 
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/notification/internal/app"
 	platformevent "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/event"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/usecase"
 )
 
 // ErrUnknownType is what the handler returns for an event of a type that
@@ -30,11 +31,13 @@ import (
 // (TPL-0031).
 var ErrUnknownType = errors.New("the type is not one that Notification reads")
 
-// Notifier is what the handler calls: the use cases of app.Notifier.
-type Notifier interface {
-	NotifyConfirmation(ctx context.Context, in app.NotifyConfirmationInput) error
-	NotifyRescheduling(ctx context.Context, in app.NotifyReschedulingInput) error
-	NotifyCancellation(ctx context.Context, in app.NotifyCancellationInput) error
+// UseCases are the use cases of app.Notifier that the handler calls, as
+// module.go hands them over: through usecase.ChangeWithoutResult, each writes
+// the line of who did what, with the envelope of its event (TPL-0035).
+type UseCases struct {
+	NotifyConfirmation func(context.Context, app.NotifyConfirmationInput) error
+	NotifyRescheduling func(context.Context, app.NotifyReschedulingInput) error
+	NotifyCancellation func(context.Context, app.NotifyCancellationInput) error
 }
 
 // process is the actor of every use case that the handler calls: the
@@ -46,20 +49,24 @@ var process = app.ProcessActor("notification")
 // of notifier, which sends the mail of the fact once. It returns an error for
 // an event of another type (ErrUnknownType), for data that breaks the
 // contract of its type, and for an error of the use case: the event then
-// comes again, and after the last attempt waits in the dead-letter queue.
-func NewHandler(notifier Notifier) platformevent.Handler {
+// comes again, and after the last attempt waits in the dead-letter queue. It
+// fails when notifier lacks a use case.
+func NewHandler(notifier UseCases) (platformevent.Handler, error) {
+	if err := usecase.Complete(notifier); err != nil {
+		return nil, err
+	}
 	return func(ctx context.Context, e platformevent.Envelope) error {
 		if err := handle(ctx, notifier, e); err != nil {
 			return fmt.Errorf("notification: event %s of type %s: %w", e.ID, e.Type, err)
 		}
 		return nil
-	}
+	}, nil
 }
 
 // handle has a case for each type of event that the AsyncAPI document of
 // Notification receives (subscription.gen.go). The JSON Schema of the data of
 // each is in contracts/events/reservation/.
-func handle(ctx context.Context, notifier Notifier, e platformevent.Envelope) error {
+func handle(ctx context.Context, notifier UseCases, e platformevent.Envelope) error {
 	switch receivedType(e.Type) {
 	case reservationReservationConfirmedV1:
 		var c confirmation

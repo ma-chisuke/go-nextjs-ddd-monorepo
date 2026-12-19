@@ -20,6 +20,7 @@ import (
 
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/notification/internal/adapter/postgres"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/event"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/logging"
 	platformpostgres "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/postgres"
 )
 
@@ -114,9 +115,9 @@ func (n *Notifier) notify(ctx context.Context, fact event.Fact, m Message) error
 	}
 	sent, err := platformpostgres.ActOnFact(ctx, n.db, queries, record, fact, send)
 	attrs := []any{
-		slog.String("fact_id", fact.ID.String()),
-		slog.String("event_id", fact.EventID.String()),
-		slog.String("event_type", fact.EventType),
+		slog.String(logging.FactIDKey, fact.ID.String()),
+		slog.String(logging.EventIDKey, fact.EventID.String()),
+		slog.String(logging.EventTypeKey, fact.EventType),
 	}
 	if err != nil {
 		return fmt.Errorf("notification: fact %s of the event %s: %w", fact.ID, fact.EventID, err)

@@ -82,7 +82,7 @@ func TestALineCarriesTheIdsOfItsSpan(t *testing.T) {
 
 	logger.InfoContext(ctx, "in the span", slog.String("event_type", "reservation.ReservationConfirmed.v1"))
 	logger.InfoContext(context.Background(), "outside any span")
-	logger.With(slog.String("relay", "outbox")).WithGroup("caller").InfoContext(ctx, "in a group", slog.String("kind", "person"))
+	logger.With(slog.String("relay", "outbox")).WithGroup("mail").InfoContext(ctx, "in a group", slog.String("mailer", "smtp"))
 	logger.WithGroup("").With().InfoContext(ctx, "without a group")
 
 	got := lines(t, &log)
@@ -101,14 +101,14 @@ func TestALineCarriesTheIdsOfItsSpan(t *testing.T) {
 	if _, ok := got[1]["span_id"]; ok {
 		t.Errorf("the line outside any span has a span_id: %v", got[1])
 	}
-	if group, _ := got[2]["caller"].(map[string]any); group["kind"] != "person" || got[2]["relay"] != "outbox" {
+	if group, _ := got[2]["mail"].(map[string]any); group["mailer"] != "smtp" || got[2]["relay"] != "outbox" {
 		t.Errorf("the line in a group lost the attributes of the logger or of the group: %v", got[2])
 	}
 	all := strings.Split(strings.TrimSpace(log.String()), "\n")
 	if order := strings.Join(keys(t, all[0]), " "); order != "time level msg service trace_id span_id event_type" {
 		t.Errorf("the fields of a line come in the order %q, want the ids after the service and before the attributes of the line", order)
 	}
-	if order := strings.Join(keys(t, all[2]), " "); order != "time level msg service trace_id span_id relay caller" {
+	if order := strings.Join(keys(t, all[2]), " "); order != "time level msg service trace_id span_id relay mail" {
 		t.Errorf("the fields of a line of a group come in the order %q, want the ids at the top level, after the service", order)
 	}
 }

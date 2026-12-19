@@ -3,6 +3,7 @@ package awsevents
 import (
 	"context"
 	"log/slog"
+	"path"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -11,6 +12,7 @@ import (
 	"go.opentelemetry.io/otel/codes"
 
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/event"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/logging"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/telemetry"
 )
 
@@ -75,8 +77,14 @@ func NewConsumer(cfg aws.Config, queueURL string, logger *slog.Logger, config Co
 // Run receives events and calls handle for each, one at a time, until ctx is
 // canceled, and then returns nil. The event in hand is finished first: its
 // handler gets a context that the cancellation does not reach. A failure of
-// SQS is logged, and the consumer tries again after a pause.
+// SQS is logged, and the consumer tries again after a pause. The metric
+// messaging.process.duration records how long each event took, and how it
+// ended (TPL-0035).
 func (c *Consumer) Run(ctx context.Context, handle event.Handler) error {
+	handling, err := telemetry.NewHandling(queueName(c.queueURL))
+	if err != nil {
+		return err
+	}
 	c.logger.InfoContext(ctx, "the consumer of the queue runs", slog.String("queue", c.queueURL))
 	for ctx.Err() == nil {
 		for _, message := range c.receive(ctx) {
@@ -84,7 +92,7 @@ func (c *Consumer) Run(ctx context.Context, handle event.Handler) error {
 				// The rest of the batch becomes visible again by itself.
 				break
 			}
-			c.handle(ctx, message, handle)
+			c.handle(ctx, message, handle, handling)
 		}
 	}
 	c.logger.InfoContext(context.WithoutCancel(ctx), "the consumer of the queue stops")
@@ -115,7 +123,7 @@ func (c *Consumer) receive(ctx context.Context) []types.Message {
 // handle hands one message to the handler, and deletes it when the handler
 // took it. The event is handled in a span that continues the trace of its
 // envelope (TPL-0035), and the lines of the log about it carry its ids.
-func (c *Consumer) handle(ctx context.Context, message types.Message, handle event.Handler) {
+func (c *Consumer) handle(ctx context.Context, message types.Message, handle event.Handler, handling *telemetry.Handling) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), c.config.HandleTimeout)
 	defer cancel()
 	messageID := slog.String("message_id", aws.ToString(message.MessageId))
@@ -128,8 +136,16 @@ func (c *Consumer) handle(ctx context.Context, message types.Message, handle eve
 	}
 	ctx, span := telemetry.StartHandling(ctx, e)
 	defer span.End()
-	attrs := []any{messageID, slog.String("event_id", e.ID.String()), slog.String("event_type", e.Type)}
-	if err := handle(ctx, e); err != nil {
+	attrs := []any{
+		messageID,
+		slog.String(logging.EventIDKey, e.ID.String()),
+		slog.String(logging.EventTypeKey, e.Type),
+		slog.String(logging.FactIDKey, e.FactID.String()),
+	}
+	start := time.Now()
+	err = handle(ctx, e)
+	handling.Record(ctx, e, time.Since(start), err)
+	if err != nil {
 		span.SetStatus(codes.Error, err.Error())
 		c.logger.WarnContext(ctx, "an event was not handled and comes again", append(attrs, slog.Any("error", err))...)
 		return
@@ -144,4 +160,10 @@ func (c *Consumer) handle(ctx context.Context, message types.Message, handle eve
 		return
 	}
 	c.logger.InfoContext(ctx, "an event was handled", attrs...)
+}
+
+// queueName returns the name of the queue with the URL, its last part, as the
+// semantic conventions name an SQS queue in messaging.destination.name.
+func queueName(queueURL string) string {
+	return path.Base(queueURL)
 }

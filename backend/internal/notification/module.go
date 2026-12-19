@@ -23,6 +23,7 @@ import (
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/event"
 	platformpostgres "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/postgres"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/retention"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/usecase"
 )
 
 // Deps is what the context needs from the process that runs it.
@@ -30,7 +31,8 @@ type Deps struct {
 	// DB is the database of Notification, connected as its runtime role. A
 	// consumer of events uses the writer alone (TPL-0032).
 	DB *platformpostgres.DB
-	// Logger receives what the context did with each event.
+	// Logger receives what the context did with each event, and the line of
+	// each use case.
 	Logger *slog.Logger
 	// Now gives the current time.
 	Now func() time.Time
@@ -49,26 +51,45 @@ type Deps struct {
 }
 
 // NewHandler returns the handler of the events that Notification receives:
-// the handler of adapter/event over the use cases of app. It fails when the
-// settings of the mail are not complete.
+// the handler of adapter/event over the use cases of app. Each use case
+// writes the line of who did what, with the envelope of its event and the
+// reservation that the mail is about (TPL-0035). It fails when the settings
+// of the mail are not complete.
 func NewHandler(deps Deps) (event.Handler, error) {
 	mailer, err := newMailer(deps)
 	if err != nil {
 		return nil, err
 	}
-	return eventadapter.NewHandler(app.NewNotifier(deps.DB, mailer, deps.Now, deps.Logger)), nil
+	notifier := app.NewNotifier(deps.DB, mailer, deps.Now, deps.Logger)
+	return eventadapter.NewHandler(eventadapter.UseCases{
+		NotifyConfirmation: usecase.ChangeWithoutResult(deps.Logger, "NotifyConfirmation", notifier.NotifyConfirmation,
+			func(in app.NotifyConfirmationInput) usecase.Changed { return about(in.Fact, in.Confirmation.Booking) }),
+		NotifyRescheduling: usecase.ChangeWithoutResult(deps.Logger, "NotifyRescheduling", notifier.NotifyRescheduling,
+			func(in app.NotifyReschedulingInput) usecase.Changed { return about(in.Fact, in.Rescheduling.Booking) }),
+		NotifyCancellation: usecase.ChangeWithoutResult(deps.Logger, "NotifyCancellation", notifier.NotifyCancellation,
+			func(in app.NotifyCancellationInput) usecase.Changed { return about(in.Fact, in.Cancellation.Booking) }),
+	})
+}
+
+// about names what a use case of a mail changed, for its line: the fact
+// whose mail it sent, and the reservation that the mail is about.
+func about(fact event.Fact, b app.Booking) usecase.Changed {
+	return usecase.Changed{AggregateID: usecase.ID(b.Reservation), Fact: fact}
 }
 
 // NewPruner returns the job of the worker that deletes the mails that
 // Notification sent longer ago than it may keep the address of the organizer.
 // The AsyncAPI document of Notification declares how long that is, and the
-// queues follow the same number (TPL-0031). It needs DB, Logger, and Now.
+// queues follow the same number (TPL-0031). Each run writes the line of the
+// use case (TPL-0035). It needs DB, Logger, and Now.
 func NewPruner(deps Deps) *retention.Pruner {
 	mails := app.NewRetention(deps.DB)
+	deleteMails := usecase.Change(deps.Logger, "DeleteMails", mails.DeleteMails,
+		func(app.DeleteMailsInput, int64) usecase.Changed { return usecase.Changed{} })
 	// The process of Notification deletes the mails (TPL-0030).
 	process := app.ProcessActor("notification")
 	return retention.NewPruner(func(ctx context.Context, before time.Time) (int64, error) {
-		return mails.DeleteMails(ctx, app.DeleteMailsInput{Actor: process, Before: before})
+		return deleteMails(ctx, app.DeleteMailsInput{Actor: process, Before: before})
 	}, eventadapter.PersonalDataRetention, deps.Logger, deps.Now)
 }
 

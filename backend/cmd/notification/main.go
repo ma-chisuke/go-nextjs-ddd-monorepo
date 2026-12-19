@@ -14,9 +14,9 @@
 //	HTTP_ADDR         the address of the health check (default ":8080")
 //	LOG_LEVEL         debug, info, warn, or error (default "info")
 //
-// The traces go where the standard variables of OpenTelemetry say, such as
-// OTEL_EXPORTER_OTLP_ENDPOINT, and stay in the process without them (package
-// telemetry).
+// The traces and the metrics go where the standard variables of
+// OpenTelemetry say, such as OTEL_EXPORTER_OTLP_ENDPOINT; without them, the
+// traces stay in the process and no metric is recorded (package telemetry).
 //
 // The worker sends its mail over SMTP when SMTP_ADDR is set, as the local
 // environment does to Mailpit, and through Amazon SES when it is not, as in
@@ -70,11 +70,11 @@ func run(ctx context.Context, getenv func(string) string, stdout io.Writer) erro
 	if err != nil {
 		return err
 	}
-	stopTraces, err := telemetry.Start(ctx, getenv, service, logger)
+	stopTelemetry, err := telemetry.Start(ctx, getenv, service, logger)
 	if err != nil {
 		return err
 	}
-	defer stopTraces()
+	defer stopTelemetry()
 	cfg, err := awsconfig.Load(ctx, getenv)
 	if err != nil {
 		return err
