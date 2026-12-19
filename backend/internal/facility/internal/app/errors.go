@@ -47,13 +47,13 @@ func (e *Error) Error() string {
 // Refused reports whether the error is a refusal, a problem of the caller's
 // making, rather than a failure of the system: the line of the use case says
 // which (TPL-0035). The switch has no default, so that the linter
-// (exhaustive) asks a new Kind for its answer.
+// (exhaustive) asks a new Kind for its answer; the failures, and a kind that
+// the switch does not know, fall through to false.
 func (e *Error) Refused() bool {
 	switch e.Kind {
-	case KindTooManyConflicts:
-		return false
 	case KindRoomNotFound, KindRoomNameTaken, KindInvalidOpeningHours, KindUnknownTimeZone, KindInvalidCursor, KindForbidden:
 		return true
+	case KindTooManyConflicts:
 	}
 	return false
 }
