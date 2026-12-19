@@ -71,8 +71,8 @@ func TestRun(t *testing.T) {
 				"this file registers an HTTP route with http.HandleFunc; routes come only from the code generated " +
 				"from the API document and from backend/internal/platform/httpserver. " +
 				"Fix: add the operation to the OpenAPI document of the context in contracts/http/ and run `make gen`, " +
-				"so that the generated code registers it; if the call registers no HTTP route, give the method " +
-				"another name. See TPL-0007.\n",
+				"so that the generated code registers it; if the call registers no HTTP route, move it to a " +
+				"package that does not import net/http, or give the method another name. See TPL-0007.\n",
 		},
 		{
 			name: "a repository without a backend passes",
