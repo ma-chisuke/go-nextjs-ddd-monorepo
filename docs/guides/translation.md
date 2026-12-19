@@ -262,3 +262,15 @@ Use these Japanese terms. The table grows when a new term appears; add the term 
 | step (of a chain of synchronous calls between contexts) | 段 |
 | code owner (`CODEOWNERS`) | コードオーナー |
 | platform (what no context owns) | 基盤 |
+| metric (of OpenTelemetry); gauge, histogram (kinds of metric) | メトリクス。ゲージ、ヒストグラム |
+| attribute (of a metric or a span) | 属性 |
+| series (of a metric: one set of values of its attributes) | 系列 |
+| line (of a log), field (of a line of a log) | ログの行、フィールド |
+| line of a use case; record of who did what | ユースケースの行。誰が何をしたかの記録 |
+| outcome (of a use case): succeeded, refused, failed | 結果：成功、拒否、失敗 |
+| log group, log stream (of CloudWatch Logs) | ロググループ、ログストリーム |
+| deletion protection (of a log group) | 削除保護 |
+| subscription filter (of CloudWatch Logs) | サブスクリプションフィルター |
+| trail (of CloudTrail); management event | 証跡。管理イベント |
+| execution role (of a task of ECS) | 実行ロール |
+| telemetry (the traces and the metrics of a process) | テレメトリー |

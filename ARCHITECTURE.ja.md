@@ -87,6 +87,10 @@ flowchart LR
   送り先がなければエクスポーターを作らない。手元のシステムとテストはこの状態であり、それでもスパンとその ID はある。
   トレースは W3C Trace Context の `traceparent` だけで運び、baggage は使わない。呼び出し元から API へ、API からほかの API へ、イベントの封筒を通って受け取る側へ運ぶ。
   スパンの中で書いたログの行は、どれも最上位に `trace_id` と `span_id` を持ち、どの problem も `trace_id` を持つ。
+  `telemetry.Start` は、プロセスのメトリクスを同じコレクターへ送る。送り先は `OTEL_EXPORTER_OTLP_ENDPOINT` か `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` が指し、送り先がなければメトリクスを記録しない。
+  メトリクスは、API が応える各リクエストとほかの API への各呼び出しの所要時間、各イベントの処理の所要時間、送信箱で待ついちばん古いイベントの経過時間であり、どれも ID で分けない。
+  何かを変えるユースケースは、`module.go` で `platform/usecase` を通し、誰が何をしたかの行を1つ書く。
+  [バックエンドを観測する](docs/guides/observe.ja.md)は、ログのフィールドとメトリクスを並べ、1つのトレース・1人の操作者・1つの集約の行を探す方法を示す。
 - 中継やワーカーのように AWS を呼ぶプロセスは、`platform/awsconfig` で AWS SDK の設定を読む。設定はリージョンと、手元では AWS Emulator のエンドポイントとその CA である（TPL-0017）。AWS では、SDK はいつもの名前で各サービスに届き、その名前は VPC エンドポイントに解決される。
 - フロントエンドのイメージは `frontend/Dockerfile` がビルドする。中身は、`next build` の standalone の出力を distroless の Node に載せたものである。サーバーは、各文脈の API のベース URL を、文脈ごとの変数 `<CONTEXT>_API_URL` から読む。API 宛てのトークンの署名に使う鍵は、`API_TOKEN_SIGNING_KEY` から読む。そのヘルスチェック `GET /healthz` は 200 を返し、API を呼ばない。そのため、止まっている文脈があってもフロントエンドは再起動されない。イメージにシェルがないので、このチェックは Node が実行する（`healthcheck.mjs`）。
 
@@ -310,7 +314,7 @@ sequenceDiagram
 
 <!-- init:remove:end -->
 1. `cmd/<context>` は、設定を環境変数から読み（`platform/config`）、接続プールを開く（`platform/postgres`）。設定には、API の呼び出し元の公開鍵も含まれる（`platform/apitoken`）。そして、`module.go` が組み立てたハンドラーを動かす（`platform/httpserver.Run`）。API が信頼するのは、API の文書の `x-callers` が名指す呼び出し元のトークンだけであり、ほかの発行者のトークンは信頼しない。`make gen` はその一覧を `adapter/http/callers.gen.go` に書き、ハンドラーはそこから検証器を作る（TPL-0033）。呼び出し元の鍵が欠けていれば、起動を拒む。
-2. `platform/httpserver.NewHandler` は、すべてのリクエストをサーバーのスパン・アクセスログ・panic からの回復で包み、ヘルスチェック `GET /healthz` には自分で答える。ヘルスチェックはトークンを必要とせず、API の文書の外にあり、スパンを作らない。スパンは、リクエストのヘッダー `traceparent` が示すトレースを引き継ぎ、なければトレースを始める。スパンの名前は、メソッドと、API の文書での操作のルートである。たとえば `GET /orders/{orderId}` であり、ID を含むパスは名前にしない（TPL-0035）。ほかのリクエストはすべて、`Authorization: Bearer` にトークンを必要とする。例外は、文書が開いていると示す操作（`security: []`）だけである。トークンは JWT であり、API が信頼する発行者がこの API に宛てて ES256 で署名し、まだ終わっていないものでなければならない。そうしたトークンがなければ、API は 401 と [unauthenticated](docs/problems/unauthenticated.ja.md) で答える。その detail は理由を示さず、理由はログに残る。そのあと、リクエストの残りを kin-openapi で API の文書に照らして検証する。文書が許さないリクエストには、文脈のコードが動く前に problem で答える。呼び出し元（ID、メールアドレス、役割を持つ人か、文脈のプロセス）は、リクエストのコンテキストを通って操作に届く。アクセスログはその種類と ID を記録し、アドレスは記録しない（TPL-0030）。
+2. `platform/httpserver.NewHandler` は、すべてのリクエストをサーバーのスパン・アクセスログ・panic からの回復で包み、ヘルスチェック `GET /healthz` には自分で答える。ヘルスチェックはトークンを必要とせず、API の文書の外にあり、スパンを作らない。スパンは、リクエストのヘッダー `traceparent` が示すトレースを引き継ぎ、なければトレースを始める。スパンの名前は、メソッドと、API の文書での操作のルートである。たとえば `GET /orders/{orderId}` であり、ID を含むパスは名前にしない（TPL-0035）。ほかのリクエストはすべて、`Authorization: Bearer` にトークンを必要とする。例外は、文書が開いていると示す操作（`security: []`）だけである。トークンは JWT であり、API が信頼する発行者がこの API に宛てて ES256 で署名し、まだ終わっていないものでなければならない。そうしたトークンがなければ、API は 401 と [unauthenticated](docs/problems/unauthenticated.ja.md) で答える。その detail は理由を示さず、理由はログに残る。そのあと、リクエストの残りを kin-openapi で API の文書に照らして検証する。文書が許さないリクエストには、文脈のコードが動く前に problem で答える。呼び出し元（ID、メールアドレス、役割を持つ人か、文脈のプロセス）は、リクエストのコンテキストを通って操作に届く。アクセスログはその種類と ID を `actor_kind` と `actor_id` に記録し、アドレスは記録しない（TPL-0030）。
 3. `adapter/http/api.gen.go` の生成コードは、`http.ServeMux` の上でリクエストを振り分け、パラメーターと本文をデコードして生成された型に入れ、`adapter/http/handler.go` の操作を呼ぶ。操作は、リクエストの呼び出し元から操作者を作り（`apitoken.CallerFrom`）、操作者とそれらの型をユースケースの入力に詰め替えるだけで、ほかのことはしない。呼び出し元のないリクエストが操作に届くのは不具合であり、500 で応答する。
 4. 中核の文脈では、`app` のユースケースが、ドメインが必要とするものをポートを通して得る。新しい ID、時刻、ほかの文脈の答えもここに含む。次に、ポート `Transactions` を通して、1つのトランザクションで関数を実行する（TPL-0032）。関数は、トランザクションのストアを通して読み、ドメインを呼ぶ。ドメインは決まりを適用し、結果とそのドメインイベントを返す。関数は結果を保存し、詰め替えがドメインイベントから作った統合イベントも一緒に保存する。
 5. `adapter/postgres` のストアは、sqlc が `queries/*.sql` から生成したクエリで読み書きする。関数が nil を返せば、`platform/postgres` がトランザクションをコミットする。関数が読んだあとで行が変わっていた書き込み、直列化の失敗、デッドロックのあとは、関数を読み取りからやり直す。実行は3回までであり、使い切ると API は 409 と [too-many-conflicts](docs/problems/too-many-conflicts.ja.md) で応答する。クライアントが読んだバージョンは、もう最新でなければ業務エラーになる。やり直しても、それは変わらない。その間にほかのリクエストが保存した変更とぶつかる変更は、`schema.sql` の制約が拒み、イベントも保存されない。
@@ -518,6 +522,10 @@ flowchart LR
 | OpenTelemetry の SDK・エクスポーター・プロパゲーター・計装と、X-Ray・CloudWatch・Datadog・New Relic のような監視のベンダーのキットを import するのは、`platform/` だけである。ほかのコードは、OpenTelemetry の API（`otel`・`trace`・`attribute`・`codes`）だけを使う。文脈のコードはどのベンダーも名指さない（TPL-0035） | `lint-arch` のルール `arch/telemetry-import`。`platform/` の外のすべてのパッケージが対象で、テストとコマンドも含む | `make check` |
 | リクエスト、その API がほかの API を呼ぶこと、リクエストが引き起こすイベント、その発行、その処理は、1つのトレースを共有する。スパンの中で書いたログの行は、どれもトレースとスパンの ID を持つ（TPL-0035） | メモリーの中のエクスポーター（`telemetrytest`）を使う、`platform/telemetry`・`platform/logging`・`platform/outbox`・`platform/httpserver` のテスト。ほかの API の各クライアントのテスト。`platform/awsevents` と、各発行側の中継の結合テスト | `make check`、`make check-all` |
 | コンテキストがある場所では、slog の呼び出しはコンテキストを渡す。その行がトレースの ID を持つためである（TPL-0035） | sloglint の `context: scope`（`lint-go`） | `make check` |
+| ログの各フィールドのキーはスネークケースであり、`actor_id` のような TPL-0035 の表のフィールドに別名はない（TPL-0035） | sloglint の `key-naming-case` と `forbidden-keys`（`lint-go`） | `make check` |
+| 何かを変えるユースケースは、結果とともに、誰が何をしたかの行を1つ書く。何も変えないユースケースは行を書かない（TPL-0035） | `lint-arch` のルール `arch/use-case-line`（`app` の各ユースケースと、`module.go` の外でのその呼び出しについて）。`platform/usecase` と各文脈のモジュールのテスト | `make check`、`make check-all` |
+| ログは、トークンもクエリもリクエストの本文も持たない。メーラーのエラーはアドレスを持たない（TPL-0035） | `platform/httpserver` のテスト（`secrets_test.go`）と、Notification のアダプター `smtp` と `ses` のテスト | `make check` |
+| プロセスは、環境が示す送り先にだけメトリクスを送る。どのメトリクスも ID を持たない。中継は、待っているいちばん古いイベントの経過時間を報告する（TPL-0035） | メモリーの中のリーダー（`telemetrytest.Metric`）を使う、`platform/telemetry` と `platform/outbox` のテスト。各発行側の送信箱の結合テスト | `make check`、`make check-all` |
 | 依存は内側を向く。`adapter` から `app`、`app` から `domain` へ向かい、アダプターどうしは import し合わない（TPL-0004） | `lint-arch` のルール `arch/layer` | `make check` |
 | ドメインは I/O をせず、時計を読まない（TPL-0004） | `lint-arch` のルール `arch/domain-purity`（標準ライブラリのパッケージの許可リスト）と `arch/domain-clock`（`time.Now` などを禁じる） | `make check` |
 | API の文書の各操作には、正しい型のハンドラーがある（TPL-0006） | Go のコンパイラー。oapi-codegen が生成する strict server のインターフェースを通して調べる | `make check` |
@@ -608,4 +616,4 @@ flowchart LR
 - `.trivyignore.yaml` の項目を人が承認していること（TPL-0024）
 - `equivalent-mutants.allow` の行が示す証明を、人が認めていること（TPL-0023）
 
-<!-- i18n-source: ARCHITECTURE.md sha256:5a50bf699f98a54633ef6e542647f06673a95be2921ace19eb2975efbbc1aa1a -->
+<!-- i18n-source: ARCHITECTURE.md sha256:02db5bf483c85a778e6ba13b58fde28d06bf994c28aba3358f1a98cf3f65f1df -->
