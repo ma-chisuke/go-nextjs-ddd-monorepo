@@ -22,7 +22,7 @@ Facility は、人が予約できる部屋を受け持つ。部屋の名前・�
 | `GET /rooms/{roomId}`（`getRoom`） | 1つの部屋を返す | [room-not-found](../../problems/room-not-found.ja.md) |
 
 どの操作も、すべての API に共通する problem で答えることもある。有効なトークンのないリクエストには [unauthenticated](../../problems/unauthenticated.ja.md) で答える。ほかは [malformed-request](../../problems/malformed-request.ja.md)・[validation-error](../../problems/validation-error.ja.md)・[unsupported-media-type](../../problems/unsupported-media-type.ja.md)・[not-found](../../problems/not-found.ja.md)・[method-not-allowed](../../problems/method-not-allowed.ja.md)・[internal-error](../../problems/internal-error.ja.md) である。
-この API に届くのはプライベートなネットワークからだけであり（TPL-0014）、どの操作も、誰が呼ぶかを示すトークンを必要とする（TPL-0030）。API は、文書の `x-callers` が名指す呼び出し元を、`API_TOKEN_PUBLIC_KEYS_<ISSUER>` の公開鍵で信頼する。呼び出し元は、人の代わりに呼ぶ web と、部屋を問い合わせるプロセスとしての Reservation である（TPL-0033）。ほかの発行者のトークンを含め、ほかのリクエストには 401 で答える。
+この API に届くのはプライベートなネットワークからだけであり（TPL-0014）、どの操作も、誰が呼ぶかを示すトークンを必要とする（TPL-0030）。API は、文書の `x-callers` が名指す呼び出し元を信頼する。呼び出し元は、人の代わりに呼ぶ web と、部屋を問い合わせるプロセスとしての Reservation である（TPL-0033）。API は、それぞれの公開鍵を `API_TOKEN_PUBLIC_KEY_1_<ISSUER>` に持ち、鍵を入れ替える間はもう1つを `API_TOKEN_PUBLIC_KEY_2_<ISSUER>` に持つ。ほかの発行者のトークンを含め、ほかのリクエストには 401 で答える。
 各操作は、トークンが示す操作者をユースケースに渡す。操作者は、役割を持つ人か、Reservation のプロセスである。
 
 ## イベント
@@ -57,4 +57,4 @@ Facility はイベントを発行せず、購読もしない。
 - フォームは、room-name-taken を名前についてのメッセージとして表示する。invalid-opening-hours は閉まる時刻の項目に、unknown-time-zone はタイムゾーンの項目に表示する（`registration.ts`）。ほかの problem は、title と detail をそのまま表示する。
 - 存在しない部屋では、`frontend/src/app/rooms/[roomId]/not-found.tsx` のページを表示する。
 
-<!-- i18n-source: README.md sha256:af3198fa82389e6e3253118aa911723c928bf271ed3b7726fcf9dba4a6dfcdbd -->
+<!-- i18n-source: README.md sha256:a202260a8902fd4da44a557ea339604a4fbaad0fd9e009a17c401df99c8eae23 -->

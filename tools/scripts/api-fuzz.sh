@@ -173,9 +173,11 @@ token() {
     -person api-fuzz -email api-fuzz@example.com -roles "$roles" -lifetime "$2"
 }
 
-# The variable of the public keys of an issuer, as package apitoken names it.
-public_keys_variable() {
-  printf 'API_TOKEN_PUBLIC_KEYS_%s' "$(printf '%s' "$1" | tr '[:lower:]-' '[:upper:]_')"
+# The variable of the public key of an issuer in the first place, as package
+# apitoken names it. Each issuer has one key here; the second place holds one
+# more while a key is replaced, which a run never does.
+public_key_variable() {
+  printf 'API_TOKEN_PUBLIC_KEY_1_%s' "$(printf '%s' "$1" | tr '[:lower:]-' '[:upper:]_')"
 }
 
 # 2. A new database, with every schema.
@@ -235,7 +237,7 @@ start_apis() {
     urls+=("$(printf '%s' "$context" | tr '[:lower:]' '[:upper:]')_API_URL=$(url_of "$context")")
   done
   for issuer in "${issuers[@]}"; do
-    trust+=("$(public_keys_variable "$issuer")=$(cat "$keys/$issuer.pub.pem")")
+    trust+=("$(public_key_variable "$issuer")=$(cat "$keys/$issuer.pub.pem")")
   done
   for i in "${!contexts[@]}"; do
     context=${contexts[$i]}

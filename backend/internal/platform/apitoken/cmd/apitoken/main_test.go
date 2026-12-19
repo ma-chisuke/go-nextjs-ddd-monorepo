@@ -34,7 +34,8 @@ func read(t *testing.T, path string) string {
 func verifier(t *testing.T, dir, audience string) *apitoken.Verifier {
 	t.Helper()
 	keys := func(issuer string) map[string]string {
-		return map[string]string{apitoken.PublicKeysVariable(issuer): read(t, filepath.Join(dir, issuer+".pub.pem"))}
+		first, _ := apitoken.PublicKeyVariables(issuer)
+		return map[string]string{first: read(t, filepath.Join(dir, issuer+".pub.pem"))}
 	}
 	env := map[string]string{}
 	for _, issuer := range []string{"web", "reservation"} {
@@ -64,7 +65,7 @@ func TestKeysMakesAPairForEachIssuerOnce(t *testing.T) {
 			t.Errorf("%s has the mode %v, %v, want 0600", private, info.Mode().Perm(), err)
 		}
 		public := filepath.Join(dir, issuer+".pub.pem")
-		if _, err := apitoken.ParsePublicKeys(read(t, public)); err != nil {
+		if _, err := apitoken.ParsePublicKey(read(t, public)); err != nil {
 			t.Errorf("%s: %v", public, err)
 		}
 	}

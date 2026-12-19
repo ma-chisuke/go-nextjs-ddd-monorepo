@@ -11,8 +11,9 @@ import (
 	"strings"
 )
 
-// mostKeys is how many public keys an issuer may have: the one that signs,
-// and the one that it replaces, so that a key can be replaced without a gap.
+// mostKeys is how many public keys an API may hold for an issuer: the key
+// of the first place, and the key of the second while a key is replaced, so
+// that a key can be replaced without a gap (env.go).
 const mostKeys = 2
 
 // The types of the PEM blocks of the keys: a private key in PKCS #8, and a
@@ -49,31 +50,25 @@ func ParsePrivateKey(text string) (*ecdsa.PrivateKey, error) {
 	return key, nil
 }
 
-// ParsePublicKeys reads one or two public keys of P-256 in PEM, one block
-// after the other.
-func ParsePublicKeys(text string) ([]*ecdsa.PublicKey, error) {
-	var keys []*ecdsa.PublicKey
-	rest := []byte(text)
-	for strings.TrimSpace(string(rest)) != "" {
-		var block *pem.Block
-		block, rest = pem.Decode(rest)
-		if block == nil || block.Type != publicKeyBlock {
-			return nil, fmt.Errorf("key %d is not a PEM block %q", len(keys)+1, publicKeyBlock)
-		}
-		parsed, err := x509.ParsePKIXPublicKey(block.Bytes)
-		if err != nil {
-			return nil, fmt.Errorf("key %d is not a public key: %w", len(keys)+1, err)
-		}
-		key, ok := parsed.(*ecdsa.PublicKey)
-		if !ok || key.Curve != elliptic.P256() {
-			return nil, fmt.Errorf("key %d is not an ECDSA key of P-256", len(keys)+1)
-		}
-		keys = append(keys, key)
+// ParsePublicKey reads one public key of P-256 in PEM, in the form of
+// X.509. Its errors never repeat the key.
+func ParsePublicKey(text string) (*ecdsa.PublicKey, error) {
+	block, rest := pem.Decode([]byte(text))
+	if block == nil || block.Type != publicKeyBlock {
+		return nil, fmt.Errorf("no PEM block %q", publicKeyBlock)
 	}
-	if len(keys) == 0 || len(keys) > mostKeys {
-		return nil, fmt.Errorf("%d keys, where one or two are needed", len(keys))
+	if strings.TrimSpace(string(rest)) != "" {
+		return nil, errors.New("more than one PEM block")
 	}
-	return keys, nil
+	parsed, err := x509.ParsePKIXPublicKey(block.Bytes)
+	if err != nil {
+		return nil, errors.New("the block is not a public key")
+	}
+	key, ok := parsed.(*ecdsa.PublicKey)
+	if !ok || key.Curve != elliptic.P256() {
+		return nil, errors.New("the key is not an ECDSA key of P-256")
+	}
+	return key, nil
 }
 
 // MarshalPrivateKey writes a private key in PEM, PKCS #8.

@@ -59,8 +59,8 @@ done <<< "$pins"
 # ignores: <issuer>.pem, the private key, and <issuer>.pub.pem, the public
 # key. The services get them through the environment alone, as in AWS:
 # compose.yaml reads the variables LOCAL_API_TOKEN_SIGNING_KEY_<ISSUER> and
-# LOCAL_API_TOKEN_PUBLIC_KEYS_<ISSUER> that keys() exports, and without them
-# an API refuses to start. The checkouts on this machine share the Compose
+# LOCAL_API_TOKEN_PUBLIC_KEY_<ISSUER> that keys() exports, one key each, and
+# without them an API refuses to start. The checkouts on this machine share the Compose
 # project: the services trust the keys of the checkout that started them.
 token_dir=.cache/api-token
 token_issuers=(web)
@@ -78,7 +78,7 @@ keys() {
   for issuer in "${token_issuers[@]}"; do
     name=$(printf '%s' "$issuer" | tr '[:lower:]-' '[:upper:]_')
     export "LOCAL_API_TOKEN_SIGNING_KEY_$name=$(cat "$token_dir/$issuer.pem")"
-    export "LOCAL_API_TOKEN_PUBLIC_KEYS_$name=$(cat "$token_dir/$issuer.pub.pem")"
+    export "LOCAL_API_TOKEN_PUBLIC_KEY_$name=$(cat "$token_dir/$issuer.pub.pem")"
   done
 }
 

@@ -52,7 +52,7 @@
    `Start` は、`OTEL_EXPORTER_OTLP_ENDPOINT` などの OpenTelemetry の変数を読む。送り先がなければ、プロセスはスパンを送らず、メトリクスを記録しない。
    テレメトリーのないプロセスに気づくチェックはない。そのプロセスのスパンも、メトリクスも、ログの ID も欠ける。
 
-   - API なら、`cmd/facility/main.go` をもとにする。コマンドは `DATABASE_URL`・省いてよい `DATABASE_READ_URL`・`HTTP_ADDR`・`LOG_LEVEL` を読む。さらに、`apitoken.ReadPublicKeys` を `<context>.NewHandler` に渡す。`NewHandler` は、API の文書が名指す呼び出し元ごとに、公開鍵を `API_TOKEN_PUBLIC_KEYS_<ISSUER>` から読む。その鍵が1つでも欠ければ、API は起動しない。`postgres.OpenDB` でデータベースを開き、`time/tzdata` を import し、`<context>.NewHandler` を `httpserver.Run` で動かす。ほかの API を呼ぶ API は、`cmd/reservation/main.go` と同じく、自分の秘密鍵 `API_TOKEN_SIGNING_KEY` も `apitoken.ReadSigner` で読む。
+   - API なら、`cmd/facility/main.go` をもとにする。コマンドは `DATABASE_URL`・省いてよい `DATABASE_READ_URL`・`HTTP_ADDR`・`LOG_LEVEL` を読む。さらに、`apitoken.ReadPublicKeys` を `<context>.NewHandler` に渡す。`NewHandler` は、API の文書が名指す呼び出し元ごとに、公開鍵を `API_TOKEN_PUBLIC_KEY_1_<ISSUER>` から読む。鍵を入れ替える間は、もう1つの鍵を `API_TOKEN_PUBLIC_KEY_2_<ISSUER>` から読む。1つ目の鍵のない呼び出し元が1つでもあれば、API は起動しない。`postgres.OpenDB` でデータベースを開き、`time/tzdata` を import し、`<context>.NewHandler` を `httpserver.Run` で動かす。ほかの API を呼ぶ API は、`cmd/reservation/main.go` と同じく、自分の秘密鍵 `API_TOKEN_SIGNING_KEY` も `apitoken.ReadSigner` で読む。
    - ワーカーなら、`cmd/notification/main.go` をもとにする。コマンドはさらにキュー（`EVENTS_QUEUE_URL`）とリージョン（`AWS_REGION`）を読み、`awsconfig.Load` で AWS SDK の設定を読み込む。そして、`platform/awsevents` の受け取る側を、文脈のハンドラーとともに `httpserver.RunWorker` の中で動かす。文脈に `NewPruner` があれば、そのジョブも並べて動かす。`httpserver.RunWorker` は、ヘルスチェックにも答える。
    - API の隣のワーカーは、Reservation の `relay` のように、同じコマンドのモードにする。`httpserver.Main` に `httpserver.Mode{Name: "<mode>", Run: ...}` を渡す。イベントを発行する文脈は、中継をこのモードとして持つ。`cmd/reservation/main.go` の `runRelay` をもとにする。`runRelay` はさらにバス（`EVENT_BUS_NAME`）とリージョン（`AWS_REGION`）を読み、中継を動かす前にバスがあることを確かめる。
 
@@ -72,7 +72,7 @@
 5. 文脈のプロセスを手元のシステムで動かす。プロセスごとのサービスを `compose.yaml` に置き、`ARCHITECTURE.md` の[プロセス](../../ARCHITECTURE.ja.md#プロセス)の節のとおりに名前を付ける。文脈のどのサービスも、`<<: *context-service`、`backend` からビルド引数 `CONTEXT` に文脈の名前を渡してビルドするイメージ、実行時のロールの `DATABASE_URL`、`postgres` への依存を持つ。`DATABASE_URL` は `postgres://<context>_runtime:<context>_runtime@postgres:5432/app?sslmode=disable` である。
 
    - API は、`reservation` の形のサービス `<context>` である。そのポートをループバックアドレスで公開する。書き方は `127.0.0.1:${<CONTEXT>_PORT:-<port>}:8080` で、変数名には文脈の名前を大文字で入れる。ポートは、見本の 18081 と 18082 のように、20000 より小さく、ほかのサービスが公開していないものを選ぶ。`make test-api-fuzz` は 20000 以上のポートで API を起動し、32768 以上のポートはシステムが自分で割り当てるからである。ほかの API を呼ぶなら、サービスはその API ごとに `FACILITY_API_URL: http://facility:8080` のようなベース URL と、そのサービスへの依存を持つ。[サービスを手元で動かす](run-locally.ja.md#システムを起動する)のポートの表には、この API の行を足す。
-   - API の環境変数は、手元のシステムにあるすべての発行者の公開鍵を `<<: *api-token-keys` で受け取る。その値は `tools/scripts/stack.sh` が埋める。そのうちどれを信頼するかは、API の文書が決める。ほかの API を呼ぶ API は、自分の秘密鍵 `API_TOKEN_SIGNING_KEY: ${LOCAL_API_TOKEN_SIGNING_KEY_<CONTEXT>:-}` を持つ。その文脈の名前は `tools/scripts/stack.sh` の `token_issuers` に足し、そのスクリプトが鍵を作る。公開鍵の行 `API_TOKEN_PUBLIC_KEYS_<CONTEXT>: ${LOCAL_API_TOKEN_PUBLIC_KEYS_<CONTEXT>:-}` も、Reservation と同じく足す。足す先は、`compose.yaml` の先頭にある `x-api-token-keys` である。
+   - API の環境変数は、手元のシステムにあるすべての発行者の公開鍵を `<<: *api-token-keys` で受け取る。その値は `tools/scripts/stack.sh` が埋める。そのうちどれを信頼するかは、API の文書が決める。ほかの API を呼ぶ API は、自分の秘密鍵 `API_TOKEN_SIGNING_KEY: ${LOCAL_API_TOKEN_SIGNING_KEY_<CONTEXT>:-}` を持つ。その文脈の名前は `tools/scripts/stack.sh` の `token_issuers` に足し、そのスクリプトが鍵を作る。公開鍵の行 `API_TOKEN_PUBLIC_KEY_1_<CONTEXT>: ${LOCAL_API_TOKEN_PUBLIC_KEY_<CONTEXT>:-}` も、Reservation と同じく足す。足す先は、`compose.yaml` の先頭にある `x-api-token-keys` である。
    - イベントを発行する文脈の中継は、`reservation-relay` の形のサービス `<context>-relay` である。同じイメージを `command: [relay]` で動かす。`DATABASE_URL` に加えて、`x-aws-emulator` の環境変数（`<<: *aws-emulator`）と `EVENT_BUS_NAME: contexts` を持つ。CA のためにボリューム `aws-emulator` を `/aws-emulator` にマウントし、`aws` にも依存する。ポートは公開しない。
    - API を持たない文脈のワーカーは、`notification` の形のサービス `<context>` である。`x-aws-emulator` の環境変数、ボリューム `aws-emulator`、`EVENTS_QUEUE_URL` に書く自分のキューの URL、`aws` への依存を持つ。`infra/local/main.tf` では、[イベントを変更する](event-changes.ja.md#イベントを購読する)のとおりに、`infra/subscriptions/<context>.gen.json` で文脈に購読させる。
 
@@ -157,4 +157,4 @@
 | 受け取る側の AsyncAPI 文書、または `infra/local/main.tf` の `event-subscription` の呼び出しか、ユニットの `subscription` | まだチェックはなく、レビューで見つける（TPL-0013）。購読がないことに `make smoke` が気づくのは、ワーカーの結果を待つときだけである |
 | 文脈の README | まだチェックはなく、レビューで見つける（TPL-0003） |
 
-<!-- i18n-source: add-a-context.md sha256:cbcd7c71253fca526c32d40d2dec87539eb592d51309d2521bbbec6e1539abb3 -->
+<!-- i18n-source: add-a-context.md sha256:94b14c85107d5cde8c3296cc96d5bdd4700f8ee06ffd1cfedebffc58d97b1e00 -->
