@@ -42,7 +42,7 @@
 - `arch/platform-import`：`platform/` はどの文脈も import しない。（TPL-0004）`arch/telemetry-import`：`platform/` の外は、OpenTelemetry の API（`otel`・`trace`・`attribute`・`codes`）だけを import する。X-Ray や Datadog のような監視のベンダーのキットは import しない。（TPL-0035）sloglint（`lint-go`）：ログのフィールドのキーはスネークケースであり、TPL-0035 の表のフィールドに、`actor_id` に対する `user_id` のような別名はない。（TPL-0035）
 - `arch/layer`：`adapter` は `app` と `domain` を、`app` は `domain` を import し、アダプターどうしは import し合わない。`app` が自分の `adapter/postgres` を import してよいのは、`domain` のない文脈だけである。（TPL-0003、TPL-0004）
 - `arch/domain-purity`・`arch/domain-clock`：ドメインは標準ライブラリのうち許したパッケージだけを import し、時計を読まない。時刻と新しい ID は引数で受け取る。（TPL-0004）
-- `arch/route-registration`：生成コードと `platform/httpserver` の外で `Handle` や `HandleFunc` を呼ばない。代わりに API の文書に操作を足す。（TPL-0007）
+- `arch/route-registration`：`net/http` をインポートするパッケージでは、生成コードと `platform/httpserver` の外で `Handle` や `HandleFunc` を呼ばない。代わりに API の文書に操作を足す。（TPL-0007）
 - `arch/schema-reference`：SQL には、自分のスキーマの名前も、ほかの文脈のスキーマの名前も書かない。（TPL-0005、TPL-0009）
 - `arch/glossary`：`domain`（`domain` のない文脈では `app`）がエクスポートする型には、文脈の両方の用語集に行がある。（TPL-0003）
 - `arch/transaction-port`・`arch/transaction-nested`：ユースケースが `Run` や `ReadStale` に渡す関数は、受け取ったストアのほかにポートを使わず、`Run` も `ReadStale` も使わない。ほかのポートは、トランザクションの前に呼ぶ。ルールが見るのは関数そのものが使うものであり、関数が呼ぶ補助関数の中は見ない。（TPL-0032）
@@ -57,4 +57,4 @@
 - `eventtest.AssertMatchesContract`：発行側の詰め替えのテストは、各統合イベントをこれに通す。詰め替えに case のないドメインイベントがあると、その変更は失敗し、詰め替えのテストも失敗する。（TPL-0013、TPL-0031）
 - `make check-all` の `lint-sql-plan`・`lint-sqlc`・`lint-db-docs`：スキーマの変更ごとの安全な DDL、prepare できるクエリ、すべてのテーブルと列のコメント。（TPL-0010、TPL-0011、TPL-0023）
 
-<!-- i18n-source: AGENTS.md sha256:e228adb5cdc69a178b46c41698b65a1bb5aca973db49a3b2543203fbf78b6cfb -->
+<!-- i18n-source: AGENTS.md sha256:5fe92a2add870a4f5c8e5ef272796abfd39cc3915400054b7d5f8bbca9f56842 -->
