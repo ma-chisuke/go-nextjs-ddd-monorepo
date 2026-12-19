@@ -67,7 +67,7 @@ date: 2026-12-06
 
 ### 確認の方法
 
-- CI の `lint-pr-title` とフック `commit-msg` は、release-please が読む件名の形を守らせる。ただし、検査するのは、プルリクエストのコミットが最後に変わった時点のタイトルである。どちらも `test-commit-msg` がテストする。
+- CI の `lint-pr-title` とフック `commit-msg` は、release-please が読む件名の形を守らせる。CI が検査するのは、ジョブが動いた時点のタイトルである。タイトルだけを変えても CI は動かない。直したあとは失敗したジョブを再実行する。最後の実行のあとに変えたタイトルは検査されない。どちらも `test-commit-msg` がテストする。
 - `tools/init` のテスト（`make check` の `test-go`）は、次のことを確かめる。init は、マニフェストにあるリリースを `.template-origin.toml` に書く。次の場合は、その行を書かない。マニフェストがないとき、マニフェストにリリースがないとき、マニフェストがプロジェクトのものであるときである。プロジェクトのマニフェストとは、init が書いた 0.0.0 を持つものと、テンプレートだけに役立つファイルのないリポジトリにあるものをいう。
 - `make github-settings` は、リリースの App の変数とシークレットがあるかどうかを報告する。
 - `make check` の `test-hooks` は、次のことを確かめる。リリースのプルリクエストのマージ、リリースの作成、タグの push の前に、ガードが Claude Code に人への確認をさせる。ほかのプルリクエストのマージは通す。
@@ -104,5 +104,6 @@ date: 2026-12-06
 - [Semantic Versioning 2.0.0](https://semver.org/)。
 - [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/)。
 - [release-please](https://github.com/googleapis/release-please)：マニフェストとリリースのプルリクエスト。
+- 2026-12-19 まで、`lint-pr-title` は実行のイベントからタイトルを読んでいた。これは、プルリクエストのコミットが最後に変わった時点のタイトルである。そのため、直したタイトルは、プルリクエストを閉じて開き直すまで通らなかった。今は GitHub にタイトルを問い合わせる。
 
-<!-- i18n-source: TPL-0028-release-when-a-round-of-feedback-closes.md sha256:ac0839fffbd7a4c61dab34d89b74227b1d0c88cb126242ab5d18f38f0c843b24 -->
+<!-- i18n-source: TPL-0028-release-when-a-round-of-feedback-closes.md sha256:32c1cd49e24f79addc867969701aae32d7760e576a529d0accb49e11848cd9ab -->

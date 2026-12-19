@@ -947,6 +947,14 @@ EOF
   fails 'commit-msg/test'
   run git checkout -q -- tools/scripts/commit-msg.sh
   passes
+  # A script that never asks GitHub for the title must fail its tests.
+  put tools/scripts/pr-title.sh << 'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "${PR_TITLE:-}"
+EOF
+  fails 'pr-title/test'
+  run git checkout -q -- tools/scripts/pr-title.sh
+  passes
 }
 
 case_test_check() {
