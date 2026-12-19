@@ -40,7 +40,7 @@ Chosen option: "OpenAPI 3.1 written first, with the oapi-codegen strict server a
 - `contracts/http/<context>.openapi.yaml` is the source of the API of each context. A change of the API starts with a change of this file.
 - oapi-codegen generates the strict server interface and the types for the Go server, on `net/http`. The strict server gives each operation a typed request object and typed response objects, so a handler can return only a status and a body that the document declares.
 - oapi-codegen also generates the client that another context uses to call the API (TPL-0005).
-- openapi-typescript generates the TypeScript types that the Next.js app uses, one file per API document: `frontend/src/lib/api/<context>.gen.ts`, written by `tools/scripts/gen-frontend.sh`.
+- openapi-typescript generates the TypeScript types that the Next.js app uses, one file per API document: `frontend/src/lib/api/<context>.gen.ts`, written by `tools/scripts/gen-frontend.sh`. Since TPL-0033 the file holds the operations that the frontend lists for the API, in `frontend/src/lib/api/<context>.operations.yaml`, and the schemas that they use: Redocly CLI cuts the document down to them first.
 - openapi-fetch, from the same project as openapi-typescript, is the client of the Next.js app. It takes the generated `paths` of an API, so a call with a path, a parameter, or a body that the document does not declare does not compile. It is a small runtime dependency, and the only one that the contracts add to the frontend.
 - Generated code is committed, in files named `*.gen.go` and `*.gen.ts`, which `.gitattributes` collapses in pull request diffs. `make gen` writes these files, and nobody edits them by hand.
 - The descriptions in the documents are in English (TPL-0021).

@@ -39,7 +39,7 @@ Which format do errors use, and how does each business error get a precise answe
 Chosen option: "RFC 9457 problem details", because it is the current standard for errors in HTTP APIs, it fits the semantics of HTTP that the API follows (TPL-0006), and it allows the extension that the template needs for validation errors.
 
 - Every 4xx and 5xx response has the media type `application/problem+json`.
-- The body has the members `type`, `title`, `status`, `detail`, and `instance`.
+- The body has the members `type`, `title`, `status`, `detail`, and `instance`, and the extension member `trace_id`, the id of the trace of the request (TPL-0035).
 - `type` is a URI that resolves to a page under `docs/problems/`. The page explains the problem and what a client can do about it. A client tells problems apart by `type`, so a published URI never changes.
 - A validation error also has an `errors` array. Each item has a `pointer`, a JSON Pointer (RFC 6901) to the wrong field, and a `detail` that says what is wrong with it, following the example in RFC 9457.
 - Business errors are typed errors, and each layer that has them enumerates their kinds: the domain of a core context, for its rules (TPL-0004), and the `app` package, for the errors of the use cases, which in a supporting context are all of its business errors (TPL-0003). The HTTP adapter of each context holds one table that maps each kind to a problem, its `type` and its status, as a `switch` without a default for each enumeration.
@@ -102,3 +102,4 @@ The frontend is a client of every API, and it reads problems as this record says
 
 - [RFC 9457: Problem Details for HTTP APIs](https://www.rfc-editor.org/rfc/rfc9457.html)
 - [RFC 6901: JavaScript Object Notation (JSON) Pointer](https://www.rfc-editor.org/rfc/rfc6901.html)
+- The member `trace_id` was added to the list of the members on 2026-12-19; TPL-0035 decided it, and every problem of the APIs has it since then.
