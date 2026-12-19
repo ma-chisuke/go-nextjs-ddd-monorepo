@@ -30,6 +30,7 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
+      pull-requests: read # lint-pr-title asks for the title of the pull request
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -73,12 +74,15 @@ jobs:
           # change leaves unpinned; anonymous requests are rate-limited.
           GITHUB_TOKEN: ${{ github.token }}
       # The title becomes the commit message on main; report it even when
-      # `make check` failed.
+      # `make check` failed. The target asks GitHub for the title as it is
+      # now: the event holds the title of the time when the run started, so
+      # this job, run again after the title was corrected, would still fail.
       - name: make lint-pr-title
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         run: make lint-pr-title
         env:
-          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
 
   # `make check-all`: the fast checks and the slow ones that use the network
   # or PostgreSQL, which make starts with the Docker Compose of the runner.

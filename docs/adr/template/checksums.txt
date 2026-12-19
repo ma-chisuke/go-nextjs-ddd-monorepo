@@ -52,8 +52,8 @@ ae3e10c9250bc859d341d0c7d541ecbe8098f2d8785d354bfde88bb2cdf79ac6  TPL-0025-depen
 4a21e69b9864e961f4ccc099901ca7da42bceb33f608461e6e13db62600c289c  TPL-0026-init-removes-the-samples.md
 91826b9eee2253a5f03e3e4c81d39e75e32c47dfbb4605f0c1639ed4369a74f6  TPL-0027-feedback-from-projects.ja.md
 eeaa52a03a0770b947658899acefa73d9af380c45f56bdff172e06669a3c55e9  TPL-0027-feedback-from-projects.md
-d5946e6a64c2d81b5ba8fbe9958f82af5e89fc38fe89c173389e8f6423159b3f  TPL-0028-release-when-a-round-of-feedback-closes.ja.md
-ac0839fffbd7a4c61dab34d89b74227b1d0c88cb126242ab5d18f38f0c843b24  TPL-0028-release-when-a-round-of-feedback-closes.md
+d23bc6ed4c0254194351b8102baaa87608e7a7442c17a865560659e8b2ba179e  TPL-0028-release-when-a-round-of-feedback-closes.ja.md
+32c1cd49e24f79addc867969701aae32d7760e576a529d0accb49e11848cd9ab  TPL-0028-release-when-a-round-of-feedback-closes.md
 da25268c398bc3df20d6331a675e63dcf101da20572ac7ef66cc088902e7690e  TPL-0029-take-a-later-version-as-a-diff.ja.md
 0eec65bacc4dece377a17d8140928b8f5cb545c68350a4f81952dd48387df430  TPL-0029-take-a-later-version-as-a-diff.md
 d543aacd503058ec951669a91f0ba1d439c8cf4780385adf66359869bb138774  TPL-0030-who-acts-reaches-an-api-as-a-signed-token.ja.md

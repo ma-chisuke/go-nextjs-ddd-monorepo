@@ -67,7 +67,7 @@ The rules are as follows.
 
 ### Confirmation
 
-- `lint-pr-title` in CI and the hook `commit-msg` (both tested by `test-commit-msg`) hold the form of the subjects that release-please reads, for a title as it was when the commits of the pull request last changed.
+- `lint-pr-title` in CI and the hook `commit-msg` (both tested by `test-commit-msg`) hold the form of the subjects that release-please reads. CI checks the title as it is when the job runs. A change of the title alone starts no run: after a correction the failed job is run again, and a title that is changed after the last run is not checked.
 - The tests of `tools/init` (`test-go`, in `make check`) prove that init writes the release of the manifest into `.template-origin.toml`, and writes no such line where the manifest is missing, has no release, or belongs to a project: one that holds the 0.0.0 that init wrote, or one in a repository without the files that serve the template alone.
 - `make github-settings` reports whether the variable and the secret of the release App exist.
 - `test-hooks` (in `make check`) proves that the guard makes Claude Code ask before the release pull request is merged, a release is created, or a tag is pushed, and that it lets the merge of another pull request through.
@@ -104,3 +104,4 @@ The rules are as follows.
 - [Semantic Versioning 2.0.0](https://semver.org/).
 - [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/).
 - [release-please](https://github.com/googleapis/release-please): the manifest and the release pull request.
+- Until 2026-12-19 `lint-pr-title` read the title from the event of the run, the title of the time when the commits of the pull request last changed, so a corrected title passed only after the pull request was closed and opened again. It now asks GitHub for the title.
