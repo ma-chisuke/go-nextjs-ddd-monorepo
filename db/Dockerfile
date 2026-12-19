@@ -39,7 +39,7 @@ ADD --chmod=0755 --checksum=${PGSCHEMA_SHA256_ARM64:?pass-the-arguments-of-tools
 
 FROM ${TARGETARCH} AS pgschema
 
-FROM docker.io/library/postgres:18.7@sha256:ee424c089b6914364967a22e5a14775073126c4ac9e6b4b2e377d48dfea46f4f
+FROM docker.io/library/postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
 
 LABEL org.opencontainers.image.title="db" \
       org.opencontainers.image.description="Prepares the database: roles, schemas, and the schema of every context" \

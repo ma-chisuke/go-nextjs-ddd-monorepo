@@ -11,7 +11,7 @@
 
 # buildpack-deps has git, curl, make, and a C compiler for `go test -race`, so
 # the image installs no packages of its own.
-FROM docker.io/library/buildpack-deps:trixie@sha256:53cc146418fe93a530d1e2dc2deac5ed5b075e3612d5e17ab3b5f6bfaade48fb
+FROM docker.io/library/buildpack-deps:trixie@sha256:40b03e77035a8b62870f02b375059fa0bedd10058b9154639d7358019a4d6eee
 
 # mise, pinned by version and by the checksums in SHASUMS256.txt of its release.
 ARG MISE_VERSION=2026.11.9
