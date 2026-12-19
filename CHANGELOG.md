@@ -1,5 +1,46 @@
 # Changelog
 
+## [0.3.0](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/compare/v0.2.0...v0.3.0) (2026-12-19)
+
+
+### Features
+
+* **backend:** carry one trace through the APIs and the events ([#259](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/259)) ([dec0286](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/dec0286f596684cd2aa4fe64e0c1085c9483d720))
+* **backend:** write who did what in a log and send the metrics ([#260](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/260)) ([afda171](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/afda171f9644dccbfda0d7eb2164c0a96c1a304f))
+* book as the person who signed in, and guard changes by organizer ([#248](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/248)) ([a4b2693](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/a4b2693552a92f95a6e98297ddda22467f7e9010))
+* **frontend:** sign in with OpenID Connect into an encrypted session ([#245](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/245)) ([9a472ec](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/9a472ec0db4db9b999947548944d7b63acf5a6ea))
+* generate each client from the operations that its caller lists ([#253](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/253)) ([6f3358a](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/6f3358ab08bd9304aa44fccc6a52e38d35946eb1))
+* hold one step of calls between contexts, and bound the call ([#252](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/252)) ([d5ea3e7](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/d5ea3e7c2c46a795a241bc48fa7ce3c82fb4c02f))
+* **infra:** let an API accept port 8080 from its callers alone ([#255](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/255)) ([95124b3](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/95124b3b41ad030f87cfc866425d4e16a75c1488))
+* **infra:** let the VPC endpoints through to the own account alone ([#257](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/257)) ([0d44fbf](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/0d44fbff481b395d2b293798b1de24f3950d14b9))
+* name the callers of an API in its document, and trust no other ([#251](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/251)) ([123ed6e](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/123ed6e53dff4328012566852fc90b75d695eb35))
+* pass the actor to every use case, and let only staff add rooms ([#247](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/247)) ([42b00bb](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/42b00bb4bd1d2b07315628a0a977e996c9c6025f))
+* require a signed token of the caller on every API call ([#246](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/246)) ([0a8a04f](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/0a8a04f60700a544db65084b28dc9e2074da1508))
+* **samples:** set the sample in a service where anyone books a room ([#244](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/244)) ([1ceec2c](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/1ceec2c830a202b6be27c1725056152b42f3cc33)), closes [#186](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/186)
+* write the map of the edges between the contexts with make gen ([#254](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/254)) ([a635e8f](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/a635e8fbe5e1065daebdab3de43d444872558a3f))
+
+
+### Bug Fixes
+
+* **frontend:** start a sign-in for a navigation alone ([#256](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/256)) ([a8813ac](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/a8813ac0fedb825417a455ba67ca68f075915a0b))
+
+
+### Build and Tooling
+
+* **deps:** update base images ([#242](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/242)) ([2127d3d](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/2127d3d88a3f67c47326b1b859e65d0ea2e23243))
+* **deps:** update base images ([#258](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/258)) ([b42c8ef](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/b42c8eff2a8d440dbe8033e63c8c3e8952948327))
+* **deps:** update base images ([#265](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/265)) ([d6dd526](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/d6dd5269c417b9c56160f79544b065a9c4467555))
+
+
+### Continuous Integration
+
+* check the title of a pull request as it is now ([#261](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/261)) ([cc463ed](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/cc463edb90ae17413df2586f7ae797abefff96af))
+
+
+### Documentation
+
+* say where a product adds tenants ([#250](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/250)) ([fdd6478](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/commit/fdd64787d056be6cd48aafd1047a6549756abe92)), closes [#154](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/issues/154)
+
 ## [0.2.0](https://github.com/ma-chisuke/go-nextjs-ddd-monorepo/compare/v0.1.0...v0.2.0) (2026-12-17)
 
 
