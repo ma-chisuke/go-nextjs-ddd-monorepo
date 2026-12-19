@@ -71,7 +71,7 @@ func (h *traced) Enabled(ctx context.Context, level slog.Level) bool {
 func (h *traced) Handle(ctx context.Context, r slog.Record) error {
 	span := trace.SpanContextFromContext(ctx)
 	if !span.IsValid() {
-		return write(ctx, h.handler, r)
+		return h.handler.Handle(ctx, r)
 	}
 	handler := h.base.WithAttrs([]slog.Attr{
 		slog.String(TraceIDKey, span.TraceID().String()),
@@ -80,16 +80,7 @@ func (h *traced) Handle(ctx context.Context, r slog.Record) error {
 	for _, s := range h.steps {
 		handler = s.apply(handler)
 	}
-	return write(ctx, handler, r)
-}
-
-// write hands the record to handler, through the method Handle of
-// slog.Handler, as a value. A call of a method named Handle is what the rule
-// route-registration of lint-arch takes for an HTTP route, and log/slog
-// gives this one its name.
-func write(ctx context.Context, handler slog.Handler, r slog.Record) error {
-	handle := handler.Handle
-	return handle(ctx, r)
+	return handler.Handle(ctx, r)
 }
 
 // WithAttrs implements slog.Handler.

@@ -28,6 +28,10 @@ var clockFunctions = map[string]string{
 // HTTP route, as on http.ServeMux and in package http.
 var routeMethods = map[string]bool{"Handle": true, "HandleFunc": true}
 
+// routePackage is the package whose types and functions register an HTTP
+// route.
+const routePackage = "net/http"
+
 // routeOwner is the one package, besides the generated code, that registers
 // routes: the server that every context runs in (TPL-0007, layer 3).
 var routeOwner = path.Join(contextsDir, platformName, "httpserver")
@@ -35,9 +39,15 @@ var routeOwner = path.Join(contextsDir, platformName, "httpserver")
 // checkSyntax applies the rules that read the code itself, not only its
 // imports: domain-clock and route-registration. Test files are left out: a
 // test may fix the clock or serve a fake API.
+//
+// route-registration reads the names of the calls, without their types, so
+// it reads only the packages that import net/http: other packages have
+// methods of these names that register no route, such as Handle of
+// slog.Handler. One file of a package that imports net/http puts every file
+// of it in scope, because a file can call a mux that another file declares.
 func (c *checker) checkSyntax() {
 	for _, p := range c.module.packages {
-		routes := p.dir != routeOwner && !strings.HasPrefix(p.dir, routeOwner+"/")
+		routes := p.dir != routeOwner && !strings.HasPrefix(p.dir, routeOwner+"/") && importsRoutePackage(p)
 		for _, f := range p.files {
 			if f.test {
 				continue
@@ -50,6 +60,22 @@ func (c *checker) checkSyntax() {
 			}
 		}
 	}
+}
+
+// importsRoutePackage reports whether a file of the package, tests aside,
+// imports net/http, under any name.
+func importsRoutePackage(p *goPackage) bool {
+	for _, f := range p.files {
+		if f.test {
+			continue
+		}
+		for _, spec := range f.syntax.Imports {
+			if imported, err := strconv.Unquote(spec.Path.Value); err == nil && imported == routePackage {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // checkClock reports each use of a function of package time that reads the
@@ -99,7 +125,7 @@ func importName(file *ast.File, importPath string) string {
 }
 
 // checkRoutes reports each call of a function or a method named Handle or
-// HandleFunc.
+// HandleFunc in a file of a package that imports net/http.
 func (c *checker) checkRoutes(f *goFile) {
 	ast.Inspect(f.syntax, func(n ast.Node) bool {
 		call, ok := n.(*ast.CallExpr)
@@ -115,8 +141,8 @@ func (c *checker) checkRoutes(f *goFile) {
 			Message: "this file registers an HTTP route with " + types.ExprString(sel) +
 				"; routes come only from the code generated from the API document and from " + routeOwner,
 			Fix: "add the operation to the OpenAPI document of the context in contracts/http/ and run `make gen`, " +
-				"so that the generated code registers it; if the call registers no HTTP route, give the method " +
-				"another name",
+				"so that the generated code registers it; if the call registers no HTTP route, move it to a " +
+				"package that does not import net/http, or give the method another name",
 		})
 		return true
 	})

@@ -7,6 +7,12 @@ func TestCheckSyntax(t *testing.T) {
 	handler := func(pkg, call string) string {
 		return "package " + pkg + "\n\nimport \"net/http\"\n\nfunc register(mux *http.ServeMux) {\n\t" + call + "\n}\n"
 	}
+	// logHandler is a file of package pkg that calls the method Handle of
+	// slog.Handler, which registers no route.
+	logHandler := func(pkg string) string {
+		return "package " + pkg + "\n\nimport (\n\t\"context\"\n\t\"log/slog\"\n)\n\n" +
+			"func write(ctx context.Context, h slog.Handler, r slog.Record) error {\n\treturn h.Handle(ctx, r)\n}\n"
+	}
 	runCases(t, []testCase{
 		// arch/domain-clock
 		{
@@ -87,6 +93,31 @@ func TestCheckSyntax(t *testing.T) {
 		{
 			name:   "route-registration passes other methods of a mux",
 			change: put(bookingHTTP+"/serve.go", handler("http", `_, _ = mux.Handler(nil)`)),
+		},
+		{
+			name:   "route-registration passes a method named Handle in a package that does not import net/http",
+			change: put(platformClock+"/log.go", logHandler("clock")),
+		},
+		{
+			name: "route-registration fires in a file without the import when another file of the package has it",
+			change: all(
+				put(platformClock+"/mux.go", "package clock\n\nimport \"net/http\"\n\nvar mux = http.NewServeMux()\n"),
+				put(platformClock+"/routes.go", "package clock\n\nfunc register() {\n\tmux.Handle(\"/time\", nil)\n}\n"),
+			),
+			want: []string{platformClock + "/routes.go:4: [arch/route-registration]"},
+		},
+		{
+			name: "route-registration fires when the package imports net/http under another name",
+			change: put(platformClock+"/web.go",
+				"package clock\n\nimport web \"net/http\"\n\nfunc register(mux *web.ServeMux) {\n\tmux.Handle(\"/time\", nil)\n}\n"),
+			want: []string{platformClock + "/web.go:6: [arch/route-registration]"},
+		},
+		{
+			name: "route-registration reads the imports of the tests of a package as none",
+			change: all(
+				put(platformClock+"/log.go", logHandler("clock")),
+				put(platformClock+"/log_test.go", "package clock\n\nimport _ \"net/http\"\n"),
+			),
 		},
 	})
 }
