@@ -524,7 +524,7 @@ flowchart LR
 | コンテキストがある場所では、slog の呼び出しはコンテキストを渡す。その行がトレースの ID を持つためである（TPL-0035） | sloglint の `context: scope`（`lint-go`） | `make check` |
 | ログの各フィールドのキーはスネークケースであり、`actor_id` のような TPL-0035 の表のフィールドに別名はない（TPL-0035） | sloglint の `key-naming-case` と `forbidden-keys`（`lint-go`） | `make check` |
 | 何かを変えるユースケースは、結果とともに、誰が何をしたかの行を1つ書く。何も変えないユースケースは行を書かない（TPL-0035） | `lint-arch` のルール `arch/use-case-line`（`app` の各ユースケースと、`module.go` の外でのその呼び出しについて）。`platform/usecase` と各文脈のモジュールのテスト | `make check`、`make check-all` |
-| ログは、トークンもクエリもリクエストの本文も持たない。メーラーのエラーはアドレスを持たない（TPL-0035） | `platform/httpserver` のテスト（`secrets_test.go`）と、Notification のアダプター `smtp` と `ses` のテスト | `make check` |
+| ログは、トークンもクエリもリクエストの本文も持たない。アダプターのエラーは、渡された人のアドレスを引用しない（TPL-0035） | `platform/httpserver` のテスト（`secrets_test.go`）と、メーラーのようにアドレスを渡される各アダプターのテスト | `make check` |
 | プロセスは、環境が示す送り先にだけメトリクスを送る。どのメトリクスも ID を持たない。中継は、待っているいちばん古いイベントの経過時間を報告する（TPL-0035） | メモリーの中のリーダー（`telemetrytest.Metric`）を使う、`platform/telemetry` と `platform/outbox` のテスト。各発行側の送信箱の結合テスト | `make check`、`make check-all` |
 | 依存は内側を向く。`adapter` から `app`、`app` から `domain` へ向かい、アダプターどうしは import し合わない（TPL-0004） | `lint-arch` のルール `arch/layer` | `make check` |
 | ドメインは I/O をせず、時計を読まない（TPL-0004） | `lint-arch` のルール `arch/domain-purity`（標準ライブラリのパッケージの許可リスト）と `arch/domain-clock`（`time.Now` などを禁じる） | `make check` |
@@ -616,4 +616,4 @@ flowchart LR
 - `.trivyignore.yaml` の項目を人が承認していること（TPL-0024）
 - `equivalent-mutants.allow` の行が示す証明を、人が認めていること（TPL-0023）
 
-<!-- i18n-source: ARCHITECTURE.md sha256:02db5bf483c85a778e6ba13b58fde28d06bf994c28aba3358f1a98cf3f65f1df -->
+<!-- i18n-source: ARCHITECTURE.md sha256:e63efff1e4345a77aab53cfb49efdf87b607840a21ac2c42c8e1ec1a868808d8 -->
