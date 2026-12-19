@@ -51,7 +51,8 @@ Facility のようにドメイン層のない補完の文脈では、手順3を�
 
    ユースケースは、`internal/app/apptest/` の偽物を使って `internal/app/` でテストする。偽物の `Run` は関数をコピーの上で実行し、関数が nil を返したときだけコピーを残す。`Meanwhile` を使うと、関数の実行中に別のトランザクションがコミットする。こうして、2回目の実行をテストで確かめられる。
    補完の文脈では、入力を確かめて生成したクエリを呼ぶメソッドである。
-   ドメインの決まりではないユースケースのエラーは、新しい `app.Kind` の `*app.Error` にし、その種類を `app.Kinds()` に加える。
+   ドメインの決まりではないユースケースのエラーは、新しい `app.Kind` の `*app.Error` にし、その種類を `app.Kinds()` と、`app.Error` のメソッド `Refused` の switch に加える。
+   `Refused` は、その種類が呼び出し元に起因する拒否か（名前が使われている、など）、システムの失敗か（ほかの文脈が応答しない、など）を答える。ユースケースの行は、これをもとに `refused` か `failed` を書く（手順6）。`*domain.Error` は常に拒否である。
 
 5. ユースケースが読み書きするものに合うクエリがなければ、`internal/adapter/postgres/queries/<table>.sql` に足す。クエリは `-- name: <Name> :one`（または `:many`、`:exec`）の行に続けて書き、もう一度 `make gen` を実行する。
    中核の文脈では、ストアの新しいメソッドを `adapter/postgres/store.go` に実装する。ストアは、1つのトランザクションのクエリを使い、行をドメインの値に詰め替える。関数が読んだあとで行が変わっていたら、書き込みは `platform/postgres` の `ErrConflict` を返す。すると、関数はやり直される。たとえば、関数が読んだバージョンを `WHERE` に挙げた `UPDATE` が、どの行も変えなかった場合である。
@@ -60,7 +61,16 @@ Facility のようにドメイン層のない補完の文脈では、手順3を�
 
    確認：`make check` が `gen-check-sqlc` を実行し、コンパイラーはメソッドの欠けた偽物をそれぞれ挙げる。さらに、`make lint-sqlc` がクエリをスキーマに対して prepare し、`make test-integration` が結合テストを実行する（手順 10）。
 
-6. `internal/adapter/http/handler.go` に操作を実装する。コンパイラーが求めるメソッドは、まず同じファイルの `actor(ctx)` で、リクエストの呼び出し元から操作者を作る。`actor` は `apitoken.CallerFrom` を読む。メソッドは、操作者と生成されたリクエストをユースケースの入力に詰め替え、ユースケースを呼び、結果を生成された応答に詰め替える。業務エラーは、同じファイルのほかの操作と同じやり方で返す。`problems.go` が、そのエラーを対応する problem に変える。
+6. ユースケースをアダプターに渡す。`internal/adapter/http/handler.go` の `UseCases` に、ユースケースの型のフィールドを足し、`module.go` でそれを設定する（TPL-0035）。
+
+   - 何かを変えるユースケースは、そのメソッドか関数の名前で `usecase.Change(deps.Logger, "<Name>", <use case>, <changed>)` を通す。エラーだけを返すユースケースは `usecase.ChangeWithoutResult` を通す。
+     `<changed>` は入力と結果を受け取り、ユースケースが変えたものの ID（`usecase.ID(<id>)`）を持つ `usecase.Changed` を返す。ID を持つものを何も変えなかったときは空にする。
+     これで各呼び出しは、[バックエンドを観測する](observe.ja.md#ユースケースの行)のとおり、結果とともに誰が何をしたかの行を1つ書く。
+   - 何も変えないユースケースは `usecase.Read(<use case>)` を通し、行を書かない。
+
+   確認：`make check` は次のときに失敗する（`arch/use-case-line`）。`app` のユースケースを `module.go` が3つのどれにも渡さないとき、渡した名前がユースケースの名前でないとき、アダプターが `module.go` を迂回してユースケースを呼ぶときである。`module.go` が設定しなかった `UseCases` のフィールドがあると、`NewHandler` はエラーを返す。
+
+   `internal/adapter/http/handler.go` に操作を実装する。コンパイラーが求めるメソッドは、まず同じファイルの `actor(ctx)` で、リクエストの呼び出し元から操作者を作る。`actor` は `apitoken.CallerFrom` を読む。メソッドは、操作者と生成されたリクエストをユースケースの入力に詰め替え、`UseCases` のフィールドを通してユースケースを呼び、結果を生成された応答に詰め替える。業務エラーは、同じファイルのほかの操作と同じやり方で返す。`problems.go` が、そのエラーを対応する problem に変える。
 
 7. 新しい種類の業務エラーに problem を与える。`internal/adapter/http/problems.go` に、新しい slug・タイトル・ステータスを持つ `problem.Type` を足し、switch にその種類の case を足す。ステータスは、操作が API の文書で宣言しているものにする。ページ `docs/problems/<slug>.md` をほかのページと同じ形で書き、対訳 `docs/problems/<slug>.ja.md` も書いて、`make i18n-stamp` を実行する。
 
@@ -95,4 +105,4 @@ Facility のようにドメイン層のない補完の文脈では、手順3を�
 
     確認：`test-api-fuzz` は、Schemathesis が文書から生成したリクエストを、チェックアウトからビルドした API に送る。送るのは、文書の例、各制約を両側から試すリクエスト、生成したリクエスト、それらを続けて送る一連のリクエストである。指摘は、文書が許さない答えか 5xx である。指摘の読み方、そのリクエストの送り直し方、どちらの側を直すかの決め方は、[API を変更する](api-changes.ja.md#文書から生成したリクエストで-api-を確かめる)にある。
 
-<!-- i18n-source: add-an-endpoint.md sha256:0404c71c1d5b77fdd78fdfc3f4813ee282e8b277f12550e50a09c63e7d574b70 -->
+<!-- i18n-source: add-an-endpoint.md sha256:34aebc0da51bcb23f4aa0dd380137d7b19e878d9c50f1510bfd810be09d427de -->

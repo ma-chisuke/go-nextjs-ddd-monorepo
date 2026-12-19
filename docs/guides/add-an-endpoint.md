@@ -51,7 +51,7 @@ The models named here belong to the sample contexts of the template, Facility, R
 
    Test the use case in `internal/app/` with the fakes of `internal/app/apptest/`. Their `Run` runs the function on a copy that it keeps only when the function returns nil, and `Meanwhile` lets another transaction commit while a function runs, so that a test shows the second run.
    In a supporting context, it is a method that checks its input and calls the generated queries.
-   An error of the use case that is not a rule of the domain is an `*app.Error` of a new `app.Kind`, which you add to `app.Kinds()`.
+   An error of the use case that is not a rule of the domain is an `*app.Error` of a new `app.Kind`, which you add to `app.Kinds()` and to the switch of the method `Refused` of `app.Error`. `Refused` says whether the kind is a refusal of the caller's making, such as a name that is taken, or a failure of the system, such as another context that does not answer; the line of the use case writes `refused` or `failed` from it (step 6). A `*domain.Error` is always a refusal.
 
 5. If no query reads or writes what the use case needs, add one to `internal/adapter/postgres/queries/<table>.sql` under a line `-- name: <Name> :one` (or `:many`, or `:exec`), and run `make gen` again.
    In a core context, implement the new method of the store in `adapter/postgres/store.go`, which maps rows to domain values over the queries of one transaction. A write that finds the row changed since the function read it, such as an `UPDATE` whose `WHERE` names the version that the function read and that changes no row, returns `ErrConflict` of `platform/postgres`, so that the function runs again.
@@ -60,7 +60,14 @@ The models named here belong to the sample contexts of the template, Facility, R
 
    Check: `make check` runs `gen-check-sqlc`, and the compiler names each fake that lacks the method. `make lint-sqlc` also prepares the query against the schema, and `make test-integration` runs the integration tests (step 10).
 
-6. Implement the operation in `internal/adapter/http/handler.go`. The method that the compiler asks for first builds the actor from the caller of the request with `actor(ctx)` of the file, which reads `apitoken.CallerFrom`. It maps the actor and the generated request to the input of the use case, calls it, and maps the result to the generated response. It returns a business error the way the other operations of the file do, and `problems.go` turns that error into its problem.
+6. Hand the use case to the adapter. Add a field of the type of the use case to `UseCases` in `internal/adapter/http/handler.go`, and set it in `module.go` (TPL-0035):
+
+   - a use case that changes something goes through `usecase.Change(deps.Logger, "<Name>", <use case>, <changed>)`, or `usecase.ChangeWithoutResult` for one that returns only an error, under the name of its method or function. `<changed>` receives the input and the result, and returns `usecase.Changed` with the id of what the use case changed, `usecase.ID(<id>)`, empty when it changed nothing that has an id. Each call then writes one line of who did what, with its outcome, as [Observe the backend](observe.md#the-line-of-a-use-case) shows;
+   - a use case that changes nothing goes through `usecase.Read(<use case>)`, and writes no line.
+
+   Check: `make check` fails on a use case of `app` that `module.go` hands to none of the three, on a name that is not the name of the use case, and on an adapter that calls a use case around `module.go` (`arch/use-case-line`). `NewHandler` returns an error for a field of `UseCases` that `module.go` left unset.
+
+   Implement the operation in `internal/adapter/http/handler.go`. The method that the compiler asks for first builds the actor from the caller of the request with `actor(ctx)` of the file, which reads `apitoken.CallerFrom`. It maps the actor and the generated request to the input of the use case, calls it through its field of `UseCases`, and maps the result to the generated response. It returns a business error the way the other operations of the file do, and `problems.go` turns that error into its problem.
 
 7. Give each new kind of business error a problem. In `internal/adapter/http/problems.go`, add a `problem.Type` with a new slug, a title, and a status that the operation declares in the API document, and a case for the kind to the switch. Write its page `docs/problems/<slug>.md` in the form of the other pages, and the translation `docs/problems/<slug>.ja.md`, then run `make i18n-stamp`.
 
