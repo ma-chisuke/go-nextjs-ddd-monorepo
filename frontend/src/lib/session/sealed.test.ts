@@ -13,10 +13,10 @@ import {
   signInSeconds,
   type SignIn,
 } from "./sealed.ts";
-import type { Secrets } from "./settings.ts";
+import { sessionSecrets, type Environment, type Secrets } from "./settings.ts";
 
 const secret = "a sentence for local development and never a real secret";
-const next = "the next secret, which replaces the first one";
+const next = "the next secret that replaces the first one";
 const secrets: Secrets = [secret];
 
 // A moment with milliseconds, long ago, so that a clock of today finds every
@@ -75,16 +75,48 @@ test("a session ends an hour after sign-in, to the second", async () => {
   assert.equal(await openSession(sealed.value, secrets, later(2 * sessionSeconds)), undefined);
 });
 
-test("the first secret seals a session, and each secret opens it", async () => {
-  const before = await sealSession(person, [secret], now);
-  const after = await sealSession(person, [next, secret], now);
-  // While the secret is replaced, both open each session.
-  assert.deepEqual(await openSession(before.value, [next, secret], now), person);
-  assert.deepEqual(await openSession(after.value, [next, secret], now), person);
-  // The new secret sealed the second, so the old one alone does not open it.
-  assert.equal(await openSession(after.value, [secret], now), undefined);
-  assert.deepEqual(await openSession(after.value, [next], now), person);
-  assert.equal(await openSession(before.value, [next], now), undefined);
+// The environments of the web tasks while the secret is replaced by the next
+// one, in three changes (settings.ts): the next secret joins as the second,
+// the two change places, and the old one goes. The tasks change one after the
+// other, so a task opens what a task of the state before or after sealed.
+const replacement = {
+  before: { SESSION_KEY_1: secret },
+  joined: { SESSION_KEY_1: secret, SESSION_KEY_2: next },
+  swapped: { SESSION_KEY_1: next, SESSION_KEY_2: secret },
+  after: { SESSION_KEY_1: next },
+} satisfies Record<string, Environment>;
+
+type State = keyof typeof replacement;
+
+function secretsIn(state: State): Secrets {
+  return sessionSecrets(replacement[state]);
+}
+
+// The person of the session in the value, for a task in the state.
+function opensIn(value: string, state: State): ReturnType<typeof openSession> {
+  return openSession(value, secretsIn(state), now);
+}
+
+test("a session sealed under the old secret opens in each state in which that secret is present", async () => {
+  for (const sealedIn of ["before", "joined"] as const) {
+    const sealed = await sealSession(person, secretsIn(sealedIn), now);
+    for (const state of ["before", "joined", "swapped"] as const) {
+      assert.deepEqual(await opensIn(sealed.value, state), person, `${sealedIn} in ${state}`);
+    }
+    assert.equal(await opensIn(sealed.value, "after"), undefined, `${sealedIn} after`);
+  }
+});
+
+test("the second secret opens a session and seals none: the next secret seals once it is the first", async () => {
+  const swapped = await sealSession(person, secretsIn("swapped"), now);
+  for (const state of ["joined", "swapped", "after"] as const) {
+    assert.deepEqual(await opensIn(swapped.value, state), person, state);
+  }
+  assert.equal(await opensIn(swapped.value, "before"), undefined);
+  // A task that has the next secret as its second still seals with the old
+  // one, so a task without the next secret opens what it sealed.
+  const joined = await sealSession(person, secretsIn("joined"), now);
+  assert.deepEqual(await opensIn(joined.value, "before"), person);
 });
 
 test("what is not a session of these secrets is no session", async () => {

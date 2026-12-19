@@ -112,7 +112,7 @@ mutant-frontend: ## Run one mutant that test-mutation-frontend found: make mutan
 FRONTEND_DEV_ENV := OIDC_ISSUER_URL=https://127.0.0.1:$${OIDC_PORT:-18090}/default \
 	OIDC_CLIENT_ID=web OIDC_CLIENT_SECRET='the client secret of the local system' \
 	OIDC_ROLES_CLAIM=groups WEB_ORIGIN=http://127.0.0.1:3000 \
-	SESSION_KEYS='the secret of the sessions of the local system and of no other' \
+	SESSION_KEY_1='the secret of the sessions of the local system and of no other' \
 	NODE_EXTRA_CA_CERTS=$(CURDIR)/.cache/oidc/ca.pem \
 	API_TOKEN_SIGNING_KEY="$$(cat '$(CURDIR)/.cache/api-token/web.pem')"
 FRONTEND_DEV_API_URLS :=

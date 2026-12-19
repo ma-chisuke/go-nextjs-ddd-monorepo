@@ -226,9 +226,11 @@ services:
     image: go-nextjs-ddd-monorepo/web:local
     environment:
       # The stand-in of the service oidc. The client and its secret are what
-      # the stand-in accepts: any. The secrets of the session are a sentence
-      # for this machine alone, with no comma, which would split it in two
-      # (frontend/src/lib/session/settings.ts).
+      # the stand-in accepts: any. The secret of the session is a sentence for
+      # this machine alone, without a comma, in the first place alone: the
+      # second, SESSION_KEY_2, holds one more secret while a secret is
+      # replaced (frontend/src/lib/session/settings.ts), which the local
+      # system never does.
       OIDC_ISSUER_URL: https://oidc.localhost:${OIDC_PORT:-18090}/default
       OIDC_CLIENT_ID: web
       OIDC_CLIENT_SECRET: the client secret of the local system
@@ -236,7 +238,7 @@ services:
       # The origin of the published port, to which the stand-in sends a
       # person back after the sign-in.
       WEB_ORIGIN: http://127.0.0.1:${WEB_PORT:-13000}
-      SESSION_KEYS: the secret of the sessions of the local system and of no other
+      SESSION_KEY_1: the secret of the sessions of the local system and of no other
       # The certificate of the stand-in, which Node trusts beside its own
       # authorities.
       NODE_EXTRA_CA_CERTS: /oidc-tls/ca.pem

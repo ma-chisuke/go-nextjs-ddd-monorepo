@@ -85,40 +85,75 @@ test("webOrigin refuses what is not an origin", () => {
   }
 });
 
-test("sessionSecrets reads one or two secrets, the first of them first", () => {
-  assert.deepEqual(sessionSecrets({ SESSION_KEYS: secret }), [secret]);
-  assert.deepEqual(sessionSecrets({ SESSION_KEYS: `${other},${secret}` }), [other, secret]);
+test("sessionSecrets reads the secret that seals, and the one that opens alone when it is set", () => {
+  assert.deepEqual(sessionSecrets({ SESSION_KEY_1: secret }), [secret]);
+  assert.deepEqual(sessionSecrets({ SESSION_KEY_1: secret, SESSION_KEY_2: "" }), [secret]);
+  assert.deepEqual(sessionSecrets({ SESSION_KEY_1: other, SESSION_KEY_2: secret }), [
+    other,
+    secret,
+  ]);
   // A readable sentence of local development is a secret too.
   const sentence = "a sentence for local development and never a real secret";
-  assert.deepEqual(sessionSecrets({ SESSION_KEYS: sentence }), [sentence]);
+  assert.deepEqual(sessionSecrets({ SESSION_KEY_1: sentence }), [sentence]);
 });
 
-test("sessionSecrets refuses no secret, a short one, and more than two", () => {
-  const holds =
-    "it holds one or two secrets of at least 32 characters each, separated by a comma: the first seals the session, and both open it";
-  assert.throws(() => sessionSecrets({}), { message: `SESSION_KEYS is not set: ${holds}` });
-  assert.throws(() => sessionSecrets({ SESSION_KEYS: "" }), {
-    message: `SESSION_KEYS is not set: ${holds}`,
+const holdsSealing =
+  "it holds the secret that seals the session and opens it, one secret of at least 32 characters, without a comma";
+const holdsOpening =
+  "it holds one more secret that opens the session and seals none, while the secret of SESSION_KEY_1 is replaced, one secret of at least 32 characters, without a comma";
+
+test("sessionSecrets refuses no secret, a short one, and one with a comma, in either variable", () => {
+  assert.throws(() => sessionSecrets({}), { message: `SESSION_KEY_1 is not set: ${holdsSealing}` });
+  assert.throws(() => sessionSecrets({ SESSION_KEY_1: "" }), {
+    message: `SESSION_KEY_1 is not set: ${holdsSealing}`,
   });
-  assert.throws(() => sessionSecrets({ SESSION_KEYS: "a".repeat(shortestSecret - 1) }), {
-    message: `SESSION_KEYS: secret 1 has 31 characters: ${holds}`,
+  assert.throws(() => sessionSecrets({ SESSION_KEY_1: "a".repeat(shortestSecret - 1) }), {
+    message: `SESSION_KEY_1 has 31 characters: ${holdsSealing}`,
   });
-  assert.throws(() => sessionSecrets({ SESSION_KEYS: `${secret},short` }), {
-    message: `SESSION_KEYS: secret 2 has 5 characters: ${holds}`,
+  assert.throws(() => sessionSecrets({ SESSION_KEY_1: secret, SESSION_KEY_2: "short" }), {
+    message: `SESSION_KEY_2 has 5 characters: ${holdsOpening}`,
   });
-  assert.throws(() => sessionSecrets({ SESSION_KEYS: "," }), {
-    message: `SESSION_KEYS: secret 1 has 0 characters: ${holds}`,
+  // Two secrets separated by a comma, as the variable of before held them, are no secret.
+  assert.throws(() => sessionSecrets({ SESSION_KEY_1: `${other},${secret}` }), {
+    message: `SESSION_KEY_1 has a comma: ${holdsSealing}`,
   });
-  assert.throws(() => sessionSecrets({ SESSION_KEYS: `${secret},${other},${secret}` }), {
-    message: `SESSION_KEYS holds 3 secrets: ${holds}`,
+  assert.throws(() => sessionSecrets({ SESSION_KEY_1: secret, SESSION_KEY_2: `${secret},` }), {
+    message: `SESSION_KEY_2 has a comma: ${holdsOpening}`,
   });
+});
+
+test("sessionSecrets refuses a secret that opens without one that seals", () => {
+  assert.throws(() => sessionSecrets({ SESSION_KEY_2: secret }), {
+    message:
+      "SESSION_KEY_2 is set, and SESSION_KEY_1 is not: SESSION_KEY_1 holds the secret that seals the session and opens it, and SESSION_KEY_2 one more that opens it while that secret is replaced",
+  });
+});
+
+test("sessionSecrets refuses SESSION_KEYS, the variable of before, also beside the new ones", () => {
+  const message =
+    "SESSION_KEYS is no longer read: each secret of the session has a variable of its own, SESSION_KEY_1, which seals the session and opens it, and, while a secret is replaced, SESSION_KEY_2, which opens it";
+  assert.throws(() => sessionSecrets({ SESSION_KEYS: secret }), { message });
+  assert.throws(
+    () => sessionSecrets({ SESSION_KEYS: `${other},${secret}`, SESSION_KEY_1: secret }),
+    { message },
+  );
 });
 
 test("no error repeats a secret", () => {
   const short = "a secret that is too short";
-  assert.throws(
-    () => sessionSecrets({ SESSION_KEYS: `${secret},${short}` }),
-    (error: unknown) =>
-      error instanceof Error && !error.message.includes(short) && !error.message.includes(secret),
-  );
+  for (const env of [
+    { SESSION_KEY_1: secret, SESSION_KEY_2: short },
+    { SESSION_KEY_1: short },
+    { SESSION_KEY_1: `${secret},${other}` },
+    { SESSION_KEYS: secret, SESSION_KEY_1: other },
+  ]) {
+    assert.throws(
+      () => sessionSecrets(env),
+      (error: unknown) =>
+        error instanceof Error &&
+        !error.message.includes(short) &&
+        !error.message.includes(secret) &&
+        !error.message.includes(other),
+    );
+  }
 });
