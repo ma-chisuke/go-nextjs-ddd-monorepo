@@ -67,7 +67,7 @@ The rules are as follows.
 - An envelope gains three attributes, each an extension attribute of CloudEvents.
 - `sequence` is the version of the aggregate after the change that the event reports. It is named after the sequence extension of CloudEvents, and the implementation takes the form of its value from there.
 - `factid` identifies the fact. Every envelope that reports the same fact carries the same value: the versions of one event, and an event that is delivered twice. The `id` stays the id of one envelope.
-- `traceparent` carries the trace of the request that caused the change. The record on observability decides how it is filled and read.
+- `traceparent` carries the trace of the request that caused the change. TPL-0035 decides how it is filled and read: the adapter that records the event writes the trace of its request, and the relay and each consumer continue that trace.
 - The envelope does not carry the actor (TPL-0030), so that a value that names a person is not copied into every event. Where the person is part of the fact, such as the organizer of a reservation, the data of the event holds it. A consumer runs its use case as the process of its context.
 
 **Order.**
@@ -121,7 +121,7 @@ The rules are as follows.
 - Good, because a context can keep a domain event to itself, and a context without a domain layer can publish.
 - Good, because the place of the code and TPL-0004 agree again.
 - Bad, because the events of the sample change, and `ReservationRescheduled` breaks its consumer. This happens before 1.0.0 for that reason.
-- Bad, because an event that the bus keeps refusing now holds up the later events of its aggregate. TPL-0013 already named the gap behind it: the relay counts no attempts and sets nothing aside. What shows such a row to a person is decided with the record on observability.
+- Bad, because an event that the bus keeps refusing now holds up the later events of its aggregate. TPL-0013 already named the gap behind it: the relay counts no attempts and sets nothing aside. What shows such a row to a person is the age of the oldest waiting row of the outbox, which the relay reports as a metric (TPL-0035).
 - Bad, because the relay does more work for each batch, to see whether an earlier event of a subject waits.
 - Bad, because a mail can still be sent twice.
 - Bad, because more files are generated, and more checks run.
@@ -198,3 +198,4 @@ The rules are as follows.
 - [CloudEvents extensions](https://github.com/cloudevents/spec/tree/main/cloudevents/extensions): the sequence extension and the distributed tracing extension, from which `sequence` and `traceparent` take their names.
 - TPL-0013 (the path of an event), TPL-0004 (`adapter/event/`), TPL-0005 (the anticorruption layer), TPL-0030 (the actor).
 - The implementation changes the passages of TPL-0004, TPL-0005, and TPL-0013 that describe the code, the guide [Change an event](../../guides/event-changes.md), and `backend/AGENTS.md`.
+- Two sentences pointed to "the record on observability" until 2026-12-19. That record is TPL-0035, and they now say what it decided.

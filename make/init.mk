@@ -15,7 +15,8 @@ init: ## Make a copy of the template your own: MODULE=github.com/<owner>/<repo> 
 # of HEAD, one without the samples and one with them. `make check` runs in
 # the first, and the checks that new names can break in the second
 # (tools/scripts/init-test.sh). The starter files of
-# tools/init/starter/ are checked nowhere else. init reads every tracked
+# tools/init/starter/ are checked nowhere else, but for the two of generated
+# files, which the tests of their generators hold. init reads every tracked
 # file, so any file in scope starts the test.
 test-init:
 	@$(TASK) $@ 'if [ -n "$$($(FILES))" ]; then tools/scripts/init-test.sh; fi'

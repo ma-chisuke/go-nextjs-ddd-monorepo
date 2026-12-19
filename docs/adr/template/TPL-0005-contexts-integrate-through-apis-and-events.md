@@ -59,7 +59,7 @@ A function call from one context into another is not possible at run time, and a
 - Good, because a context can rename, split, or reshape its tables and its domain without a change in another context, as long as its API and its events stay compatible.
 - Good, because every dependency between contexts is visible in two places: the generated clients and the event subscriptions.
 - Good, because a call between contexts uses the same kind of contract and the same checks as the API that the screens use (TPL-0007).
-- Bad, because a call between contexts can fail or time out. The caller needs timeouts, retries, and idempotent operations, and it must decide what to do while the other context is down.
+- Bad, because a call between contexts can fail or time out. The caller needs a timeout, and it must decide what to do while the other context is down. TPL-0033 decides both: the timeout is shorter than that of the request that the caller serves, the caller does not repeat the call within that request, and it answers 503.
 - Bad, because data that arrives through events is eventually consistent: for a short time, a context acts on data that is already out of date.
 - Bad, because a context keeps copies of the data that it needs from others, and it must keep those copies up to date.
 - Bad, because a screen or a report that combines data from two contexts must call both APIs or keep a copy. A join across schemas is not allowed.
@@ -122,3 +122,4 @@ The frontend combines two contexts on one screen as this record expects: the pag
 ## More Information
 
 - "Integrating Bounded Contexts", in Vlad Khononov, "Learning Domain-Driven Design" (O'Reilly, 2021): shared kernel, anticorruption layer, open-host service, and published language.
+- Until 2026-12-19 the sentence on what a caller needs named retries and idempotent operations. TPL-0033 decides that a caller does not repeat a call within a request.

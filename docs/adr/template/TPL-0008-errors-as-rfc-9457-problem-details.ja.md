@@ -40,7 +40,7 @@ HTTP のアダプターは、こうしたエラーをそれぞれステータス
 採用：「RFC 9457 の problem details」。HTTP の API のエラーを表す現行の標準であり、API が従う HTTP の意味論（TPL-0006）に合い、検証のエラーのためにテンプレートが必要とする拡張も許しているからである。
 
 - 4xx と 5xx の応答は、すべてメディアタイプを `application/problem+json` にする。
-- 本文には、`type`・`title`・`status`・`detail`・`instance` のメンバーを置く。
+- 本文には、`type`・`title`・`status`・`detail`・`instance` のメンバーを置く。拡張メンバー `trace_id` も置く。これは、リクエストのトレースの ID である（TPL-0035）。
 - `type` は、`docs/problems/` の下のページを指す URI である。そのページは、その問題と、クライアントがとれる対処を説明する。クライアントは `type` で問題を見分けるので、一度公開した URI は変えない。
 - 検証のエラーには、`errors` の配列も置く。各要素には、誤っているフィールドを指す JSON Pointer（RFC 6901）の `pointer` と、何が誤っているかを述べる `detail` を置く。これは、RFC 9457 が示す例に倣った形である。
 - 業務エラーは型付きのエラーであり、業務エラーを持つ層は、それぞれその種類を列挙する。中核の文脈のドメインは自分の決まりについて列挙し（TPL-0004）、`app` パッケージはユースケースのエラーについて列挙する。補完の文脈では、業務エラーはすべてユースケースのエラーである（TPL-0003）。各文脈の HTTP のアダプターは、各種類を problem details（その `type` とステータス）に対応させる表を1つ持つ。表は、列挙ごとに既定の分岐のない `switch` として書く。
@@ -103,5 +103,6 @@ HTTP のアダプターは、こうしたエラーをそれぞれステータス
 
 - [RFC 9457: Problem Details for HTTP APIs](https://www.rfc-editor.org/rfc/rfc9457.html)
 - [RFC 6901: JavaScript Object Notation (JSON) Pointer](https://www.rfc-editor.org/rfc/rfc6901.html)
+- メンバーの列挙に `trace_id` を足したのは 2026-12-19 である。これは TPL-0035 が決めたもので、それ以来、API のどの問題もこのメンバーを持つ。
 
-<!-- i18n-source: TPL-0008-errors-as-rfc-9457-problem-details.md sha256:7af3099fea9bd5423efa7b7e8b00727f33642c5d0a8c799e696c7bb235d16a61 -->
+<!-- i18n-source: TPL-0008-errors-as-rfc-9457-problem-details.md sha256:87e5fec27e2a14537e33f88922ae9720d981741c3a9b82400be77904d0ea6030 -->

@@ -161,9 +161,9 @@ AWS でサービスごとに入口を作るよくある方法は、ロードバ�
 
 Terraform の AWS provider が ECS Gateway のリソースを持ち、ゲートウェイがサービスに与える URL を Terraform が読めるようになったら、この決定を見直す。
 
-まだ確かめていないこと：Amazon SES の API のエンドポイントのサービス名 `email`。Amazon SES のドキュメントは、エンドポイントのサービスを "email" で絞り込むように書いているだけで、名前をそのままの形では書いていない。AWS Emulator もこの名前を知らないので、リハーサルはこのエンドポイントを除く。ある環境への最初のデプロイで確かめる。
+まだ確かめていないこと：Amazon SES の API のエンドポイントのサービス名 `email`。Amazon SES のガイドは、エンドポイントのポリシーを説明する箇所で、このサービスを名指している。AWS Emulator はこの名前を知らないので、リハーサルはこのエンドポイントを除く。ある環境への最初のデプロイで、[AWS にデプロイする](../../guides/deploy.ja.md)のコマンドを使って確かめる。2026-12-19 まで、この段落は、ドキュメントが名前をそのままの形では書いていないとしていた。
 
 - モジュールは `infra/modules/network`・`platform`・`context-service`・`web` で、それぞれに README がある。
 - [AWS にデプロイする](../../guides/deploy.ja.md)は、アカウントの準備とデプロイの流れを説明する。
 
-<!-- i18n-source: TPL-0014-deploy-each-context-to-ecs.md sha256:43684a42136bf663f8636ce47621968f440a09fd975fe66e7caf5077649aca0d -->
+<!-- i18n-source: TPL-0014-deploy-each-context-to-ecs.md sha256:df9e4ff62a3cbc7b3fa8274c8bd0e5112c162a3856773795e688aab1b8a35a5b -->

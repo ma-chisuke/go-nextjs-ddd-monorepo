@@ -83,7 +83,7 @@ date: 2026-11-20
 層4は API のテストのクライアント `backend/internal/platform/apitest` であり、すべての応答を kin-openapi で検証する。テストのリクエストはどれも `platform/httpserver` のリクエストの検証を通るので、それも層4に加わる。
 層5は `test-api-fuzz`（`tools/scripts/api-fuzz.sh`）であり、指摘を1件1行で、文書の中の操作の行に出す。
 層6は `lint-contracts-breaking`、層7は `lint-contracts` である。
-フロントエンドのマイルストーンから、層1と層2は TypeScript の側も検査する。Next.js のアプリは openapi-fetch を通して API を呼び、openapi-fetch は openapi-typescript が各文書から生成する型を受け取る（TPL-0006）。そのため、文書の許さない呼び出しがあれば、`lint-frontend-types` は失敗する。自己テストは、Facility の文書が宣言していないクエリパラメーターで、これを確かめる（`case_lint_frontend_types__api`）。これらの型の層2は `gen-check-api-ts` である。
+フロントエンドのマイルストーンから、層1と層2は TypeScript の側も検査する。Next.js のアプリは openapi-fetch を通して API を呼ぶ。openapi-fetch は、各文書のうちフロントエンドが並べた操作から openapi-typescript が生成する型を受け取る（TPL-0006、TPL-0033）。そのため、文書の許さない呼び出しや、一覧にない操作の呼び出しがあれば、`lint-frontend-types` は失敗する。自己テストは、Facility の文書が宣言していないクエリパラメーターで、これを確かめる（`case_lint_frontend_types__api`）。これらの型の層2は `gen-check-api-ts` である。
 フロントエンドは、API の答えを型のとおりに読み、実行時には検証しない。本番が応答を検証しないのと同じである。応答は、各 API のテストで層4が検査する。そのうえで、エンドツーエンドテスト（`make check-all` の `make e2e`）が、画面を本物の API に対して動かす。
 
 次の表は、各層を動かすターゲットである。
@@ -133,4 +133,4 @@ date: 2026-11-20
 - [oasdiff](https://github.com/oasdiff/oasdiff)
 - [Redocly CLI](https://redocly.com/docs/cli)
 
-<!-- i18n-source: TPL-0007-layered-checks-for-api-conformance.md sha256:a472f8d50d8f4088b29b80430b29fce11f97fdf8be867d056e61c363a6680106 -->
+<!-- i18n-source: TPL-0007-layered-checks-for-api-conformance.md sha256:eb0c71352a5f2073a6712c15a4230b4bac3bc6c47fe1abfa6fdfeba48198092e -->

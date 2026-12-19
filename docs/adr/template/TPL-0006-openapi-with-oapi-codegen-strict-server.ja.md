@@ -40,7 +40,7 @@ Go のサーバー、画面の TypeScript のコード、文脈の間のクラ�
 - `contracts/http/<context>.openapi.yaml` が、各文脈の API の正である。API を変えるときは、このファイルを変えるところから始める。
 - oapi-codegen が、Go のサーバーのために strict server のインターフェースと型を `net/http` の上に生成する。strict server は、操作ごとに型の付いたリクエストのオブジェクトと応答のオブジェクトを用意する。そのため、ハンドラーが返せるのは、文書が宣言したステータスと本文だけである。
 - 別の文脈がこの API を呼ぶためのクライアントも、oapi-codegen で生成する（TPL-0005）。
-- Next.js の Web アプリが使う TypeScript の型は、openapi-typescript で生成する。API の文書1つにつき1ファイル `frontend/src/lib/api/<context>.gen.ts` を、`tools/scripts/gen-frontend.sh` が書く。
+- Next.js の Web アプリが使う TypeScript の型は、openapi-typescript で生成する。API の文書1つにつき1ファイル `frontend/src/lib/api/<context>.gen.ts` を、`tools/scripts/gen-frontend.sh` が書く。TPL-0033 からは、このファイルが持つのは、フロントエンドがその API について `frontend/src/lib/api/<context>.operations.yaml` に並べた操作と、それらが使うスキーマだけである。先に Redocly CLI が、文書をそこまで切り詰める。
 - Next.js の Web アプリのクライアントは、openapi-typescript と同じプロジェクトの openapi-fetch である。これは API の生成された `paths` を受け取るので、文書が宣言していないパス・パラメーター・本文での呼び出しはコンパイルが通らない。実行時の依存としては小さく、契約がフロントエンドに加える実行時の依存はこれだけである。
 - 生成コードはコミットする。ファイル名は `*.gen.go` と `*.gen.ts` にし、`.gitattributes` の設定によってプルリクエストの差分では畳んで表示する。これらのファイルは `make gen` が書き、手では編集しない。
 - 文書の中の説明は英語で書く（TPL-0021）。
@@ -116,4 +116,4 @@ TPL-0007 の層5を動かす Schemathesis 4.33.4 も、2つの API の文書を�
 - [oapi-codegen](https://github.com/oapi-codegen/oapi-codegen)
 - [openapi-typescript](https://openapi-ts.dev/)
 
-<!-- i18n-source: TPL-0006-openapi-with-oapi-codegen-strict-server.md sha256:687f21cf743bf9b319ec386d2228ab58290fe161127b8974985ab72a27122926 -->
+<!-- i18n-source: TPL-0006-openapi-with-oapi-codegen-strict-server.md sha256:96adf0ceac1c95cd1945adc02236b4bd217eac04de5e97ba2bb54842dcd48540 -->
