@@ -1,7 +1,7 @@
 diff --git a/backend/cmd/notification/main.go b/backend/cmd/notification/main.go
 --- a/backend/cmd/notification/main.go
 +++ b/backend/cmd/notification/main.go
-@@ -34,6 +34,10 @@
+@@ -38,6 +38,10 @@
  	"io"
  	"time"
  
@@ -15,7 +15,7 @@ diff --git a/backend/cmd/notification/main.go b/backend/cmd/notification/main.go
 diff --git a/backend/internal/notification/internal/adapter/event/events.go b/backend/internal/notification/internal/adapter/event/events.go
 --- a/backend/internal/notification/internal/adapter/event/events.go
 +++ b/backend/internal/notification/internal/adapter/event/events.go
-@@ -69,7 +69,7 @@
+@@ -76,7 +76,7 @@
  		return notifier.NotifyConfirmation(ctx, app.NotifyConfirmationInput{
  			Actor:        process,
  			Fact:         e.Fact(),
@@ -24,7 +24,7 @@ diff --git a/backend/internal/notification/internal/adapter/event/events.go b/ba
  		})
  	case reservationReservationRescheduledV1:
  		var r rescheduling
-@@ -79,7 +79,7 @@
+@@ -86,7 +86,7 @@
  		return notifier.NotifyRescheduling(ctx, app.NotifyReschedulingInput{
  			Actor:        process,
  			Fact:         e.Fact(),
@@ -33,7 +33,7 @@ diff --git a/backend/internal/notification/internal/adapter/event/events.go b/ba
  		})
  	case reservationReservationCancelledV1:
  		var c cancellation
-@@ -111,6 +111,7 @@
+@@ -118,6 +118,7 @@
  // was booked, and the new reservation holds it for its period.
  type confirmation struct {
  	booking
@@ -41,7 +41,7 @@ diff --git a/backend/internal/notification/internal/adapter/event/events.go b/ba
  
  	Attendees int `json:"attendees"`
  }
-@@ -120,10 +121,33 @@
+@@ -127,10 +128,33 @@
  // its new attendees. The data holds the whole reservation after the change.
  type rescheduling struct {
  	booking
@@ -95,8 +95,8 @@ diff --git a/backend/internal/notification/internal/adapter/event/events_test.go
  }
  
  // notifier records the calls of the use cases, and answers each with err.
-@@ -58,11 +68,11 @@
- var _ event.Notifier = (*notifier)(nil)
+@@ -92,11 +102,11 @@
+ }
  
  func (n *notifier) NotifyConfirmation(_ context.Context, in app.NotifyConfirmationInput) error {
 -	return n.record(call{useCase: "NotifyConfirmation", actor: in.Actor, fact: in.Fact, booking: in.Confirmation.Booking, attendees: in.Confirmation.Attendees})
@@ -109,7 +109,7 @@ diff --git a/backend/internal/notification/internal/adapter/event/events_test.go
  }
  
  func (n *notifier) NotifyCancellation(_ context.Context, in app.NotifyCancellationInput) error {
-@@ -103,16 +113,39 @@
+@@ -137,16 +147,39 @@
  		Organizer:   "organizer@example.com",
  	}
  	tests := []struct {
@@ -153,7 +153,7 @@ diff --git a/backend/internal/notification/internal/adapter/event/events_test.go
  			t.Parallel()
  			e := envelope(t, tt.eventType, tt.data)
  			calls, err := handle(t, e)
-@@ -124,7 +157,7 @@
+@@ -158,7 +191,7 @@
  			if !got.actor.IsProcess() || got.actor.ID() != "notification" {
  				t.Errorf("the use case runs as %+v, want the process of notification", got.actor)
  			}
@@ -162,7 +162,7 @@ diff --git a/backend/internal/notification/internal/adapter/event/events_test.go
  				got.booking.Reservation != want.booking.Reservation || got.booking.Room != want.booking.Room ||
  				!got.booking.Start.Equal(want.booking.Start) || !got.booking.End.Equal(want.booking.End) ||
  				got.booking.Organizer != want.booking.Organizer {
-@@ -166,6 +199,7 @@
+@@ -200,6 +233,7 @@
  				RoomID         uuid.UUID `json:"roomId"`
  				StartsAt       time.Time `json:"startsAt"`
  				OrganizerEmail string    `json:"organizerEmail"`
@@ -170,7 +170,7 @@ diff --git a/backend/internal/notification/internal/adapter/event/events_test.go
  			}
  			if err := json.Unmarshal(example, &want); err != nil {
  				t.Fatal(err)
-@@ -180,6 +214,9 @@
+@@ -214,6 +248,9 @@
  				!got.Start.Equal(want.StartsAt) {
  				t.Errorf("%s, example %d: the handler passed %+v, want the reservation, the room, the start, and the organizer of the example", eventType, i, got)
  			}
@@ -484,7 +484,7 @@ diff --git a/backend/internal/reservation/internal/adapter/event/events_test.go 
 diff --git a/backend/internal/reservation/internal/adapter/postgres/outbox_integration_test.go b/backend/internal/reservation/internal/adapter/postgres/outbox_integration_test.go
 --- a/backend/internal/reservation/internal/adapter/postgres/outbox_integration_test.go
 +++ b/backend/internal/reservation/internal/adapter/postgres/outbox_integration_test.go
-@@ -543,7 +543,10 @@
+@@ -544,7 +544,10 @@
  func TestTheRelayPublishesABooking(t *testing.T) {
  	store, room, pool := newStore(t)
  	ctx := t.Context()
@@ -496,7 +496,7 @@ diff --git a/backend/internal/reservation/internal/adapter/postgres/outbox_integ
  	newID := app.IDGeneratorFunc(func() (domain.ReservationID, error) {
  		id, err := uuid.NewV7()
  		return domain.ReservationID(id), err
-@@ -592,7 +595,7 @@
+@@ -597,7 +600,7 @@
  	}
  	// PostgreSQL keeps jsonb in a form of its own, so the data comes back
  	// with the same members in another order.

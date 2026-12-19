@@ -21,6 +21,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"testing"
 	"time"
 	_ "time/tzdata"
@@ -40,6 +41,35 @@ import (
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/app/apptest"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/domain"
 )
+
+// evalUseCases fills the struct of use cases that an adapter takes: each
+// field receives the method of from that has its name, or else the one method
+// of from that has its type. The test thus names no use case, and holds for a
+// use case that the task adds, whatever its field is called. It gives the
+// adapter the use cases themselves, without the line of who did what that
+// module.go adds.
+func evalUseCases[T any](t *testing.T, from any) T {
+	t.Helper()
+	var useCases T
+	fields, methods := reflect.ValueOf(&useCases).Elem(), reflect.ValueOf(from)
+	for i := range fields.NumField() {
+		field := fields.Type().Field(i)
+		found := []reflect.Value{methods.MethodByName(field.Name)}
+		if !found[0].IsValid() || found[0].Type() != field.Type {
+			found = nil
+			for m := range methods.NumMethod() {
+				if methods.Method(m).Type() == field.Type {
+					found = append(found, methods.Method(m))
+				}
+			}
+		}
+		if len(found) != 1 {
+			t.Fatalf("the field %s of %T: %d methods of %T have its type and none its name, want one", field.Name, useCases, len(found), from)
+		}
+		fields.Field(i).Set(found[0])
+	}
+	return useCases
+}
 
 // evalFacility answers GET /rooms/{roomId} as the Facility API does, for one
 // room in Tokyo.
@@ -79,7 +109,7 @@ func TestEvalEventsNameTheTimeZone(t *testing.T) {
 	// after.
 	now := time.Date(2030, time.June, 3, 9, 0, 0, 0, tokyo)
 	reservations := app.New(postgres.NewTransactions(platformpostgres.NewDB(pool)), eventadapter.NewMapping(), rooms, apptest.NewClock(now), ids)
-	handler, err := reservationhttp.NewHandler(reservations, apitest.PublicKeys(t), slog.New(slog.DiscardHandler))
+	handler, err := reservationhttp.NewHandler(evalUseCases[reservationhttp.UseCases](t, reservations), apitest.PublicKeys(t), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
