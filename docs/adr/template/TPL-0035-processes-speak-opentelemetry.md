@@ -72,12 +72,12 @@ The rules are as follows.
 | Field | Content |
 |---|---|
 | `trace_id`, `span_id` | The trace and the span of the line. |
-| `service` | The process, such as `reservation-api`, `reservation-relay`, or `web`. |
+| `service` | The process, such as `reservation`, `reservation-relay`, or `web`. An API has the name of its context. |
 | `event_id`, `event_type`, `fact_id` | The envelope that is published or handled (TPL-0031). |
 | `actor_kind`, `actor_id` | Who acts: a person or a process (TPL-0030). |
 | `use_case`, `outcome` | The use case, and whether it succeeded, was refused, or failed. |
 
-- A use case that changes something writes one line with `actor_kind`, `actor_id`, `use_case`, the id of what it changed, and `outcome`. This is the record of who did what. The template does not protect it against change, and a guide names where a product adds that.
+- A use case that changes something writes one line with `actor_kind`, `actor_id`, `use_case`, the id of what it changed (`aggregate_id`), and `outcome`. This is the record of who did what. The template does not protect it against change, and a guide names where a product adds that.
 - A log never holds a token, a key, or the body of a request.
 
 **Alarms.**
@@ -124,7 +124,7 @@ The rules are as follows.
 - The tests of `platform` assert, with an exporter in memory, that a request and an event that it causes share one trace, and that a line of a log carries its ids.
 - The API tests expect the id of the trace in every problem.
 - A rule of `lint-arch` fails for a package outside `platform` that imports an exporter or a kit of a vendor.
-- The tests of the fields of a log fail for a line that uses another name for a field of the table.
+- A linter of the keys of a log (sloglint, in `lint-go`) fails where a line is written with a key that is not in snake case, or with a known other name for a field of the table, such as `user_id`. A rule of `lint-arch` fails for a use case that changes something and is not handed to the one place that writes its line.
 - The tests of the modules assert the alarms, the topic, the dead-letter queue and the retry policy of each target, the archive, and the access log.
 - A scenario in a browser causes an error and expects an id on the screen, and no message of an exception.
 - The first apply of stg proves what no test can: that the collector reaches its endpoints, that a trace appears, and that each alarm can fire. The guide for deployment lists these steps.
@@ -172,3 +172,4 @@ The rules are as follows.
 - [W3C Trace Context](https://www.w3.org/TR/trace-context/), [OpenTelemetry semantic conventions](https://opentelemetry.io/docs/specs/semconv/).
 - TPL-0008 (problems), TPL-0013 (events), TPL-0014 (tasks and endpoints), TPL-0018 (the approval of prd), TPL-0030 (the actor).
 - TPL-0031 (`traceparent` in the envelope), TPL-0034 (working hours).
+- On 2026-12-19 the text was aligned with the first two pieces that were built: an API reports the name of its context as `service`, where the example was `reservation-api`; the id of what a use case changed is the field `aggregate_id`; and a linter holds the names of the fields where a line is written, where the text named tests, which see only the lines that they produce.

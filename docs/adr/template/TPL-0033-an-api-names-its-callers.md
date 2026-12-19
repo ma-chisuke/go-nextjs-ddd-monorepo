@@ -70,7 +70,7 @@ The rules are as follows.
 **What a caller depends on.**
 
 - The configuration of a generated client lists the operations that the caller uses, and the client holds those alone.
-- The feature of the frontend for a context lists its operations in the same way.
+- The frontend lists the operations that it calls in the same way, in one list for each API.
 - An operation that no list names and that is not open to clients outside may be removed.
 
 **A call or a copy.**
@@ -95,7 +95,7 @@ The rules are as follows.
 - Good, because a change to an operation touches the callers that use it, and a machine can say who they are.
 - Good, because a request depends on one other context at most, so the delays and the failures of calls do not multiply.
 - Bad, because each context that calls another holds a signing key, with the duties of TPL-0030: whoever reads it acts as that context.
-- Bad, because the inputs of the modules `platform` and `context-service` change, and every project that has applied them replaces its security groups. This happens before 1.0.0 for that reason.
+- Bad, because the inputs of the modules `context-service` and `web` change, and the rules for port 8080 move from the group that every task joins to the groups of the callers. No group is replaced. An environment that has applied the modules refuses the calls between its contexts from the apply of `platform` until the apply of the units of the callers. This happens before 1.0.0 for that reason.
 - Bad, because the limit of one step binds a design. A context that outgrows it keeps a copy, with the lag and the code that a copy brings.
 - Bad, because the sample grows by an event of Facility and by a table of Notification.
 - Bad, because the policies of the endpoints are proven only where a VPC exists. The local system has none.
@@ -108,7 +108,7 @@ The rules are as follows.
 - A check of `make check` fails when the generated lists and the generated map differ from what `make gen` writes.
 - A rule of `lint-arch` fails for a context that has a client of another context while the document of its own API names a context as a caller.
 - The API tests call an operation with a token of an issuer that the document does not name, and expect 401.
-- The tests of the modules assert that the API of a context accepts port 8080 from the groups of its callers alone, and that each endpoint has a policy that names the account.
+- The tests of the modules assert that the unit of a caller creates the rules for port 8080 of its own calls alone, and that each endpoint has a policy that names the account. The rehearsal compares the rules that the units of an environment applied with the generated lists (`rehearse/callers`), and `test-infra-callers` tries that comparison on wrong rules.
 - The first apply to stg proves the policies of the endpoints: a task pulls its image, writes its log, reads its secret, and publishes an event.
 
 ## Pros and Cons of the Options
@@ -152,6 +152,7 @@ The rules are as follows.
 
 ## More Information
 
-- That oapi-codegen can restrict a client to named operations, the condition keys of the endpoint policies, and the name of the bucket of Amazon ECR are from memory. The implementation confirms each against its documentation.
+- The first text had three points from memory, and the implementation confirmed each against its documentation: oapi-codegen restricts a client to named operations with `include-operation-ids`; the endpoint policies use the condition keys `aws:PrincipalAccount` and `aws:ResourceAccount`; and Amazon ECR serves the layers of an image from the bucket `prod-<region>-starport-layer-bucket`.
 - TPL-0005 (APIs and events between contexts), TPL-0014 (private APIs and the endpoints), TPL-0030 (tokens and issuers), TPL-0031 (events of a context without a domain layer, and subscriptions).
 - The implementation changes the passages of TPL-0005 and TPL-0014 that describe the clients and the security group, and the guide for a context.
+- On 2026-12-19 three sentences were aligned with what was built: the frontend has one list of operations for each API, not one for each feature; the inputs of `context-service` and `web` changed, not those of `platform`, and no security group is replaced; and the rehearsal, besides the tests of the modules, holds the rules for port 8080.

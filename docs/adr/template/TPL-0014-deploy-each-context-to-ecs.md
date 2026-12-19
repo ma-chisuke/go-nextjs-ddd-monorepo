@@ -161,7 +161,7 @@ Facts about Amazon ECS Gateway, as of November 2026, from [its documentation](ht
 
 Revisit this decision when the AWS provider of Terraform has the resources of ECS Gateway, and Terraform can read the URL that a gateway gives a service.
 
-Not yet verified: the service name of the endpoint of the API of Amazon SES, `email`. The documentation of Amazon SES says to filter the endpoint services for "email", and does not spell the name out; AWS Emulator does not know it, so the rehearsal leaves it out. It is checked when an environment is first deployed.
+Not yet verified: the service name of the endpoint of the API of Amazon SES, `email`. The guide of Amazon SES names this service where it describes endpoint policies; AWS Emulator does not know it, so the rehearsal leaves it out. It is checked when an environment is first deployed, with the command of [Deploy to AWS](../../guides/deploy.md). Until 2026-12-19 this paragraph said that the documentation does not spell the name out.
 
 - The modules: `infra/modules/network`, `platform`, `context-service`, and `web`, each with a README.
 - [Deploy to AWS](../../guides/deploy.md) prepares an account and describes a deployment.

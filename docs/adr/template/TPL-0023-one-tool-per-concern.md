@@ -73,6 +73,7 @@ Inside `make`, each concern has one tool. Targets marked "check-all" run only in
 | The shape of the Terragrunt tree: the same units in every environment, a definition for each unit, the same keys in every `env.hcl`, and a unit for each context (TPL-0015) | `tools/scripts/infra.sh lint` | `lint-infra-live` |
 | Validity of every Terragrunt unit, with the outputs of the other units mocked | Terragrunt and `terraform validate` (`tools/scripts/infra.sh validate`) | `validate-live` (check-all) |
 | The script that turns a log of Terragrunt into findings: each line at its unit, and a failure of the network named as one | recorded logs fed to the script (`tools/tests/infra_findings_test.sh`) | `test-infra-findings` |
+| The script that compares the rules on port 8080 of the security groups of the tasks with the lists of `infra/callers/` (TPL-0033) | recorded rules fed to the script (`tools/tests/infra_callers_test.sh`) | `test-infra-callers` |
 | The script that validates a file against a schema of its publisher: it tries again when the schema did not come, and names that failure as one of the network | a stand-in for check-jsonschema run by the script (`tools/tests/schema_remote_test.sh`) | `test-schema-remote` |
 | An environment applied to AWS Emulator in the order of a deployment, and the other environments planned against it (TPL-0017) | Terragrunt and AWS Emulator (`tools/scripts/infra.sh rehearse`) | `rehearse-infra` (check-all) |
 | The image that prepares the database, run against the local PostgreSQL as a master user that is not a superuser (TPL-0016) | Docker and psql (`tools/scripts/db-image.sh`) | `test-db-image` (check-all) |
@@ -86,6 +87,9 @@ Inside `make`, each concern has one tool. Targets marked "check-all" run only in
 | The JSON Schemas of events: their form, their examples, and the message of the AsyncAPI document that refers to each; the events that each AsyncAPI document receives, and for how many days its context keeps the personal data in them (TPL-0013, TPL-0031) | the events command of this repository (`tools/cmd/events`) | `lint-events` |
 | Breaking changes to the JSON Schemas of events | the events command of this repository | `lint-events-breaking` |
 | The subscription of each consumer, against what the generator writes from its AsyncAPI document now (TPL-0031) | the events command of this repository | `gen-check-events` |
+| Who may call each API: the callers that each API document names against the clients of the API, and the operations that each client lists against the document (TPL-0033) | the callers command of this repository (`tools/cmd/callers`) | `lint-contracts` and `lint-callers` |
+| The lists that follow from the callers, in the code of each API and in `infra/callers/`, against what the generator writes now (TPL-0033) | the callers command of this repository | `gen-check-api` |
+| The map of the edges between the contexts, `docs/generated/edges.md`, against what the generator writes now (TPL-0033) | the edges command of this repository (`tools/cmd/edges`) | `gen-check-edges` |
 | Formatting and structure of Markdown | markdownlint-cli2 | `lint-md` |
 | English prose | Vale, with the Google style | `lint-prose-en` |
 | Japanese prose | textlint | `lint-prose-ja` |
@@ -206,3 +210,4 @@ The rules for running the tools are as follows.
 - `make help` lists the main targets, and `make/<area>.mk` holds the targets of each area.
 - The pins of these tools are in TPL-0022, and the choice of Trivy and of the scanners on GitHub's side in TPL-0024.
 - [Mutation tests](../../guides/mutation-tests.md) tells how to read a finding of `test-mutation` and of `test-mutation-frontend`, how the tests treat the words that a screen shows, and when a line of `equivalent-mutants.allow` is right.
+- The rows of the callers, of the map of the edges, and of `test-infra-callers` were added on 2026-12-19; the checks came with TPL-0033.

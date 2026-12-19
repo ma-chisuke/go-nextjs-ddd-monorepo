@@ -73,6 +73,7 @@ Go・TypeScript・Terraform・シェルスクリプト・YAML・2つの言語の
 | Terragrunt のツリーの形。どの環境も同じユニットを持ち、各ユニットに定義があり、どの `env.hcl` も同じキーを持ち、各文脈にユニットがあること（TPL-0015） | `tools/scripts/infra.sh lint` | `lint-infra-live` |
 | Terragrunt のすべてのユニットの妥当性。ほかのユニットの出力はモックにする | Terragrunt と `terraform validate`（`tools/scripts/infra.sh validate`） | `validate-live`（check-all） |
 | Terragrunt のログを指摘に変えるスクリプト。各行をそのユニットに付け、通信の失敗をそれと分かるように示す | 記録したログをスクリプトに与えるテスト（`tools/tests/infra_findings_test.sh`） | `test-infra-findings` |
+| タスクのセキュリティグループのポート 8080 のルールを `infra/callers/` の一覧と比べるスクリプト（TPL-0033） | 記録したルールをスクリプトに与えるテスト（`tools/tests/infra_callers_test.sh`） | `test-infra-callers` |
 | ファイルを発行元のスキーマで検証するスクリプト。スキーマを取得できなければやり直し、それでも失敗したら通信の失敗と分かるように示す | check-jsonschema の代役をスクリプトに実行させるテスト（`tools/tests/schema_remote_test.sh`） | `test-schema-remote` |
 | 1つの環境をデプロイと同じ順序で AWS Emulator に適用し、ほかの環境をそれに対して plan すること（TPL-0017） | Terragrunt と AWS Emulator（`tools/scripts/infra.sh rehearse`） | `rehearse-infra`（check-all） |
 | データベースを準備するイメージ。スーパーユーザーではないマスターユーザーとして、手元の PostgreSQL に対して動かす（TPL-0016） | Docker と psql（`tools/scripts/db-image.sh`） | `test-db-image`（check-all） |
@@ -86,6 +87,9 @@ Go・TypeScript・Terraform・シェルスクリプト・YAML・2つの言語の
 | イベントの JSON Schema（その形、例、それを参照する AsyncAPI 文書のメッセージ）と、各 AsyncAPI 文書が受け取るイベント、その個人データを文脈が保存する日数（TPL-0013、TPL-0031） | このリポジトリの events コマンド（`tools/cmd/events`） | `lint-events` |
 | イベントの JSON Schema の互換性を壊す変更 | このリポジトリの events コマンド | `lint-events-breaking` |
 | 受け取る側それぞれの購読と、生成器がその AsyncAPI 文書からいま書く内容との一致（TPL-0031） | このリポジトリの events コマンド | `gen-check-events` |
+| 誰が各 API を呼べるか。各 API の文書が挙げる呼び出し元とその API のクライアントとの一致、各クライアントが並べる操作と文書との一致（TPL-0033） | このリポジトリの callers コマンド（`tools/cmd/callers`） | `lint-contracts` と `lint-callers` |
+| 呼び出し元から決まる一覧（各 API のコードと `infra/callers/`）と、生成器がいま書く内容との一致（TPL-0033） | このリポジトリの callers コマンド | `gen-check-api` |
+| 文脈の間のつながりの一覧 `docs/generated/edges.md` と、生成器がいま書く内容との一致（TPL-0033） | このリポジトリの edges コマンド（`tools/cmd/edges`） | `gen-check-edges` |
 | Markdown の整形と構造 | markdownlint-cli2 | `lint-md` |
 | 英語の文章 | Vale（Google のスタイル） | `lint-prose-en` |
 | 日本語の文章 | textlint | `lint-prose-ja` |
@@ -206,5 +210,6 @@ Go・TypeScript・Terraform・シェルスクリプト・YAML・2つの言語の
 - `make help` が主なターゲットを一覧にし、`make/<area>.mk` が領域ごとのターゲットを持つ。
 - これらの道具の固定は TPL-0022 に、Trivy と GitHub の側のスキャナーを選んだ理由は TPL-0024 にある。
 - [ミューテーションテスト](../../guides/mutation-tests.ja.md)が、`test-mutation` と `test-mutation-frontend` の指摘の読み方を説明している。画面に出す言葉をテストがどう扱うかと、`equivalent-mutants.allow` の行がふさわしい場合も、同じガイドにある。
+- 呼び出し元、文脈の間のつながりの一覧、`test-infra-callers` の行は、2026-12-19 に足した。これらのチェックは TPL-0033 と一緒に入った。
 
-<!-- i18n-source: TPL-0023-one-tool-per-concern.md sha256:8a64749da20b6a3f0ca07f2b368a47170879eb7950f4c84bc59f03baffe6d399 -->
+<!-- i18n-source: TPL-0023-one-tool-per-concern.md sha256:3795488f9e2284ec18c0d4a2f88188f17f8184354e4f8a79f5a2635026885ae8 -->
