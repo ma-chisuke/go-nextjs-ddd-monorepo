@@ -1003,6 +1003,18 @@ EOF
   passes
 }
 
+case_test_infra_collector() {
+  # A script that finds nothing must fail its tests: the task definition
+  # without a collector goes unseen.
+  put tools/scripts/infra-collector.sh << 'EOF'
+#!/usr/bin/env bash
+exit 0
+EOF
+  fails 'FAIL no-collector'
+  run git checkout -q -- tools/scripts/infra-collector.sh
+  passes
+}
+
 case_lint_check_groups() {
   # A group that no job of CI runs: its checks would never run there.
   run sed -i.orig -e '/^          - evals$/d' .github/workflows/ci.yml

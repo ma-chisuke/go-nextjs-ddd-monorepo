@@ -42,8 +42,10 @@
 # Emulator, without images and without the task: the emulator keeps what
 # Terraform creates and runs no containers. It compares the rules on port 8080
 # of the security groups of the tasks with the lists of infra/callers/
-# (TPL-0033), and checks that no rule of those groups names an address outside
-# the VPC but the HTTPS of the web tasks and of Amazon S3 (TPL-0030). It then
+# (TPL-0033), checks that no rule of those groups names an address outside
+# the VPC but the HTTPS of the web tasks and of Amazon S3 (TPL-0030), and
+# checks that the task definition of every service runs the collector of
+# OpenTelemetry beside its process, which sends to it (TPL-0035). It then
 # plans prd there, which checks the values of prd/env.hcl against the
 # validations of the modules.
 set -euo pipefail
@@ -427,6 +429,31 @@ verify_rules() {
   return "$status"
 }
 
+# verify_tasks <directory for its files>: the task definitions that the
+# services of stg run, as the units registered them, each container on a line
+# for tools/scripts/infra-collector.sh. The emulator keeps them and runs no
+# task: this proves what the units register, not that a collector starts.
+verify_tasks() {
+  local region cluster=stg definition
+  region=$(region_of stg)
+  # describe-services takes ten services at a time.
+  aws ecs list-services --region "$region" --cluster "$cluster" --output json \
+    | jq -r '.serviceArns[]' \
+    | xargs -r -n 10 aws ecs describe-services --region "$region" --cluster "$cluster" --output json --services \
+    | jq -r '.services[].taskDefinition' \
+    | while IFS= read -r definition; do
+      aws ecs describe-task-definition --region "$region" --task-definition "$definition" --include TAGS --output json \
+        | jq -r '([.tags // [] | .[] | select(.key == "Unit") | .value] | first // "-") as $unit
+          | .taskDefinition.family as $family
+          | .taskDefinition.containerDefinitions[]
+          | [$family, $unit, .name, .image, (if .essential == false then "false" else "true" end),
+            ([.environment // [] | .[] | select(.name == "OTEL_EXPORTER_OTLP_ENDPOINT") | .value] | first // "-"),
+            ([.dependsOn // [] | .[] | select(.containerName == "collector") | .condition] | first // "-")]
+          | @tsv'
+    done > "$1/containers"
+  tools/scripts/infra-collector.sh "$live/stg" "$1/containers"
+}
+
 rehearse() {
   local log environment work
   # The endpoint of every AWS service, the CA of the emulator, and
@@ -459,6 +486,11 @@ rehearse() {
   if ! verify_rules "$work"; then
     rm -rf "$log" "$work"
     echo "infra: the security groups of the tasks of stg do not hold the calls of infra/callers/, or let a task reach what TPL-0030 does not allow outside the VPC" >&2
+    exit 1
+  fi
+  if ! verify_tasks "$work"; then
+    rm -rf "$log" "$work"
+    echo "infra: a task definition of stg runs no collector of OpenTelemetry, or a process that does not send to it (TPL-0035)" >&2
     exit 1
   fi
   rm -rf "$work"

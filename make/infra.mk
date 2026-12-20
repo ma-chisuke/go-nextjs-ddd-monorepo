@@ -65,7 +65,7 @@ validate-terraform:
 # The environments (infra/live/): the units that Terragrunt runs, one state
 # each, for stg and prd (TPL-0015). The steps are in tools/scripts/infra.sh.
 
-CHECK_TARGETS += lint-infra-live test-infra-findings test-infra-callers test-infra-egress
+CHECK_TARGETS += lint-infra-live test-infra-findings test-infra-callers test-infra-egress test-infra-collector
 CHECK_ALL_TARGETS += validate-live rehearse-infra test-collector-image
 
 # The checks that run Terraform share a runner in CI (Makefile).
@@ -81,7 +81,7 @@ INFRA := tools/scripts/infra.sh
 # of the web server from its code.
 LIVE_SOURCES := "infra/live/*" "infra/modules/*" "contracts/events/*" "contracts/http/*" "tools/scripts/infra.sh" \
 	"tools/scripts/infra-findings.sh" "tools/scripts/infra-callers.sh" "tools/scripts/infra-egress.sh" \
-	"frontend/src/lib/session/cookies.ts"
+	"tools/scripts/infra-collector.sh" "frontend/src/lib/session/cookies.ts"
 
 .PHONY: infra-lock infra-bootstrap infra-plan deploy
 
@@ -110,6 +110,15 @@ test-infra-callers:
 test-infra-egress:
 	@$(TASK) $@ 'if [ -n "$$($(FILES) "tools/scripts/infra-egress.sh" "tools/tests/infra_egress_test.sh")" ]; then tools/tests/infra_egress_test.sh; fi'
 
+# The script that checks the task definitions of the services for the
+# collector of OpenTelemetry (TPL-0035), tried on the containers that the
+# rehearsal of the samples registered: a task definition without a
+# collector, processes that do not send to it or do not wait for it, a
+# collector that is not essential or of another image, and no task
+# definition at all.
+test-infra-collector:
+	@$(TASK) $@ 'if [ -n "$$($(FILES) "tools/scripts/infra-collector.sh" "tools/tests/infra_collector_test.sh")" ]; then tools/tests/infra_collector_test.sh; fi'
+
 # The image of the collector of OpenTelemetry (infra/collector, TPL-0035):
 # built as images.sh builds it, which checks that the collector accepts its
 # configuration, then run as a task runs it, with one span and one metric
@@ -136,8 +145,10 @@ validate-live:
 # groups of the tasks of stg that the lists of infra/callers/ do not name, or a
 # call that they name without its rules (TPL-0033), and a rule of those groups
 # that names an address outside the VPC, but the HTTPS of the web tasks to any
-# address and that of every task to Amazon S3 (TPL-0030). make/aws.mk starts
-# the emulator first.
+# address and that of every task to Amazon S3 (TPL-0030). So does a task
+# definition of a service of stg without the collector of OpenTelemetry, or
+# with a process that does not send to it (TPL-0035). make/aws.mk starts the
+# emulator first.
 rehearse-infra:
 	@$(TASK) $@ 'if [ -n "$$($(FILES) $(LIVE_SOURCES))" ]; then $(INFRA) rehearse; fi'
 
