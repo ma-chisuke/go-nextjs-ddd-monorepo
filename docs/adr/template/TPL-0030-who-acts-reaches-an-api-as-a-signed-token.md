@@ -112,7 +112,7 @@ The rules are as follows.
 - Bad, because a stolen cookie works until it ends.
 - Bad, because the web tasks hold a signing key: whoever reads it acts as anyone toward every API. The key needs a procedure for its replacement: [Replace a key](../../guides/replace-a-key.md).
 - Bad, because each context that calls another holds a signing key as well, and the API that it calls one more set of public keys: one more secret to keep and to replace for each such call.
-- Bad, because a NAT gateway costs by the hour in both environments, also while stg has no tasks: estimated at 40 to 50 dollars a month for each, from prices by memory, not checked.
+- Bad, because a NAT gateway costs by the hour in both environments, also while stg has no tasks: about 49 dollars a month for each in ap-northeast-1 before any data: 0.062 dollars an hour for the gateway and 0.005 for its public address, from the price list of AWS as it was on 2026-12-20.
 - Bad, because the private subnets now have a route to the internet. That a context cannot reach it rests on its security group alone, where it used to rest on the missing route as well.
 - Bad, because the change is wide: the contracts, the inputs of the use cases, the screens, and the tests of both sample APIs.
 - Bad, because roles change only when a person signs in again.
