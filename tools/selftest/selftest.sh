@@ -2638,6 +2638,16 @@ case_scan_images() {
   fails 'fake docker: compose config' CHECK_SCOPE=changed CHECK_BASE=HEAD "$path"
 }
 
+# The image of the collector is built and scanned when its sources change,
+# also without a change to the images of compose.yaml.
+case_scan_images__collector() {
+  local path
+  path=$(fake_docker)
+  printf '# A change to the collector.\n' >> "$COPY/infra/collector/config.yaml"
+  fails 'fake docker: build --platform linux/amd64 --tag go-nextjs-ddd-monorepo/collector:local infra/collector' CHECK_SCOPE=changed CHECK_BASE=HEAD "$path"
+  prints '[collector/build]'
+}
+
 # The test of the image of the collector builds it and runs containers, which
 # the stand-in for the Docker CLI refuses: a change outside its sources skips
 # it, and a change to them reaches the build.
