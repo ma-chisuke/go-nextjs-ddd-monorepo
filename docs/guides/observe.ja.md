@@ -141,10 +141,12 @@ Web サーバーは、バックエンドが読む次の変数を、同じ意味�
 
 - Next.js は、リクエストごとにスパンを始める。名前は `GET /rooms/[roomId]` のようにメソッドとルートからなり、リクエストの `traceparent` が指すトレースを続ける。ルートの描画のような、Next.js 自身の処理のスパンも足す。
   プロキシが通したリクエストには、リクエストのスパンが2つある。1つめは `next.bubble` の印を持ち、リクエストをルートへ渡す。ルートのスパンはその子である。
-  Next.js のスパンは、`http.method` や `http.target` のように、セマンティック規約の古い版の名前で属性を書く。`http.target` はクエリを含むパスを持つ。たとえば `/auth/callback` のコードと state である。
+  Next.js のスパンは、`http.method` や `http.target` のように、セマンティック規約の古い版の名前で属性を書く。`http.target` はリクエストのパスを持つ。
 - API の呼び出しのたびに、クライアントのスパンを1つ足し、`traceparent` を送る。API のスパンは、この呼び出しのスパンの子になる。
-  スパンの名前はメソッドである。属性は `http.request.method`、`server.address`、`server.port`、`url.full`、`http.response.status_code` と `error.type` である。`error.type` は、呼び出しが失敗したときと、API が 400 以上を返したときだけ付く。
+  スパンの名前はメソッドである。属性は `http.request.method`、`server.address`、`server.port`、クエリを除いた `url.full`、`http.response.status_code` と `error.type` である。`error.type` は、呼び出しが失敗したときと、API が 400 以上を返したときだけ付く。
   イメージは、Next.js が `fetch` ごとに足すスパンを止めている（`frontend/Dockerfile` の `NEXT_OTEL_FETCH_DISABLED=1`）。クライアントのスパンがその代わりである。
+- スパンはパスを持つが、クエリもフラグメントも持たない。Web サーバーは、各スパンが終わるときに、その名前と各属性からそれらを除く（`queryless.ts`）。
+  クエリは、`/auth/callback` のコードと state のような、人やプロバイダーが入れた値を持つ。プロジェクトはトレースをほかの送り先へ送ることがあるので、Web サーバーはコレクターがクエリを除くことを当てにできない。
 - Web サーバーは、手元に残ったものを送らずに終わる。タスクが止まると、最後の数秒のスパンと、最後に送ってからのメトリクスは失われる。
 
 | メトリクス | 単位 | 属性 |
@@ -197,6 +199,10 @@ Next.js は、JSON でない自身の行も書く。起動するときの行と�
   fields @timestamp, trace_id, error, path | filter msg = "unexpected error" and digest = "<digest>"
   ```
 
+ID を示さない失敗が2つある。
+problem の不正な部分がすべて項目に対応するとき、フォームは項目ごとのメッセージだけを示し、ID は示さない。人が自分で入力を直せるからである。
+ブラウザーの中のコンポーネントで起きたエラーは、想定しないエラーの画面を ID なしで示し、行も書かない。Next.js はこのエラーにダイジェストを付けず、ブラウザーからはテレメトリーを送らないからである。
+
 手元のシステムでは、`jq` で同じことができる。
 
 ```sh
@@ -218,4 +224,4 @@ docker compose logs --no-log-prefix web facility reservation | jq -c 'select(.tr
 `register` が失敗しても、Next.js 16 はサーバーを生かしたまま、どのリクエストにも 500 を返してしまう。そのため `register` が自分でプロセスを終える。
 `next build` は `register` を呼ばないので、設定を必要としない。
 
-<!-- i18n-source: observe.md sha256:ea16c196d00f865c413ca03e7d5acb1c460b2fb26c2e29a47c6b2aa1e5fb47b4 -->
+<!-- i18n-source: observe.md sha256:0f2c52df36e3db0334a39cee58ff59ea8b7ab0da674ddaf31ab1bfeddea8a707 -->

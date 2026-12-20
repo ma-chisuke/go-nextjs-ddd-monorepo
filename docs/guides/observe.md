@@ -109,8 +109,9 @@ The web server reads the variables that the backend reads, with the same meaning
 
 The name of the service is `web`, whatever `OTEL_SERVICE_NAME` says. It sends with OTLP over HTTP, in protobuf. Without an address it builds no exporter, opens no connection, and logs nothing about it, which is the state of the local system and of the tests; its spans and their ids exist all the same, in its log, in its problems, and in `traceparent`. An address that is not an absolute URL of HTTP stops the start ([The start](#the-start)).
 
-- Next.js starts a span for each request, named after the method and the route, such as `GET /rooms/[roomId]`, which continues the trace that `traceparent` of the request names, and adds spans for its own work, such as the render of a route. A request that the proxy lets through has two spans of a request: the first, marked `next.bubble`, passes the request on to the route, whose span is its child. The spans of Next.js name their attributes after an older version of the semantic conventions, such as `http.method` and `http.target`, and `http.target` holds the path with its query, such as the code and the state of `/auth/callback`.
-- Each call to an API adds a span of the client, named after the method, with `http.request.method`, `server.address`, `server.port`, `url.full`, `http.response.status_code`, and `error.type` when the call failed or the API answered 400 or more, and sends `traceparent`: the span of the API is a child of the span of the call. The image turns off the span that Next.js adds to each `fetch` (`NEXT_OTEL_FETCH_DISABLED=1` in `frontend/Dockerfile`), which this span replaces.
+- Next.js starts a span for each request, named after the method and the route, such as `GET /rooms/[roomId]`, which continues the trace that `traceparent` of the request names, and adds spans for its own work, such as the render of a route. A request that the proxy lets through has two spans of a request: the first, marked `next.bubble`, passes the request on to the route, whose span is its child. The spans of Next.js name their attributes after an older version of the semantic conventions, such as `http.method` and `http.target`, the path of the request.
+- Each call to an API adds a span of the client, named after the method, with `http.request.method`, `server.address`, `server.port`, `url.full` without its query, `http.response.status_code`, and `error.type` when the call failed or the API answered 400 or more, and sends `traceparent`: the span of the API is a child of the span of the call. The image turns off the span that Next.js adds to each `fetch` (`NEXT_OTEL_FETCH_DISABLED=1` in `frontend/Dockerfile`), which this span replaces.
+- A span holds a path and never a query or a fragment: the web server takes them out of the name and of each attribute of every span as it ends (`queryless.ts`). A query holds what a person or a provider put in it, such as the code and the state of `/auth/callback`, and the web server cannot count on a collector to drop it, because a project may send its traces elsewhere.
 - The web server ends without sending what it still holds: the spans of the last seconds, and the metrics since the last export, are lost when a task stops.
 
 | Metric | Unit | Attributes |
@@ -153,6 +154,8 @@ Every screen that shows a failure shows an id, after the words "If you ask for h
   ```text
   fields @timestamp, trace_id, error, path | filter msg = "unexpected error" and digest = "<digest>"
   ```
+
+Two failures show no id. A form whose problem maps to its fields alone shows the messages at its fields and no id, because the person can fix the input alone. An error inside a component in the browser shows the screen of an error that no screen expects without an id, and writes no line, because Next.js gives it no digest and no telemetry comes from the browser.
 
 In the local system, `jq` does the same:
 
