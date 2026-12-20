@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { tracedFetch } from "./client.ts";
 import { tracer } from "./context.ts";
 import { installInMemory } from "./in-memory.ts";
+import { checkSettings } from "../settings.ts";
 import { createLog, log } from "./log.ts";
 
 installInMemory();
@@ -161,7 +162,41 @@ test("a message that spans lines stays on one line of the log", () => {
   assert.equal(memory.lines()[0]?.error, "first line\nsecond line");
 });
 
-test("the log of the process writes each line to standard output, at the time of the line", () => {
+test("a server that cannot start says why, and waits until the line is out", async () => {
+  let done = (): void => undefined;
+  const written: string[] = [];
+  const later = createLog(
+    (text, written_) => {
+      written.push(text);
+      done = written_;
+    },
+    () => at,
+  );
+  let resolved = false;
+  const out = later
+    .cannotStart(new Error("SESSION_KEY_1 is not set: it holds a secret"))
+    .then(() => {
+      resolved = true;
+    });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(resolved, false, "the line is not out yet");
+  done();
+  await out;
+  assert.deepEqual(
+    written.map((text) => JSON.parse(text) as unknown),
+    [
+      {
+        time: "2026-12-20T09:03:31.213Z",
+        level: "ERROR",
+        msg: "the server cannot start",
+        service: "web",
+        error: "SESSION_KEY_1 is not set: it holds a secret",
+      },
+    ],
+  );
+});
+
+test("the log of the process writes each line to standard output, at the time of the line", async () => {
   const written: string[] = [];
   const write = process.stdout.write.bind(process.stdout);
   const before = Date.now();
@@ -178,14 +213,16 @@ test("the log of the process writes each line to standard output, at the time of
   };
   try {
     log.signInFailed(new Error("state mismatch"));
+    await log.cannotStart(new Error("WEB_ORIGIN is not set"));
   } finally {
     process.stdout.write = write;
   }
-  assert.equal(written.length, 1);
+  assert.equal(written.length, 2);
   const line = JSON.parse(written[0] ?? "") as { time: string; msg: string };
   assert.equal(line.msg, "sign-in failed");
   const time = Date.parse(line.time);
   assert.ok(time >= before && time <= Date.now(), line.time);
+  assert.equal((JSON.parse(written[1] ?? "") as { msg: string }).msg, "the server cannot start");
 });
 
 // No line holds a token, a key, a cookie, a header, a query, or the body of a
@@ -270,4 +307,35 @@ test("the line of a failed sign-in holds no secret of the answer of the provider
   memory.log.signInFailed(error);
   assertHoldsNoSecret(memory.written);
   assert.equal(memory.lines()[0]?.error, "invalid_grant");
+});
+
+test("the line of a server that cannot start holds no secret of the settings", async () => {
+  const memory = memoryLog();
+  for (const wrong of [
+    { SESSION_KEY_1: "marker-of-a-session" },
+    { SESSION_KEY_1: "marker-of-a-session,".repeat(2) },
+    { API_TOKEN_SIGNING_KEY: key },
+    {
+      OIDC_CLIENT_SECRET: "",
+      OIDC_CLIENT_ID: undefined,
+      SESSION_KEY_1: "marker-of-a-session".repeat(2),
+    },
+  ]) {
+    try {
+      await checkSettings({
+        SESSION_KEY_1: "marker-of-a-session".repeat(2),
+        WEB_ORIGIN: "http://127.0.0.1:13000",
+        OIDC_ISSUER_URL: "https://id.example.com",
+        OIDC_CLIENT_ID: "web",
+        OIDC_ROLES_CLAIM: "groups",
+        API_TOKEN_SIGNING_KEY: key,
+        ...wrong,
+      });
+      assert.fail("the settings are wrong");
+    } catch (cause) {
+      await memory.log.cannotStart(cause);
+    }
+  }
+  assertHoldsNoSecret(memory.written);
+  assert.equal(memory.written.length, 4);
 });

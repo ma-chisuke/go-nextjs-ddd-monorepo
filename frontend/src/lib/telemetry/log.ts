@@ -4,8 +4,9 @@
 // web, then trace_id and span_id when it is written in a span, then the
 // fields of the line. This is the one module that writes to the console or
 // to standard output (the rules no-console and no-restricted-properties of
-// eslint.config.mjs), and it writes three lines: an unexpected error, a call
-// of an API that brought no problem, and a failed sign-in.
+// eslint.config.mjs), and it writes four lines: an unexpected error, a call
+// of an API that brought no problem, a failed sign-in, and a server that
+// cannot start.
 //
 // No line holds a token, a key, a cookie, a header, a query, or the body of
 // a request. A line names an error by its message, and the messages of its
@@ -52,6 +53,13 @@ export interface Log {
   apiFailed(api: string, cause: unknown, status?: number): void;
   /** A sign-in that failed: level WARN, msg "sign-in failed", with error. */
   signInFailed(cause: unknown): void;
+  /**
+   * A setting that the server needs is missing or wrong, and the server
+   * ends (src/instrumentation.ts): level ERROR, msg "the server cannot
+   * start", with error, the message of the setting. It resolves once the
+   * line is out of the process, so that the process may end.
+   */
+  cannotStart(cause: unknown): Promise<void>;
 }
 
 /** Writes a line, and calls `written` once the line is out of the process. */
@@ -89,6 +97,9 @@ export function createLog(write: Write, now: () => Date = () => new Date()): Log
     },
     signInFailed(cause) {
       void line("WARN", "sign-in failed", { error: describe(cause) });
+    },
+    cannotStart(cause) {
+      return line("ERROR", "the server cannot start", { error: describe(cause) });
     },
   };
 }
