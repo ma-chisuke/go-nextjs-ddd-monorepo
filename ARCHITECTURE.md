@@ -209,6 +209,7 @@ frontend/src/
 - The forms follow the rules of the APIs. A form whose operation takes an Idempotency-Key sends one that the server makes when it renders the form. A form whose operation takes `If-Match` sends the version that the page showed, and nothing goes out without one.
 - `lib/zoned-time.ts` converts dates and times of day in a time zone to and from the instants of the APIs with `Intl.DateTimeFormat`. It uses no date library, and not `Temporal`, which not every current browser has.
 - A person signs in with OpenID Connect at the provider that the environment names, and the session is a cookie that the server of Next.js encrypts (TPL-0030). Every Server Function, and every page or component that calls an API, reads the session first with `currentPerson()`, which sends a person without one to sign in. `proxy.ts` does so earlier for a request for a page. Only a request with which a person goes to a page starts a sign-in: a request in the background without a session, such as a prefetch of the router, is refused, because a second sign-in would replace the state of the one that is under way (`lib/session/navigation.ts`). That state is one cookie, so of two sign-ins that a person starts in two tabs, the later one alone ends well: the earlier tab shows the page of a sign-in that failed. A product that must end both keeps the state of each sign-in under a name of its own. In the local system, the provider is a stand-in ([Run the services locally](docs/guides/run-locally.md#sign-in)).
+- The server is a public client of the provider in AWS: it has no secret, and PKCE proves that a code is its own. Where the environment gives it `OIDC_CLIENT_SECRET`, as the stand-in does, it sends the secret with the code (`lib/session/client.ts`). It signs a person out at `OIDC_SIGN_OUT_URL` where the environment names one, an address that the infrastructure builds whole for Amazon Cognito, and otherwise at the `end_session_endpoint` of the discovery document. No code of the frontend names Amazon Cognito.
 - No token of the provider reaches an API. For each call, the client of the API signs a token of the person who signed in (`lib/api/token.ts`): a JWT signed with ES256 with the private key of web in `API_TOKEN_SIGNING_KEY`, for the API of one context, which names the person, the email address of the person, and the roles, and ends a minute later (TPL-0030).
 - The CSS is plain, with no component library: the template leaves the design system to the team that copies it.
 
@@ -392,8 +393,8 @@ Nothing has been applied to AWS yet: the modules are tested against a mock of th
 ### What runs in an account
 
 Each environment is an AWS account of its own, with the same parts.
-A VPC holds the one load balancer in its public subnets, the services on ECS on Fargate, with Service Connect, and the VPC endpoints of the AWS services in its private subnets, and Aurora PostgreSQL 18 in its database subnets.
-The event bus of EventBridge and the queues of SQS lie outside the VPC.
+A VPC holds the one load balancer and a NAT gateway in its public subnets, the services on ECS on Fargate, with Service Connect, and the VPC endpoints of the AWS services in its private subnets, and Aurora PostgreSQL 18 in its database subnets.
+The event bus of EventBridge, the queues of SQS, and the user pool of Amazon Cognito lie outside the VPC.
 
 <!-- init:remove:begin -->
 In the samples:
@@ -404,6 +405,7 @@ flowchart LR
     subgraph vpc["VPC of one environment"]
         subgraph public["Public subnets"]
             alb["Load balancer<br/>HTTPS, the one public entry"]
+            nat["NAT gateway<br/>the one way out, for web"]
         end
         subgraph private["Private subnets: ECS on Fargate, with Service Connect"]
             web["web<br/>Next.js"]
@@ -420,7 +422,11 @@ flowchart LR
     bus["EventBridge<br/>bus contexts"]
     queue["SQS<br/>notification-events"]
     ses["Amazon SES"]
+    cognito["Amazon Cognito<br/>user pool, managed login"]
     browser -- "HTTPS" --> alb
+    browser -- "sign-in" --> cognito
+    web -- "HTTPS, OpenID Connect" --> nat
+    nat --> cognito
     alb --> web
     web -- "http://facility:8080" --> facility
     web -- "http://reservation:8080" --> reservation
@@ -443,10 +449,11 @@ The diagram leaves out the task that prepares the database before each deploymen
 - Each process of `compose.yaml` runs as an ECS service, from the same image and with the same command: the API of a context is the service `<context>`, and each worker the service `<context>-<worker>` ([Processes](#processes)). The services of a context share one task execution role and one task role, and the task role allows only what the context calls (TPL-0014).
 - Only the load balancer of the module `web` can be reached from the internet. The APIs have no load balancer and no public address: a service calls an API through ECS Service Connect at `http://<context>:8080`, the address that it has in Docker Compose (TPL-0014).
 - Each context has a security group of its own, which its API and its workers share, and the web tasks have theirs. The API of a context accepts port 8080 from the groups of the callers that `x-callers` of its document names, and from no other, so a task of web or of a context, its relay and its worker included, reaches only the APIs whose documents name web or that context (TPL-0033). The group that every task joins, from the unit `platform`, reaches the endpoints of the VPC alone.
-- The private subnets have no route to the internet. The tasks reach the AWS services through VPC endpoints, and no security group names an address range outside the VPC (TPL-0014).
+- The tasks reach the AWS services through VPC endpoints. The private subnets have a route to the internet through one NAT gateway, for the web tasks alone: they sign a person in at Amazon Cognito, whose domain no VPC endpoint serves (TPL-0030). The group of the web tasks allows HTTPS to any address, and no other security group names an address range outside the VPC (TPL-0014).
   The policy of each endpoint lets through a principal of the account calling on a resource of the account, and the gateway endpoint of Amazon S3 also the reading of the layers of the images that Amazon ECR keeps in a bucket of AWS, so a task can reach no resource and use no credentials of another account (TPL-0033, [README of the module](infra/modules/network/README.md)).
 - Each service gets `DATABASE_URL` from the secret of its runtime role in Secrets Manager, and `DATABASE_READ_URL`, the reader endpoint, while the cluster has a reader (TPL-0032). The cluster is Aurora Serverless v2 from 0 ACU in stg, and two provisioned instances in prd (TPL-0016).
 - The web server gets the secrets of its sessions and its private key, and the API of each context the public keys of the callers that its document names, from the unit `keys`, each as a secret of Secrets Manager. The execution role of each service reads the secrets of its tasks alone, so no task reads the private key of another caller (TPL-0030, [Replace a key](docs/guides/replace-a-key.md)).
+- The unit `identity` creates the provider of OpenID Connect: a user pool of Amazon Cognito with managed login at a prefix domain of Amazon Cognito, the public client of the web server, and a group for each role, which Amazon Cognito lists in the claim `cognito:groups`. The unit of web gives its tasks the issuer, the client, that claim, the origin of the site, and the address of the sign-out from the outputs of `identity` (TPL-0030, [README of the module](infra/modules/identity/README.md)). An operator gives a person a role by hand ([Deploy to AWS](docs/guides/deploy.md#after-the-first-apply)).
 - The unit `platform` creates the event bus, and the unit of each consuming context its queue, its dead-letter queue, and its rule, with the modules that the local environment applies too (TPL-0013).
 
 ### The units
@@ -456,12 +463,13 @@ The diagram leaves out the task that prepares the database before each deploymen
 | Unit | Module | What it creates |
 |---|---|---|
 | `ci` | `github-oidc` | The roles that GitHub Actions assumes, `github-plan` and `github-deploy` (TPL-0018) |
-| `network` | `network` | The VPC, its public, private, and database subnets, and the endpoints of the AWS services |
+| `network` | `network` | The VPC, its public, private, and database subnets, the endpoints of the AWS services, and the NAT gateway of the web tasks |
 | `registry` | `registry` | A repository in Amazon ECR for each image: one for each context, `web`, and `db` |
 | `database` | `database` | The Aurora cluster, the secrets of the roles of each context, and the task that prepares the database |
 | `platform` | `platform` | The ECS cluster, the namespace of Service Connect, the event bus (`event-bus`), and the security group of the services |
 | `keys` | `keys` | The secrets of the sessions of the web server, and the key pair of each caller of an API: a secret for each generation in `key_generations` of `env.hcl`, and for each half of a pair (TPL-0030) |
 | `contexts/<context>` | `context-service` | The services, the roles, the logs, the security group, and the subscription (`event-subscription`) of one context, and the rules that let it call the APIs that it may call |
+| `identity` | `identity` | The user pool of Amazon Cognito, its domain with managed login, the client of the web server, and a group for each role (TPL-0030) |
 | `web` | `web` | The service of Next.js, the public load balancer, its certificate, its DNS record, and the rules that let the server call the APIs that it may call |
 
 - Every `infra/live/<environment>/<unit>/terragrunt.hcl` is the same file. What a unit creates is in `infra/live/_units/<unit>.hcl`, what an environment is in its `env.hcl`, and what all share in `infra/live/system.hcl`, such as the list of contexts.
@@ -567,7 +575,9 @@ Each rule below holds because a check fails when a change breaks it.
 | The pure logic of the frontend does what its tests say: forms, problems, and times in a time zone | Unit tests on the test runner of Node (`test-frontend`) | `make check` |
 | What a person does in a browser works, from a screen to what the change causes, and a refused change shows in the words of the screen (TPL-0008, TPL-0017) | `make e2e`: the scenarios of `frontend/e2e/`, with Playwright in Chromium, against the local system | `make check-all` |
 | No API of a context can be reached from outside the VPC (TPL-0014) | The tests of `infra/modules/context-service` (`validate-terraform`); Trivy, which accepts a public load balancer in `infra/modules/web/main.tf` alone (`scan-config`, `.trivyignore.yaml`) | `make check`, `make check-all` |
-| No task sends to an address range outside the VPC (TPL-0014) | Trivy, check AWS-0104 (`scan-config`); the tests of the modules | `make check`, `make check-all` |
+| No task of a context sends to an address range outside the VPC, and the web tasks send HTTPS alone there, to the provider of OpenID Connect (TPL-0014, TPL-0030) | Trivy, check AWS-0104, which accepts an address outside the VPC in `infra/modules/web/main.tf` alone (`scan-config`, `.trivyignore.yaml`); the tests of `infra/modules/web`, `context-service`, `database`, and `platform` (`validate-terraform`); `rehearse-infra`, which compares every rule of the groups of the tasks that names an address range, as the units of stg applied them, with the one way out (`rehearse/egress`) | `make check`, `make check-all` |
+| The client of the web server has no secret, and the server sends a secret with the code where it has one and none where it has none (TPL-0030) | The tests of `infra/modules/identity` (`validate-terraform`); the unit tests of `frontend/src/lib/session/` (`test-frontend`) | `make check`, `make check-all` |
+| The callback and the address after the sign-out that the client allows are those that the web server builds: the origin of the site, which the module `web` holds to its domain, and `callbackPath` (TPL-0030) | The tests of `infra/modules/identity` and `web` (`validate-terraform`); the unit `identity`, which reads `callbackPath` from the code and fails where it cannot (`validate-live`, `rehearse-infra`) | `make check-all` |
 | The API of a context accepts port 8080 from the security groups of the callers that its document names, and from no other, and no rule of the group that every task joins names that port (TPL-0033) | The lists in `infra/callers/`, which `gen-check-api` holds to `x-callers`; the tests of `infra/modules/context-service`, `web`, and `platform` (`validate-terraform`); `rehearse-infra`, which compares every rule on 8080 of the groups of the tasks, as the units of stg applied them, with those lists | `make check`, `make check-all` |
 | Each VPC endpoint lets through a principal of the account calling on a resource of the account, and the gateway endpoint of Amazon S3 beyond that the reading of the bucket of the layers of Amazon ECR alone (TPL-0033) | The tests of `infra/modules/network` (`validate-terraform`) | `make check-all` |
 | No task gets the private key of another caller, an API gets the public keys of the callers that its document names alone, and a process that neither signs nor verifies gets no key (TPL-0030) | The tests of `infra/modules/keys`, `web`, and `context-service` (`validate-terraform`) | `make check-all` |

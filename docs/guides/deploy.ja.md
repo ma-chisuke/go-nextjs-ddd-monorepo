@@ -15,12 +15,13 @@ stg と prd は、同じユニットを持つ 2 つの AWS アカウントであ
 | ユニット | モジュール | 作るもの |
 |---|---|---|
 | `ci` | `github-oidc` | GitHub Actions が引き受けるロール |
-| `network` | `network` | VPC とそのサブネット、AWS のサービスのエンドポイント |
+| `network` | `network` | VPC とそのサブネット、AWS のサービスのエンドポイント、Web のタスクのための NAT ゲートウェイ |
 | `registry` | `registry` | イメージのリポジトリ |
 | `database` | `database` | Aurora のクラスター、各文脈のロールのシークレット、データベースを準備するタスク |
 | `platform` | `platform` | ECS のクラスター、Service Connect の名前空間、イベントバス、サービスのセキュリティグループ |
 | `keys` | `keys` | Web サーバーのセッションのシークレットと、API の各呼び出し元がトークンに署名する鍵ペア |
 | `contexts/<context>` | `context-service` | 1 つの文脈のサービス、ロール、ログ、セキュリティグループ、イベントの購読。その文脈が行ってよい呼び出しのルール |
+| `identity` | `identity` | Amazon Cognito のユーザープール（ドメインにマネージドログインを置く）、Web サーバーのクライアント、役割ごとのグループ |
 | `web` | `web` | Next.js のサーバーと、公開のロードバランサー。サーバーが行ってよい呼び出しのルール |
 
 - 環境ごとの違いは `infra/live/<environment>/env.hcl` にあり、ほかにはない。`terragrunt.hcl` はどれも同じファイルである。2 つのツリーが食い違うと、`make check` が失敗する（`lint-infra-live`）。
@@ -28,6 +29,8 @@ stg と prd は、同じユニットを持つ 2 つの AWS アカウントであ
 - provider のバージョンは `infra/live/providers.hcl` に、そのチェックサムは `providers.lock.hcl` にある。バージョンを変えたら、`make infra-lock` を実行する。
 - API を誰が呼んでよいかは、その文書の `x-callers` が決める（TPL-0033）。`web` と各文脈が呼んでよい API は、`make gen` が `infra/callers/<caller>.gen.json` に書く。呼び出し元のユニットは、そこからセキュリティグループのルールを作る。文脈の API が 8080 で受け入れるのは、呼び出し元のグループだけである。すべてのタスクが加わるサービスのグループは、VPC のエンドポイントに届き、どの API も呼べない。
 - 鍵は、ユニット `keys` のシークレットであり、`env.hcl` の `key_generations` が挙げる世代ごとに 1 つある（TPL-0030）。web と文脈のユニットは、各タスクに、そのタスクが読む鍵を渡す。タスクの実行ロールが読めるのは、その鍵だけである。呼び出し元は自身の秘密鍵を、API は文書が名指す呼び出し元の公開鍵を読み、web はセッションのシークレットも読む。鍵を変えるには、[鍵を入れ替える](replace-a-key.ja.md)に従う。
+- Web サーバーは、ユニット `identity` のユーザープールで人をサインインさせる。Web サーバーは公開クライアントであり、シークレットを持たず、PKCE を使う（TPL-0030）。web のユニットは、プロバイダーを示す変数を `identity` の出力から読み、タスクに渡す（[モジュールの README](../../infra/modules/identity/README.ja.md)）。Web のタスクは、`env.hcl` の `nat_gateways` が作る NAT ゲートウェイを通り、インターネット越しに Amazon Cognito へ届く。文脈のタスクは、VPC の外のどこにも届かない。
+- NAT ゲートウェイの料金は、時間と、通ったデータのギガバイト数で決まる。時間の料金は、タスクが動いていないあいだもかかる。アジアパシフィック（東京）では、パブリック IPv4 アドレスと合わせて、データの料金を除き、環境ごとに月 49 USD ほどになる。これは 2026 年 12 月の料金である（[Amazon VPC の料金](https://aws.amazon.com/vpc/pricing/)）。
 
 ## アカウントを準備する
 
@@ -69,6 +72,42 @@ stg の最初のデプロイは、手元のマシンから実行してもよい�
 手順 3 は、手順 4 が新しいコードを起動する前に、古いコードが動いているままスキーマを変える。
 そのため、スキーマの変更は、新旧どちらのコードでも動かなければならない。先に足し、削るのは後のデプロイにする（[スキーマを変える](change-a-schema.ja.md)）。
 
+## 最初の適用のあと
+
+環境の最初のデプロイは、ユーザープール `<environment>-identity` を作る。
+そのマネージドログインのドメインは、`<system>-<environment>-<account ID>.auth.<Region>.amazoncognito.com` である。
+ほかに、Web サーバーのクライアントと、役割ごとのグループを作る。役割は、`infra/live/_units/identity.hcl` の `groups` が挙げる。
+人は作らないので、最初は誰も役割を持たない。最初の人には、次の手順で、手で役割を与える。
+
+1. **登録する。** サイトを開いてサインインを選び、マネージドログインの画面で、メールアドレスとパスワードで登録する。アドレスは、Amazon Cognito がそこに送るコードで確認する。
+2. **人をグループに入れる。** 環境のアカウントの認証情報で、次を実行する。
+
+   ```sh
+   pool=$(aws cognito-idp list-user-pools --max-results 60 \
+     --query "UserPools[?Name=='stg-identity'].Id" --output text)
+   aws cognito-idp admin-add-user-to-group --user-pool-id "$pool" \
+     --username person@example.com --group-name staff
+   ```
+
+   人はメールアドレスで指定する。サインインに使う名前がメールアドレスだからである。ユーザープールの ID は、ユニット `identity` の出力 `user_pool_id` にもある。
+3. **もう一度サインインする。** Amazon Cognito は、サインインのたびに、人が入っているグループを ID トークンに並べる。Web サーバーは、サインインのときの役割を、セッションが終わるまでセッションに持つ。そのため、グループは次のサインインから効く。`admin-remove-user-from-group` でグループから外したときも同じである。
+
+役割を持つ人も、ほかの人をグループに入れることはできない。運用者が同じ方法で入れる。
+ユーザープールへの変更には、ユーザープールを作り直すものがある。たとえば、人がサインインに使う属性の変更である。新しいユーザープールには人がいない。plan では、そのユーザープールが `must be replaced` と表示される。
+prd のように `env.hcl` の `deletion_protection` が true の環境では、Amazon Cognito がユーザープールの削除を拒む。そのため、そうした適用は、人を失う前に失敗する。
+
+### ユーザープールのメール
+
+ユーザープールのメール（登録やパスワードを忘れたときのコード）は、Amazon Cognito が自分で `no-reply@verificationemail.com` から送る。
+送れるのは AWS アカウントごとに 1 日 50 通までで、AWS はこの上限を引き上げない。上限は毎日 9:00 UTC に戻る（[Quotas in Amazon Cognito](https://docs.aws.amazon.com/cognito/latest/developerguide/quotas.html)）。
+これは stg と最初の試行には足りるが、製品には足りない。
+AWS の文書は「For typical production environments, the default email limit is below the required delivery volume」と述べている。典型的な本番環境では、既定の上限は必要な配信量に届かない（[Email settings for Amazon Cognito user pools](https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-email.html)）。
+製品では、メールを Amazon SES から送る。上限は、そのアカウントの Amazon SES の上限になる。
+
+1. Amazon SES でメールのドメインかアドレスを検証し、アカウントをサンドボックスから出す。[アカウントを準備する](#アカウントを準備する)の手順 2 が文脈のために行うことと同じである。ID は、ユーザープールのリージョンに対して Amazon Cognito が許すリージョンに置く。アジアパシフィック（東京）では、東京、米国東部（バージニア北部）、米国西部（オレゴン）、欧州（アイルランド）のどれかである。
+2. `infra/modules/identity/main.tf` の `aws_cognito_user_pool` に `email_configuration` を与える。`email_sending_account = "DEVELOPER"` とし、`source_arn` に ID の ARN を、`from_email_address` にアドレスを渡す。値は `env.hcl` に新しく足す。
+3. 適用する。このとき Amazon Cognito は、適用の認証情報でサービスにリンクされたロールを作る。ロール `github-deploy` には、それを作る権限がある。
+
 ## プルリクエストの plan を読む
 
 ワークフロー `Plan` は、インフラ、文脈、フロントエンド、データベースのどれかを変えるプルリクエストで、stg と prd について `make infra-plan` を実行する。
@@ -84,7 +123,9 @@ stg の最初のデプロイは、手元のマシンから実行してもよい�
 | ユニットが作るもの（すべての環境で） | `infra/live/_units/<unit>.hcl`、またはそのモジュール（`infra/modules/`） | モジュールを変えたら `make gen` |
 | 新しい文脈のユニット | `infra/live/_units/contexts/<context>.hcl`、各環境の同じ `terragrunt.hcl`、`system.hcl` の `contexts` | [文脈を足す](add-a-context.ja.md) |
 | provider のバージョン | `infra/live/providers.hcl` | `make infra-lock` |
-| タスクが AWS の外で届く先 | ユニット `network` の `nat_gateways` と、その文脈のセキュリティグループのルール | `infra/modules/network` の README を見る |
+| タスクが AWS の外で届く先 | `infra/live/<environment>/env.hcl` の `nat_gateways` と、そのタスクのセキュリティグループのルール | `infra/modules/network` の README を見る。web 以外のグループに VPC の外のアドレスを示すルールがあると、`rehearse-infra` が失敗する（`rehearse/egress`） |
+| 役割 | `infra/live/_units/identity.hcl` の `groups` と、役割を名指すコード | 新しいグループには、運用者が人を入れる（[最初の適用のあと](#最初の適用のあと)） |
+| サインインのドメインや、ユーザープールのメール | `infra/modules/identity` | [モジュールの README](../../infra/modules/identity/README.ja.md) と、[ユーザープールのメール](#ユーザープールのメール)を見る |
 | API を呼んでよい者 | API の文書の `x-callers` と、呼び出し元のクライアント | `infra/callers/` を書く `make gen`。[別の文脈に依存する](depend-on-a-context.ja.md)を見る。それまで API を呼ばなかった呼び出し元には、すべての `env.hcl` の `key_generations.api_token` に項目が要る |
 | 鍵 | `infra/live/<environment>/env.hcl` の `key_generations` | [鍵を入れ替える](replace-a-key.ja.md)。プルリクエストを 3 つ使う |
 
@@ -94,11 +135,12 @@ stg の最初のデプロイは、手元のマシンから実行してもよい�
 
 - `make validate-terraform` は、各モジュールを検証し、そのテスト（`tests/*.tftest.hcl`）を実行する。テストは、AWS provider のモックに対して plan する。
 - `make validate-live` は、Terragrunt が組み立てたとおりの各ユニットで `terraform validate` を実行する。ほかのユニットの出力は、モックで置き換える（`infra/live/mocks.hcl`）。1 つの環境で、すべての環境を代表させる。どの環境も同じユニットを持つからである。Docker は要らない。
-- `make rehearse-infra` は、stg のユニットを、デプロイと同じ順序で AWS Emulator へ適用する。続けて、prd のユニットをそれに対して plan する。適用できないモジュール、ほかのユニットにない出力を読むユニット、モジュールが拒む `env.hcl` の値は、ここで失敗する。そのあと、stg のタスクのセキュリティグループについて、8080 のルールをすべて `infra/callers/` と比べる。一覧が挙げるのに通すルールがない呼び出しと、どの一覧も挙げないルールがあれば、失敗する（`rehearse/callers`）。
+- `make rehearse-infra` は、stg のユニットを、デプロイと同じ順序で AWS Emulator へ適用する。続けて、prd のユニットをそれに対して plan する。適用できないモジュール、ほかのユニットにない出力を読むユニット、モジュールが拒む `env.hcl` の値は、ここで失敗する。そのあと、stg のタスクのセキュリティグループについて、8080 のルールをすべて `infra/callers/` と比べる。一覧が挙げるのに通すルールがない呼び出しと、どの一覧も挙げないルールがあれば、失敗する（`rehearse/callers`）。また、それらのグループのルールが VPC の外のアドレスを示していれば、失敗する。例外は、Web のタスクからプロバイダーへの HTTPS だけである（`rehearse/egress`）。
 
 リハーサルはデプロイではない。エミュレーターは、Terraform が作ったものを覚えるだけで、タスクを起動しない。そのため、リハーサルはイメージをプッシュせず、データベースも準備しない。また、3 つの入力が AWS と違う。エミュレーターは Aurora PostgreSQL をバージョン 17 までしか知らず、Amazon SES の API のエンドポイントを持たず、証明書を発行しない。証明書は、リハーサルが自分でリクエストして、ユニット `web` に渡す。
 エミュレーターはセキュリティグループのルールを覚えるが、どれも強制しない。そのため、リハーサルが示すのは、ユニットがどのルールを作るかである。タスクが API に届くことや、拒まれることは示さない。
 同じように、エミュレーターは各 VPC エンドポイントのポリシーを覚える。条件のアカウントはエミュレーターのアカウントになり、エンドポイントを通る要求はない。そのため、リハーサルが示すのはポリシーを適用できることであり、ポリシーが何を通すかは示さない。
+エミュレーターは、ユーザープールとそのクライアントを覚えるが、ユーザープールのドメインの画面とエンドポイントを提供しない。そのため、リハーサルが示すのはユニット `identity` を適用できることであり、Amazon Cognito で人をサインインさせるチェックはない。ブラウザーのシナリオは、手元のシステムのプロバイダーで人をサインインさせる（[サービスを手元で動かす](run-locally.ja.md)）。
 データベースを準備するタスクは、`make test-db-image` が確かめる。イメージをビルドし、手元の PostgreSQL に対して実行する。
 
 ## 最初の適用で確かめること
@@ -113,6 +155,8 @@ stg の最初のデプロイは、手元のマシンから実行してもよい�
   ```
 
 - **エンドポイントのポリシーのもとでのタスクの起動（TPL-0033）。** 各サービスが起動し、動き続けること。イメージを取得したこと（`ecr.api`、`ecr.dkr`、`s3` を通したレイヤーのバケット）。シークレット（データベースのシークレットと鍵）を読んだこと（`secretsmanager`）。ロググループに、プロセスと Service Connect のプロキシの行が出ていること（`logs`）。プロキシが設定を得て（`ecs-agent`）、タスクがほかの文脈の名前（`http://<context>:8080` など）を解決できること。中継がイベントを発行し、受け取る側がそれを受け取ること。サンプルでは、さらにメールを送ること（`events`、`sqs`、`email`）。
+- **Amazon Cognito でのサインイン。** Web サーバーが、NAT ゲートウェイを通して、`OIDC_ISSUER_URL` の下のディスカバリー文書を読めること。人がマネージドログインの画面で登録し、コードのメールを受け取り、サインインして、クライアントが許すコールバックでサイトに戻ること。`OIDC_SIGN_OUT_URL` でのサインアウトが Amazon Cognito のセッションも終わらせ、サイトに戻ること。そのため、次のサインインではパスワードをもう一度求められる。運用者が `staff` に入れた人が、次のサインインから、クレーム `cognito:groups` を通して役割を持つこと。
+- **ただ 1 つの出口。** Web のタスクが Amazon Cognito に届くこと。非公開サブネットに NAT ゲートウェイへの経路があっても、文脈のタスクは VPC の外のアドレスに接続できないこと。エミュレーターはルールを強制しない。
 - **鍵。** 人が Web サーバーにサインインできること、各 API が呼び出し元の呼び出しを受け入れること。ユニット `keys` は、コードが読む形で鍵を書く。セッションのシークレットは英数字 64 文字で、トークンの鍵は P-256 の PEM、秘密鍵は PKCS #8 である。エミュレーターはタスクを起動しないので、Terraform が書いた鍵を読んだチェックはない。
 - **タスクのあいだのセキュリティグループ。** 呼び出し元が、一覧の挙げる API に、Service Connect のプロキシを通して 8080 で届くこと。文書が名指さない文脈のタスクは、接続できないこと。たとえば、Notification のワーカーは Facility を呼べない。エミュレーターはルールを強制しない。
 - **拒まれた呼び出しの見え方。** エンドポイントのポリシーが拒んだ呼び出しは、エンドポイントのポリシーを名指すアクセス拒否のエラーで失敗する。形は `<principal> is not authorized to perform: <action> … because no VPC endpoint policy allows the <action> action` である。この形は、IAM ユーザーガイドの [Troubleshoot access denied error messages](https://docs.aws.amazon.com/IAM/latest/UserGuide/troubleshoot_access-denied.html) が示している。ただし、ポリシーの種類を書かないサービスもある。イメージを取得できなかったタスクや、シークレットを読めなかったタスクは停止し、`aws ecs describe-tasks` の `stoppedReason` がその理由を示す。プロセスは、エラーを自分のロググループに書く。メッセージのプリンシパルとアクションから、ポリシーが想定していない呼び出しが分かる。たとえば、アカウントの外にある AWS のプリンシパルによる呼び出しである。どのプリンシパルも通すポリシーにすると、TPL-0033 が成り立たなくなる。そうせずに、メッセージを添えて[呼び出しをテンプレートに報告する](template-feedback.ja.md)。
@@ -123,4 +167,4 @@ stg の最初のデプロイは、手元のマシンから実行してもよい�
 - **リーダーとフェイルオーバー。** prd のサービスが `DATABASE_READ_URL` を持って起動すること、サービスが起動し直さずにフェイルオーバーを乗り越えること。クラスターをフェイルオーバーさせるテストはない（TPL-0032）。そこで、最初のフェイルオーバーは stg で手で行う。`infra/live/stg/env.hcl` の `database_instance_count` を 2 にして、デプロイする。API にリクエストが届いているあいだに、`aws rds failover-db-cluster --db-cluster-identifier stg` を実行する。サービスが起動し直さずにまた応答すること、書き込みが新しいライターに届くことを確かめる。そのあと 1 に戻して、もう一度デプロイする。
 - **証明書。** ホストゾーンを通した検証。これを実行するチェックはない。
 
-<!-- i18n-source: deploy.md sha256:b0514482a936331621224d1cc5ef2daf338bd78f03a715156fbe32a9374ca270 -->
+<!-- i18n-source: deploy.md sha256:102ae7e861235b0545840a11df183568423866d7e11fd9034b00c8412c725738 -->

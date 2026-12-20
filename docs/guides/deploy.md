@@ -15,12 +15,13 @@ A unit is a directory with a `terragrunt.hcl`; it has one Terraform state, and T
 | Unit | Module | What it creates |
 |---|---|---|
 | `ci` | `github-oidc` | The roles that GitHub Actions assumes |
-| `network` | `network` | The VPC, its subnets, and the endpoints of the AWS services |
+| `network` | `network` | The VPC, its subnets, the endpoints of the AWS services, and the NAT gateway of the web tasks |
 | `registry` | `registry` | The image repositories |
 | `database` | `database` | The Aurora cluster, the secrets of the roles of each context, and the task that prepares the database |
 | `platform` | `platform` | The ECS cluster, the Service Connect namespace, the event bus, and the security group of the services |
 | `keys` | `keys` | The secrets of the sessions of the web server, and the key pair with which each caller of an API signs its tokens |
 | `contexts/<context>` | `context-service` | The services, the roles, the logs, the security group, and the event subscription of one context, and the rules of the calls that it may make |
+| `identity` | `identity` | The user pool of Amazon Cognito with managed login at its domain, the client of the web server, and a group for each role |
 | `web` | `web` | The server of Next.js, the public load balancer, and the rules of the calls that the server may make |
 
 - What differs between the environments is in `infra/live/<environment>/env.hcl`, and nowhere else. Every `terragrunt.hcl` is the same file, and `make check` fails when the two trees differ (`lint-infra-live`).
@@ -28,6 +29,8 @@ A unit is a directory with a `terragrunt.hcl`; it has one Terraform state, and T
 - The versions of the providers are in `infra/live/providers.hcl`, with their checksums in `providers.lock.hcl`. After a change to the versions, run `make infra-lock`.
 - Who may call an API is `x-callers` of its document (TPL-0033). `make gen` writes the APIs that `web` and each context may call into `infra/callers/<caller>.gen.json`, and the unit of the caller creates the rules of the security groups from it: the API of a context accepts port 8080 from the groups of its callers alone. The group of the services, which every task joins, reaches the endpoints of the VPC and calls no API.
 - The keys are secrets of the unit `keys`, one for each generation in `key_generations` of `env.hcl` (TPL-0030). The units of web and of the contexts give each task the keys that it reads, and its execution role reads those alone: a caller its private key, an API the public keys of the callers that its document names, and web the secrets of the sessions too. [Replace a key](replace-a-key.md) changes a key.
+- The web server signs a person in at the user pool of the unit `identity`, as a public client with PKCE and without a secret (TPL-0030). The unit of web gives its tasks the variables that name the provider, from the outputs of `identity` ([README of the module](../../infra/modules/identity/README.md)). The web tasks reach Amazon Cognito over the internet, through the NAT gateway of `nat_gateways` in `env.hcl`; the tasks of the contexts reach nothing outside the VPC.
+- The NAT gateway is charged by the hour, also while no task runs, and by the gigabyte that passes through it. In Asia Pacific (Tokyo), with its public IPv4 address, that is about 49 USD a month for each environment before the data, at the prices of December 2026 ([Amazon VPC pricing](https://aws.amazon.com/vpc/pricing/)).
 
 ## Prepare an account
 
@@ -69,6 +72,39 @@ A service whose new tasks do not become healthy is rolled back by ECS (the deplo
 Step 3 changes the schema before step 4 starts the new code, while the old code still runs.
 A schema change must therefore work with both: add first, and remove in a later deployment ([change a schema](change-a-schema.md)).
 
+## After the first apply
+
+The first deployment of an environment creates the user pool `<environment>-identity`, the domain of its managed login, `<system>-<environment>-<account ID>.auth.<Region>.amazoncognito.com`, the client of the web server, and a group for each role in `groups` of `infra/live/_units/identity.hcl`.
+It creates no person, so at first nobody has a role. Give the first person a role by hand:
+
+1. **Sign up.** Open the site, choose to sign in, and sign up on the screen of managed login with an email address and a password. Confirm the address with the code that Amazon Cognito sends there.
+2. **Add the person to a group.** With credentials of the account of the environment:
+
+   ```sh
+   pool=$(aws cognito-idp list-user-pools --max-results 60 \
+     --query "UserPools[?Name=='stg-identity'].Id" --output text)
+   aws cognito-idp admin-add-user-to-group --user-pool-id "$pool" \
+     --username person@example.com --group-name staff
+   ```
+
+   The email address names the person, because it is the name with which the person signs in. The output `user_pool_id` of the unit `identity` also holds the ID of the user pool.
+3. **Sign in again.** Amazon Cognito lists the groups of a person in the ID token of each sign-in, and the web server keeps the roles of a sign-in in its session until the session ends. A group counts from the next sign-in; so does its removal, with `admin-remove-user-from-group`.
+
+A person with a role adds no other person to a group: an operator does, in the same way.
+Some changes to the user pool, such as the attribute with which a person signs in, replace it, and a new user pool holds no person; the plan shows the user pool as `must be replaced`.
+Where `deletion_protection` of `env.hcl` is true, as in prd, Amazon Cognito refuses to delete the user pool, so such an apply fails before it loses a person.
+
+### The mail of the user pool
+
+Amazon Cognito sends the mail of the user pool itself, the codes of a sign-up and of a forgotten password, from `no-reply@verificationemail.com`.
+It sends at most 50 of them a day for each AWS account, a limit that AWS does not raise and that resets daily at 09:00 UTC ([Quotas in Amazon Cognito](https://docs.aws.amazon.com/cognito/latest/developerguide/quotas.html)).
+That serves stg and a first trial, not a product: "For typical production environments, the default email limit is below the required delivery volume" ([Email settings for Amazon Cognito user pools](https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-email.html)).
+A product sends the mail through Amazon SES instead, and its limits are then those of Amazon SES in the account:
+
+1. Verify the domain or the address of the mail in Amazon SES, and move the account out of the sandbox, as step 2 of [Prepare an account](#prepare-an-account) does for a context. The identity must be in a Region that Amazon Cognito allows for the Region of the user pool; for Asia Pacific (Tokyo), that is Tokyo, US East (N. Virginia), US West (Oregon), or Europe (Ireland).
+2. Give `aws_cognito_user_pool` in `infra/modules/identity/main.tf` an `email_configuration` with `email_sending_account = "DEVELOPER"`, the ARN of the identity in `source_arn`, and the address in `from_email_address`, from a new value of `env.hcl`.
+3. Apply. Amazon Cognito then creates a service-linked role with the credentials of the apply, which the role `github-deploy` may do.
+
 ## Read the plan of a pull request
 
 The workflow `Plan` runs `make infra-plan` for stg and for prd on a pull request that changes the infrastructure, a context, the frontend, or the database.
@@ -84,7 +120,9 @@ A pull request from a fork gets no plan: GitHub gives it no token.
 | What a unit creates, in every environment | `infra/live/_units/<unit>.hcl`, or its module in `infra/modules/` | `make gen` after a change to a module |
 | The units of a new context | `infra/live/_units/contexts/<context>.hcl`, the same `terragrunt.hcl` in each environment, and `contexts` in `system.hcl` | [Add a context](add-a-context.md) |
 | The version of a provider | `infra/live/providers.hcl` | `make infra-lock` |
-| What the tasks may reach outside AWS | `nat_gateways` of the unit `network`, and a rule in the security group of the context | See the README of `infra/modules/network` |
+| What the tasks may reach outside AWS | `nat_gateways` of `infra/live/<environment>/env.hcl`, and a rule in the security group of the task | See the README of `infra/modules/network`. A rule that names an address outside the VPC in another group than that of web fails `rehearse-infra` (`rehearse/egress`) |
+| The roles | `groups` of `infra/live/_units/identity.hcl`, and the code that names them | An operator adds people to a new group ([After the first apply](#after-the-first-apply)) |
+| The domain of the sign-in, or the mail of the user pool | `infra/modules/identity` | The [README of the module](../../infra/modules/identity/README.md), and [The mail of the user pool](#the-mail-of-the-user-pool) |
 | Who may call an API | `x-callers` of the API document, with the client of the caller | `make gen`, which writes `infra/callers/`; [Depend on another context](depend-on-a-context.md). A caller that called no API before needs its entry in `key_generations.api_token` of every `env.hcl` |
 | A key | `key_generations` of `infra/live/<environment>/env.hcl` | [Replace a key](replace-a-key.md), in three pull requests |
 
@@ -94,11 +132,12 @@ Three checks run the environments without an account, and CI runs them on every 
 
 - `make validate-terraform` validates each module and runs its tests (`tests/*.tftest.hcl`), which plan against a mock of the AWS provider.
 - `make validate-live` runs `terraform validate` in every unit, as Terragrunt builds it, with the outputs of the other units mocked (`infra/live/mocks.hcl`). One environment stands for all, because they have the same units. It needs no Docker.
-- `make rehearse-infra` applies the units of stg to AWS Emulator, in the order of a deployment, and plans the units of prd against it. A module that does not apply, a unit that reads an output that another unit does not have, or a value of an `env.hcl` that a module rejects fails here. It then compares every rule on port 8080 of the security groups of the tasks of stg with `infra/callers/`, and fails on a call that a list names and no rule lets through, and on a rule that no list names (`rehearse/callers`).
+- `make rehearse-infra` applies the units of stg to AWS Emulator, in the order of a deployment, and plans the units of prd against it. A module that does not apply, a unit that reads an output that another unit does not have, or a value of an `env.hcl` that a module rejects fails here. It then compares every rule on port 8080 of the security groups of the tasks of stg with `infra/callers/`, and fails on a call that a list names and no rule lets through, and on a rule that no list names (`rehearse/callers`). It also fails on a rule of those groups that names an address outside the VPC, other than HTTPS from the web tasks to the provider (`rehearse/egress`).
 
 The rehearsal is not a deployment. The emulator keeps what Terraform creates and starts no task, so it pushes no image and prepares no database, and three inputs differ from AWS: the emulator knows Aurora PostgreSQL up to version 17, it lacks the endpoint of the API of Amazon SES, and it never issues a certificate, so the rehearsal requests one itself and hands it to the unit `web`.
 The emulator keeps the rules of the security groups and enforces none, so the rehearsal proves which rules the units create, not that a task reaches an API or is refused.
 In the same way, it keeps the policy of each VPC endpoint, with the account of the emulator in its conditions, and no request passes through an endpoint: the rehearsal proves that the policies apply, not what they let through.
+It keeps the user pool and its client, and does not serve the screens and the endpoints of the domain of a user pool: the rehearsal proves that the unit `identity` applies, and no check signs a person in at Amazon Cognito. The scenarios in a browser sign a person in at the provider of the local system ([Run the services locally](run-locally.md)).
 `make test-db-image` covers the task that prepares the database: it builds the image and runs it against the local PostgreSQL.
 
 ## What the first apply must confirm
@@ -113,6 +152,8 @@ In the same way, it keeps the policy of each VPC endpoint, with the account of t
   ```
 
 - **The start of a task, through the policies of the endpoints (TPL-0033).** That each service starts and stays running: it pulled its image (`ecr.api`, `ecr.dkr`, and the bucket of the layers through `s3`), read its secrets, that of the database and its keys (`secretsmanager`), and its log group shows lines of its process and of the proxy of Service Connect (`logs`). That the proxy got its configuration (`ecs-agent`), so that a task resolves the name of another context, such as `http://<context>:8080`. That a relay publishes an event, and that its consumer receives it and, in the samples, sends its mail (`events`, `sqs`, `email`).
+- **The sign-in at Amazon Cognito.** That the web server reads the discovery document under `OIDC_ISSUER_URL`, through the NAT gateway. That a person signs up on the screens of managed login, gets the mail with the code, signs in, and comes back to the site, at the callback that the client allows. That the sign-out at `OIDC_SIGN_OUT_URL` ends the session at Amazon Cognito too, so that the next sign-in asks for the password again, and comes back to the site. That a person whom an operator added to `staff` has the role after the next sign-in, through the claim `cognito:groups`.
+- **The one way out.** That the web tasks reach Amazon Cognito, and that a task of a context gets no connection to an address outside the VPC, although the private subnets have a route to the NAT gateway. The emulator enforces no rule.
 - **The keys.** That a person signs in to the web server, and that each API accepts the calls of its callers: the unit `keys` writes the keys in the forms that the code reads, a secret of 64 letters and digits for the sessions, and P-256 in PEM, the private key in PKCS #8, for the tokens. The emulator starts no task, so no check has read a key that Terraform wrote.
 - **The security groups between the tasks.** That a caller reaches the API that its list names on port 8080, through the proxies of Service Connect, and that a task of a context that the document does not name, such as the worker of Notification calling Facility, gets no connection. The emulator enforces no rule.
 - **What a refused call looks like.** A call that the policy of an endpoint refuses fails with an access denied error that names the endpoint policy: `<principal> is not authorized to perform: <action> … because no VPC endpoint policy allows the <action> action` ([Troubleshoot access denied error messages](https://docs.aws.amazon.com/IAM/latest/UserGuide/troubleshoot_access-denied.html) in the IAM User Guide; some services leave the type of the policy out). A task that could not pull its image or read its secret stops, and `aws ecs describe-tasks` gives the reason in `stoppedReason`; a process writes the error to its log group. The principal and the action in the message show which call the policies do not foresee, such as one by a principal of AWS outside the account. A policy that lets every principal through gives up TPL-0033: [report the call to the template](template-feedback.md) with the message instead.

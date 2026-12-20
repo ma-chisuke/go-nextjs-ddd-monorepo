@@ -68,6 +68,8 @@ make up
 
 `staff-1@example.com` のように `staff` で始まるアドレスは、役割 `staff` も持つ。代役はこれをクレーム `groups` に入れ、`OIDC_ROLES_CLAIM` がこのクレームを指す。`@` のない名前にはメールアドレスがないので、フロントエンドはそのサインインを拒む。セッションは、サインインの1時間後か、「Sign out」で終わる。
 
+手元のシステムのフロントエンドは、代役でのシークレット `OIDC_CLIENT_SECRET` を持ち、コードと一緒に送る。AWS では、フロントエンドは Amazon Cognito の公開クライアントである。`OIDC_CLIENT_SECRET` を持たず、コードが自分のものであることは PKCE だけが証明する。PKCE は、手元でも同じように使う（[AWS にデプロイする](deploy.ja.md)）。`OIDC_SIGN_OUT_URL` があれば、AWS と同じように、フロントエンドはそこで人をサインアウトさせる。手元にはこの変数がないので、「Sign out」はブラウザーを代役のディスカバリー文書の `end_session_endpoint` へ送る。どちらの変数も、空ならフロントエンドが拒む。値を持たせないときは、変数を設定しない。
+
 ブラウザーが警告する理由は、次のとおりである。フロントエンドが人をサインインさせるのに使うライブラリ openid-client は、プロバイダーと https でしか通信しない。そのため代役は https で応答し、その証明書はサービス `oidc-certificate` がこのマシンで作ったものである。証明書の対象は `oidc.localhost`、`localhost`、`127.0.0.1` である。フロントエンドはこの証明書を信頼する（`NODE_EXTRA_CA_CERTS`）が、ブラウザーには信頼する理由がない。ボリューム `oidc-tls` が、起動から次の起動まで（`make down` のあとも）証明書を保つ。そのためブラウザーがもう一度警告するのは、先へ進んだことをブラウザーが忘れたときか、ボリュームを消したときだけである。
 
 フロントエンドは `localhost` ではなく `127.0.0.1` で開く。代役は、ブラウザーを `WEB_ORIGIN` が示すオリジンへ送り返す。別のアドレスで始めたサインインの Cookie は、そのオリジンには送られないので、フロントエンドは「Signing in failed」を表示する。
@@ -353,4 +355,4 @@ AWS Emulator のバージョンを更新する Renovate のルールはまだな
 2. `EMULATOR_VERSION` と、2つのチェックサム `EMULATOR_SHA256_ARM64` と `EMULATOR_SHA256_AMD64` を変える。各パッケージ（`aarch64` 用と `x86_64` 用）のチェックサムは、`curl --location <パッケージの URL> | shasum -a 256` で得る。パッケージの URL は、Dockerfile の `RUN` 命令にある。
 3. `make up` でイメージをビルドしてエミュレーターのコンテナを作り直し、`make test-integration smoke rehearse-infra` を実行する。新しいバージョンがテンプレートの頼る動きを続けているかは、次のものでわかる。エミュレーターを呼ぶ結合テスト（`platform/awsevents` や Amazon SES へのアダプターのものなど）、スモークテスト、リハーサルである。パッケージがチェックサムや AWS の署名に合わなければ、ビルドが失敗する。
 
-<!-- i18n-source: run-locally.md sha256:7020d2524c6a5dcff9514c1ddb3227bf43beb8475f48a26162ea5788865ae4c0 -->
+<!-- i18n-source: run-locally.md sha256:dd1826be7d8444dd7e94990b92182827458b90000bc64699c0608d93b1262c82 -->
