@@ -25,9 +25,9 @@ variable "availability_zones" {
 }
 
 variable "interface_endpoints" {
-  description = "The AWS services that the tasks in the private subnets reach through an interface endpoint (AWS PrivateLink), as the part of the service name after the Region: `ecr.api` stands for `com.amazonaws.<region>.ecr.api`. The default is what the services of the template call: Amazon ECR and CloudWatch Logs and Secrets Manager to start a task, the ECS agent for Service Connect, and EventBridge, SQS, and the API of Amazon SES for the events and the mail."
+  description = "The AWS services that the tasks in the private subnets reach through an interface endpoint (AWS PrivateLink), as the part of the service name after the Region: `ecr.api` stands for `com.amazonaws.<region>.ecr.api`. The default is what the services of the template call: Amazon ECR and CloudWatch Logs and Secrets Manager to start a task, the ECS agent for Service Connect, EventBridge, SQS, and the API of Amazon SES for the events and the mail, and AWS X-Ray (`xray`) and Amazon CloudWatch (`monitoring`) for the spans and the metrics that the collector in every task sends (TPL-0035)."
   type        = set(string)
-  default     = ["ecr.api", "ecr.dkr", "logs", "secretsmanager", "ecs-agent", "events", "sqs", "email"]
+  default     = ["ecr.api", "ecr.dkr", "logs", "secretsmanager", "ecs-agent", "events", "sqs", "email", "xray", "monitoring"]
 }
 
 variable "interface_endpoints_in_every_zone" {

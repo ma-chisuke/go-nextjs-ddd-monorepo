@@ -102,7 +102,7 @@ run "the_aws_services_are_reached_through_endpoints" {
 
   assert {
     condition = alltrue([
-      for service in ["ecr.api", "ecr.dkr", "logs", "secretsmanager", "ecs-agent", "events", "sqs", "email"] :
+      for service in ["ecr.api", "ecr.dkr", "logs", "secretsmanager", "ecs-agent", "events", "sqs", "email", "xray", "monitoring"] :
       aws_vpc_endpoint.interface[service].service_name == "com.amazonaws.ap-northeast-1.${service}"
     ])
     error_message = "Each service that the tasks call needs an interface endpoint."
