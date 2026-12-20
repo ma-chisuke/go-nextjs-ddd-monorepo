@@ -69,6 +69,24 @@ test("a request of the health check is not recorded for the metrics either", () 
   assert.deepEqual(recorded, []);
 });
 
+test("the span of loading the module of a route, started outside a request, is not recorded", () => {
+  const { tracer, exported, recorded } = provider(
+    withoutHealthCheck(createAlwaysRecordSampler(new AlwaysOnSampler())),
+  );
+  const load = { attributes: { "next.span_type": "LoadComponents.loadRouteModule" } };
+  tracer.startSpan("load route module", load).end();
+  assert.deepEqual(recorded, []);
+  const span = tracer.startSpan("GET", request("/rooms"));
+  tracer.startSpan("load route module", load, trace.setSpan(ROOT_CONTEXT, span)).end();
+  tracer
+    .startSpan("register instrumentation", {
+      attributes: { "next.span_type": "Instrumentation.register" },
+    })
+    .end();
+  span.end();
+  assert.deepEqual(exported(), ["load route module", "register instrumentation", "GET"]);
+});
+
 test("every other request keeps its span", () => {
   const { tracer, exported } = provider(withoutHealthCheck(new AlwaysOnSampler()));
   tracer.startSpan("a page", request("/rooms")).end();
