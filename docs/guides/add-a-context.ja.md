@@ -87,6 +87,7 @@
    - ほかの文脈の API を呼ぶなら、その文脈のユニットへの `dependency` を足す。モックの出力には `local.mocks.contexts["<other>"]` を使う。そして、その `api_url` を `environment_variables` に入れる。Reservation のユニットが Facility についてそうしている。この依存は、相手の API のグループも `calls` に渡す。その依存なしに API を挙げる一覧があると、ユニットは `validate-live` と `rehearse-infra` で失敗する。フロントエンドが新しい API を呼ぶなら、`infra/live/_units/web.hcl` にも同じように依存を足す。このユニットは `infra/callers/web.gen.json` を読む。
    - 手本のユニットにあるとおり、ユニット `keys` への `dependency` と、`api` の `secrets` を残す（TPL-0030）。すると API は、文書が名指す呼び出し元の公開鍵を受け取る。文脈が API を呼ぶなら、文脈の秘密鍵も受け取る。API を呼ぶワーカーも秘密鍵を受け取る。そのワーカーの設定に `secrets = dependency.keys.outputs.signing_secrets[local.name]` を書く。中継のように API を呼ばないワーカーは、鍵を受け取らない。API を呼ぶ文脈には、すべての環境の `env.hcl` の `key_generations.api_token` に、`<context> = ["1"]` のような項目も要る。文脈のために `env.hcl` を変えるのは、この1か所だけである（[鍵を入れ替える](replace-a-key.ja.md#鍵の世代)）。
    - 手順4のロールは、AWS では、データベースを準備するタスクが Aurora のマスターユーザーとして作る。このユーザーはスーパーユーザーではない。`db/bootstrap.sql` の Facility の部分は、このユーザーを所有者のロールのメンバーにする。コピーするときは、その部分も残す。
+   - `infra/live/_units/monitoring.hcl` に、文脈のユニットへの `dependency` を足す。モックの出力は `local.mocks.contexts["<context>"]` とし、ユニットがモデルの文脈について持つものと同じ形にする。これで、ユニットは文脈のサービス、購読、中継にアラームを与える（[アラーム](alarms.ja.md)）。この依存がないと、`validate-live` と `rehearse-infra` で `Invalid index` により失敗する。アラームのないサービス、デッドレターキュー、ルールがあれば、`rehearse-infra` が失敗する（`rehearse/alarms`）。
 
    ```sh
    make check                                        # lint-infra-live
@@ -151,6 +152,7 @@
 | `infra/live/system.hcl` の `contexts` にある文脈の名前、`infra/live/_units/contexts/` にあるユニットの定義、またはある環境のそのユニット | `lint-infra-live` |
 | あるユニットが読むのにほかのユニットにない出力、またはモジュールが拒む入力 | `validate-live`、`rehearse-infra` |
 | `infra/callers/<caller>.gen.json` が挙げる API のユニットへの、呼び出し元の `dependency` | `validate-live`、`rehearse-infra`（ユニットの `calls` で `Invalid index`） |
+| 文脈のユニットへの、ユニット `monitoring` の `dependency` と、文脈のサービス、デッドレターキュー、ルールのアラーム | `validate-live`（`infra/live/_units/monitoring.hcl` で `Invalid index`）、`rehearse-infra`（`rehearse/alarms`） |
 | すべての `env.hcl` の `key_generations.api_token` にある、API の呼び出し元の項目。または、どの API も呼ばない名前の項目 | `rehearse-infra` と、ユニット `keys` の plan。どちらも、該当する名前を挙げる（モジュール `keys` の `generations`） |
 | 呼び出し元を API に届かせるルール、またはどの一覧も挙げない 8080 のルール | `rehearse-infra`（`rehearse/callers`）。エミュレーター上の stg のタスクのグループのルールを、`infra/callers/` と比べる |
 | `tools/schemathesis/schemathesis.toml` にある API のブロック | `test-api-fuzz`。ブロックがあれば許される拒否を、それぞれ指摘する。`title` が文書の `info.title` と違うブロックは無視され、それに気づくチェックはない |
@@ -159,4 +161,4 @@
 | 受け取る側の AsyncAPI 文書、または `infra/local/main.tf` の `event-subscription` の呼び出しか、ユニットの `subscription` | まだチェックはなく、レビューで見つける（TPL-0013）。購読がないことに `make smoke` が気づくのは、ワーカーの結果を待つときだけである |
 | 文脈の README | まだチェックはなく、レビューで見つける（TPL-0003） |
 
-<!-- i18n-source: add-a-context.md sha256:9760e0a4d41f553355543d55375cd203acf09d161e922d57c6678496d87c933d -->
+<!-- i18n-source: add-a-context.md sha256:7b311dca7fecfc486ef6ac1f88bd2e23c2f26266a1db5d1631b5b198a8616f5e -->
