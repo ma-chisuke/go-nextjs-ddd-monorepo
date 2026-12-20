@@ -87,8 +87,12 @@ COPY --from=build /src/frontend/.next/standalone ./
 COPY frontend/healthcheck.mjs ./healthcheck.mjs
 
 # Every address, so that the platform reaches the server, on the port below.
+# Next.js adds no span of its own to a call of an API: the client of the API
+# adds one, as the conventions of HTTP describe it, and carries the trace on
+# (src/lib/telemetry/client.ts).
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
+    NEXT_OTEL_FETCH_DISABLED=1 \
     HOSTNAME=0.0.0.0 \
     PORT=3000
 
