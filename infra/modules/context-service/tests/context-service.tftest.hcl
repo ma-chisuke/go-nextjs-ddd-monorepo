@@ -191,6 +191,10 @@ run "the_api_serves_through_service_connect" {
   }
 }
 
+# The tasks of a context reach nothing outside the VPC but the AWS services,
+# through the endpoints, also with the NAT gateway in place (TPL-0014,
+# TPL-0030). The rehearsal reads every rule of the groups of the tasks of stg,
+# whose network has the NAT gateway (tools/scripts/infra-egress.sh).
 run "nothing_can_be_reached_from_outside" {
   command = plan
 
@@ -219,7 +223,7 @@ run "nothing_can_be_reached_from_outside" {
         rule.cidr_ipv4 == null && rule.cidr_ipv6 == null && rule.prefix_list_id == null
       ],
     ))
-    error_message = "A rule of the context names a security group, never an address range."
+    error_message = "A rule of the context names a security group, never an address range: the private subnets have a route to the internet through the NAT gateway, for the web tasks, so the rules alone keep a context inside the VPC (TPL-0030)."
   }
 
   assert {

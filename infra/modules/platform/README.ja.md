@@ -21,7 +21,8 @@ Service Connect を有効にしたサービスでは、ECS が各タスクにプ
 呼び出し元が API に届くのは、呼び出し元のグループと API のグループのあいだのルールによる。このルールは、呼び出し元のユニットが作る。作るのは、その呼び出し元を `x-callers` で名指す文書を持つ API ごとである（TPL-0033）。モジュール [context-service](../context-service/README.md) と [web](../web/README.md) の入力 `calls` がこれにあたる。
 クライアントのプロキシは、サーバーのプロキシにコンテナポートで接続し、コンテナポートはサーバーが待ち受けるポートと同じである。そのため、タスクのあいだの呼び出しに要るルールは、これらのルールだけである。
 
-アドレス範囲を指定するルールはないので、タスクは VPC の外のどこにも届かない。
+このグループには、アドレス範囲を指定するルールがない。そのため、非公開サブネットが NAT ゲートウェイでインターネットに通じていても、このグループに加わるだけでは、タスクは AWS のサービスを除いて VPC の外のどこにも届かない。
+それより多くを許すのは、Web のタスクのグループだけである。OpenID Connect のプロバイダーへの HTTPS を許す（モジュール [web](../web/README.md)、TPL-0030）。
 文脈だけが必要とする通信（データベースへの接続など）は、その文脈自身のセキュリティグループで許可する（モジュール [context-service](../context-service/README.md)）。
 
 - クラスターでは Container Insights を有効にする。Container Insights は、書き込むメトリクスとログの分だけ課金される。stg のような環境では、`container_insights = "disabled"` で無効にできる。
@@ -33,4 +34,4 @@ AWS にはまだ適用していない。AWS Emulator は、モジュール netwo
 
 入力、出力、リソースの一覧は、terraform-docs がコードから[英語版](README.md)に書き出す。コードの中の説明は英語なので、一覧は英語版だけにある。
 
-<!-- i18n-source: README.md sha256:bd5789fd5298449f36cf8dea2eafef335ba4d94405339cdba87e1cda719f8e6b -->
+<!-- i18n-source: README.md sha256:e6c237520549039a625aab29d407a69118ca2e2829eb5b9b001e8d3fa106a511 -->

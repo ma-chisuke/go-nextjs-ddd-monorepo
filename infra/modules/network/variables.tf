@@ -37,7 +37,7 @@ variable "interface_endpoints_in_every_zone" {
 }
 
 variable "nat_gateways" {
-  description = "The NAT gateways that give the private subnets a route to the internet: `none`, `single` (one gateway that every zone shares), or `per-zone`. The default is `none`: the tasks reach AWS through the endpoints and cannot reach the internet. A context that calls a service outside AWS needs a NAT gateway, and a rule in its security group that allows the traffic."
+  description = "The NAT gateways that give the private subnets a route to the internet: `none`, `single` (one gateway that every zone shares), or `per-zone`. The default is `none`: the tasks reach AWS through the endpoints and cannot reach the internet. A task that calls a service outside AWS needs a NAT gateway, and a rule in its security group that allows the traffic: the web tasks have both, for the provider of OpenID Connect (TPL-0030), so the environments of the template set `single`."
   type        = string
   default     = "none"
 

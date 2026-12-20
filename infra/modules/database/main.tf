@@ -229,7 +229,8 @@ resource "aws_cloudwatch_log_group" "task" {
 # The task reaches the cluster, and the AWS services through the VPC
 # endpoints of the network: Amazon ECR for the image, Amazon S3 for its
 # layers, CloudWatch Logs, and Secrets Manager. No rule names an address
-# range: the private subnets have no route to the internet.
+# range, so the task reaches nothing outside the VPC, also where the private
+# subnets have a route to the internet through a NAT gateway.
 resource "aws_security_group" "task" {
   name        = "${var.environment}-db-task"
   description = "The task that prepares the database: PostgreSQL to the cluster, HTTPS to the AWS services."

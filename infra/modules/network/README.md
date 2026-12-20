@@ -5,7 +5,7 @@ The network of one environment: a VPC with a public, a private, and a database s
 | Subnet | What runs there | Route out of the VPC |
 |---|---|---|
 | public | The load balancer of the web front end | The internet gateway |
-| private | The tasks of the contexts and of the web front end | None by default; the AWS services through VPC endpoints |
+| private | The tasks of the contexts and of the web front end | The AWS services through VPC endpoints; the internet through a NAT gateway when `nat_gateways` asks for one |
 | database | The Aurora cluster | None |
 
 Only what sits in a public subnet can be reached from the internet, so the APIs of the contexts are private by where they run (TPL-0014).
@@ -14,14 +14,14 @@ Only what sits in a public subnet can be reached from the internet, so the APIs 
 
 By default, nothing in the private subnets can reach the internet.
 The tasks reach the AWS services that they call through VPC endpoints (AWS PrivateLink): a gateway endpoint for Amazon S3, and an interface endpoint for each service in `interface_endpoints`.
-The traffic stays inside the VPC, and the security group of a task allows no address outside it: it allows HTTPS to the security group of the endpoints (`endpoints_security_group_id`) and to the prefix list of Amazon S3 (`s3_prefix_list_id`).
+The traffic stays inside the VPC, and the security group that every task joins allows no address outside it: it allows HTTPS to the security group of the endpoints (`endpoints_security_group_id`) and to the prefix list of Amazon S3 (`s3_prefix_list_id`).
 
 AWS describes a NAT gateway as the easiest way to reach its services, and names its cost: a NAT gateway cannot limit the destinations that a task talks to.
 The security pillar of the AWS Well-Architected Framework recommends VPC endpoints as the default way to reach managed services.
 The template follows that recommendation.
 
 - An interface endpoint is charged by the hour for each zone. `interface_endpoints_in_every_zone = false` keeps one interface for each endpoint, which costs less and fails with its zone; it suits an environment such as stg.
-- A context that calls a service outside AWS needs a route to the internet: set `nat_gateways` to `single` or `per-zone`, and allow the traffic in the security group of that context.
+- A task that calls a service outside AWS needs a route to the internet: set `nat_gateways` to `single` or `per-zone`, and allow the traffic in the security group of that task. The environments of the template set `single` for the web tasks, which sign a person in at Amazon Cognito over the internet (TPL-0030): their group allows HTTPS out (the module [web](../web/README.md)), and the groups of the contexts still allow no address outside the VPC.
 - A service that the tasks call and that is not in `interface_endpoints` cannot be reached. Add it to the list.
 - The default security group of the VPC has no rules, and the flow logs of the VPC go to CloudWatch Logs.
 
@@ -136,7 +136,7 @@ No modules.
 | flow\_log\_retention\_days | How many days CloudWatch Logs keeps the flow logs of the VPC. | `number` | `30` | no |
 | interface\_endpoints | The AWS services that the tasks in the private subnets reach through an interface endpoint (AWS PrivateLink), as the part of the service name after the Region: `ecr.api` stands for `com.amazonaws.<region>.ecr.api`. The default is what the services of the template call: Amazon ECR and CloudWatch Logs and Secrets Manager to start a task, the ECS agent for Service Connect, and EventBridge, SQS, and the API of Amazon SES for the events and the mail. | `set(string)` | ```[ "ecr.api", "ecr.dkr", "logs", "secretsmanager", "ecs-agent", "events", "sqs", "email" ]``` | no |
 | interface\_endpoints\_in\_every\_zone | Whether each interface endpoint has a network interface in every zone. An endpoint is charged for each zone by the hour; `false` keeps one interface, in the first zone, which the other zones reach across zones and which fails with its zone. | `bool` | `true` | no |
-| nat\_gateways | The NAT gateways that give the private subnets a route to the internet: `none`, `single` (one gateway that every zone shares), or `per-zone`. The default is `none`: the tasks reach AWS through the endpoints and cannot reach the internet. A context that calls a service outside AWS needs a NAT gateway, and a rule in its security group that allows the traffic. | `string` | `"none"` | no |
+| nat\_gateways | The NAT gateways that give the private subnets a route to the internet: `none`, `single` (one gateway that every zone shares), or `per-zone`. The default is `none`: the tasks reach AWS through the endpoints and cannot reach the internet. A task that calls a service outside AWS needs a NAT gateway, and a rule in its security group that allows the traffic: the web tasks have both, for the provider of OpenID Connect (TPL-0030), so the environments of the template set `single`. | `string` | `"none"` | no |
 
 ## Outputs
 
