@@ -56,8 +56,8 @@ d23bc6ed4c0254194351b8102baaa87608e7a7442c17a865560659e8b2ba179e  TPL-0028-relea
 32c1cd49e24f79addc867969701aae32d7760e576a529d0accb49e11848cd9ab  TPL-0028-release-when-a-round-of-feedback-closes.md
 da25268c398bc3df20d6331a675e63dcf101da20572ac7ef66cc088902e7690e  TPL-0029-take-a-later-version-as-a-diff.ja.md
 0eec65bacc4dece377a17d8140928b8f5cb545c68350a4f81952dd48387df430  TPL-0029-take-a-later-version-as-a-diff.md
-b5b7ba1aa0b05a7ad0ca2cab0cde1ff01e62f487e94138917f220febdbfd51d4  TPL-0030-who-acts-reaches-an-api-as-a-signed-token.ja.md
-d6e132ede274509041546d3eca62f784b3e2b544053b68481dbc74f9ecc3df53  TPL-0030-who-acts-reaches-an-api-as-a-signed-token.md
+9af9d47abce734ddeb9e0a4807f4154123c44e7c4d9dc9f64409aec00ea7522d  TPL-0030-who-acts-reaches-an-api-as-a-signed-token.ja.md
+e15c61c7c471948d11c3031de7980a4eb8adf4dc5bde0602443b41a5672db789  TPL-0030-who-acts-reaches-an-api-as-a-signed-token.md
 29ff2da4bc61eb06d4960440deb5c39552691a1f6352219d5831f8708c516aaf  TPL-0031-events-carry-a-sequence-and-a-fact-id.ja.md
 6ba927b42cf658f98a1049a3ead8bbe913e68086a8cdc0ecd6bd043247027120  TPL-0031-events-carry-a-sequence-and-a-fact-id.md
 841e954f571f3d26aca5aa1f1ee0300d746afbf1e8298fd8f805b10750b3a5bd  TPL-0032-a-use-case-runs-a-function-in-one-transaction.ja.md
@@ -66,5 +66,5 @@ bd6c162c689282a604c6d49c090a8b7a226dffbc92706695a387840ceb45244c  TPL-0033-an-ap
 da0ade8ebe7a3f6118ef8529bb7cebfc3a24fbc5dbf0a9f96f686bd0fce915c1  TPL-0033-an-api-names-its-callers.md
 edfa2d8c01942bce0878ac99aaa04340d2bc16b457574aee6d1c1c9ced00ef32  TPL-0034-stg-stops-its-tasks-outside-working-hours.ja.md
 9c2ca690e9b8db94428553898b329e836fe5bee6a58398e3e20e4cf67c84c591  TPL-0034-stg-stops-its-tasks-outside-working-hours.md
-bc4229b1666d2ec9a9a958dba41435a5382ac525dd6a249d5deb7ccb88d153bc  TPL-0035-processes-speak-opentelemetry.ja.md
-5daa828227fb6aaedde91926f4766e4c3e4715292ec545d2610c4582d4dc934f  TPL-0035-processes-speak-opentelemetry.md
+afa04c267692e28efa8def797d44ac5c85946ab9f48123d2b50d19fb1c6b7283  TPL-0035-processes-speak-opentelemetry.ja.md
+618ae87b487eafb474d76a6d69740480a63dc89ada9b14103ae4cf615f3c09a1  TPL-0035-processes-speak-opentelemetry.md
