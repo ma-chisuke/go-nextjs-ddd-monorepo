@@ -65,7 +65,7 @@ The rules are as follows.
 
 - The session is a cookie that Next.js encrypts with a key that every web task holds. It carries the id of the person, the email address, the roles, and the end of the session, an hour after sign-in. No task keeps a session in memory, and nothing stores one.
 - The cookie is `HttpOnly`, `Secure`, and `SameSite=Lax`. What the flow of sign-in must remember between its two requests is in a cookie of the same kind that lasts minutes.
-- A web task accepts two keys at a time, so that a key can be replaced without ending the sessions. Each is a variable of its own: the first seals a session and opens one, and the second, while a key is replaced, opens one and seals none.
+- A web task accepts two keys at a time, so that a key can be replaced without ending the sessions.
 - Every Server Function and every page that shows data of a person reads the session through one function of `src/lib/`, which sends a person without a session to sign in.
 
 **From Next.js to an API.**
@@ -74,7 +74,6 @@ The rules are as follows.
 - An API document declares the token as its security scheme. `platform/httpserver` verifies the signature, the audience, and the end against the public keys of the issuers that the API document names as its callers (TPL-0033), and answers 401 otherwise. The issuers are `web` and each context that calls the API. An identity provider joins the list when an API is opened to clients outside.
 - The algorithm is asymmetric, so that a service that can verify a token cannot make one. It is ES256, which a key in AWS KMS can sign with too, should a product move its keys there.
 - The keys are secrets of the environment. The modules `web` and `context-service` take a map of secrets, from a name to an ARN, and pass them to the tasks.
-- One variable holds one key, because a secret of the environment becomes one variable of a task. An API reads one public key of each issuer, and a second one while that key is replaced, and accepts a token that either verifies. A process does not start, or the web server answers no page, with a variable that holds more than one key, with a second key and no first, or with a variable of the earlier form.
 
 **From one context to another.**
 
@@ -178,7 +177,6 @@ The rules are as follows.
 - The list of issuers was a variable of each service at first. Since 2026-12-18 it is the list of callers in the API document, which `make gen` writes into the code of the API, as TPL-0033 decides; the kind of an issuer follows from its name.
 - The email address in the token and the organizer as an id were added on 2026-12-18, when the implementation met the mails of Notification: Reservation needs the address of the organizer, and the token named the id and the roles alone. Not chosen: a field of the request that web fills in from the session, because an API would take the address of a person from a place that no signature covers; and telling people apart by the address, without an id, because a person whose address changes would lose their reservations. A reservation from before sign-in has no organizer id: the column allows none, no one reschedules such a reservation, and staff alone cancels it.
 - [Add tenants](../../guides/add-tenants.md) names where a product adds a tenant, and what to decide in each place.
-- Until 2026-12-20 one variable held one or two keys: `SESSION_KEYS`, with a comma between two secrets, and `API_TOKEN_PUBLIC_KEYS_<ISSUER>`, with two keys in one PEM. On 2026-12-19 the owner decided that Terraform makes the keys of an environment as ephemeral values and writes each into a secret of its own, as TPL-0016 does for a password. Terraform cannot read such a value back and join it to another, so each key has a variable of its own: `SESSION_KEY_1`, `SESSION_KEY_2`, `API_TOKEN_PUBLIC_KEY_1_<ISSUER>`, and `API_TOKEN_PUBLIC_KEY_2_<ISSUER>`.
 - The libraries are chosen with the implementation, by TPL-0023. The candidates on 2026-12-10: `openid-client` and `jose` for Next.js, `golang-jwt/jwt` for Go, and `mock-oauth2-server` as the stand-in.
 - [OpenID Connect Core 1.0](https://openid.net/specs/openid-connect-core-1_0.html), [RFC 7636](https://www.rfc-editor.org/rfc/rfc7636) (PKCE), [RFC 7519](https://www.rfc-editor.org/rfc/rfc7519) (JWT), and [RFC 8725](https://www.rfc-editor.org/rfc/rfc8725) (best practices for JWT).
 - TPL-0004 (the domain knows no I/O), TPL-0014 (private APIs and one public entry), TPL-0017 (the local system).
