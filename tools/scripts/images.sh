@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
 # The container images that an environment runs (TPL-0014): one for each
-# bounded context, `web` for the frontend, and `db`, which prepares the
-# database before a deployment.
+# bounded context, `web` for the frontend, `db`, which prepares the database
+# before a deployment, and `collector`, the collector of OpenTelemetry beside
+# every process (TPL-0035).
 #
 # Usage: images.sh list                  the names of the images
 #        images.sh tag <image>           the tag of the image
 #        images.sh sources <image>       the paths that the image is built from
-#        images.sh build <image> <ref>   build the image as <ref>, for linux/amd64
+#        images.sh build <image> <ref>   build the image as <ref>, for linux/amd64;
+#                                        the collector must also accept its
+#                                        configuration
 #        images.sh push <registry>       build and push each image whose tag the
 #                                        registry does not hold yet; <registry>
 #                                        is <account>.dkr.ecr.<region>.amazonaws.com
@@ -41,7 +44,7 @@ contexts() {
 
 list() {
   contexts
-  printf '%s\n' web db
+  printf '%s\n' web db collector
 }
 
 # grep reads the whole list: with -q it would stop at the first match, and
@@ -66,6 +69,9 @@ sources() {
       for file in backend/internal/*/internal/adapter/postgres/schema.sql; do
         [ ! -f "$file" ] || printf '%s\n' "$file"
       done
+      ;;
+    collector)
+      printf '%s\n' infra/collector
       ;;
     *)
       printf '%s\n' "backend/cmd/$image" "backend/internal/$image" backend/internal/platform \
@@ -109,10 +115,31 @@ build() {
     db)
       docker build --platform linux/amd64 "${args[@]}" --file db/Dockerfile --tag "$ref" .
       ;;
+    collector)
+      docker build --platform linux/amd64 --tag "$ref" infra/collector
+      validate_collector "$ref"
+      ;;
     *)
       docker build --platform linux/amd64 --build-arg "CONTEXT=$image" --tag "$ref" backend
       ;;
   esac
+}
+
+# validate_collector <ref>: the collector of the image accepts its
+# configuration, with its own command, so that a configuration that it
+# refuses is never pushed: in a task, it would stop at once, and its task
+# with it. The variables are those that the modules set, the credentials are
+# placeholders, which `validate` reads but sends nowhere, and the container
+# has no network.
+validate_collector() {
+  local ref="$1"
+  docker run --rm --platform linux/amd64 --network none --read-only --cap-drop ALL \
+    --env AWS_REGION=ap-northeast-1 --env AWS_ACCESS_KEY_ID=AKIDVALIDATE --env AWS_SECRET_ACCESS_KEY=validate \
+    --env SPANS_LOG_GROUP=/stg/validate --env SPANS_LOG_STREAM=spans \
+    "$ref" validate --config /etc/otelcol-contrib/config.yaml || {
+      echo "images: the collector of $ref refuses its configuration, infra/collector/config.yaml" >&2
+      return 1
+    }
 }
 
 push() {
