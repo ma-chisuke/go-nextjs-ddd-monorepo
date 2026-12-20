@@ -48,6 +48,13 @@ dependency "platform" {
   mock_outputs_allowed_terraform_commands = ["init", "validate", "plan"]
 }
 
+dependency "keys" {
+  config_path = "../../keys"
+
+  mock_outputs                            = local.mocks.keys
+  mock_outputs_allowed_terraform_commands = ["init", "validate", "plan"]
+}
+
 inputs = {
   environment = local.env.name
   name        = local.name
@@ -76,7 +83,11 @@ inputs = {
     has_reader        = dependency.database.outputs.has_reader
   }
 
+  # The API verifies the tokens of the callers that its document names, with
+  # their public keys, and signs its own calls of other APIs with the private
+  # key of the context, if it makes any (TPL-0030).
   api = {
     desired_count = local.env.desired_count
+    secrets       = merge(dependency.keys.outputs.verifying_secrets[local.name], dependency.keys.outputs.signing_secrets[local.name])
   }
 }

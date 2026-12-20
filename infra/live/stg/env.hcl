@@ -30,6 +30,17 @@ locals {
 
   # How many tasks each service runs.
   desired_count = 1
+
+  # The generations of each key, the first in use (docs/guides/replace-a-key.md).
+  key_generations = {
+    session = ["1"]
+    api_token = {
+      # init:remove:begin
+      web         = ["1"]
+      reservation = ["1"]
+      # init:remove:end
+    }
+  }
   # init:remove:begin
 
   # The address that the mail of Notification comes from, and the identity
