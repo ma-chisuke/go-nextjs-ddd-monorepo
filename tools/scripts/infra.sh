@@ -42,8 +42,10 @@
 # Emulator, without images and without the task: the emulator keeps what
 # Terraform creates and runs no containers. It compares the rules on port 8080
 # of the security groups of the tasks with the lists of infra/callers/
-# (TPL-0033). It then plans prd there, which checks the values of prd/env.hcl
-# against the validations of the modules.
+# (TPL-0033), and checks that no rule of those groups names an address outside
+# the VPC but the HTTPS of the web tasks and of Amazon S3 (TPL-0030). It then
+# plans prd there, which checks the values of prd/env.hcl against the
+# validations of the modules.
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
@@ -393,12 +395,14 @@ emulator_certificate() {
   printf '%s\n' "$arn"
 }
 
-# verify_callers <directory for its files>: the rules on port 8080 of the
-# security groups of the tasks of stg, as the units applied them, against the
-# lists of infra/callers/ (tools/scripts/infra-callers.sh). The emulator keeps
-# the rules and enforces none: this proves which rules the units create, not
-# that a task reaches an API or is refused.
-verify_callers() {
+# verify_rules <directory for its files>: the rules of the security groups of
+# the tasks of stg, as the units applied them. Those on port 8080 against the
+# lists of infra/callers/ (tools/scripts/infra-callers.sh), and those that
+# name an address outside the VPC, where the network has a NAT gateway
+# (tools/scripts/infra-egress.sh). The emulator keeps the rules and enforces
+# none: this proves which rules the units create, not that a task reaches an
+# API or the internet, or is refused.
+verify_rules() {
   local region names file ids
   region=$(region_of stg)
   names=stg-services
@@ -417,7 +421,10 @@ verify_callers() {
         .CidrIpv4 // "-", .CidrIpv6 // "-", .PrefixListId // "-",
         ([.Tags // [] | .[] | select(.Key == "Unit") | .Value] | first // "-")] | @tsv' > "$1/rules"
   fi
-  tools/scripts/infra-callers.sh "$live/stg" "$1/groups" "$1/rules"
+  local status=0
+  tools/scripts/infra-callers.sh "$live/stg" "$1/groups" "$1/rules" || status=1
+  tools/scripts/infra-egress.sh "$live/stg" "$1/groups" "$1/rules" || status=1
+  return "$status"
 }
 
 rehearse() {
@@ -449,9 +456,9 @@ rehearse() {
     exit 1
   fi
   work=$(mktemp -d)
-  if ! verify_callers "$work"; then
+  if ! verify_rules "$work"; then
     rm -rf "$log" "$work"
-    echo "infra: the security groups of stg do not hold the calls of infra/callers/" >&2
+    echo "infra: the security groups of the tasks of stg do not hold the calls of infra/callers/, or let a task reach what TPL-0030 does not allow outside the VPC" >&2
     exit 1
   fi
   rm -rf "$work"
