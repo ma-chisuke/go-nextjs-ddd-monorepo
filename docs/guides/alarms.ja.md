@@ -174,7 +174,7 @@ Aurora Serverless v2 のインスタンスが、15 分続けて、クラスタ�
 
 1. `infra/modules/monitoring/main.tf` で、マップの 1 つにアラームを足す。AWS のメトリクス 1 つなら `metric_alarms`、式なら `math_alarms`、プロセスが OTLP で送るメトリクスなら `promql_alarms` である。名前は環境で始める。説明には、次にすることを書き、このガイドの見出しで終える。データのない期間を何として数えるかを選び、その理由をコメントに書く。しきい値は、既定値の理由とともに `thresholds` に置く。
 2. PromQL のアラームは、しきい値をクエリの中に持つ。また、届かなくなった系列は違反とみなされない。系列の `max(...)` を取る。系列の欠如を障害とみなすなら、`absent(...)` の 2 つ目のアラームを足す。
-3. このガイドに見出しを足し、`tests/monitoring.tftest.hcl` のアラームの一覧に名前を足す。
+3. このガイドに見出しを足し、`tests/monitoring.tftest.hcl` のアラームの一覧に名前を足す。キューやサービスのように、ある種類のリソースの 1 つずつを見るアラームなら、リハーサルにもそれを確かめさせる（`tools/scripts/infra-alarms.sh`）。
 4. `make gen` と `make validate-terraform` を実行する。
 
 モジュールは、見るものをほかのユニットの出力から読み、ほかのモジュールのものを作らない。新しい種類のリソースを見るには、そのモジュールの出力が要る。`infra/live/_units/monitoring.hcl` がそれを渡し、`infra/live/mocks.hcl` がそのモックを持つ。
@@ -186,8 +186,9 @@ Aurora Serverless v2 のインスタンスが、15 分続けて、クラスタ�
 
 - モジュール `infra/modules/monitoring`。新しいバックエンドのアラーム、ダッシュボード、通知の手段で置き換える。または、AWS のメトリクスのアラームはここに残し、PromQL のアラームだけを移す。
 - ユニット `infra/live/_units/monitoring.hcl` と、各 `env.hcl` の `alarm_subscribers`。新しいモジュールが別の入力を必要とするときである。
+- アラームのリハーサル。`tools/scripts/infra-alarms.sh` と、`tools/scripts/infra.sh` の中のその呼び出しである。これは CloudWatch のアラームを読む。
 - このガイド。
 
 アラームが見るものを名指す、ほかのモジュールの出力は残る。新しいモジュールもそれを読める。
 
-<!-- i18n-source: alarms.md sha256:44af502c72ab00fe5fc705cf1a8a936864feba920aefd8a1301743273316c981 -->
+<!-- i18n-source: alarms.md sha256:a1b4ff790b36cf027228d1262d9cd381a1e7f8865937ec08ad0d5620097f1c2c -->

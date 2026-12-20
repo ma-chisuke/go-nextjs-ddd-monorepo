@@ -174,7 +174,7 @@ A key that the input leaves out keeps its default.
 
 1. In `infra/modules/monitoring/main.tf`, add the alarm to one of the maps: `metric_alarms` for one metric of AWS, `math_alarms` for an expression, `promql_alarms` for a metric that the processes send over OTLP. Start its name with the environment, give it a description that says what to do next and ends with a heading of this guide, choose what a period without data counts as and say why in a comment, and put the threshold in `thresholds` with the reason of its default.
 2. A PromQL alarm holds its threshold in its query, and a series that stops does not breach: take `max(...)` of the series, and add a second alarm on `absent(...)` if a missing series is a fault.
-3. Add the heading to this guide, and the name to the list of alarms in `tests/monitoring.tftest.hcl`.
+3. Add the heading to this guide, and the name to the list of alarms in `tests/monitoring.tftest.hcl`. If the alarm watches each of a kind of resource, such as a queue or a service, let the rehearsal check it too (`tools/scripts/infra-alarms.sh`).
 4. Run `make gen` and `make validate-terraform`.
 
 The module reads what it watches from the outputs of the other units, and creates nothing of another module. A new kind of resource to watch needs an output of its module, which `infra/live/_units/monitoring.hcl` passes on, and a mock of it in `infra/live/mocks.hcl`.
@@ -186,6 +186,7 @@ A project that sends its metrics to another backend ([Send the data elsewhere](o
 
 - the module `infra/modules/monitoring`, with alarms, a dashboard, and a way to notify in the new backend, or keeps the alarms on the metrics of AWS here and moves only the PromQL alarms;
 - the unit `infra/live/_units/monitoring.hcl` and `alarm_subscribers` of each `env.hcl`, if the new module needs other inputs;
+- the rehearsal of the alarms, `tools/scripts/infra-alarms.sh` and its call in `tools/scripts/infra.sh`, which reads the alarms of CloudWatch;
 - this guide.
 
 The outputs of the other modules that name what an alarm watches stay: a new module can read them too.

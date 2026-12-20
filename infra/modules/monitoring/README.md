@@ -60,6 +60,7 @@ The outboxes and the durations are widgets of the type `chart`, which run PromQL
 
 The tests in `tests/` plan the module against a mock of the AWS provider, so `make check-all` runs them without an AWS account (`validate-terraform`).
 They check that every alarm notifies the topic on `ALARM` and on `OK`, that both policies let the alarms and the rule publish, that each service, queue, dead-letter queue, rule, relay, and instance has its alarm, and that an environment without subscribers is valid.
+The rehearsal checks what stg applies to AWS Emulator: that each service, dead-letter queue, and rule of the events has an alarm, that every alarm notifies the topic, that the topic is encrypted, and that both policies let CloudWatch and EventBridge in (`rehearse/alarms`, [Deploy](../../../docs/guides/deploy.md#without-an-aws-account)).
 
 terraform-docs writes the lists of inputs, outputs, and resources below from the code. The descriptions in the code are in English, so the lists are in this English version only.
 

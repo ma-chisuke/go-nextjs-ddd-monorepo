@@ -60,7 +60,8 @@ TPL-0034 は、環境が稼働時間の外でタスクを動かさないこと�
 
 `tests/` のテストは、AWS provider のモックに対してモジュールを plan する。そのため、`make check-all` は AWS アカウントなしでこれを実行する（`validate-terraform`）。
 テストは次のことを確かめる。どのアラームも `ALARM` と `OK` でトピックに通知すること。両方のポリシーが、アラームとルールに発行を許すこと。各サービス、キュー、デッドレターキュー、ルール、中継、インスタンスにアラームがあること。購読者のいない環境も正しい入力であること。
+リハーサルは、stg が AWS Emulator に適用したものを確かめる（`rehearse/alarms`、[AWS にデプロイする](../../../docs/guides/deploy.ja.md#aws-アカウントなしで確かめる)）。確かめるのは次のことである。各サービス、デッドレターキュー、イベントのルールにアラームがあること。どのアラームもトピックに通知すること。トピックが暗号化されていること。両方のポリシーが CloudWatch と EventBridge を通すこと。
 
 入力、出力、リソースの一覧は、terraform-docs がコードから[英語版](README.md)に書き出す。コードの中の説明は英語なので、一覧は英語版だけにある。
 
-<!-- i18n-source: README.md sha256:9be940280f103d233634e222b61c22b5bfa84e2f72b3a59bd519a2e07c524eb3 -->
+<!-- i18n-source: README.md sha256:f4c2a5fc97c25e89a79bd03d01a5bb2fe9a58dbca9bf828283335a863f995c5b -->
