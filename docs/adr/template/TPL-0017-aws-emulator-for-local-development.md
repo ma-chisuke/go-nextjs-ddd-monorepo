@@ -60,14 +60,14 @@ Three parts of this decision differ from the first plan.
 
 - The first plan was to build the image from the Dockerfile that AWS publishes. The template writes its own, so that the base image is pinned by digest and the package is checked before it is installed (TPL-0024).
 - The first plan had a fallback in case the emulator could not deliver from EventBridge to SQS. It delivers, so the fallback was not built (TPL-0013).
-- The first plan named Secrets Manager among the behaviors to test. It works in the emulator, but nothing in the local system uses it, so no test of the local system is kept for it. The rehearsal creates the secrets of the module `database`, with write-only arguments, in the emulator.
+- The first plan named Secrets Manager among the behaviors to test. It works in the emulator, but nothing in the local system uses it, so no test of the local system is kept for it. The rehearsal creates the secrets of the modules `database` and `keys`, with write-only arguments, in the emulator.
 
 ### Consequences
 
 - Good, because anyone can run the whole system, including the flow of events, without an account or a token, and CI runs it the same way.
 - Good, because AWS Emulator comes from AWS itself and is released under CC0, so it puts no license terms on a team that copies the template.
 - Good, because the local bus, queues, and rules come from the modules that the environments in AWS use.
-- Good, because the emulator accepts every resource of the modules, so a whole environment applies to it without an account: the nine units of stg in about three minutes.
+- Good, because the emulator accepts every resource of the modules, so a whole environment applies to it without an account: the ten units of stg, of which the nine before the unit `keys` took about three minutes.
 - Bad, because the product was released on November 11, 2026, and may change quickly. The tests cover only the behaviors that the template relies on, and one difference from AWS is known already: the emulator accepts an event for a bus that does not exist, and drops it. The relay therefore checks at start that its bus exists (`Publisher.Ready`, TPL-0013).
 - Bad, because its state is lost when it restarts, so the local environment must recreate the AWS resources every time. The first apply after a start takes about a minute, because the AWS provider waits about 25 seconds after it creates each SQS queue, and a subscription has two. The module `event-subscription` sets the policy of the queue as an argument of the queue, because a separate policy resource would wait once more.
 - Bad, because the CA changes at every start of the emulator. After the emulator restarts, the services that call it must restart too, and the host must copy the CA again. `make up` does both when it started the emulator anew; after a restart that `make up` did not cause, a person does them.

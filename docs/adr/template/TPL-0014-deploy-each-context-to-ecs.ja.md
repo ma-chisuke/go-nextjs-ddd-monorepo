@@ -166,4 +166,4 @@ Terraform の AWS provider が ECS Gateway のリソースを持ち、ゲート�
 - モジュールは `infra/modules/network`・`platform`・`context-service`・`web` で、それぞれに README がある。
 - [AWS にデプロイする](../../guides/deploy.ja.md)は、アカウントの準備とデプロイの流れを説明する。
 
-<!-- i18n-source: TPL-0014-deploy-each-context-to-ecs.md sha256:df9e4ff62a3cbc7b3fa8274c8bd0e5112c162a3856773795e688aab1b8a35a5b -->
+<!-- i18n-source: TPL-0014-deploy-each-context-to-ecs.md sha256:19462ea7ed4ab58de72729bfa9e06ceac88bfb28d3c8e92f82f0de3269e8044c -->

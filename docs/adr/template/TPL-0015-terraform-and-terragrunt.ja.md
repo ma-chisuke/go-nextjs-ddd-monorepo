@@ -41,9 +41,9 @@ date: 2026-11-19
 
 決まりは次のとおりである。
 
-- Terraform のモジュールは `infra/modules/` に置く。`network`・`registry`・`database`・`platform`・`context-service`・`web`・`github-oidc` である。`network` は VPC、そのサブネット、AWS のサービスのエンドポイントを作り、`registry` はイメージのリポジトリを作る。`platform` は ECS のクラスター、Service Connect の名前空間、EventBridge のバス、サービスのセキュリティグループを作る。`web` は Next.js と公開のロードバランサーを作り、`github-oidc` は GitHub Actions のロールを作る（TPL-0018）。
+- Terraform のモジュールは `infra/modules/` に置く。`network`・`registry`・`database`・`keys`・`platform`・`context-service`・`web`・`github-oidc` である。`keys` は、セッションの鍵とトークンの鍵を作る（TPL-0030）。`network` は VPC、そのサブネット、AWS のサービスのエンドポイントを作り、`registry` はイメージのリポジトリを作る。`platform` は ECS のクラスター、Service Connect の名前空間、EventBridge のバス、サービスのセキュリティグループを作る。`web` は Next.js と公開のロードバランサーを作り、`github-oidc` は GitHub Actions のロールを作る（TPL-0018）。
 - `platform` と `context-service` のうち、手元の環境と AWS が共有する部分は、2つの小さなモジュールにする。`platform` の EventBridge のバスである `event-bus` と、受け取る文脈1つのキュー・デッドレターキュー・ルールである `event-subscription` である（TPL-0013）。ルート `infra/local/` が、これらを AWS Emulator に適用する（TPL-0017）。`infra/local/` はユニットではない。手元のマシンの上のエンドポイントしか受け付けない。その state はリポジトリの外に置き、エミュレーターが再起動すれば捨てる。
-- Terragrunt のツリー `infra/live/{stg,prd}/` が、モジュールを組み立てる。`terragrunt.hcl` のあるディレクトリはそれぞれユニットであり、自分の state を持つ。ユニットは `ci`・`network`・`registry`・`database`・`platform`・`web` と、`contexts/<context>/` の下の文脈ごとのユニットである。
+- Terragrunt のツリー `infra/live/{stg,prd}/` が、モジュールを組み立てる。`terragrunt.hcl` のあるディレクトリはそれぞれユニットであり、自分の state を持つ。ユニットは `ci`・`network`・`registry`・`database`・`keys`・`platform`・`web` と、`contexts/<context>/` の下の文脈ごとのユニットである。
 - `infra/live/<environment>/<unit>/terragrunt.hcl` は、どの環境のどのユニットでも同じファイルである。ユニットが作るものは `infra/live/_units/<unit>.hcl` にあり、そこでモジュールとその入力を名指しする。環境が何であるかは `infra/live/<environment>/env.hcl` にある。すべての環境に共通のもの（システムの名前、GitHub のリポジトリ、文脈の一覧）は `infra/live/system.hcl` にある。
 - `infra/live/root.hcl` は、すべてのユニットに3つのファイルを作る。state を置く S3 のバックエンド、`allowed_account_ids` を持つ AWS provider、`infra/live/providers.hcl` から取る provider のバージョンである。`allowed_account_ids` によって、provider はその環境のアカウント以外をすべて拒む。
 - すべてのユニットの provider のチェックサムは、1つのロックファイル `infra/live/providers.lock.hcl` が持つ。各ユニットは `-lockfile=readonly` で初期化し、自分のロックファイルを持たない。`providers.hcl` を変えたら、`make infra-lock` がこのファイルを書く。
@@ -86,7 +86,7 @@ date: 2026-11-19
   - `system.hcl` の文脈、`backend/cmd/` のコマンド、`contexts/` の下のユニットが食い違う。
 - `make check-all` は、さらに `validate-terraform` を実行する。これは各モジュールで `terraform validate` を実行し、続けて `tests/*.tftest.hcl` を `mock_provider "aws"` に対して `terraform test` で実行する。`terraform init` を実行し、provider をダウンロードする。
 - `make check-all` は `validate-live` も実行する。Terragrunt が組み立てたとおりの各ユニットで `terraform validate` を実行し、ほかのユニットの出力はモックで置き換える。1つの環境で、すべての環境を代表させる。どの環境も同じユニットを持つことを、`lint-infra-live` が示しているからである。
-- `make check-all` は `rehearse-infra` も実行する。stg のユニットを、デプロイと同じ順序で AWS Emulator に適用し（9つのユニットで約3分）、続けて prd のユニットをそれに対して plan する（TPL-0017）。適用できないモジュール、ほかのユニットにない出力を読むユニット、モジュールが拒む `env.hcl` の値は、ここで失敗する。
+- `make check-all` は `rehearse-infra` も実行する。stg のユニットを、デプロイと同じ順序で AWS Emulator に適用し（ユニットは10個。`keys` が加わる前の9つでは約3分）、続けて prd のユニットをそれに対して plan する（TPL-0017）。適用できないモジュール、ほかのユニットにない出力を読むユニット、モジュールが拒む `env.hcl` の値は、ここで失敗する。
 - `make infra-lock` は、`mise.lock` と同じ4つのプラットフォームについて `providers.lock.hcl` を書く。ロックファイルにない provider があると、Terragrunt の実行はどれも失敗する。
 - これらの道具は `mise.toml` で固定してある（TPL-0022）。これらのチェックは、すべてのモジュール、`infra/live/` のユニット、`infra/local/` を検査する。
 - `infra/local/.terraform.lock.hcl` は、AWS の provider を4つのプラットフォームのハッシュとともに固定する。`tools/scripts/aws.sh` は `-lockfile=readonly` で初期化するので、ロックにない provider は入らない。
@@ -131,4 +131,4 @@ date: 2026-11-19
 - [Terragrunt のドキュメント](https://terragrunt.com/)
 - `use_lockfile` を含む、[Terraform の S3 のバックエンド](https://developer.hashicorp.com/terraform/language/backend/s3)の説明
 
-<!-- i18n-source: TPL-0015-terraform-and-terragrunt.md sha256:d5b7e6b59a19c65c535508b64a599850bcef9ac1560f3e3c364efb1741f84ecd -->
+<!-- i18n-source: TPL-0015-terraform-and-terragrunt.md sha256:02dba37bd9c0a51ec39e0391a72d15c784bb32de93477077432aabf36e251dd4 -->
