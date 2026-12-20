@@ -111,11 +111,13 @@ variable "api" {
     The API of the context, or null for a context without one, such as Notification.
     The API runs as the ECS service `<name>`, from the image with no command, and the other services call it at `http://<name>:8080`.
     `cpu` and `memory` are those of one task, in CPU units and MiB, as Fargate allows them; the proxy of ECS Service Connect runs in the task too.
+    `secrets` are the secrets of the API beyond that of the database, from the name of a variable to what ECS reads into it when a task starts (`valueFrom`): the ARN of a secret of Secrets Manager, or `<ARN>:<key>::` for one key of a JSON secret. The unit passes the public keys of the callers of the API, with which it verifies their tokens, and the private key of the context when the API calls another, from the module keys (TPL-0030).
   EOT
   type = object({
     desired_count = optional(number, 1)
     cpu           = optional(number, 256)
     memory        = optional(number, 512)
+    secrets       = optional(map(string), {})
   })
   default = null
 
@@ -132,6 +134,16 @@ variable "api" {
     )
     error_message = "Fargate runs a task with 256, 512, 1024, 2048, 4096, 8192, or 16384 CPU units, and with two to eight MiB of memory for each CPU unit, such as cpu = 256 and memory = 512."
   }
+
+  validation {
+    condition     = var.api == null || try(alltrue([for name, value_from in var.api.secrets : can(regex(local.secret_name_pattern, name)) && can(regex(local.secret_value_pattern, value_from))]), false)
+    error_message = "Name each secret of the API as the variable that it reads, in uppercase letters, digits, and underscores, such as API_TOKEN_SIGNING_KEY, and give the ARN of a secret of Secrets Manager, or <ARN>:<key>:: for one key of a JSON secret: the execution role may read nothing else."
+  }
+
+  validation {
+    condition     = var.api == null || try(length(setintersection(keys(var.api.secrets), concat(local.module_variables, keys(var.environment_variables)))) == 0, false)
+    error_message = "A secret of the API has the name of a variable that the module sets or that environment_variables holds: ${var.api == null ? "" : join(", ", sort(setintersection(keys(var.api.secrets), concat(local.module_variables, keys(var.environment_variables)))))}."
+  }
 }
 
 variable "workers" {
@@ -139,12 +151,14 @@ variable "workers" {
     The workers of the context, by name, such as `relay`: processes that serve no requests (TPL-0014). Each runs as the ECS service `<name>-<key>`, from the image of the context.
     `command` is the arguments of the image, such as `["relay"]`; an empty list runs the image as it is, as the worker of Notification does.
     `cpu` and `memory` are those of one task, in CPU units and MiB, as Fargate allows them; the proxy of ECS Service Connect runs in the task too.
+    `secrets` are the secrets of the worker beyond that of the database, as for the API: the private key of the context, from the module keys, for a worker that calls an API (TPL-0030). A worker that calls none, such as a relay, gets none.
   EOT
   type = map(object({
     command       = list(string)
     desired_count = optional(number, 1)
     cpu           = optional(number, 256)
     memory        = optional(number, 512)
+    secrets       = optional(map(string), {})
   }))
   default = {}
 
@@ -171,15 +185,30 @@ variable "workers" {
     ])
     error_message = "Fargate runs a task with 256, 512, 1024, 2048, 4096, 8192, or 16384 CPU units, and with two to eight MiB of memory for each CPU unit, such as cpu = 256 and memory = 512."
   }
+
+  validation {
+    condition = alltrue([
+      for worker in values(var.workers) : alltrue([
+        for name, value_from in worker.secrets :
+        can(regex(local.secret_name_pattern, name)) && can(regex(local.secret_value_pattern, value_from))
+      ])
+    ])
+    error_message = "Name each secret of a worker as the variable that it reads, in uppercase letters, digits, and underscores, such as API_TOKEN_SIGNING_KEY, and give the ARN of a secret of Secrets Manager, or <ARN>:<key>:: for one key of a JSON secret: the execution role may read nothing else."
+  }
+
+  validation {
+    condition     = alltrue([for worker in values(var.workers) : length(setintersection(keys(worker.secrets), concat(local.module_variables, keys(var.environment_variables)))) == 0])
+    error_message = "A secret of a worker has the name of a variable that the module sets or that environment_variables holds: ${join(", ", sort(distinct(flatten([for worker in values(var.workers) : setintersection(keys(worker.secrets), concat(local.module_variables, keys(var.environment_variables)))]))))}."
+  }
 }
 
 variable "environment_variables" {
-  description = "Environment variables of every process of the context, such as `{ FACILITY_API_URL = \"http://facility:8080\" }`. The module sets AWS_REGION, DATABASE_URL and DATABASE_READ_URL (from the secret), EVENT_BUS_NAME (when the context publishes events), and EVENTS_QUEUE_URL (with a subscription) itself. A secret belongs in Secrets Manager, not here: the values are plain in the task definition."
+  description = "Environment variables of every process of the context, such as `{ FACILITY_API_URL = \"http://facility:8080\" }`. The module sets AWS_REGION, DATABASE_URL and DATABASE_READ_URL (from the secret), EVENT_BUS_NAME (when the context publishes events), and EVENTS_QUEUE_URL (with a subscription) itself. A secret belongs in Secrets Manager and in the `secrets` of its process, not here: the values are plain in the task definition."
   type        = map(string)
   default     = {}
 
   validation {
-    condition     = length(setintersection(keys(var.environment_variables), ["AWS_REGION", "DATABASE_URL", "DATABASE_READ_URL", "EVENT_BUS_NAME", "EVENTS_QUEUE_URL"])) == 0
+    condition     = length(setintersection(keys(var.environment_variables), local.module_variables)) == 0
     error_message = "The module sets AWS_REGION, DATABASE_URL, DATABASE_READ_URL, EVENT_BUS_NAME, and EVENTS_QUEUE_URL itself; DATABASE_URL and DATABASE_READ_URL come from the secret of the database."
   }
 }

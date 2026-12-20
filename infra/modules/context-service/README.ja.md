@@ -12,8 +12,8 @@
 
 | 文脈 | `api` | `workers` | `publishes_events` | `subscription` | `calls` |
 |---|---|---|---|---|---|
-| Facility | `{}` | | | | |
-| Reservation | `{}` | `{ relay = { command = ["relay"] } }` | `true` | | `facility` |
+| Facility | `{ secrets = <web と Reservation の公開鍵> }` | | | | |
+| Reservation | `{ secrets = <自身の秘密鍵と web の公開鍵> }` | `{ relay = { command = ["relay"] } }` | `true` | | `facility` |
 | Notification | | `{ worker = { command = [] } }` | | `/contexts/reservation` の、予約の確定と取り消し | |
 
 ## 外から届かない作り
@@ -29,7 +29,7 @@
 
 ## 設定とシークレット
 
-プロセスは設定を環境変数から読み（TPL-0014）、文脈のすべてのプロセスが同じ環境変数を受け取る。
+プロセスは設定を環境変数から読む（TPL-0014）。文脈のすべてのプロセスが、次の環境変数を受け取る。
 
 - `environment_variables`。たとえば `FACILITY_API_URL = "http://facility:8080"`。
 - `AWS_REGION`。provider のリージョンである。
@@ -38,9 +38,14 @@
 - `EVENT_BUS_NAME`。`publishes_events` が true のときに渡す。
 - `EVENTS_QUEUE_URL`。`subscription` があるときに渡す。モジュールが [event-subscription](../event-subscription/README.md) で作るキューの URL である。
 
+各プロセスは、自分だけのシークレットも受け取る。API は `api.secrets` を、ワーカーはそれぞれの `secrets` を受け取る。どちらも、変数の名前から Secrets Manager のシークレットの ARN への対応である。JSON のシークレットの 1 つのキーなら、`<ARN>:<key>::` と書く。
+ユニットは、ここにトークンの鍵を渡す。鍵はモジュール [keys](../keys/README.ja.md) から受け取る（TPL-0030）。API には、文書が名指す呼び出し元ごとの公開鍵 `API_TOKEN_PUBLIC_KEY_1_<CALLER>` と `API_TOKEN_PUBLIC_KEY_2_<CALLER>` を渡す。API がほかの API を呼ぶなら、文脈の秘密鍵 `API_TOKEN_SIGNING_KEY` も渡す。API を呼ぶワーカーには、秘密鍵を渡す。
+トークンに署名も検証もしないプロセス（中継など）は、鍵を受け取らない。
+モジュールは、モジュール自身が設定する変数や `environment_variables` にある変数と同じ名前のシークレットを拒否する。Secrets Manager にないシークレットも拒否する。
+
 ## ロール
 
-- タスク実行ロール。ECS がタスクを起動するときに使う。プルできるのはリポジトリ `repository_arn` だけ、書き込めるのは文脈のロググループだけ、読めるのはデータベースのシークレットだけである。シークレットをカスタマーマネージドキーで暗号化している場合は、`database.kms_key_arn` への `kms:Decrypt` も持つ。プロセスがこのロールの権限を得ることはない。
+- タスク実行ロール。ECS がタスクを起動するときに使う。プルできるのはリポジトリ `repository_arn` だけ、書き込めるのは文脈のロググループだけである。読めるシークレットは、データベースのシークレットと、各プロセスのシークレットだけである。データベースのシークレットをカスタマーマネージドキーで暗号化している場合は、`database.kms_key_arn` への `kms:Decrypt` も持つ。プロセスのシークレットは、モジュール keys のものと同じく、AWS が Secrets Manager のために管理するキーを使う。1 つの実行ロールが文脈のすべてのプロセスを起動するので、このロールはどのプロセスのシークレットも読む。ただし、ほかの署名する側の秘密鍵は読まない。プロセスがこのロールの権限を得ることはない。
 - タスクロール。プロセスが AWS を呼ぶときに使う。権限は、文脈が呼ぶものだけである。`publishes_events` が true なら、バスへの `events:DescribeEventBus` と `events:PutEvents` を持つ。購読があれば、文脈のキューへの `sqs:ReceiveMessage` と `sqs:DeleteMessage` を持つ。ほかに `iam_statements` の各ステートメント（Amazon SES でメールを送る文脈の `ses:SendEmail` など）を持つ。このロールを引き受けられるのは、同じアカウントと同じリージョンの ECS だけである。
 
 2 つのロールは文脈ごとにあるので、1 つの文脈の API とワーカーはこれを共有する。
@@ -60,4 +65,4 @@ AWS にはまだ適用していない。AWS Emulator は、モジュール netwo
 
 入力、出力、リソースの一覧は、terraform-docs がコードから[英語版](README.md)に書き出す。コードの中の説明は英語なので、一覧は英語版だけにある。
 
-<!-- i18n-source: README.md sha256:5d1e15ecf173b87797c0c9e81132e947b7d6ec0f9f09c595f340154fca90ea4b -->
+<!-- i18n-source: README.md sha256:4e05a68221ab35dbc5f2222e5ef021f5faacd347894ed0999efbf120397726ed -->

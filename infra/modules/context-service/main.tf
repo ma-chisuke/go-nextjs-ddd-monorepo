@@ -32,8 +32,19 @@ locals {
   # timeouts grows past it; Fargate allows at most 120.
   stop_timeout = 60
 
+  # The variables that the module sets itself, which no input may set again.
+  module_variables = ["AWS_REGION", "DATABASE_URL", "DATABASE_READ_URL", "EVENT_BUS_NAME", "EVENTS_QUEUE_URL"]
+
+  # A secret of a process: the name of the variable, and the ARN of a secret
+  # of Secrets Manager, with the key of a JSON secret and its version after
+  # it, if `valueFrom` names them.
+  secret_name_pattern  = "^[A-Z_][A-Z0-9_]*$"
+  secret_value_pattern = "^arn:[a-z-]+:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[^:]+(:[^:]*:[^:]*:[^:]*)?$"
+
   # The processes, by the name of their ECS service. The API is the service
-  # <name>; each worker is the service <name>-<key>.
+  # <name>; each worker is the service <name>-<key>. Each has the secrets of
+  # its own beyond that of the database, so a process that neither signs nor
+  # verifies a token gets no key (TPL-0030).
   api = var.api == null ? {} : {
     (var.name) = {
       log_prefix    = "api"
@@ -42,6 +53,7 @@ locals {
       cpu           = var.api.cpu
       memory        = var.api.memory
       serves        = true
+      secrets       = var.api.secrets
     }
   }
   workers = {
@@ -52,9 +64,19 @@ locals {
       cpu           = worker.cpu
       memory        = worker.memory
       serves        = false
+      secrets       = worker.secrets
     }
   }
   processes = merge(local.api, local.workers)
+
+  # The secrets of the processes, by the ARN of each: the execution role,
+  # which every process of the context shares, reads these and that of the
+  # database, and no other.
+  process_secret_arns = sort(distinct(flatten([
+    for process in values(local.processes) : [
+      for value_from in values(process.secrets) : join(":", slice(split(":", value_from), 0, 7))
+    ]
+  ])))
 
   # Every process of the context gets the same configuration, as in
   # compose.yaml (platform/config). A variable that a process does not read
@@ -99,7 +121,7 @@ locals {
         }] : null
 
         environment = [for name, value in local.environment : { name = name, value = value }]
-        secrets     = [for name, value_from in local.secrets : { name = name, valueFrom = value_from }]
+        secrets     = [for name, value_from in merge(local.secrets, process.secrets) : { name = name, valueFrom = value_from }]
 
         # The command of the HEALTHCHECK of the image (backend/Dockerfile),
         # which ECS does not read, with the same timing. A worker answers it
@@ -260,11 +282,12 @@ locals {
       {
         sid       = "ReadTheSecrets"
         actions   = ["secretsmanager:GetSecretValue"]
-        resources = [var.database.secret_arn]
+        resources = distinct(concat([var.database.secret_arn], local.process_secret_arns))
       },
     ],
     # A secret under a key of the team's own is unreadable without that key.
-    # The key that AWS manages for Secrets Manager needs no statement.
+    # The key that AWS manages for Secrets Manager needs no statement; the
+    # secrets of the processes use it, as those of the module keys do.
     var.database.kms_key_arn == null ? [] : [{
       sid       = "DecryptTheSecrets"
       actions   = ["kms:Decrypt"]
@@ -299,7 +322,7 @@ locals {
 }
 
 # The role with which ECS starts a task: it pulls the image, writes the logs,
-# and reads the secret. The processes never get its permissions.
+# and reads the secrets. The processes never get its permissions.
 data "aws_iam_policy_document" "execution_assume" {
   statement {
     actions = ["sts:AssumeRole"]

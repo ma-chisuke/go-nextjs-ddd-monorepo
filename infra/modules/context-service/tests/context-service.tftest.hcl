@@ -73,7 +73,17 @@ variables {
     secret_arn        = "arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:test/reservation-AbCdEf"
   }
 
-  api = {}
+  # The API signs its calls to Facility with the private key of Reservation,
+  # and verifies the tokens of web, its one caller, with both public keys of
+  # web while web replaces its key, as the module keys hands them on. The
+  # relay neither signs nor verifies.
+  api = {
+    secrets = {
+      API_TOKEN_SIGNING_KEY      = "arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:test/keys/api-token/reservation/1/private-AbCdEf"
+      API_TOKEN_PUBLIC_KEY_1_WEB = "arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:test/keys/api-token/web/2/public-GhIjKl"
+      API_TOKEN_PUBLIC_KEY_2_WEB = "arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:test/keys/api-token/web/1/public-MnOpQr"
+    }
+  }
   workers = {
     relay = { command = ["relay"] }
   }
@@ -341,13 +351,88 @@ run "the_database_url_comes_from_the_secret" {
   assert {
     condition = alltrue([
       for definition in aws_ecs_task_definition.this :
-      jsondecode(definition.container_definitions)[0].secrets == [{
+      contains(jsondecode(definition.container_definitions)[0].secrets, {
         name      = "DATABASE_URL"
         valueFrom = "arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:test/reservation-AbCdEf:url::"
-      }]
+      })
+      && !contains([for secret in jsondecode(definition.container_definitions)[0].secrets : secret.name], "DATABASE_READ_URL")
       && !contains([for variable in jsondecode(definition.container_definitions)[0].environment : variable.name], "DATABASE_URL")
     ])
     error_message = "DATABASE_URL comes from the key url of the secret, and never as a plain variable; without a reader, no process gets DATABASE_READ_URL."
+  }
+}
+
+# Each process gets the secrets of its own, beyond that of the database: the
+# API its keys, and the relay, which neither signs nor verifies a token, none.
+run "the_api_gets_its_keys_and_the_relay_none" {
+  command = plan
+
+  assert {
+    condition = {
+      for secret in jsondecode(aws_ecs_task_definition.this["reservation"].container_definitions)[0].secrets : secret.name => secret.valueFrom
+      } == {
+      DATABASE_URL               = "arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:test/reservation-AbCdEf:url::"
+      API_TOKEN_SIGNING_KEY      = "arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:test/keys/api-token/reservation/1/private-AbCdEf"
+      API_TOKEN_PUBLIC_KEY_1_WEB = "arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:test/keys/api-token/web/2/public-GhIjKl"
+      API_TOKEN_PUBLIC_KEY_2_WEB = "arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:test/keys/api-token/web/1/public-MnOpQr"
+    }
+    error_message = "The API gets its private key and the public keys of its caller, each in its place, as secrets of ECS."
+  }
+
+  assert {
+    condition = jsondecode(aws_ecs_task_definition.this["reservation-relay"].container_definitions)[0].secrets == [{
+      name      = "DATABASE_URL"
+      valueFrom = "arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:test/reservation-AbCdEf:url::"
+    }]
+    error_message = "The relay, which neither signs nor verifies a token, gets the secret of the database alone."
+  }
+
+  assert {
+    condition = alltrue([
+      for definition in aws_ecs_task_definition.this :
+      length(setintersection([for variable in jsondecode(definition.container_definitions)[0].environment : variable.name], keys(var.api.secrets))) == 0
+    ])
+    error_message = "No key is a plain environment variable."
+  }
+}
+
+# A worker that calls an API signs its calls, and gets the private key of the
+# context.
+run "a_worker_that_calls_an_api_gets_its_private_key" {
+  command = plan
+
+  variables {
+    name           = "notification"
+    image          = "123456789012.dkr.ecr.ap-northeast-1.amazonaws.com/notification:1.0.0"
+    repository_arn = "arn:aws:ecr:ap-northeast-1:123456789012:repository/notification"
+    api            = null
+    workers = {
+      worker = {
+        command = []
+        secrets = {
+          API_TOKEN_SIGNING_KEY = "arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:test/keys/api-token/notification/1/private-StUvWx"
+        }
+      }
+    }
+    publishes_events = false
+  }
+
+  assert {
+    condition = {
+      for secret in jsondecode(aws_ecs_task_definition.this["notification-worker"].container_definitions)[0].secrets : secret.name => secret.valueFrom
+      } == {
+      DATABASE_URL          = "arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:test/reservation-AbCdEf:url::"
+      API_TOKEN_SIGNING_KEY = "arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:test/keys/api-token/notification/1/private-StUvWx"
+    }
+    error_message = "A worker gets the secrets that its unit gives it."
+  }
+
+  assert {
+    condition = toset(one([for statement in local.execution_statements : statement.resources if statement.sid == "ReadTheSecrets"])) == toset([
+      "arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:test/reservation-AbCdEf",
+      "arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:test/keys/api-token/notification/1/private-StUvWx",
+    ])
+    error_message = "The execution role reads the secret of the database and the secrets of the worker."
   }
 }
 
@@ -366,6 +451,7 @@ run "the_read_url_comes_from_the_secret_with_a_reader" {
     condition = alltrue([
       for definition in aws_ecs_task_definition.this : {
         for secret in jsondecode(definition.container_definitions)[0].secrets : secret.name => secret.valueFrom
+        if startswith(secret.name, "DATABASE_")
         } == {
         DATABASE_URL      = "arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:test/reservation-AbCdEf:url::"
         DATABASE_READ_URL = "arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:test/reservation-AbCdEf:read_url::"
@@ -376,8 +462,8 @@ run "the_read_url_comes_from_the_secret_with_a_reader" {
   }
 
   assert {
-    condition     = toset(one([for statement in local.execution_statements : statement.resources if statement.sid == "ReadTheSecrets"])) == toset(["arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:test/reservation-AbCdEf"])
-    error_message = "The reader needs no other secret: the execution role reads the one secret of the database."
+    condition     = contains(one([for statement in local.execution_statements : statement.resources if statement.sid == "ReadTheSecrets"]), "arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:test/reservation-AbCdEf") && length(one([for statement in local.execution_statements : statement.resources if statement.sid == "ReadTheSecrets"])) == 4
+    error_message = "The reader needs no other secret: the execution role reads the one secret of the database, besides the keys of the API."
   }
 }
 
@@ -391,9 +477,14 @@ run "the_execution_role_starts_the_tasks_of_this_context_alone" {
       SignInToTheRegistry = toset(["*"])
       PullTheImage        = toset(["arn:aws:ecr:ap-northeast-1:123456789012:repository/reservation"])
       WriteTheLogs        = toset(["arn:aws:logs:ap-northeast-1:123456789012:log-group:/test/reservation:*"])
-      ReadTheSecrets      = toset(["arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:test/reservation-AbCdEf"])
+      ReadTheSecrets = toset([
+        "arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:test/reservation-AbCdEf",
+        "arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:test/keys/api-token/reservation/1/private-AbCdEf",
+        "arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:test/keys/api-token/web/2/public-GhIjKl",
+        "arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:test/keys/api-token/web/1/public-MnOpQr",
+      ])
     }
-    error_message = "The execution role may pull the image of the context, write its logs, and read its secret; only the token of the registry takes no resource."
+    error_message = "The execution role may pull the image of the context, write its logs, and read exactly the secrets of its tasks, by the ARN of each: no private key of another signer, and no public key that no process of the context reads. Only the token of the registry takes no resource."
   }
 
   assert {
@@ -593,6 +684,51 @@ run "a_plain_database_read_url_is_rejected" {
   }
 
   expect_failures = [var.environment_variables]
+}
+
+run "a_secret_outside_secrets_manager_is_rejected" {
+  command = plan
+
+  variables {
+    api = {
+      secrets = {
+        API_TOKEN_SIGNING_KEY = "arn:aws:ssm:ap-northeast-1:123456789012:parameter/test/reservation/private"
+      }
+    }
+  }
+
+  expect_failures = [var.api]
+}
+
+run "a_secret_with_the_name_of_a_variable_of_the_module_is_rejected" {
+  command = plan
+
+  variables {
+    api = {
+      secrets = {
+        DATABASE_URL = "arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:test/other-AbCdEf:url::"
+      }
+    }
+  }
+
+  expect_failures = [var.api]
+}
+
+run "a_secret_of_a_worker_that_is_also_a_plain_variable_is_rejected" {
+  command = plan
+
+  variables {
+    workers = {
+      relay = {
+        command = ["relay"]
+        secrets = {
+          FACILITY_API_URL = "arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:test/facility-AbCdEf"
+        }
+      }
+    }
+  }
+
+  expect_failures = [var.workers]
 }
 
 run "a_context_that_runs_nothing_is_rejected" {
