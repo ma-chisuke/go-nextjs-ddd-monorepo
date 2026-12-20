@@ -61,6 +61,7 @@ read_the_page() {
     cd frontend/.next/standalone/frontend \
       && PORT=$web HOSTNAME=127.0.0.1 FACILITY_API_URL="http://127.0.0.1:$api" RESERVATION_API_URL="http://127.0.0.1:$api" \
         WEB_ORIGIN="http://127.0.0.1:$web" SESSION_KEY_1="$secret" API_TOKEN_SIGNING_KEY="$signing_key" \
+        OIDC_ISSUER_URL=https://id.example.com OIDC_CLIENT_ID=web OIDC_ROLES_CLAIM=groups \
         exec node server.js
   ) > "$logs/web.log" 2>&1 &
   eval_servers+=("$!")

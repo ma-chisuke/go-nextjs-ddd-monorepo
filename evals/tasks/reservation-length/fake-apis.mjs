@@ -47,7 +47,12 @@ const problem = (response, status, slug, title) =>
   json(
     response,
     status,
-    { type: `https://example.com/problems/${slug}.md`, title, status },
+    {
+      type: `https://example.com/problems/${slug}.md`,
+      title,
+      status,
+      trace_id: "0af7651916cd43dd8448eb211c80319c",
+    },
     "application/problem+json",
   );
 
