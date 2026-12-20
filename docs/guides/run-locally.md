@@ -275,7 +275,7 @@ mise exec -- go run ./cmd/<context> relay
 
 Several relays can run on one outbox, so this one and the one of `make up` share the events. A worker that sends mail needs Mailpit over SMTP, which only the containers reach, so run it with `make up`.
 
-Every process of the backend sends its traces and its metrics with OTLP over HTTP to the collector that `OTEL_EXPORTER_OTLP_ENDPOINT` names, such as `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318` for a collector of your own, and sends nothing without the variable, as in the local system (TPL-0035).
+Every process of the backend sends its traces and its metrics with OTLP over HTTP to the collector that `OTEL_EXPORTER_OTLP_ENDPOINT` names, such as `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318` for a collector of your own, and sends nothing without the variable, as in the local system (TPL-0035). The web server reads the same variables ([Observe the backend and the web server](observe.md#the-web-server)).
 
 <!-- init:remove:begin -->
 With the samples, start Facility in one terminal. Its document names web and Reservation, so it needs the keys of both:
@@ -315,7 +315,7 @@ make frontend-dev
 
 It serves the frontend at <http://127.0.0.1:3000>, and reloads a page when its source changes. It calls each API at the port that `compose.yaml` publishes for it, unless the environment names another base URL, one variable for each API (`make/frontend.mk`).
 
-It signs a person in at the stand-in of the local system, which must run, and signs the tokens for the APIs with the key of web in `.cache/api-token/web.pem`, as the frontend of `make up` does. It reaches the stand-in at `https://127.0.0.1:18090`, an address that every machine resolves and that the certificate names, and trusts the certificate, which it copies from the container to `.cache/oidc/ca.pem`. The browser warns once for that address too, as in [Sign in](#sign-in).
+It signs a person in at the stand-in of the local system, which must run, and signs the tokens for the APIs with the key of web in `.cache/api-token/web.pem`, as the frontend of `make up` does. The server checks these settings when it starts, as the image does: `SESSION_KEY_1`, `WEB_ORIGIN`, `OIDC_ISSUER_URL`, `OIDC_CLIENT_ID`, `OIDC_ROLES_CLAIM`, and `API_TOKEN_SIGNING_KEY`, and `SESSION_KEY_2`, `OIDC_CLIENT_SECRET`, and `OIDC_SIGN_OUT_URL` where they are set. With one missing or wrong, it writes the line `the server cannot start` with the message of the setting and ends; `make frontend-dev` sets them (`make/frontend.mk`). It reaches the stand-in at `https://127.0.0.1:18090`, an address that every machine resolves and that the certificate names, and trusts the certificate, which it copies from the container to `.cache/oidc/ca.pem`. The browser warns once for that address too, as in [Sign in](#sign-in).
 
 <!-- init:remove:begin -->
 With the samples, it calls the APIs at the ports of the table in [Start the system](#start-the-system), or at the ports that `FACILITY_PORT` and `RESERVATION_PORT` name. To call the APIs that you run from their source, set the base URLs: `FACILITY_API_URL=http://127.0.0.1:8081 RESERVATION_API_URL=http://127.0.0.1:8082 make frontend-dev`.
