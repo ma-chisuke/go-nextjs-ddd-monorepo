@@ -1003,6 +1003,18 @@ EOF
   passes
 }
 
+case_test_infra_collector() {
+  # A script that finds nothing must fail its tests: the task definition
+  # without a collector goes unseen.
+  put tools/scripts/infra-collector.sh << 'EOF'
+#!/usr/bin/env bash
+exit 0
+EOF
+  fails 'FAIL no-collector'
+  run git checkout -q -- tools/scripts/infra-collector.sh
+  passes
+}
+
 case_lint_check_groups() {
   # A group that no job of CI runs: its checks would never run there.
   run sed -i.orig -e '/^          - evals$/d' .github/workflows/ci.yml
@@ -2636,6 +2648,30 @@ case_scan_images() {
   omits 'fake docker'
   printf '# A change to the system.\n' >> "$COPY/compose.yaml"
   fails 'fake docker: compose config' CHECK_SCOPE=changed CHECK_BASE=HEAD "$path"
+}
+
+# The image of the collector is built and scanned when its sources change,
+# also without a change to the images of compose.yaml.
+case_scan_images__collector() {
+  local path
+  path=$(fake_docker)
+  printf '# A change to the collector.\n' >> "$COPY/infra/collector/config.yaml"
+  fails 'fake docker: build --platform linux/amd64 --tag go-nextjs-ddd-monorepo/collector:local infra/collector' CHECK_SCOPE=changed CHECK_BASE=HEAD "$path"
+  prints '[collector/build]'
+}
+
+# The test of the image of the collector builds it and runs containers, which
+# the stand-in for the Docker CLI refuses: a change outside its sources skips
+# it, and a change to them reaches the build.
+case_test_collector_image() {
+  local path
+  path=$(fake_docker)
+  put docs/notes.md '# Notes'
+  passes CHECK_SCOPE=changed CHECK_BASE=HEAD "$path"
+  omits 'fake docker'
+  printf '# A change to the collector.\n' >> "$COPY/infra/collector/config.yaml"
+  fails 'infra/collector/config.yaml:1: [collector/build]' CHECK_SCOPE=changed CHECK_BASE=HEAD "$path"
+  prints 'fake docker: build'
 }
 
 # The test of init initializes copies of HEAD and runs `make check` in each,

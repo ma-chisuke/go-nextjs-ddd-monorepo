@@ -67,6 +67,12 @@ variables {
     SESSION_KEY_2         = "arn:aws:secretsmanager:ap-northeast-1:111111111111:secret:test/keys/session/1-GhIjKl"
     API_TOKEN_SIGNING_KEY = "arn:aws:secretsmanager:ap-northeast-1:111111111111:secret:test/keys/api-token/web/1/private-MnOpQr"
   }
+
+  collector = {
+    image          = "111111111111.dkr.ecr.ap-northeast-1.amazonaws.com/collector:0123456789abcdef"
+    repository_arn = "arn:aws:ecr:ap-northeast-1:111111111111:repository/collector"
+  }
+  trace_sampling_ratio = 0.25
 }
 
 run "the_load_balancer_serves_https_and_redirects_http" {
@@ -208,10 +214,13 @@ run "the_server_gets_its_settings_and_can_be_rolled_back" {
   assert {
     condition = jsondecode(aws_ecs_task_definition.this.container_definitions)[0].environment == [
       { name = "FACILITY_API_URL", value = "http://facility:8080" },
+      { name = "OTEL_EXPORTER_OTLP_ENDPOINT", value = "http://127.0.0.1:4318" },
+      { name = "OTEL_TRACES_SAMPLER", value = "parentbased_traceidratio" },
+      { name = "OTEL_TRACES_SAMPLER_ARG", value = "0.25" },
       { name = "RESERVATION_API_URL", value = "http://reservation:8080" },
       { name = "WEB_ORIGIN", value = "https://test.example.com" },
     ]
-    error_message = "The server gets the environment variables, in the order of their names."
+    error_message = "The server gets the environment variables, and the address of the collector and the share of the traces, in the order of their names."
   }
 
   assert {
@@ -233,6 +242,127 @@ run "the_server_gets_its_settings_and_can_be_rolled_back" {
     condition     = aws_ecs_service.this.service_connect_configuration[0].enabled == true && length(aws_ecs_service.this.service_connect_configuration[0].service) == 0
     error_message = "The service is a client of Service Connect and offers no name."
   }
+}
+
+# The task runs the collector of OpenTelemetry beside the server (TPL-0035).
+run "the_task_runs_a_collector" {
+  command = plan
+
+  assert {
+    condition     = [for container in jsondecode(aws_ecs_task_definition.this.container_definitions) : container.name] == ["web", "collector"]
+    error_message = "The task runs two containers: the server and the collector."
+  }
+
+  assert {
+    condition = (
+      jsondecode(aws_ecs_task_definition.this.container_definitions)[1].image == "111111111111.dkr.ecr.ap-northeast-1.amazonaws.com/collector:0123456789abcdef"
+      && jsondecode(aws_ecs_task_definition.this.container_definitions)[0].essential == true
+      && jsondecode(aws_ecs_task_definition.this.container_definitions)[1].essential == true
+    )
+    error_message = "The collector runs the image of the collector, and both containers are essential: a task whose collector stopped is replaced."
+  }
+
+  assert {
+    condition = (
+      jsondecode(aws_ecs_task_definition.this.container_definitions)[0].dependsOn == [{ containerName = "collector", condition = "START" }]
+      && !contains(keys(jsondecode(aws_ecs_task_definition.this.container_definitions)[1]), "dependsOn")
+    )
+    error_message = "The server starts once the collector has started, and so stops before it."
+  }
+
+  assert {
+    condition = (
+      jsondecode(aws_ecs_task_definition.this.container_definitions)[1].memoryReservation == 64
+      && jsondecode(aws_ecs_task_definition.this.container_definitions)[1].memory == 128
+      && jsondecode(aws_ecs_task_definition.this.container_definitions)[1].user == "10001:10001"
+      && jsondecode(aws_ecs_task_definition.this.container_definitions)[1].readonlyRootFilesystem == true
+      && jsondecode(aws_ecs_task_definition.this.container_definitions)[1].linuxParameters.capabilities == { drop = ["ALL"] }
+      && aws_ecs_task_definition.this.cpu == "256" && aws_ecs_task_definition.this.memory == "512"
+    )
+    error_message = "The collector reserves 64 MiB and may use 128, runs as the user of its image with a read-only root file system and no Linux capability, and the task keeps its size."
+  }
+
+  assert {
+    condition = {
+      for variable in jsondecode(aws_ecs_task_definition.this.container_definitions)[1].environment : variable.name => variable.value
+      } == {
+      AWS_REGION       = "ap-northeast-1"
+      GOMEMLIMIT       = "102MiB"
+      SPANS_LOG_GROUP  = "/test/web"
+      SPANS_LOG_STREAM = "spans/web"
+    }
+    error_message = "The collector gets the Region, a limit for Go at 80 % of its memory, and the log group and the stream of the spans of the server."
+  }
+
+  assert {
+    condition = (
+      aws_cloudwatch_log_stream.spans.name == "spans/web"
+      && jsondecode(aws_ecs_task_definition.this.container_definitions)[1].logConfiguration.options["awslogs-stream-prefix"] == "web-collector"
+    )
+    error_message = "The module creates the stream of the spans, and the collector logs under a prefix of its own."
+  }
+}
+
+# The role of the task may send spans and metrics through the collector, and
+# nothing more.
+run "the_role_may_send_spans_and_metrics_and_nothing_more" {
+  command = plan
+
+  assert {
+    condition = {
+      for statement in local.task_statements : statement.sid => [statement.actions, statement.resources, statement.conditions]
+      } == {
+      SendSpans   = [["xray:PutTraceSegments"], ["*"], []]
+      WriteSpans  = [["logs:PutLogEvents"], ["arn:aws:logs:ap-northeast-1:111111111111:log-group:/test/web:log-stream:spans/web"], []]
+      SendMetrics = [["cloudwatch:PutMetricData"], ["*"], [{ test = "Null", variable = "cloudwatch:namespace", values = ["true"] }]]
+    }
+    error_message = "The collector may put spans into X-Ray and write them to the stream of the spans of the server, and put metrics without a namespace, the OTLP kind, into CloudWatch; the server itself calls no AWS service."
+  }
+
+  assert {
+    condition = (
+      length(data.aws_iam_policy_document.task.statement) == length(local.task_statements)
+      && aws_iam_role_policy.task.name == "send-the-telemetry"
+    )
+    error_message = "The role of the task holds those statements."
+  }
+}
+
+run "a_variable_of_opentelemetry_in_the_environment_is_rejected" {
+  command = plan
+
+  variables {
+    environment_variables = {
+      WEB_ORIGIN          = "https://test.example.com"
+      OTEL_TRACES_SAMPLER = "always_on"
+    }
+  }
+
+  expect_failures = [var.environment_variables]
+}
+
+run "a_share_of_traces_below_zero_is_rejected" {
+  command = plan
+
+  variables {
+    trace_sampling_ratio = -0.5
+  }
+
+  expect_failures = [var.trace_sampling_ratio]
+}
+
+run "a_collector_as_large_as_its_task_is_rejected" {
+  command = plan
+
+  variables {
+    collector = {
+      image          = "111111111111.dkr.ecr.ap-northeast-1.amazonaws.com/collector:0123456789abcdef"
+      repository_arn = "arn:aws:ecr:ap-northeast-1:111111111111:repository/collector"
+      memory         = 512
+    }
+  }
+
+  expect_failures = [var.collector]
 }
 
 # ECS reads each secret into the environment of a task when it starts, and
@@ -260,15 +390,18 @@ run "the_server_gets_its_secrets_from_secrets_manager_alone" {
       for statement in local.execution_statements : statement.sid => toset(statement.resources)
       } == {
       SignInToTheRegistry = toset(["*"])
-      PullTheImage        = toset(["arn:aws:ecr:ap-northeast-1:111111111111:repository/web"])
-      WriteTheLogs        = toset(["arn:aws:logs:ap-northeast-1:111111111111:log-group:/test/web:*"])
+      PullTheImages = toset([
+        "arn:aws:ecr:ap-northeast-1:111111111111:repository/web",
+        "arn:aws:ecr:ap-northeast-1:111111111111:repository/collector",
+      ])
+      WriteTheLogs = toset(["arn:aws:logs:ap-northeast-1:111111111111:log-group:/test/web:*"])
       ReadTheSecrets = toset([
         "arn:aws:secretsmanager:ap-northeast-1:111111111111:secret:test/keys/api-token/web/1/private-MnOpQr",
         "arn:aws:secretsmanager:ap-northeast-1:111111111111:secret:test/keys/session/1-GhIjKl",
         "arn:aws:secretsmanager:ap-northeast-1:111111111111:secret:test/keys/session/2-AbCdEf",
       ])
     }
-    error_message = "The execution role may pull the image, write the logs, and read exactly the secrets of the task; only the token of the registry takes no resource."
+    error_message = "The execution role may pull the images of the server and of the collector, write the logs, and read exactly the secrets of the task; only the token of the registry takes no resource."
   }
 
   assert {

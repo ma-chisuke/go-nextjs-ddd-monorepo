@@ -147,6 +147,7 @@ Docker Compose は、PostgreSQL 18、AWS Emulator、Mailpit、各文脈のプロ
   - ロードバランサーとそのリスナー、Route 53、ACM への証明書のリクエスト、RDS のクラスター。
 - Aurora PostgreSQL はバージョン 17.9 までしか知らず、18 は知らない。リハーサルは、データベースを 17.9 で適用する。
 - エンドポイントのサービス `email`（Amazon SES の API）を知らない。リハーサルは、このエンドポイントを除く。
+- エンドポイントのサービス `xray` と `monitoring` は知っているが、OTLP のリクエストは受け付けない。トレースのパスには 501 を返し、メトリクスのパスには 404 を返す。その代わりに、このリポジトリの代役（`tools/tests/otlp-standin`）が、コレクターの送るものを受け取る。代役は、パス、署名、ヘッダーを確かめる。AWS がリクエストを受け入れるかどうかは、stg の最初の適用でわかる。
 - ACM は証明書を発行しない。エミュレーターのロードバランサーは、発行されていない証明書も受け付ける。リハーサルは、証明書のリクエストとドメインのホストゾーンの作成を自分で行う。
 - ECR のリポジトリに `localhost:<port>/<name>` という名前を付ける。モジュール `database` は、この形のイメージのアドレスを拒む。リハーサルは、AWS と同じ形でアドレスを書く。
 - RDS のクラスターに独自のポートを返すので、2回目の plan にはポートの変更が出る。
@@ -155,4 +156,4 @@ Docker Compose は、PostgreSQL 18、AWS Emulator、Mailpit、各文脈のプロ
 - ECS の `CreateGateway` に "scaffolded but not implemented" と答える（TPL-0014）。
 - SES v2 の `SendEmail` は、検証済みの ID が対象とするアドレスからは送り、それ以外の差出人は `MessageRejected` で拒む。
 
-<!-- i18n-source: TPL-0017-aws-emulator-for-local-development.md sha256:022413f24f237aab4fd7547475be792f4a3b32902e59ab576bf45f598c82209e -->
+<!-- i18n-source: TPL-0017-aws-emulator-for-local-development.md sha256:037d4338aeb6614903f1a526e3d6b3462354e068074f0817ad1c4362e60f591e -->

@@ -41,6 +41,21 @@ locals {
   # How many tasks each service runs.
   desired_count = 2
 
+  # The share of the traces that the processes keep, from 0 to 1 (TPL-0035):
+  # a tenth. X-Ray stores the spans as log events in the log group of each
+  # service, charged as logs by the GB (0.76 USD in Asia Pacific (Tokyo) in
+  # December 2026). A request of a page makes a trace of ten spans or so, of
+  # about 1 KB each, so all the traces of a million requests cost about 8 USD,
+  # and a tenth of them 0.8. A tenth still shows the latency of each route
+  # and the shape of its errors, and the metrics count every request. Every
+  # line of the log carries its trace_id whether the trace was kept or not,
+  # so the lines of an id that a person quotes are always there, and its
+  # spans in one case of ten. Raise it while the traffic is small, or for a
+  # while to look into a fault (docs/guides/observe.md). A process keeps a
+  # trace that starts in it at this ratio, and follows its caller for the
+  # others, so a trace is whole or absent.
+  trace_sampling_ratio = 0.1
+
   # The generations of each key, the first in use (docs/guides/replace-a-key.md).
   key_generations = {
     session = ["1"]

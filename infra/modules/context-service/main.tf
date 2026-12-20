@@ -7,6 +7,11 @@
 # name of its mode as its argument, such as `relay`, or as it is when the
 # context has no API, as Notification does.
 #
+# Every task runs the collector of OpenTelemetry (infra/collector) as a
+# second container, to which the process sends its spans and its metrics on
+# the loopback address of the task; the collector sends them on to AWS X-Ray
+# and Amazon CloudWatch with the role of the task (TPL-0035).
+#
 # Nothing here can be reached from outside the VPC: no task gets a public
 # address, no service is behind a load balancer, and no variable could add
 # either. Other contexts call the API through ECS Service Connect, at
@@ -33,7 +38,24 @@ locals {
   stop_timeout = 60
 
   # The variables that the module sets itself, which no input may set again.
-  module_variables = ["AWS_REGION", "DATABASE_URL", "DATABASE_READ_URL", "EVENT_BUS_NAME", "EVENTS_QUEUE_URL"]
+  module_variables = [
+    "AWS_REGION", "DATABASE_URL", "DATABASE_READ_URL", "EVENT_BUS_NAME", "EVENTS_QUEUE_URL",
+    "OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_TRACES_SAMPLER", "OTEL_TRACES_SAMPLER_ARG",
+  ]
+
+  # The collector in every task, and the address of its receiver: the
+  # loopback address, which the containers of a task share
+  # (infra/collector/config.yaml). The address is not localhost, which may
+  # resolve to the address of IPv6 first, where the collector does not
+  # listen.
+  collector_name    = "collector"
+  collector_address = "http://127.0.0.1:4318"
+
+  # The log stream of the spans of each process, in the log group of the
+  # context, next to its lines: X-Ray writes the spans that the collector
+  # sends there (infra/collector/config.yaml), so that one query of Logs
+  # Insights finds the lines and the spans of a trace together.
+  spans_stream_prefix = "spans/"
 
   # A secret of a process: the name of the variable, and the ARN of a secret
   # of Secrets Manager, with the key of a JSON secret and its version after
@@ -81,9 +103,21 @@ locals {
   # Every process of the context gets the same configuration, as in
   # compose.yaml (platform/config). A variable that a process does not read
   # does no harm.
+  #
+  # The process sends its telemetry to the collector beside it, and keeps the
+  # share of the traces that the environment names (env.hcl): the sampler
+  # keeps a trace that starts in the process at that ratio, and follows the
+  # decision of the caller for a trace that comes with a parent, from a
+  # request or an event, so that a trace is kept whole or not at all
+  # (TPL-0035).
   environment = merge(
     var.environment_variables,
-    { AWS_REGION = data.aws_region.current.region },
+    {
+      AWS_REGION                  = data.aws_region.current.region
+      OTEL_EXPORTER_OTLP_ENDPOINT = local.collector_address
+      OTEL_TRACES_SAMPLER         = "parentbased_traceidratio"
+      OTEL_TRACES_SAMPLER_ARG     = tostring(var.trace_sampling_ratio)
+    },
     var.publishes_events ? { EVENT_BUS_NAME = var.event_bus.name } : {},
     var.subscription == null ? {} : { EVENTS_QUEUE_URL = module.subscription[0].queue_url },
   )
@@ -110,6 +144,13 @@ locals {
         essential   = true
         command     = process.command
         stopTimeout = local.stop_timeout
+
+        # The process starts once the collector has started, and stops before
+        # the collector does, which sends on what the process sent while it
+        # stopped. The collector has no health check to wait for: its image
+        # holds no program that could ask it. Until its receiver listens, the
+        # SDK of the process holds the telemetry and tries again.
+        dependsOn = [{ containerName = local.collector_name, condition = "START" }]
 
         # The API gives its port a name, by which Service Connect knows it. A
         # worker publishes no port: its health check stays inside the task.
@@ -154,6 +195,61 @@ locals {
       } : key => value if value != null
     }
   }
+
+  # The collector of each task (infra/collector). It is essential, as the
+  # process is: when it stops, ECS stops the task and the service starts
+  # another, and a deployment whose collector cannot start fails like one
+  # whose process cannot, and stops at the circuit breaker. A process without
+  # its collector would run on and lose its telemetry unseen. The cost: a
+  # collector that crashes stops the process beside it, which gets SIGTERM
+  # and its stopTimeout to finish what it has in hand, and what the collector
+  # still held is lost; the service then starts a new task.
+  collectors = {
+    for service, process in local.processes : service => {
+      name      = local.collector_name
+      image     = var.collector.image
+      essential = true
+
+      # The memory that the container reserves, and the most that it may
+      # use. The memory_limiter of the collector refuses data above 60 % of
+      # the limit, and GOMEMLIMIT makes Go collect its garbage before 80 %,
+      # so the collector stays below the limit, where ECS would stop it, and
+      # its task with it. It reserves no CPU of its own: a share of CPU
+      # weighs only against the other containers when all are busy, and
+      # with a share for the collector alone, the process would get the
+      # smaller part.
+      memoryReservation = var.collector.memory_reservation
+      memory            = var.collector.memory
+
+      environment = [for name, value in {
+        AWS_REGION       = data.aws_region.current.region
+        GOMEMLIMIT       = "${floor(var.collector.memory * 0.8)}MiB"
+        SPANS_LOG_GROUP  = aws_cloudwatch_log_group.this.name
+        SPANS_LOG_STREAM = aws_cloudwatch_log_stream.spans[service].name
+      } : { name = name, value = value }]
+
+      # As the process: a user other than root, which the image names too,
+      # no file written, and no Linux capability.
+      user                   = "10001:10001"
+      readonlyRootFilesystem = true
+      linuxParameters = {
+        capabilities = {
+          drop = ["ALL"]
+        }
+      }
+
+      # The collector logs warnings and errors alone, next to the lines of
+      # its process, such as api-collector/collector/<task>.
+      logConfiguration = {
+        logDriver = "awslogs"
+        options = {
+          awslogs-group         = aws_cloudwatch_log_group.this.name
+          awslogs-region        = data.aws_region.current.region
+          awslogs-stream-prefix = "${process.log_prefix}-${local.collector_name}"
+        }
+      }
+    }
+  }
 }
 
 data "aws_caller_identity" "current" {}
@@ -170,6 +266,16 @@ data "aws_region" "current" {}
 resource "aws_cloudwatch_log_group" "this" {
   name              = "/${var.environment}/${var.name}"
   retention_in_days = var.log_retention_days
+}
+
+# The stream of the spans of each process, such as spans/api. X-Ray would
+# create a stream that is missing only if the role of the task may create
+# streams; the module creates them, and the role may only write to them.
+resource "aws_cloudwatch_log_stream" "spans" {
+  for_each = local.processes
+
+  name           = "${local.spans_stream_prefix}${each.value.log_prefix}"
+  log_group_name = aws_cloudwatch_log_group.this.name
 }
 
 # Events --------------------------------------------------------------------
@@ -270,9 +376,9 @@ locals {
         resources = ["*"]
       },
       {
-        sid       = "PullTheImage"
+        sid       = "PullTheImages"
         actions   = ["ecr:BatchCheckLayerAvailability", "ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"]
-        resources = [var.repository_arn]
+        resources = [var.repository_arn, var.collector.repository_arn]
       },
       {
         sid       = "WriteTheLogs"
@@ -295,28 +401,69 @@ locals {
     }],
   )
 
+  # What the collector of every task calls (infra/collector/config.yaml),
+  # and nothing more of X-Ray or CloudWatch.
+  # - X-Ray takes the spans at its OTLP endpoint with PutTraceSegments, which
+  #   names no resource, and writes them to the stream of the spans with the
+  #   identity that signed the request: so the role may put log events into
+  #   those streams, and create none.
+  # - CloudWatch takes the metrics at its OTLP endpoint with PutMetricData.
+  #   An OTLP request names no namespace, and so carries no
+  #   cloudwatch:namespace: the condition lets that request through and
+  #   refuses every PutMetricData that names a namespace, so the role may
+  #   write no metric of the classic kind.
+  collector_statements = [
+    {
+      sid        = "SendSpans"
+      actions    = ["xray:PutTraceSegments"]
+      resources  = ["*"]
+      conditions = []
+    },
+    {
+      sid        = "WriteSpans"
+      actions    = ["logs:PutLogEvents"]
+      resources  = ["${aws_cloudwatch_log_group.this.arn}:log-stream:${local.spans_stream_prefix}*"]
+      conditions = []
+    },
+    {
+      sid       = "SendMetrics"
+      actions   = ["cloudwatch:PutMetricData"]
+      resources = ["*"]
+      conditions = [{
+        test     = "Null"
+        variable = "cloudwatch:namespace"
+        values   = ["true"]
+      }]
+    },
+  ]
+
   # The permissions of the processes: what they call in AWS, and nothing
-  # else.
+  # else, and those of the collector beside them, with which they share the
+  # role of the task.
   task_statements = concat(
+    local.collector_statements,
     # The relay checks at its start that the bus exists, then puts each event
     # on it (backend/internal/platform/awsevents).
     var.publishes_events ? [{
-      sid       = "PublishEvents"
-      actions   = ["events:DescribeEventBus", "events:PutEvents"]
-      resources = [var.event_bus.arn]
+      sid        = "PublishEvents"
+      actions    = ["events:DescribeEventBus", "events:PutEvents"]
+      resources  = [var.event_bus.arn]
+      conditions = []
     }] : [],
     # The consumer receives the messages of its queue and deletes each that
     # it handled (backend/internal/platform/awsevents). The queue is encrypted
     # with a key of SQS, which needs no permission of KMS.
     var.subscription == null ? [] : [{
-      sid       = "ConsumeEvents"
-      actions   = ["sqs:DeleteMessage", "sqs:ReceiveMessage"]
-      resources = [module.subscription[0].queue_arn]
+      sid        = "ConsumeEvents"
+      actions    = ["sqs:DeleteMessage", "sqs:ReceiveMessage"]
+      resources  = [module.subscription[0].queue_arn]
+      conditions = []
     }],
     [for statement in var.iam_statements : {
-      sid       = null
-      actions   = statement.actions
-      resources = statement.resources
+      sid        = null
+      actions    = statement.actions
+      resources  = statement.resources
+      conditions = []
     }],
   )
 }
@@ -391,8 +538,6 @@ resource "aws_iam_role" "task" {
 }
 
 data "aws_iam_policy_document" "task" {
-  count = length(local.task_statements) > 0 ? 1 : 0
-
   dynamic "statement" {
     for_each = local.task_statements
 
@@ -400,16 +545,24 @@ data "aws_iam_policy_document" "task" {
       sid       = statement.value.sid
       actions   = statement.value.actions
       resources = statement.value.resources
+
+      dynamic "condition" {
+        for_each = statement.value.conditions
+
+        content {
+          test     = condition.value.test
+          variable = condition.value.variable
+          values   = condition.value.values
+        }
+      }
     }
   }
 }
 
 resource "aws_iam_role_policy" "task" {
-  count = length(local.task_statements) > 0 ? 1 : 0
-
   name   = "run-the-context"
   role   = aws_iam_role.task.id
-  policy = data.aws_iam_policy_document.task[0].json
+  policy = data.aws_iam_policy_document.task.json
 }
 
 # Services ------------------------------------------------------------------
@@ -430,7 +583,7 @@ resource "aws_ecs_task_definition" "this" {
     cpu_architecture        = var.cpu_architecture
   }
 
-  container_definitions = jsonencode([local.containers[each.key]])
+  container_definitions = jsonencode([local.containers[each.key], local.collectors[each.key]])
 }
 
 resource "aws_ecs_service" "this" {

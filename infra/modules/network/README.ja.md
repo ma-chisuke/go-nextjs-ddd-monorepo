@@ -25,7 +25,7 @@ AWS Well-Architected Framework のセキュリティの柱は、マネージド�
 - `interface_endpoints` にないサービスには、タスクから届かない。タスクが呼ぶサービスは、一覧に足す。
 - VPC の既定のセキュリティグループにはルールがない。VPC のフローログは CloudWatch Logs に送る。
 
-Amazon SES の API のエンドポイント `email` は、まだ AWS に適用していない。Amazon SES のガイドは、エンドポイントのポリシーを説明する箇所でこのサービスの名前を挙げている。初めて適用するときに、名前を `aws ec2 describe-vpc-endpoint-services` で確かめる。
+次のエンドポイントは、まだ AWS に適用していない。Amazon SES の API の `email` と、AWS X-Ray と Amazon CloudWatch の `xray` と `monitoring` である。後の 2 つは、すべてのタスクのコレクターがスパンとメトリクスを送るのに使う（TPL-0035）。Amazon SES のガイドは、エンドポイントのポリシーを説明する箇所で `email` の名前を挙げている。初めて適用するときに、名前を `aws ec2 describe-vpc-endpoint-services` で確かめる。
 
 ## エンドポイントが通すもの
 
@@ -50,12 +50,15 @@ Amazon SES の API のエンドポイント `email` は、まだ AWS に適用�
 | `events` | 文脈の中継が、タスクロールで呼ぶ | `ThisAccountAlone` |
 | `sqs` | イベントを受け取る文脈のワーカーが、タスクロールで呼ぶ | `ThisAccountAlone` |
 | `email` | メールを送るプロセスが、タスクロールで呼ぶ | `ThisAccountAlone` |
+| `xray` | すべてのタスクのコレクターが、タスクロールでスパンを送る（`/v1/traces` への OTLP） | `ThisAccountAlone` |
+| `monitoring` | すべてのタスクのコレクターが、タスクロールでメトリクスを送る（`/v1/metrics` への OTLP） | `ThisAccountAlone` |
 
 AWS の文書では決まらず、環境への最初の適用で分かることは次のとおりである（[AWS にデプロイする](../../../docs/guides/deploy.ja.md)）。
 
 - Fargate の上で、Service Connect のプロキシが `ecs-agent` を通して呼ぶときのプリンシパル。それが自分のアカウントのものでなければ、ポリシーが要求を拒み、プロキシは設定を得られない。
 - `ecs-agent` と `events` のエンドポイントが、ポリシーを受け付けるか。Amazon ECS のガイドは、Amazon ECS のエンドポイントのポリシーを説明するが、個々のエンドポイントを名指ししない。EventBridge のガイドは、`events` のポリシーについて何も書いていない。ほかのサービスのガイドは、どれもエンドポイントのポリシーを説明している。`aws ec2 describe-vpc-endpoint-services` の `VpcEndpointPolicySupported` が答えを示す。
-- リソースを名指ししないアクション（`ecr:GetAuthorizationToken` など）で、`aws:ResourceAccount` がどのアカウントになるか。IAM ユーザーガイドはこのキーを持たないアクションを挙げており、Amazon ECR のアクションはその中にない。また、AWS が `ecr.api` 向けに公開しているポリシーの例も、すべてのアクションを同じ形で組織のリソースに限っている。
+- `xray` のエンドポイントが、`/v1/traces` への OTLP の要求を、X-Ray のほかの要求と同じように通すか。X-Ray のガイドは、エンドポイントとそのポリシーを説明するが、OTLP のエンドポイントを名指ししない。一方、CloudWatch のガイドは、`monitoring` のエンドポイントが `/v1/metrics` への OTLP のメトリクスを通すと書いている。
+- `aws:ResourceAccount` がどのアカウントになるか。対象は、リソースを名指ししないアクション（`ecr:GetAuthorizationToken`、`xray:PutTraceSegments`、`cloudwatch:PutMetricData` など）である。IAM ユーザーガイドはこのキーを持たないアクションを挙げており、Amazon ECR のアクションはその中にない。また、AWS が `ecr.api` 向けに公開しているポリシーの例も、すべてのアクションを同じ形で組織のリソースに限っている。
 
 ポリシーは次の文書に従う。いずれも 2026-12-19 に読んだ。
 
@@ -65,6 +68,9 @@ AWS の文書では決まらず、環境への最初の適用で分かること�
 - [Amazon ECS task execution IAM role](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task_execution_IAM_role.html)：Fargate がイメージの取得、ログの書き込み、シークレットの読み取りに使うロール。
 - [Amazon ECS interface VPC endpoints](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/vpc-endpoints.html)：Service Connect のプロキシが使うエンドポイントと、そこを通るアクション `ecs:Poll`。
 - [Setting up VPC endpoints with Amazon SES](https://docs.aws.amazon.com/ses/latest/dg/send-email-set-up-vpc-endpoints.html)：`email` のエンドポイントのポリシーと、そこで使える `aws:PrincipalAccount`。
+- [Using AWS X-Ray with VPC endpoints](https://docs.aws.amazon.com/xray/latest/devguide/xray-security-vpc-endpoint.html)：エンドポイント `xray`。アジアパシフィック（東京）にもあり、エンドポイントのポリシーを受け付ける。2026-12-20 に読んだ。
+- [Using CloudWatch and CloudWatch Synthetics with interface VPC endpoints](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/cloudwatch-and-interface-VPC.html)：エンドポイント `monitoring`。アジアパシフィック（東京）にもあり、エンドポイントのポリシーを受け付ける。2026-12-20 に読んだ。
+- CloudWatch の [OTLP Endpoints](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/CloudWatch-OTLPEndpoint.html)：プライベート DNS を使い、エンドポイント `monitoring` を通して OTLP のメトリクスを送れる。2026-12-20 に読んだ。
 - AWS の [data perimeter policy examples](https://github.com/aws-samples/data-perimeter-policy-examples)：`ecr.api` と Amazon S3 のポリシーの例と、Amazon ECR のアカウントがレイヤーのために署名する URL。
 
 `tests/` のテストは、AWS provider のモックに対してモジュールを plan する。そのため、`make check-all` は AWS のアカウントなしでテストを実行する（`validate-terraform`）。
@@ -74,4 +80,4 @@ AWS の文書では決まらず、環境への最初の適用で分かること�
 
 入力、出力、リソースの一覧は、terraform-docs がコードから[英語版](README.md)に書き出す。コードの中の説明は英語なので、一覧は英語版だけにある。
 
-<!-- i18n-source: README.md sha256:27d1dfc0df0e02f3a67e1242a6d33b25f1fc1fcd84f244a241759055c4f7dd8a -->
+<!-- i18n-source: README.md sha256:7356a351e3626855d0f0badbf980b834b7f42c8b7a8f1413123d6228fac513e0 -->

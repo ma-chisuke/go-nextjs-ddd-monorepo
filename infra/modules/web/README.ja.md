@@ -10,7 +10,7 @@
 - サーバーはシークレットを持つ。セッションのシークレットと、API を呼ぶときのトークンに署名する秘密鍵である（TPL-0030）。ユニットはこれらをモジュール [keys](../keys/README.ja.md) から受け取り、`secrets` で渡す。ECS は、タスクの起動時、これらを Secrets Manager からタスクの環境へ読み込む。実行ロールが読めるのは、これらのシークレットだけである。タスク定義が持つのはその ARN であり、値は持たない。
 - サーバーは、OpenID Connect のプロバイダーで人をサインインさせる。ユニットは、プロバイダーを示す変数をモジュール [identity](../identity/README.ja.md) から受け取り、`environment_variables` で渡す。その中の `WEB_ORIGIN` は、サーバーがサインインとサインアウトのアドレスを組み立てる元のオリジンである（TPL-0030）。モジュールは、`https://<domain_name>` 以外の `WEB_ORIGIN` を拒む。これはロードバランサーがサイトを提供するオリジンであり、プロバイダーのクライアントは、このオリジンから組み立てたアドレスだけを許すからである。
 - タスクは、ネットワークの NAT ゲートウェイを通して、どのアドレスにも HTTPS を送れる。VPC の外へは、それ以外に何も送れない。プロバイダーにはインターネット越しにしか届かないからである（[ただ 1 つの出口](#ただ-1-つの出口)）。
-- タスクロールにはポリシーがない。サーバーは AWS のサービスを呼ばないからである。
+- サーバーは AWS のサービスを呼ばない。サーバーの隣では、文脈のタスクと同じく OpenTelemetry のコレクターが動く。タスクロールは、コレクターに要るものだけを持つ（[コレクター](#コレクター)）。
 - ロードバランサーとコンテナのヘルスチェック `/healthz` は、API を呼ばない。そのため、文脈が止まっていても、サイトは止まらない。
 
 ## ただ 1 つの公開の入口
@@ -27,6 +27,17 @@ Trivy は、インターネットに面したロードバランサーを指摘�
 Trivy は、どのアドレスへの送信も許すルールを指摘する（`AWS-0104`）。[.trivyignore.yaml](../../../.trivyignore.yaml) は、この指摘を `infra/modules/web/main.tf` に限って認めている。
 ほかのファイル、たとえば文脈のファイルに書いた同じルールは、引き続き `make check` を失敗させる。stg のタスクのグループに、これ以外のアドレス範囲を指定するルールがあれば、リハーサルも失敗する（`tools/scripts/infra-egress.sh`）。
 
+## コレクター
+
+タスクは、OpenTelemetry のコレクター（`infra/collector`、TPL-0035）を 2 つ目のコンテナ `collector` として動かす。イメージは `collector.image` である。モジュール [context-service](../context-service/README.ja.md#コレクター) が文脈の各プロセスの隣で動かすものと同じである。
+
+- サーバーは `OTEL_EXPORTER_OTLP_ENDPOINT` として `http://127.0.0.1:4318` を受け取り、スパンとメトリクスを OTLP/HTTP でそこへ送る。また、`OTEL_TRACES_SAMPLER` として `parentbased_traceidratio` を、`OTEL_TRACES_SAMPLER_ARG` として `trace_sampling_ratio` を受け取る。後者は、ユニットが `env.hcl` から渡す。モジュールは、`environment_variables` にこの 3 つの変数があると拒否する。
+- コレクターは、それらをタスクロールで署名し、AWS X-Ray と Amazon CloudWatch に送る。経路はモジュール [network](../network/README.ja.md) のインターフェイスエンドポイント `xray` と `monitoring` で、NAT ゲートウェイは通らない。タスクのグループは 443 番ポートでインターネットに届く。しかし、VPC の中では、エンドポイントのプライベート DNS がこれらのサービスの名前に答えるからである。
+- X-Ray は、スパンをサーバーのロググループ `/<environment>/web` に保存する。ストリームは、モジュールが作る `spans/web` である。
+- タスクロールに許すのは、次の 3 つだけである。`xray:PutTraceSegments`、ストリーム `spans/web` への `logs:PutLogEvents`、名前空間を名指さない要求に限った `cloudwatch:PutMetricData` である。実行ロールは、リポジトリ `collector.repository_arn` からもプルできる。
+- サーバーはコレクターの起動を待つ。コレクターは必須のコンテナで、コレクターが止まるとタスクも止まる。その代わり、コレクターが落ちると、隣のサーバーも止まる。ロードバランサーがタスクの登録を解除するまでにそのタスクへ送ったリクエストは、失敗することがある。
+- コレクターはイメージのユーザーで動き、ルートファイルシステムは読み取り専用で、Linux ケーパビリティは 1 つも持たない。ログは、サーバーのロググループの `web-collector/` で始まるストリームに送る。タスクのメモリのうち、`collector.memory_reservation` MiB（既定は 64）を予約し、`collector.memory` MiB（既定は 128）まで使える。タスクの大きさは変えない。
+
 ## AWS にはまだ適用していない
 
 `make check-all` は、このモジュールを AWS Emulator に適用する。そのときの証明書は、リハーサルが自分でリクエストしたものである。エミュレーターは証明書を発行しないからである。既定の経路、つまり DNS の検証のあとに ACM が発行する証明書は、`tests/` のテストだけが、AWS provider のモックに対して確かめる。
@@ -35,4 +46,4 @@ Trivy は、どのアドレスへの送信も許すルールを指摘する（`A
 
 入力、出力、リソースの一覧は、terraform-docs がコードから[英語版](README.md)に書き出す。コードの中の説明は英語なので、一覧は英語版だけにある。
 
-<!-- i18n-source: README.md sha256:7243f13bad4d80ca4c8551a52eeda2eda725d29dd4440165f8727d181fee4d03 -->
+<!-- i18n-source: README.md sha256:b94bd5e429d1f06517ffbfcf910248326a37880c1b6ca4141798f39bbaa76956 -->

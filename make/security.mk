@@ -62,17 +62,27 @@ TRIVY_IMAGE := $(TRIVY_ENV) $(TRIVY_DOCKER) trivy image --image-src docker --cac
 # (backend/Dockerfile): in the packages of the base image and in the modules
 # of the binary, with the severities of trivy.yaml. It builds the images and
 # downloads the vulnerability database, so it runs in check-all, when the
-# sources of the images are in scope (STACK_SOURCES in make/stack.mk).
+# sources of the images are in scope (STACK_SOURCES in make/stack.mk). The
+# image of the collector of OpenTelemetry, which runs in every task in AWS
+# and not in compose.yaml, is built and scanned too when its sources are in
+# scope (tools/scripts/collector-image.sh).
 # .trivyignore.yaml lists the vulnerabilities that review accepted for a time.
+COLLECTOR_IMAGE := go-nextjs-ddd-monorepo/collector:local
 scan-images:
-	@$(TASK) $@ 'if [ -n "$$($(FILES) $(STACK_SOURCES))" ]; then \
-		mkdir -p .cache/trivy-docker-config && $(STACK) build && code=0 && \
-		while read -r service image; do \
-			$(TRIVY_IMAGE) $(TRIVY_REPORT) --scanners vuln --ignorefile .trivyignore.yaml "$$image" < /dev/null || code=1; \
-		done < <($(STACK) images) && exit $$code; fi'
+	@$(TASK) $@ 'mkdir -p .cache/trivy-docker-config && code=0; \
+		if [ -n "$$($(FILES) $(STACK_SOURCES))" ]; then \
+			$(STACK) build || exit 1; \
+			while read -r service image; do \
+				$(TRIVY_IMAGE) $(TRIVY_REPORT) --scanners vuln --ignorefile .trivyignore.yaml "$$image" < /dev/null || code=1; \
+			done < <($(STACK) images); fi; \
+		if [ -n "$$($(FILES) "infra/collector")" ]; then \
+			tools/scripts/collector-image.sh build || exit 1; \
+			$(TRIVY_IMAGE) $(TRIVY_REPORT) --scanners vuln --ignorefile .trivyignore.yaml $(COLLECTOR_IMAGE) < /dev/null || code=1; fi; \
+		exit $$code'
 
 # One CycloneDX SBOM per image, dist/sbom/<service>.cdx.json (TPL-0024): the
-# packages of the base image and the modules of the binary. It lists no
+# packages of the base image and the modules of the binary, and
+# dist/sbom/collector.cdx.json for the collector of OpenTelemetry. It lists no
 # vulnerabilities, so it needs no database; a scan of the SBOM later
 # (`trivy sbom`) reports what is known then. No workflow attests these files
 # yet: the deployment pushes the images without an attestation (TPL-0024).
@@ -84,3 +94,6 @@ sbom: ## Write an SBOM of the image of every service to dist/sbom/
 		$(TRIVY_IMAGE) --quiet --format cyclonedx --output "dist/sbom/$$service.cdx.json" "$$image" < /dev/null || exit 1; \
 		echo "sbom: dist/sbom/$$service.cdx.json ($$image)"; \
 	done
+	@tools/scripts/collector-image.sh build
+	@$(TRIVY_IMAGE) --quiet --format cyclonedx --output dist/sbom/collector.cdx.json $(COLLECTOR_IMAGE) < /dev/null
+	@echo "sbom: dist/sbom/collector.cdx.json ($(COLLECTOR_IMAGE))"

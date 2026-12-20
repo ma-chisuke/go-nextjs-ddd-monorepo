@@ -92,6 +92,7 @@ Trivy は、ロックファイルをもとに、既知の脆弱性と、禁止�
 - Amazon ECR のリポジトリは、タグを変更できないようにする。1つのタグはずっと同じ1つのイメージを指す。また、プッシュされたイメージをそのつどスキャンする。
 - データベースを準備するイメージ（`db/Dockerfile`）は、`compose.yaml` が動かす PostgreSQL のイメージの上でビルドする。このベースイメージはダイジェストで固定し、イメージはユーザー 999 として動く。イメージには `mise.toml` が固定する pgschema のリリースを足す。そのバイナリは、`mise.lock` が Linux について記録する SHA-256 で、`ADD --checksum` が確かめる。Dockerfile は、バージョンもチェックサムも書かない。ビルドが、両方を `mise.lock` からビルド引数として渡す（`tools/scripts/lock-pins.sh`）。Dockerfile が固定するのは、リリースの出どころのプロジェクトである。
 - フロントエンドのイメージ（`frontend/Dockerfile`）は、ダイジェストで固定した Node の公式イメージの上でビルドする。Node はもう Corepack を同梱しないので、ビルドは `mise.toml` が固定する pnpm のリリースを入れる。`make setup` が Linux で入れるものと同じである。そのリリースは、`mise.lock` が記録する SHA-256 で、`ADD --checksum` が確かめる。pgschema と同じく、ビルドがリリースのファイルとチェックサムをビルド引数として渡す。依存は、`pnpm-workspace.yaml` の設定のもとで、`pnpm-lock.yaml` からフロントエンドの分だけを入れる。イメージは Next.js の standalone のサーバーを持ち、それは distroless の Node の上で、ユーザー 65532 として動く。
+- コレクターのイメージ（`infra/collector/Dockerfile`、TPL-0035）は、OpenTelemetry Collector の contrib ディストリビューションの上でビルドする。ベースはタグとダイジェストで固定し、設定のファイルを1つだけ加える。中身は空のイメージの上の静的なバイナリ1つであり、ユーザー 10001 として動く。ビルドは、その設定に対してコレクターの `validate` コマンドを実行する。そのため、設定の名前を変える更新は、イメージをプッシュする前に失敗する。
 
 AWS のインフラについては、次の決まりに従う。
 
@@ -140,7 +141,7 @@ AWS SDK for Go v2 は `backend/go.mod` のモジュールであり、前に述�
 - コンテナについては、`make check` が `lint-image-pins` と `scan-config` を実行する。`lint-image-pins` はダイジェストのないベースイメージで失敗し、`scan-config` の Trivy のチェックは root で動くイメージの Dockerfile で失敗する。どちらも、AWS Emulator、フロントエンド、データベースを準備するイメージの Dockerfile も調べる。文脈のイメージ（`backend/Dockerfile`）は、distroless static のユーザー `nonroot` で動く。フロントエンドのイメージ（`frontend/Dockerfile`）は、distroless の Node のユーザー 65532 で動く。
 - pnpm のリリースがチェックサムに合わなければ、フロントエンドのイメージのビルドは失敗する。
 - パッケージがチェックサムか署名に合わなければ、AWS Emulator のイメージのビルドは失敗する。
-- `make check-all` は `scan-images` を実行し、すべての文脈のイメージとフロントエンドのイメージに既知の脆弱性がないかを Trivy でスキャンする。`make sbom` は、それらのイメージごとに CycloneDX の SBOM を `dist/sbom/` に書く。どちらも AWS Emulator のイメージは対象にしない。これは手元の環境の道具であり、出荷されないからである。
+- `make check-all` は `scan-images` を実行し、すべての文脈のイメージ、フロントエンドのイメージ、コレクターのイメージに既知の脆弱性がないかを Trivy でスキャンする。`make sbom` は、それらのイメージごとに CycloneDX の SBOM を `dist/sbom/` に書く。どちらも AWS Emulator のイメージは対象にしない。これは手元の環境の道具であり、出荷されないからである。
 - `scan-config` は `.trivyignore.yaml` を読む。このファイルが指摘を認めるのは、項目が名指すファイルの中だけである。そのため、インターネットに面したロードバランサーがほかのファイルにあれば、`make check` は失敗する。
 - `lint-scanner-exceptions`（`make check` に含まれる）は、`.trivyignore.yaml` の項目の最後の日が今日以前であれば失敗する。最後の日が日付でない場合も失敗する。脆弱性の項目に最後の日があることと、それが1週間以内であることを見るチェックはない。どちらもレビューで確かめる。
 - `make check-all` の `make test-db-image` は、データベースを準備するイメージの pgschema が `mise.toml` の固定するリリースでなければ失敗する。そのイメージのビルドは、pgschema のバイナリがチェックサムに合わなければ失敗する。
@@ -179,4 +180,4 @@ AWS SDK for Go v2 は `backend/go.mod` のモジュールであり、前に述�
 - 道具の固定は TPL-0022 に、1つの関心事に道具を1つだけ使う決まりは TPL-0023 に、更新は TPL-0025 にある。
 - 2026-12-20 まで、`.trivyignore.yaml` の項目は AWS-0053 の1つだけで、AWS-0104 を認める項目はなかった。web のタスクの項目は、TPL-0030 が決める出口とともに、持ち主が 2026-12-19 に承認した。
 
-<!-- i18n-source: TPL-0024-supply-chain-defenses.md sha256:bce2ae397bbc838daea46154d3a33d1c19cf0c04cb03300a8f3d15dfc81c142d -->
+<!-- i18n-source: TPL-0024-supply-chain-defenses.md sha256:74b99da5e91cb0ab20fdb2f4fd021db36b2f3ebdbce729e0bef64687e0748ed5 -->

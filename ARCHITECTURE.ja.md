@@ -435,7 +435,7 @@ flowchart LR
             reservation["reservation<br/>API"]
             relay["reservation-relay"]
             worker["notification-worker"]
-            endpoints["VPC エンドポイント<br/>ECR、S3、Logs、Secrets Manager、<br/>ECS エージェント、EventBridge、SQS、SES"]
+            endpoints["VPC エンドポイント<br/>ECR、S3、Logs、Secrets Manager、<br/>ECS エージェント、EventBridge、SQS、SES、<br/>X-Ray、CloudWatch"]
         end
         subgraph data["データベースサブネット"]
             aurora[("Aurora PostgreSQL 18<br/>文脈ごとのスキーマ")]
@@ -444,6 +444,7 @@ flowchart LR
     bus["EventBridge<br/>バス contexts"]
     queue["SQS<br/>notification-events"]
     ses["Amazon SES"]
+    telemetry["AWS X-Ray、Amazon CloudWatch<br/>スパンとメトリクス"]
     cognito["Amazon Cognito<br/>ユーザープール、マネージドログイン"]
     browser -- "HTTPS" --> alb
     browser -- "サインイン" --> cognito
@@ -463,12 +464,14 @@ flowchart LR
     bus -- "Notification のルール" --> queue
     endpoints --> queue
     endpoints --> ses
+    endpoints --> telemetry
 ```
 
-図に描いていないもの：デプロイのたびにデータベースを準備するタスク、イメージのリポジトリ、CloudWatch Logs のログ、GitHub Actions のロール。
+図に描いていないもの：デプロイのたびにデータベースを準備するタスク、各プロセスの隣のコレクター、イメージのリポジトリ、CloudWatch Logs のログ、GitHub Actions のロール。コレクターは、エンドポイントを通してスパンとメトリクスを送る。
 
 <!-- init:remove:end -->
 - `compose.yaml` の各プロセスは、同じイメージと同じコマンドで、ECS のサービスとして動く。文脈の API はサービス `<context>` であり、各ワーカーはサービス `<context>-<worker>` である（[プロセス](#プロセス)）。1つの文脈のサービスは、タスク実行ロールとタスクロールを1つずつ共有する。タスクロールが許すのは、その文脈が呼ぶものだけである（TPL-0014）。
+- web のものも含め、どのタスクも OpenTelemetry のコレクター（`infra/collector`）を 2 つ目のコンテナとして動かす。コレクターは、プロセスと同じく必須のコンテナである。プロセスは、スパンとメトリクスをタスクのループバックアドレスでコレクターに送る。コレクターは、それらをタスクロールで署名し、VPC エンドポイントを通して AWS X-Ray と Amazon CloudWatch に送る。X-Ray は、スパンをサービスのロググループに、そのログの行と並べて書く。プロセスが残すトレースの割合は、`env.hcl` の `trace_sampling_ratio` が決める。stg ではすべて残す（TPL-0035、[バックエンドと Web サーバーを観測する](docs/guides/observe.ja.md#aws-の中)）。
 - インターネットから届くのは、モジュール `web` のロードバランサーだけである。API にはロードバランサーもパブリックアドレスもない。サービスは、ECS Service Connect を通して `http://<context>:8080` で API を呼ぶ。Docker Compose の中と同じアドレスである（TPL-0014）。
 - 各文脈は自分のセキュリティグループを持ち、文脈の API とワーカーがそれを共有する。web のタスクも自分のグループを持つ。文脈の API が 8080 で受け入れるのは、文書の `x-callers` が名指す呼び出し元のグループだけである。そのため、web や文脈のタスク（リレーとワーカーを含む）が届くのは、web やその文脈を名指す文書を持つ API だけである（TPL-0033）。すべてのタスクが加わるユニット `platform` のグループは、VPC のエンドポイントにしか届かない。
 - タスクは、VPC エンドポイントを通して AWS のサービスに届く。非公開サブネットには、1 つの NAT ゲートウェイを通るインターネットへの経路がある。これは Web のタスクだけのためのものである。Web のタスクは Amazon Cognito で人をサインインさせるが、そのドメインに届く VPC エンドポイントはない（TPL-0030）。Web のタスクのグループはどのアドレスへの HTTPS も許可し、ほかのセキュリティグループは VPC の外のアドレス範囲を名指ししない（TPL-0014）。
@@ -486,7 +489,7 @@ flowchart LR
 |---|---|---|
 | `ci` | `github-oidc` | GitHub Actions が引き受けるロール `github-plan` と `github-deploy`（TPL-0018） |
 | `network` | `network` | VPC、その公開・非公開・データベースのサブネット、AWS のサービスのエンドポイント、Web のタスクのための NAT ゲートウェイ |
-| `registry` | `registry` | イメージごとの Amazon ECR のリポジトリ。各文脈のもの、`web`、`db` である |
+| `registry` | `registry` | イメージごとの Amazon ECR のリポジトリ。各文脈のもの、`web`、`db`、`collector` である |
 | `database` | `database` | Aurora のクラスター、各文脈のロールのシークレット、データベースを準備するタスク |
 | `platform` | `platform` | ECS のクラスター、Service Connect の名前空間、イベントバス（`event-bus`）、サービスのセキュリティグループ |
 | `keys` | `keys` | Web サーバーのセッションのシークレットと、API の各呼び出し元の鍵ペア。`env.hcl` の `key_generations` の世代ごと、ペアの片方ごとに、シークレットを1つ作る（TPL-0030） |
@@ -612,6 +615,8 @@ flowchart LR
 | stg と prd は同じユニットを持ち、どの `terragrunt.hcl` も同じファイルで、どの `env.hcl` も同じキーを設定し、どの文脈にもユニットがある（TPL-0015） | `lint-infra-live` | `make check` |
 | ほかのユニットの出力をモックにして、どのユニットも組み立てて検証できる（TPL-0015） | `validate-live` | `make check-all` |
 | stg のユニットはデプロイと同じ順序で AWS Emulator に適用でき、prd のユニットはそれに対して plan できる（TPL-0015、TPL-0017） | `rehearse-infra` | `make check-all` |
+| どのタスクも OpenTelemetry のコレクターを必須のコンテナとして動かし、どのプロセスもその起動を待ってループバックアドレスで送る。タスクロールが X-Ray と CloudWatch について許すのは、スパンとメトリクスの送信だけである（TPL-0035） | `infra/modules/context-service` と `web` のテスト（`validate-terraform`）。`rehearse-infra` は、stg のユニットが登録したとおりに各サービスのタスク定義を読む（`rehearse/collector`） | `make check-all` |
+| コレクターは設定を受け付け、プロセスから OTLP を受け取る。スパンを X-Ray に、メトリクスを CloudWatch に、各サービス向けに署名して、各エンドポイントが受け取る形で送る（TPL-0035） | `images.sh` は、ビルドしたコレクターのイメージごとに `otelcol-contrib validate` を実行する。`test-collector-image` は、イメージを通してスパンとメトリクスをエンドポイントの代役（`tools/tests/otlp-standin`）に送る。代役は、各要求のパス、ヘッダー、署名を確かめる | `make check-all`、デプロイのたび |
 | どのユニットも、`infra/live/providers.lock.hcl` にある provider だけを入れる（TPL-0024） | `infra/live/root.hcl` の `-lockfile=readonly` | Terragrunt の実行のたび |
 | データベースを準備するイメージは、スーパーユーザーではないマスターユーザーとして動き、もう一度動かしても何も変えず、各実行時のロールには自分のスキーマだけを読ませる（TPL-0009、TPL-0016） | 手元の PostgreSQL に対する `test-db-image` | `make check-all` |
 | prd が変わるのは、レビュー担当者がジョブを承認したあとのワークフローを通したときだけである（TPL-0018） | GitHub Actions の外では prd を拒む `tools/scripts/infra.sh`。GitHub の環境 `prd` | 実行時 |
@@ -641,4 +646,4 @@ flowchart LR
 - `.trivyignore.yaml` の項目を人が承認していること（TPL-0024）
 - `equivalent-mutants.allow` の行が示す証明を、人が認めていること（TPL-0023）
 
-<!-- i18n-source: ARCHITECTURE.md sha256:529e87a0f3bed877d81a60f9ec3f5de5497e5e0ccb15a339ce1fe92919e360fa -->
+<!-- i18n-source: ARCHITECTURE.md sha256:1176d45e882acdf70c844dbaf6b57e5d6fb0218e0d9ecca5e45e325eda5d0ebb -->

@@ -147,6 +147,7 @@ Facts verified with version 1.0.498 during the infrastructure milestone, in Nove
   - load balancers with their listeners, Route 53, requests of certificates to ACM, and RDS clusters.
 - It knows Aurora PostgreSQL up to version 17.9, and not 18. The rehearsal applies the database with 17.9.
 - It does not know the endpoint service `email`, the API of Amazon SES. The rehearsal leaves that endpoint out.
+- It knows the endpoint services `xray` and `monitoring`, and takes no OTLP request: it answers 501 for the path of the traces and 404 for the path of the metrics. A stand-in of this repository (`tools/tests/otlp-standin`) takes what the collector sends instead, and proves the path, the signature, and the headers; that AWS accepts the requests shows at the first apply of stg.
 - ACM never issues a certificate, and a load balancer of the emulator accepts one that is not issued. The rehearsal requests a certificate, and creates the hosted zone of the domain, itself.
 - It names an ECR repository `localhost:<port>/<name>`, which the module `database` refuses as the address of an image. The rehearsal writes the address as AWS would.
 - It answers with a port of its own for an RDS cluster, so a second plan shows a change of the port.

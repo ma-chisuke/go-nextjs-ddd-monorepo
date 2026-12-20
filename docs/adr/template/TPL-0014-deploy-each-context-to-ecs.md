@@ -65,7 +65,7 @@ The rules are as follows.
 
 The tasks reach AWS through VPC endpoints (AWS PrivateLink), and not through the internet.
 
-- The private subnets of the tasks have one route to the internet, through one NAT gateway, and the web tasks alone may use it, to reach the identity provider (TPL-0030). No task reaches an AWS service that way: a gateway endpoint serves Amazon S3, and an interface endpoint serves each of `ecr.api`, `ecr.dkr`, `logs`, `secretsmanager`, `ecs-agent` (which the proxy of Service Connect uses), `events`, `sqs`, and `email` (the API of Amazon SES).
+- The private subnets of the tasks have one route to the internet, through one NAT gateway, and the web tasks alone may use it, to reach the identity provider (TPL-0030). No task reaches an AWS service that way: a gateway endpoint serves Amazon S3, and an interface endpoint serves each of `ecr.api`, `ecr.dkr`, `logs`, `secretsmanager`, `ecs-agent` (which the proxy of Service Connect uses), `events`, `sqs`, `email` (the API of Amazon SES), and `xray` and `monitoring` (to which the collector of each task sends its spans and its metrics, TPL-0035).
 - No rule of the security group of a context names an address range outside the VPC: a task of a context may send HTTPS to the security group of the endpoints and to the prefix list of Amazon S3, and nowhere else outside the VPC. The security group of the web tasks has one rule more, HTTPS to any address, because Amazon Cognito publishes no list of its addresses (TPL-0030).
 - The documentation of Amazon ECS calls a NAT gateway the easiest way to reach the AWS services, and names its cost: a NAT gateway cannot limit the destinations that a task talks to. The security pillar of the AWS Well-Architected Framework recommends VPC endpoints as the default way to reach managed services, and Trivy rates egress to `0.0.0.0/0` as critical (AWS-0104, TPL-0024). The template follows the recommendation of AWS.
 - The NAT gateway is an option of the module `network` (`nat_gateways`), and both environments set `single` (TPL-0030). A context that calls a service outside AWS needs a rule in its own security group beside it.
@@ -165,4 +165,5 @@ Not yet verified: the service name of the endpoint of the API of Amazon SES, `em
 
 - The modules: `infra/modules/network`, `platform`, `context-service`, and `web`, each with a README.
 - [Deploy to AWS](../../guides/deploy.md) prepares an account and describes a deployment.
+- Since 2026-12-21 every task runs two containers, its process and the collector of OpenTelemetry (TPL-0035), and the network has the interface endpoints `xray` and `monitoring`.
 - Until 2026-12-20 the private subnets had no route to the internet, and no rule of any task named an address range outside the VPC. TPL-0030 then gave both environments one NAT gateway, and the web tasks a rule for HTTPS to any address, for the identity provider. The rules above say what holds since.

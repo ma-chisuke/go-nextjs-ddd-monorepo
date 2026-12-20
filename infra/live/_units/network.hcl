@@ -19,6 +19,6 @@ inputs = merge(
   # AWS Emulator does not know the endpoint of the API of Amazon SES, so the
   # rehearsal leaves it out of the default list of the module.
   local.emulator ? {
-    interface_endpoints = ["ecr.api", "ecr.dkr", "logs", "secretsmanager", "ecs-agent", "events", "sqs"]
+    interface_endpoints = ["ecr.api", "ecr.dkr", "logs", "secretsmanager", "ecs-agent", "events", "sqs", "xray", "monitoring"]
   } : {},
 )

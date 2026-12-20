@@ -25,7 +25,7 @@ The template follows that recommendation.
 - A service that the tasks call and that is not in `interface_endpoints` cannot be reached. Add it to the list.
 - The default security group of the VPC has no rules, and the flow logs of the VPC go to CloudWatch Logs.
 
-Not yet applied to AWS: the endpoint for the API of Amazon SES, `email`. The guide of Amazon SES names this service where it describes endpoint policies; check the name with `aws ec2 describe-vpc-endpoint-services` when you first apply the module.
+Not yet applied to AWS: the endpoint for the API of Amazon SES, `email`, and those of AWS X-Ray and Amazon CloudWatch, `xray` and `monitoring`, through which the collector in every task sends the spans and the metrics (TPL-0035). The guide of Amazon SES names `email` where it describes endpoint policies; check the names with `aws ec2 describe-vpc-endpoint-services` when you first apply the module.
 
 ## What the endpoints let through
 
@@ -50,12 +50,15 @@ The calls through the endpoints, and the statement that lets each through:
 | `events` | The relay of a context, with its task role | `ThisAccountAlone` |
 | `sqs` | The worker of a context that consumes events, with its task role | `ThisAccountAlone` |
 | `email` | A process that sends mail, with its task role | `ThisAccountAlone` |
+| `xray` | The collector in every task, with its task role, for the spans (OTLP at `/v1/traces`) | `ThisAccountAlone` |
+| `monitoring` | The collector in every task, with its task role, for the metrics (OTLP at `/v1/metrics`) | `ThisAccountAlone` |
 
 What the documentation of AWS does not settle, and the first apply of an environment shows ([Deploy to AWS](../../../docs/guides/deploy.md)):
 
 - Under which principal the proxy of Service Connect calls through `ecs-agent` on Fargate. If that principal is not of the account, the policy refuses it, and the proxy gets no configuration.
 - Whether the endpoints of `ecs-agent` and `events` accept a policy. The guide of Amazon ECS describes endpoint policies for Amazon ECS without naming each of its endpoints, and the guide of EventBridge names none for `events`; the guides of the other services each describe one. `aws ec2 describe-vpc-endpoint-services` answers in `VpcEndpointPolicySupported`.
-- Which account `aws:ResourceAccount` holds for an action that names no resource, such as `ecr:GetAuthorizationToken`. The IAM User Guide lists the actions that lack the key, and no action of Amazon ECR is among them; the example policy that AWS publishes for `ecr.api` binds every action to the resources of an organization in the same way.
+- Whether the endpoint of `xray` carries the requests of OTLP at `/v1/traces`, as it carries the other requests of X-Ray. The guide of X-Ray describes the endpoint and its policies without naming the OTLP endpoint; the guide of CloudWatch says that the endpoint of `monitoring` carries the metrics of OTLP at `/v1/metrics`.
+- Which account `aws:ResourceAccount` holds for an action that names no resource, such as `ecr:GetAuthorizationToken`, `xray:PutTraceSegments`, or `cloudwatch:PutMetricData`. The IAM User Guide lists the actions that lack the key, and no action of Amazon ECR is among them; the example policy that AWS publishes for `ecr.api` binds every action to the resources of an organization in the same way.
 
 The documents that the policies follow, read on 2026-12-19:
 
@@ -65,6 +68,9 @@ The documents that the policies follow, read on 2026-12-19:
 - [Amazon ECS task execution IAM role](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task_execution_IAM_role.html): the role with which Fargate pulls the image, writes the logs, and reads the secrets.
 - [Amazon ECS interface VPC endpoints](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/vpc-endpoints.html): the endpoint of the proxy of Service Connect, and the action `ecs:Poll` through it.
 - [Setting up VPC endpoints with Amazon SES](https://docs.aws.amazon.com/ses/latest/dg/send-email-set-up-vpc-endpoints.html): endpoint policies on `email`, with `aws:PrincipalAccount`.
+- [Using AWS X-Ray with VPC endpoints](https://docs.aws.amazon.com/xray/latest/devguide/xray-security-vpc-endpoint.html): the endpoint `xray`, in Asia Pacific (Tokyo) too, with endpoint policies; read on 2026-12-20.
+- [Using CloudWatch and CloudWatch Synthetics with interface VPC endpoints](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/cloudwatch-and-interface-VPC.html): the endpoint `monitoring`, in Asia Pacific (Tokyo) too, with endpoint policies; read on 2026-12-20.
+- [OTLP Endpoints](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/CloudWatch-OTLPEndpoint.html) of CloudWatch: the metrics of OTLP through the endpoint `monitoring`, with private DNS; read on 2026-12-20.
 - The [data perimeter policy examples](https://github.com/aws-samples/data-perimeter-policy-examples) of AWS: the policies for `ecr.api` and Amazon S3, and the URL that an account of Amazon ECR signs for the layers.
 
 The tests in `tests/` plan the module against a mock of the AWS provider, so `make check-all` runs them without an AWS account (`validate-terraform`).
@@ -134,7 +140,7 @@ No modules.
 | cidr\_block | The address range of the VPC. It needs a prefix of /20 or shorter: the module cuts it into 16 equal parts and gives one part to each subnet. | `string` | `"10.0.0.0/16"` | no |
 | environment | The name of the environment, such as `stg`. Every resource is named after it. | `string` | n/a | yes |
 | flow\_log\_retention\_days | How many days CloudWatch Logs keeps the flow logs of the VPC. | `number` | `30` | no |
-| interface\_endpoints | The AWS services that the tasks in the private subnets reach through an interface endpoint (AWS PrivateLink), as the part of the service name after the Region: `ecr.api` stands for `com.amazonaws.<region>.ecr.api`. The default is what the services of the template call: Amazon ECR and CloudWatch Logs and Secrets Manager to start a task, the ECS agent for Service Connect, and EventBridge, SQS, and the API of Amazon SES for the events and the mail. | `set(string)` | ```[ "ecr.api", "ecr.dkr", "logs", "secretsmanager", "ecs-agent", "events", "sqs", "email" ]``` | no |
+| interface\_endpoints | The AWS services that the tasks in the private subnets reach through an interface endpoint (AWS PrivateLink), as the part of the service name after the Region: `ecr.api` stands for `com.amazonaws.<region>.ecr.api`. The default is what the services of the template call: Amazon ECR and CloudWatch Logs and Secrets Manager to start a task, the ECS agent for Service Connect, EventBridge, SQS, and the API of Amazon SES for the events and the mail, and AWS X-Ray (`xray`) and Amazon CloudWatch (`monitoring`) for the spans and the metrics that the collector in every task sends (TPL-0035). | `set(string)` | ```[ "ecr.api", "ecr.dkr", "logs", "secretsmanager", "ecs-agent", "events", "sqs", "email", "xray", "monitoring" ]``` | no |
 | interface\_endpoints\_in\_every\_zone | Whether each interface endpoint has a network interface in every zone. An endpoint is charged for each zone by the hour; `false` keeps one interface, in the first zone, which the other zones reach across zones and which fails with its zone. | `bool` | `true` | no |
 | nat\_gateways | The NAT gateways that give the private subnets a route to the internet: `none`, `single` (one gateway that every zone shares), or `per-zone`. The default is `none`: the tasks reach AWS through the endpoints and cannot reach the internet. A task that calls a service outside AWS needs a NAT gateway, and a rule in its security group that allows the traffic: the web tasks have both, for the provider of OpenID Connect (TPL-0030), so the environments of the template set `single`. | `string` | `"none"` | no |
 

@@ -7,7 +7,7 @@
 locals {
   system = read_terragrunt_config("${get_terragrunt_dir()}/system.hcl").locals
 
-  images = concat(local.system.contexts, ["web", "db"])
+  images = concat(local.system.contexts, ["web", "db", "collector"])
 
   # The APIs that each caller may call (infra/callers/), for the keys.
   callers_dir = "${get_repo_root()}/infra/callers"

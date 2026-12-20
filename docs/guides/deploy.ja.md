@@ -31,6 +31,8 @@ stg と prd は、同じユニットを持つ 2 つの AWS アカウントであ
 - 鍵は、ユニット `keys` のシークレットであり、`env.hcl` の `key_generations` が挙げる世代ごとに 1 つある（TPL-0030）。web と文脈のユニットは、各タスクに、そのタスクが読む鍵を渡す。タスクの実行ロールが読めるのは、その鍵だけである。呼び出し元は自身の秘密鍵を、API は文書が名指す呼び出し元の公開鍵を読み、web はセッションのシークレットも読む。鍵を変えるには、[鍵を入れ替える](replace-a-key.ja.md)に従う。
 - Web サーバーは、ユニット `identity` のユーザープールで人をサインインさせる。Web サーバーは公開クライアントであり、シークレットを持たず、PKCE を使う（TPL-0030）。web のユニットは、プロバイダーを示す変数を `identity` の出力から読み、タスクに渡す（[モジュールの README](../../infra/modules/identity/README.ja.md)）。Web のタスクは、`env.hcl` の `nat_gateways` が作る NAT ゲートウェイを通り、インターネット越しに Amazon Cognito へ届く。文脈のタスクは、VPC の外のどこにも届かない。
 - NAT ゲートウェイの料金は、時間と、通ったデータのギガバイト数で決まる。時間の料金は、タスクが動いていないあいだもかかる。アジアパシフィック（東京）では、パブリック IPv4 アドレスと合わせて、データの料金を除き、環境ごとに月 49 USD ほどになる。これは 2026 年 12 月の料金である（[Amazon VPC の料金](https://aws.amazon.com/vpc/pricing/)）。
+- インターフェイスエンドポイントの料金は、ネットワークインターフェイスを置いたゾーンごとの時間と、通ったデータのギガバイト数で決まる。時間の料金は、タスクが動いていないあいだもかかる。アジアパシフィック（東京）では、2026 年 12 月に 1 時間 0.014 USD、1 GB 0.01 USD だった（[AWS PrivateLink の料金](https://aws.amazon.com/privatelink/pricing/)）。エンドポイント 1 つ、ゾーン 1 つあたり月 10 USD ほどになる。すべてのタスクのコレクターは、エンドポイント `xray` と `monitoring` を通してスパンとメトリクスを送る（TPL-0035）。この 2 つで、インターフェイスが 1 つずつの stg では月 20 USD ほど、3 つのゾーンに 1 つずつの prd では月 61 USD ほどが増える。
+- スパンの料金はログとしてかかり、X-Ray が各サービスのロググループに書くギガバイト数で決まる（0.76 USD）。メトリクスの料金は、CloudWatch が OTLP によって受け取るギガバイト数で決まる（0.50 USD）。どちらもアジアパシフィック（東京）の 2026 年 12 月の料金である（[Amazon CloudWatch の料金](https://aws.amazon.com/cloudwatch/pricing/)）。使われていない環境でも、各プロセスは 1 分ごとにメトリクスを送る。また、Web サーバーは、ロードバランサーと ECS のヘルスチェックのたびにスパンを作る。`env.hcl` の `trace_sampling_ratio` により、stg はトレースをすべて残し、prd は 10 分の 1 を残す（[バックエンドと Web サーバーを観測する](observe.ja.md#aws-の中)）。
 
 ## アカウントを準備する
 
@@ -135,13 +137,14 @@ AWS の文書は「For typical production environments, the default email limit 
 
 - `make validate-terraform` は、各モジュールを検証し、そのテスト（`tests/*.tftest.hcl`）を実行する。テストは、AWS provider のモックに対して plan する。
 - `make validate-live` は、Terragrunt が組み立てたとおりの各ユニットで `terraform validate` を実行する。ほかのユニットの出力は、モックで置き換える（`infra/live/mocks.hcl`）。1 つの環境で、すべての環境を代表させる。どの環境も同じユニットを持つからである。Docker は要らない。
-- `make rehearse-infra` は、stg のユニットを、デプロイと同じ順序で AWS Emulator へ適用する。続けて、prd のユニットをそれに対して plan する。適用できないモジュール、ほかのユニットにない出力を読むユニット、モジュールが拒む `env.hcl` の値は、ここで失敗する。そのあと、stg のタスクのセキュリティグループについて、8080 のルールをすべて `infra/callers/` と比べる。一覧が挙げるのに通すルールがない呼び出しと、どの一覧も挙げないルールがあれば、失敗する（`rehearse/callers`）。また、それらのグループのルールが VPC の外のアドレスを示していれば、失敗する。例外は、Web のタスクからプロバイダーへの HTTPS だけである（`rehearse/egress`）。
+- `make rehearse-infra` は、stg のユニットを、デプロイと同じ順序で AWS Emulator へ適用する。続けて、prd のユニットをそれに対して plan する。適用できないモジュール、ほかのユニットにない出力を読むユニット、モジュールが拒む `env.hcl` の値は、ここで失敗する。そのあと、stg のタスクのセキュリティグループについて、8080 のルールをすべて `infra/callers/` と比べる。一覧が挙げるのに通すルールがない呼び出しと、どの一覧も挙げないルールがあれば、失敗する（`rehearse/callers`）。また、それらのグループのルールが VPC の外のアドレスを示していれば、失敗する。例外は、Web のタスクからプロバイダーへの HTTPS だけである（`rehearse/egress`）。さらに、stg のサービスのタスク定義が次のどれかに当たれば、失敗する（`rehearse/collector`）。OpenTelemetry のコレクターがない。コレクターが必須のコンテナでない。プロセスがコレクターの起動を待たないか、`http://127.0.0.1:4318` のコレクターに送らない。
 
 リハーサルはデプロイではない。エミュレーターは、Terraform が作ったものを覚えるだけで、タスクを起動しない。そのため、リハーサルはイメージをプッシュせず、データベースも準備しない。また、3 つの入力が AWS と違う。エミュレーターは Aurora PostgreSQL をバージョン 17 までしか知らず、Amazon SES の API のエンドポイントを持たず、証明書を発行しない。証明書は、リハーサルが自分でリクエストして、ユニット `web` に渡す。
 エミュレーターはセキュリティグループのルールを覚えるが、どれも強制しない。そのため、リハーサルが示すのは、ユニットがどのルールを作るかである。タスクが API に届くことや、拒まれることは示さない。
 同じように、エミュレーターは各 VPC エンドポイントのポリシーを覚える。条件のアカウントはエミュレーターのアカウントになり、エンドポイントを通る要求はない。そのため、リハーサルが示すのはポリシーを適用できることであり、ポリシーが何を通すかは示さない。
 エミュレーターは、ユーザープールとそのクライアントを覚えるが、ユーザープールのドメインの画面とエンドポイントを提供しない。そのため、リハーサルが示すのはユニット `identity` を適用できることであり、Amazon Cognito で人をサインインさせるチェックはない。ブラウザーのシナリオは、手元のシステムのプロバイダーで人をサインインさせる（[サービスを手元で動かす](run-locally.ja.md)）。
 データベースを準備するタスクは、`make test-db-image` が確かめる。イメージをビルドし、手元の PostgreSQL に対して実行する。
+エミュレーターは、X-Ray と CloudWatch の OTLP のエンドポイントを提供しない。そこで `make test-collector-image` は、コレクターのイメージをビルドし、タスクと同じように動かして、スパンとメトリクスを 1 つずつ送る。2 つのエンドポイントの代役は、次のことを確かめる。コレクターがそれぞれを決まったパスへ、gzip で圧縮した protobuf で送ること。署名がそのサービスとリージョンに対して正しいこと。スパンの要求が、ロググループとストリームを示すヘッダーを持つこと。これが示すのはコレクターが何を送るかであり、AWS がそれを受け取ることではない。
 
 ## 最初の適用で確かめること
 
@@ -150,7 +153,7 @@ AWS の文書は「For typical production environments, the default email limit 
   ```sh
   region=ap-northeast-1 # the Region of env.hcl
   aws ec2 describe-vpc-endpoint-services --region "$region" \
-    --service-names $(printf "com.amazonaws.$region.%s " s3 ecr.api ecr.dkr logs secretsmanager ecs-agent events sqs email) \
+    --service-names $(printf "com.amazonaws.$region.%s " s3 ecr.api ecr.dkr logs secretsmanager ecs-agent events sqs email xray monitoring) \
     --query 'ServiceDetails[].[ServiceName,VpcEndpointPolicySupported]' --output text
   ```
 
@@ -161,10 +164,17 @@ AWS の文書は「For typical production environments, the default email limit 
 - **タスクのあいだのセキュリティグループ。** 呼び出し元が、一覧の挙げる API に、Service Connect のプロキシを通して 8080 で届くこと。文書が名指さない文脈のタスクは、接続できないこと。たとえば、Notification のワーカーは Facility を呼べない。エミュレーターはルールを強制しない。
 - **拒まれた呼び出しの見え方。** エンドポイントのポリシーが拒んだ呼び出しは、エンドポイントのポリシーを名指すアクセス拒否のエラーで失敗する。形は `<principal> is not authorized to perform: <action> … because no VPC endpoint policy allows the <action> action` である。この形は、IAM ユーザーガイドの [Troubleshoot access denied error messages](https://docs.aws.amazon.com/IAM/latest/UserGuide/troubleshoot_access-denied.html) が示している。ただし、ポリシーの種類を書かないサービスもある。イメージを取得できなかったタスクや、シークレットを読めなかったタスクは停止し、`aws ecs describe-tasks` の `stoppedReason` がその理由を示す。プロセスは、エラーを自分のロググループに書く。メッセージのプリンシパルとアクションから、ポリシーが想定していない呼び出しが分かる。たとえば、アカウントの外にある AWS のプリンシパルによる呼び出しである。どのプリンシパルも通すポリシーにすると、TPL-0033 が成り立たなくなる。そうせずに、メッセージを添えて[呼び出しをテンプレートに報告する](template-feedback.ja.md)。
 - **Amazon SES の API のエンドポイント。** サービス名 `email` は、Amazon SES のガイドがエンドポイントのポリシーを説明する箇所で挙げている名前である。どの環境も、まだこのエンドポイントを作っていない（[モジュールの README](../../infra/modules/network/README.ja.md)）。
+- **スパンとメトリクス（TPL-0035）。** まだどの環境も送ったことがない。チェックが示すのは、コレクターが代役に何を送るかであり、AWS が何を受け取るかではない（[バックエンドと Web サーバーを観測する](observe.ja.md#aws-の中)）。
+  - どのタスクもコレクターとともに起動し、ロググループのストリーム `<process>-collector/` が空のままであること。そこにある行は、X-Ray か CloudWatch が拒んだ要求を、AWS が返したステータスとメッセージとともに示す。
+  - スパンが、エンドポイント `xray` を通して、ストリーム `spans/<process>` に届くこと。ページを開き、[ID からトレースを探す](observe.ja.md#id-からトレースを探す)のクエリでそのトレースを探す。タスクロールが書けるのはこれらのストリームだけで、各ストリームの ARN への `logs:PutLogEvents` を持ち、`logs:CreateLogStream` は持たない。ロールがロググループへ書けないとして X-Ray がスパンを拒んだら、まずメッセージを添えてテンプレートに報告する。ステートメント `WriteSpans` の対象をロググループへ広げるのは、そのあとにする。
+  - X-Ray が `traceId` をどの形で書くか。Transaction Search も X-Ray のリソースポリシーもないまま、X-Ray のコンソールが ID からトレースのタイムラインを開けるか。
+  - メトリクスが、エンドポイント `monitoring` を通して届くこと。確かめるクエリは `{"outbox.oldest_event.age", "@resource.service.name"="reservation-relay"}` である。CloudWatch のコンソールの Query Studio でこれを実行すると、1 分ごとの系列が返る。ステートメント `SendMetrics` が `cloudwatch:PutMetricData` を通すのは、要求が名前空間を名指さないときだけである。OTLP の要求は名前空間を名指さない。コレクターのログに `cloudwatch:PutMetricData` のアクセス拒否があれば、AWS が OTLP の要求にキー `cloudwatch:namespace` を設定しているということである。これはテンプレートに報告する。
+  - メモリのためにコレクターが止まらないこと。コンテナが `collector.memory` を超えると、`aws ecs describe-tasks` の理由に `OutOfMemoryError` が出る。
+  - 請求がスパンをどう名付けるか。取り込んだログ（`DataProcessing-Bytes`）としてだけか、X-Ray のトレースの保存（`XRay-TracesStored`、アジアパシフィック（東京）で 100 万あたり 5 USD）としてもか。自分のロググループに送ったスパンについて、X-Ray のガイドはこれを書いていない。
 - **トークンのサブジェクト。** プルリクエストと GitHub の環境のサブジェクトを、ロールが期待する形で AWS が受け入れるか（[モジュールの README](../../infra/modules/github-oidc/README.ja.md)）。
 - **読み取り専用のロールでの plan。** `ReadOnlyAccess` だけで、すべてのリソース、とくにシークレットのバージョンを読み直せるか。
 - **Aurora。** エンジンのバージョン、0 ACU での一時停止、クラスターの再開のあいだにデータベースを準備するタスクが待つ時間。
 - **リーダーとフェイルオーバー。** prd のサービスが `DATABASE_READ_URL` を持って起動すること、サービスが起動し直さずにフェイルオーバーを乗り越えること。クラスターをフェイルオーバーさせるテストはない（TPL-0032）。そこで、最初のフェイルオーバーは stg で手で行う。`infra/live/stg/env.hcl` の `database_instance_count` を 2 にして、デプロイする。API にリクエストが届いているあいだに、`aws rds failover-db-cluster --db-cluster-identifier stg` を実行する。サービスが起動し直さずにまた応答すること、書き込みが新しいライターに届くことを確かめる。そのあと 1 に戻して、もう一度デプロイする。
 - **証明書。** ホストゾーンを通した検証。これを実行するチェックはない。
 
-<!-- i18n-source: deploy.md sha256:102ae7e861235b0545840a11df183568423866d7e11fd9034b00c8412c725738 -->
+<!-- i18n-source: deploy.md sha256:483663a2ff256a5624a61ac5c04b4b28111f1a4a5284741f556bb0fa59880862 -->

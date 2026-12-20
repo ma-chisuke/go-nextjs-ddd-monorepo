@@ -1,0 +1,90 @@
+# The configuration of the collector in every task of an environment
+# (TPL-0035), and the one place that names where the telemetry goes:
+#
+# - spans to the OTLP endpoint of AWS X-Ray, which writes them to the log
+#   group that SPANS_LOG_GROUP names, the group of the context or of the web
+#   front end, in the log stream SPANS_LOG_STREAM;
+# - metrics to the OTLP endpoint of Amazon CloudWatch, as OpenTelemetry
+#   metrics, which PromQL queries.
+#
+# Both are in the Region of the task (AWS_REGION), and both requests are
+# signed with Signature Version 4 by the credentials of the role of the task,
+# which ECS gives every container of the task. They reach AWS through the
+# interface endpoints `xray` and `monitoring` of the VPC (infra/modules/network),
+# so no task needs a route to the internet. The module of the task sets the
+# variables (infra/modules/context-service, infra/modules/web).
+#
+# To send the telemetry elsewhere, change the exporters below, and nothing
+# else of the image: docs/guides/observe.md says what else goes with them.
+#
+# Nothing of the collector itself leaves the task but its log lines: it
+# records no metrics and no spans of its own, and it logs warnings and errors
+# alone, so a collector in good health writes nothing.
+
+extensions:
+  sigv4auth/xray:
+    region: ${env:AWS_REGION}
+    service: xray
+  sigv4auth/monitoring:
+    region: ${env:AWS_REGION}
+    service: monitoring
+
+receivers:
+  # OTLP over HTTP, which the processes speak, on the loopback address that
+  # the containers of a task share: nothing outside the task reaches it.
+  otlp:
+    protocols:
+      http:
+        endpoint: 127.0.0.1:4318
+
+processors:
+  # The collector refuses data above 60 % of the memory limit of its
+  # container (80 % less a margin of 20 %), and the SDK of the process tries
+  # again later, before the container would reach its limit and be stopped
+  # with its task. The module sets the limit, and GOMEMLIMIT at 80 % of it.
+  memory_limiter:
+    check_interval: 1s
+    limit_percentage: 80
+    spike_limit_percentage: 20
+
+exporters:
+  # X-Ray writes the spans to the log group and the stream that the headers
+  # name, with the identity that signs the request (logs:PutLogEvents), so
+  # no setting of the account (Transaction Search) is needed. The spans of a
+  # few seconds go in one request.
+  otlp_http/xray:
+    traces_endpoint: https://xray.${env:AWS_REGION}.amazonaws.com/v1/traces
+    auth:
+      authenticator: sigv4auth/xray
+    compression: gzip
+    headers:
+      x-aws-log-group: ${env:SPANS_LOG_GROUP}
+      x-aws-log-stream: ${env:SPANS_LOG_STREAM}
+    sending_queue:
+      batch:
+        flush_timeout: 5s
+  # A process exports its metrics once a minute, in one request; the
+  # collector sends each export on as it comes.
+  otlp_http/monitoring:
+    metrics_endpoint: https://monitoring.${env:AWS_REGION}.amazonaws.com/v1/metrics
+    auth:
+      authenticator: sigv4auth/monitoring
+    compression: gzip
+
+service:
+  extensions: [sigv4auth/xray, sigv4auth/monitoring]
+  telemetry:
+    logs:
+      level: warn
+      encoding: json
+    metrics:
+      level: none
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter]
+      exporters: [otlp_http/xray]
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter]
+      exporters: [otlp_http/monitoring]

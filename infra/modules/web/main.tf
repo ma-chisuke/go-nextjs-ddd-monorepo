@@ -9,6 +9,11 @@
 # files of this module alone, so a public load balancer anywhere else still
 # fails `make check`.
 #
+# Every task runs the collector of OpenTelemetry (infra/collector) as a
+# second container, as the tasks of the contexts do (the module
+# context-service, TPL-0035). It sends to AWS X-Ray and Amazon CloudWatch
+# through the endpoints of the VPC, never through the NAT gateway.
+#
 # Only this module lets a task send to the internet: the server signs a
 # person in at the provider of OpenID Connect, whose endpoints are reachable
 # over the internet alone (TPL-0030, the module identity). It may send HTTPS
@@ -24,6 +29,27 @@ locals {
   # The port on which the API of every context listens (the module
   # context-service).
   api_port = 8080
+
+  # The collector of the task, the address of its receiver on the loopback
+  # address, which the containers of a task share, and the stream of the
+  # spans in the log group of the server (infra/collector/config.yaml). The
+  # address is not localhost, which Node.js may resolve to the address of
+  # IPv6 first, where the collector does not listen.
+  collector_name    = "collector"
+  collector_address = "http://127.0.0.1:4318"
+
+  # The variables that the module sets for OpenTelemetry, which
+  # environment_variables may not set again: the server sends to the
+  # collector, and keeps the share of the traces that the environment names
+  # (env.hcl). Most traces start in the server, at a request of a browser;
+  # the sampler keeps such a trace at that ratio, and the APIs that it calls
+  # follow its decision, so that a trace is kept whole or not at all
+  # (TPL-0035).
+  telemetry_variables = {
+    OTEL_EXPORTER_OTLP_ENDPOINT = local.collector_address
+    OTEL_TRACES_SAMPLER         = "parentbased_traceidratio"
+    OTEL_TRACES_SAMPLER_ARG     = tostring(var.trace_sampling_ratio)
+  }
 }
 
 data "aws_region" "current" {}
@@ -255,6 +281,14 @@ resource "aws_cloudwatch_log_group" "this" {
   retention_in_days = var.log_retention_days
 }
 
+# The stream of the spans of the server, next to its lines. X-Ray would
+# create a stream that is missing only if the role of the task may create
+# streams; the module creates it, and the role may only write to it.
+resource "aws_cloudwatch_log_stream" "spans" {
+  name           = "spans/${local.container_name}"
+  log_group_name = aws_cloudwatch_log_group.this.name
+}
+
 data "aws_iam_policy_document" "assume" {
   statement {
     actions = ["sts:AssumeRole"]
@@ -285,9 +319,9 @@ locals {
         resources = ["*"]
       },
       {
-        sid       = "PullTheImage"
+        sid       = "PullTheImages"
         actions   = ["ecr:BatchCheckLayerAvailability", "ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"]
-        resources = [var.repository_arn]
+        resources = [var.repository_arn, var.collector.repository_arn]
       },
       {
         sid       = "WriteTheLogs"
@@ -326,10 +360,75 @@ resource "aws_iam_role_policy" "execution" {
   policy = data.aws_iam_policy_document.execution.json
 }
 
-# The server calls no AWS service, so its role has no policy.
+# The server calls no AWS service; the collector beside it sends the spans
+# and the metrics of the server, with the role of the task, and nothing more
+# of X-Ray or CloudWatch (infra/collector/config.yaml):
+# - X-Ray takes the spans at its OTLP endpoint with PutTraceSegments, which
+#   names no resource, and writes them to the stream of the spans with the
+#   identity that signed the request: so the role may put log events into
+#   that stream, and create none.
+# - CloudWatch takes the metrics at its OTLP endpoint with PutMetricData. An
+#   OTLP request names no namespace, and so carries no cloudwatch:namespace:
+#   the condition lets that request through and refuses every PutMetricData
+#   that names a namespace.
+locals {
+  task_statements = [
+    {
+      sid        = "SendSpans"
+      actions    = ["xray:PutTraceSegments"]
+      resources  = ["*"]
+      conditions = []
+    },
+    {
+      sid        = "WriteSpans"
+      actions    = ["logs:PutLogEvents"]
+      resources  = ["${aws_cloudwatch_log_group.this.arn}:log-stream:${aws_cloudwatch_log_stream.spans.name}"]
+      conditions = []
+    },
+    {
+      sid       = "SendMetrics"
+      actions   = ["cloudwatch:PutMetricData"]
+      resources = ["*"]
+      conditions = [{
+        test     = "Null"
+        variable = "cloudwatch:namespace"
+        values   = ["true"]
+      }]
+    },
+  ]
+}
+
+data "aws_iam_policy_document" "task" {
+  dynamic "statement" {
+    for_each = local.task_statements
+
+    content {
+      sid       = statement.value.sid
+      actions   = statement.value.actions
+      resources = statement.value.resources
+
+      dynamic "condition" {
+        for_each = statement.value.conditions
+
+        content {
+          test     = condition.value.test
+          variable = condition.value.variable
+          values   = condition.value.values
+        }
+      }
+    }
+  }
+}
+
 resource "aws_iam_role" "task" {
   name               = "${local.name}-task"
   assume_role_policy = data.aws_iam_policy_document.assume.json
+}
+
+resource "aws_iam_role_policy" "task" {
+  name   = "send-the-telemetry"
+  role   = aws_iam_role.task.id
+  policy = data.aws_iam_policy_document.task.json
 }
 
 resource "aws_ecs_task_definition" "this" {
@@ -380,9 +479,9 @@ resource "aws_ecs_task_definition" "this" {
       ]
 
       environment = [
-        for name in sort(keys(var.environment_variables)) : {
+        for name, value in merge(var.environment_variables, local.telemetry_variables) : {
           name  = name
-          value = var.environment_variables[name]
+          value = value
         }
       ]
 
@@ -406,6 +505,13 @@ resource "aws_ecs_task_definition" "this" {
         startPeriod = 30
       }
 
+      # The server starts once the collector has started, and stops before
+      # the collector does, which sends on what the server sent while it
+      # stopped. The collector has no health check to wait for: its image
+      # holds no program that could ask it. Until its receiver listens, the
+      # SDK of the server holds the telemetry and tries again.
+      dependsOn = [{ containerName = local.collector_name, condition = "START" }]
+
       logConfiguration = {
         logDriver = "awslogs"
         options = {
@@ -414,7 +520,54 @@ resource "aws_ecs_task_definition" "this" {
           awslogs-stream-prefix = local.container_name
         }
       }
-    }
+    },
+
+    # The collector (infra/collector), as in the tasks of the contexts. It is
+    # essential, as the server is: when it stops, ECS stops the task and the
+    # service starts another, and a deployment whose collector cannot start
+    # fails like one whose server cannot, and stops at the circuit breaker. A
+    # server without its collector would run on and lose its telemetry
+    # unseen. The cost: a collector that crashes stops the server beside it,
+    # which gets SIGTERM and its stopTimeout to finish the requests in flight,
+    # and a request that the load balancer still sends to the task until it
+    # deregisters it can fail; the service then starts a new task.
+    {
+      name      = local.collector_name
+      image     = var.collector.image
+      essential = true
+
+      # The memory that the container reserves, and the most that it may
+      # use. The memory_limiter of the collector refuses data above 60 % of
+      # the limit, and GOMEMLIMIT makes Go collect its garbage before 80 %.
+      # It reserves no CPU of its own: with a share for the collector alone,
+      # the server would get the smaller part when both are busy.
+      memoryReservation = var.collector.memory_reservation
+      memory            = var.collector.memory
+
+      environment = [for name, value in {
+        AWS_REGION       = data.aws_region.current.region
+        GOMEMLIMIT       = "${floor(var.collector.memory * 0.8)}MiB"
+        SPANS_LOG_GROUP  = aws_cloudwatch_log_group.this.name
+        SPANS_LOG_STREAM = aws_cloudwatch_log_stream.spans.name
+      } : { name = name, value = value }]
+
+      user                   = "10001:10001"
+      readonlyRootFilesystem = true
+      linuxParameters = {
+        capabilities = {
+          drop = ["ALL"]
+        }
+      }
+
+      logConfiguration = {
+        logDriver = "awslogs"
+        options = {
+          awslogs-group         = aws_cloudwatch_log_group.this.name
+          awslogs-region        = data.aws_region.current.region
+          awslogs-stream-prefix = "${local.container_name}-${local.collector_name}"
+        }
+      }
+    },
   ])
 }
 

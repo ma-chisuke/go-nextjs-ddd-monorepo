@@ -1,6 +1,6 @@
 # Observe the backend and the web server
 
-Every process of the backend, and the web server, writes its log as lines of JSON, and sends its traces and its metrics with OpenTelemetry (TPL-0035). This guide lists the fields of a line and the metrics, shows how to find the lines of one trace, one actor, or one aggregate, and says what the record of who did what does not protect against. Its last part is about the web server, and follows one action from the screen where a person reads an id to the lines and the trace of that action.
+Every process of the backend, and the web server, writes its log as lines of JSON, and sends its traces and its metrics with OpenTelemetry (TPL-0035). This guide lists the fields of a line and the metrics, shows how to find the lines of one trace, one actor, or one aggregate, and says what the record of who did what does not protect against. A part about the web server follows one action from the screen where a person reads an id to the lines and the trace of that action. The last part says where the traces and the metrics go in AWS, by which names to find them, and how to send them elsewhere.
 
 ## The fields of a log
 
@@ -143,7 +143,7 @@ Each line holds `time`, `level`, `msg`, `service` (`web`), `trace_id` and `span_
 
 Every screen that shows a failure shows an id, after the words "If you ask for help, quote this id:" (`IdToQuote` of `frontend/src/lib/components/`):
 
-- A problem shows its `trace_id`, 32 hexadecimal characters, whether an API answered with it or the web server made it because the API did not answer. The id finds every line of the request, in the web server and in each API that it called: choose the log group of the web server, `/<environment>/web`, and those of the contexts, and run this query. The same id opens the trace, from the request of the page to the calls of the APIs and what each did.
+- A problem shows its `trace_id`, 32 hexadecimal characters, whether an API answered with it or the web server made it because the API did not answer. The id finds every line of the request, in the web server and in each API that it called: choose the log group of the web server, `/<environment>/web`, and those of the contexts, and run this query. The same id opens the trace, from the request of the page to the calls of the APIs and what each did ([Find the trace of an id](#find-the-trace-of-an-id)).
 
   ```text
   fields @timestamp, service, msg, error | filter trace_id = "<id>" | sort @timestamp asc
@@ -174,3 +174,89 @@ Before the server answers a request, `register` checks the settings that each re
 - `API_TOKEN_SIGNING_KEY`.
 
 A setting that is missing or wrong ends the process with status 1, after the line `the server cannot start` with the message of the setting, so ECS shows a task that stopped with the exit code 1, and its log group holds the reason. Next.js 16 would keep a server whose `register` failed alive and answer each request with 500, so `register` ends the process itself. `next build` calls no `register`, and needs no setting.
+
+## In AWS
+
+In AWS, every task runs the collector of OpenTelemetry as a second container beside its process, the web server included (`infra/collector`, TPL-0035). The modules `context-service` and `web` give each process the variables that send to it:
+
+| Variable | Value |
+|---|---|
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | `http://127.0.0.1:4318`, the collector on the loopback address of the task |
+| `OTEL_TRACES_SAMPLER` | `parentbased_traceidratio` |
+| `OTEL_TRACES_SAMPLER_ARG` | `trace_sampling_ratio` of `infra/live/<environment>/env.hcl`: `1` in stg, `0.1` in prd |
+
+The collector sends the spans to AWS X-Ray, at `https://xray.<region>.amazonaws.com/v1/traces`, and the metrics to Amazon CloudWatch, at `https://monitoring.<region>.amazonaws.com/v1/metrics`, in protobuf compressed with gzip. It signs each request with Signature Version 4, with the credentials of the task role, for the Region of the task. The requests go through the interface endpoints `xray` and `monitoring` of the VPC, so no task reaches either service over the internet. The lines of the log do not pass through the collector: ECS sends the output of each container to CloudWatch Logs, as before. The collector writes a line of its own only when something fails, such as a request that X-Ray or CloudWatch refused, in the streams `<process>-collector/` of the log group of the service.
+
+X-Ray writes the spans of a process as log events, one for each span, to the log group of its service, in a stream that the module creates: `spans/api`, `spans/relay`, or `spans/worker` in `/<environment>/<context>`, and `spans/web` in `/<environment>/web`. The spans keep the retention of the log group, and CloudWatch Logs Insights finds the lines and the spans of a request side by side.
+
+### The share of traces
+
+A process keeps the traces that start in it at the ratio `trace_sampling_ratio`, which it decides from the id of the trace, and follows the decision of its caller for the others, which `traceparent` carries. So a trace is kept in every process or in none. stg keeps all of them. prd keeps a tenth, because X-Ray stores each span as a log event, charged by the gigabyte; `infra/live/prd/env.hcl` gives the arithmetic. The metrics and the lines are not sampled: every line carries its `trace_id` whether the trace was kept or not, and the metrics count every request. Change the ratio in `env.hcl`; `lint-infra-live` keeps the same keys in both environments.
+
+### The names to look for
+
+An alarm, a dashboard, or a person names the data with these:
+
+| What | Name |
+|---|---|
+| The process of a span, `resource.attributes.service.name` | `facility`, `reservation`, `reservation-relay`, `notification`, or `web`: the field `service` of the lines of the same process |
+| The log group and the stream of the spans | `/<environment>/<context>` and `spans/<process>`, such as `spans/relay` in `/stg/reservation`; `/<environment>/web` and `spans/web` |
+| The namespace of the metrics | None. CloudWatch keeps the metrics that arrive over OTLP without a namespace, and PromQL selects them by their names and labels |
+| The name of a metric | The name in the tables of [Metrics](#metrics) and [What it sends](#what-it-sends), such as `outbox.oldest_event.age`. A name with dots is quoted inside the braces: `{"outbox.oldest_event.age"}` |
+| The process of a metric | The label `@resource.service.name`, with the names of the processes above |
+| An attribute of a data point | A label of the same name, such as `http.route`, or with `@datapoint.` in front |
+| The account and the Region | The labels `@aws.account` and `@aws.region` |
+
+These PromQL queries, in the Query Studio of the CloudWatch console, show the age of the oldest event that waits in the outbox of Reservation, and the duration within which 99 % of the requests of each API ended over five minutes. The SDKs send cumulative histograms, so a window needs `rate`.
+
+```text
+{"outbox.oldest_event.age", "@resource.service.name"="reservation-relay"}
+histogram_quantile(0.99, sum by ("@resource.service.name") (rate({"http.server.request.duration"}[5m])))
+```
+
+An alarm on these metrics is a PromQL alarm: the threshold is part of the query, every series that the query returns breaches, and the alarm goes to `ALARM` when one has breached for the pending period ([PromQL alarms](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/alarm-promql.html), [Create an alarm using a PromQL query](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Create_PromQL_Alarm.html), read on 2026-12-20). OTLP metrics, PromQL, and these alarms are available in Asia Pacific (Tokyo), and the AWS provider that `infra/live/providers.hcl` pins, 6.74.0, creates them with `aws_cloudwatch_metric_alarm`. Such an alarm on the outbox of Reservation names the metric and the process, and nothing else:
+
+```hcl
+resource "aws_cloudwatch_metric_alarm" "outbox" {
+  alarm_name          = "stg-reservation-outbox"
+  evaluation_interval = 60
+
+  evaluation_criteria {
+    promql_criteria {
+      query           = "max({\"outbox.oldest_event.age\", \"@resource.service.name\"=\"reservation-relay\"}) > 300"
+      pending_period  = 300
+      recovery_period = 300
+    }
+  }
+}
+```
+
+A series that stops arriving does not breach: a relay that reports nothing leaves this alarm in `OK`, and needs an alarm of its own on `absent(...)`. Each PromQL alarm costs 0.10 USD a month in Asia Pacific (Tokyo) in December 2026.
+
+### Find the trace of an id
+
+The id that a screen shows, the `trace_id` of a line, is the `traceId` of each span of the request. Choose the log groups of the web server and of the contexts, `/<environment>/web` and `/<environment>/<context>`, and run this query in CloudWatch Logs Insights. It lists the spans of the trace in the order in which they started, with the process, the name, and the duration in milliseconds of each:
+
+```text
+fields @timestamp, @log, resource.attributes.service.name as process, name, durationNano / 1000000 as ms
+| filter traceId in ["<id>", "1-<the first 8 characters of the id>-<the other 24>"]
+| sort @timestamp asc
+```
+
+X-Ray writes a trace id either as it came, 32 hexadecimal characters, or in its own form, `1-` and the first 8 characters, a hyphen, and the other 24; the query matches both, until the first apply shows which ([What the first apply must confirm](deploy.md#what-the-first-apply-must-confirm)). No span is there when the trace was not kept: the lines still are.
+
+The trace map and the trace search of the X-Ray console read trace summaries, and X-Ray indexes spans from a log group of your own as trace summaries only with Transaction Search or with a resource policy of X-Ray that lets CloudWatch Logs index them ([Sending spans to your own log group](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/CloudWatch-Transaction-Search-custom-log-group.html), read on 2026-12-20). The template creates neither, so Logs Insights is the way that works; whether the console opens the timeline of a trace by its id without them is for the first apply to show.
+
+### Send the data elsewhere
+
+`infra/collector/config.yaml` is the one place that names where the spans and the metrics go. The processes send OTLP to the collector in every case, so nothing in `backend/` or `frontend/` changes. To send the data to another backend:
+
+1. In `infra/collector/config.yaml`, replace the exporters `otlp_http/xray` and `otlp_http/monitoring`, and the extensions `sigv4auth/xray` and `sigv4auth/monitoring`, with those of the new destination. Keep the receiver, the memory limiter, and the telemetry of the collector. `tools/scripts/images.sh` runs `validate` on the image when it builds it, so a configuration that the collector refuses stops the deployment before it pushes the image.
+2. Change `tools/scripts/collector-image.sh` and its stand-in, `tools/tests/otlp-standin`, which check the paths, the headers, and the signatures that X-Ray and CloudWatch take, to check those of the new destination (`make test-collector-image`).
+3. A destination outside AWS is on the internet, which a task of a context does not reach (TPL-0014): it needs a decision record that changes that, or an endpoint of AWS PrivateLink that the vendor offers. Its credentials go to the container of the collector as a secret of Secrets Manager, in the modules `context-service` and `web`.
+4. Remove what X-Ray and CloudWatch needed from the modules `network`, `context-service`, and `web`:
+   - the endpoints `xray` and `monitoring` of `interface_endpoints`, each charged by the hour in each zone;
+   - the statements `SendSpans`, `WriteSpans`, and `SendMetrics` of the task roles;
+   - the streams `spans/<process>`;
+   - the variables `SPANS_LOG_GROUP` and `SPANS_LOG_STREAM` of the collector.
+5. The alarms on the metrics, which the module `monitoring` is to create with PromQL in CloudWatch, see no data once the metrics go elsewhere. Move them to the new backend, or keep a second exporter to CloudWatch in the pipeline of the metrics.

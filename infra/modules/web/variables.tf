@@ -9,8 +9,42 @@ variable "image" {
 }
 
 variable "repository_arn" {
-  description = "The ARN of the Amazon ECR repository of the image. The task may pull from this repository and from no other."
+  description = "The ARN of the Amazon ECR repository of the image. The task may pull from this repository and from that of the collector, and from no other."
   type        = string
+}
+
+variable "collector" {
+  description = <<-EOT
+    The collector of OpenTelemetry that runs beside the server in every task, as a second container (TPL-0035).
+    `image` is its image with a tag or a digest, built from `infra/collector/` and pushed to the repository `collector` of the module registry, and `repository_arn` the ARN of that repository: `repository_arns` of the module registry.
+    `memory_reservation` is the MiB of memory that the container reserves, and `memory` the most that it may use, from which the collector takes its limits (infra/collector/config.yaml). The collector of the contrib distribution holds about 40 MiB at rest; 64 and 128 leave room for the spans of a burst. Both come out of the memory of the task, beside the server and the proxy of ECS Service Connect.
+  EOT
+  type = object({
+    image              = string
+    repository_arn     = string
+    memory_reservation = optional(number, 64)
+    memory             = optional(number, 128)
+  })
+
+  validation {
+    condition     = var.collector.memory_reservation >= 6 && var.collector.memory > var.collector.memory_reservation
+    error_message = "The collector reserves at least 6 MiB, the least that Docker allows a container, and may use more than it reserves: memory is greater than memory_reservation."
+  }
+
+  validation {
+    condition     = var.collector.memory < var.memory
+    error_message = "The collector may use less memory than its task has, so that the server and the proxy of Service Connect keep some: give the collector less memory, or the task more."
+  }
+}
+
+variable "trace_sampling_ratio" {
+  description = "The share of the traces that the server keeps, from 0 to 1, such as `1` for all of them: `trace_sampling_ratio` of `env.hcl`. The server keeps a trace that starts in it at this ratio, and follows the decision of its caller for a trace that comes with a parent (the sampler `parentbased_traceidratio` of OpenTelemetry), so that a trace is kept whole or not at all."
+  type        = number
+
+  validation {
+    condition     = var.trace_sampling_ratio >= 0 && var.trace_sampling_ratio <= 1
+    error_message = "The share of the traces is a number from 0 to 1, such as 0.1 for a tenth of them."
+  }
 }
 
 variable "cluster_arn" {
@@ -76,10 +110,15 @@ variable "certificate_arn" {
 
 variable "environment_variables" {
   description = <<-EOT
-    The environment variables of the server, such as `FACILITY_API_URL = "http://facility:8080"`. Their values are plain in the task definition, so a secret belongs in `secrets`, not here.
+    The environment variables of the server, such as `FACILITY_API_URL = "http://facility:8080"`. Their values are plain in the task definition, so a secret belongs in `secrets`, not here. The module sets those of OpenTelemetry itself: OTEL_EXPORTER_OTLP_ENDPOINT, OTEL_TRACES_SAMPLER, and OTEL_TRACES_SAMPLER_ARG.
     The unit passes those of the provider of OpenID Connect from the module identity, `WEB_ORIGIN` among them, which must be `https://<domain_name>`: the server builds the addresses of sign-in and sign-out from it, and the client at the provider allows those built from the same origin.
   EOT
   type        = map(string)
+
+  validation {
+    condition     = length(setintersection(keys(var.environment_variables), ["OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_TRACES_SAMPLER", "OTEL_TRACES_SAMPLER_ARG"])) == 0
+    error_message = "The module sets OTEL_EXPORTER_OTLP_ENDPOINT, OTEL_TRACES_SAMPLER, and OTEL_TRACES_SAMPLER_ARG itself, for the collector and trace_sampling_ratio."
+  }
 
   validation {
     condition     = lookup(var.environment_variables, "WEB_ORIGIN", null) == "https://${var.domain_name}"
