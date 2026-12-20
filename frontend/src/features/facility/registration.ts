@@ -113,15 +113,15 @@ export function readRegistration(
 export function registrationProblem(problem: Problem, values: RoomValues): RegistrationState {
   switch (problemKind(problem)) {
     case "forbidden":
-      return { values, fieldErrors: {}, notice: registrationRefused };
+      return { values, fieldErrors: {}, notice: problemNotice(problem, registrationRefused) };
     case "room-name-taken":
       return {
         values,
         fieldErrors: {},
-        notice: {
+        notice: problemNotice(problem, {
           title: "Another room has this name.",
           detail: `A room called “${values.name}” exists already. Choose another name.`,
-        },
+        }),
         noticeFields: ["name"],
       };
     case "invalid-opening-hours":

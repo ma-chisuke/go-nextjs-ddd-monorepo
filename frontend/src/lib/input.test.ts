@@ -39,6 +39,7 @@ test("problemFieldErrors names the fields of the form that a problem points at",
     type: "/docs/problems/validation-error.md",
     title: "The request is not valid",
     status: 422,
+    trace_id: "4bf92f3577b34da6a3ce929d0e0e4736",
     errors: [
       { pointer: "/startsAt", detail: "must be a date-time" },
       { pointer: "/roomId", detail: "must be a uuid" },
@@ -55,12 +56,46 @@ test("problemFieldErrors names the fields of the form that a problem points at",
   });
 });
 
-test("problemNotice shows the problem as it is", () => {
-  assert.deepEqual(problemNotice({ type: "about:blank", title: "Conflict", status: 409 }), {
+test("problemNotice shows the problem as it is, with the id of its trace", () => {
+  const conflict = {
+    type: "about:blank",
     title: "Conflict",
+    status: 409,
+    trace_id: "4bf92f3577b34da6a3ce929d0e0e4736",
+  };
+  assert.deepEqual(problemNotice(conflict), {
+    title: "Conflict",
+    trace_id: "4bf92f3577b34da6a3ce929d0e0e4736",
+  });
+  assert.deepEqual(problemNotice({ ...conflict, detail: "Why" }), {
+    title: "Conflict",
+    detail: "Why",
+    trace_id: "4bf92f3577b34da6a3ce929d0e0e4736",
+  });
+});
+
+test("problemNotice says a problem in the words of the screen, with the id of the problem", () => {
+  const problem = {
+    type: "/docs/problems/room-already-booked.md",
+    title: "Room already booked",
+    status: 409,
+    detail: "The words of the API",
+    trace_id: "0af7651916cd43dd8448eb211c80319c",
+  };
+  assert.deepEqual(problemNotice(problem, { title: "Choose another period." }), {
+    title: "Choose another period.",
+    trace_id: "0af7651916cd43dd8448eb211c80319c",
   });
   assert.deepEqual(
-    problemNotice({ type: "about:blank", title: "Conflict", status: 409, detail: "Why" }),
-    { title: "Conflict", detail: "Why" },
+    problemNotice(problem, {
+      title: "Choose another period.",
+      detail: "The day is full.",
+      trace_id: "an id of the words, which the problem replaces",
+    }),
+    {
+      title: "Choose another period.",
+      detail: "The day is full.",
+      trace_id: "0af7651916cd43dd8448eb211c80319c",
+    },
   );
 });

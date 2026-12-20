@@ -2,7 +2,9 @@
 // Reservation API. The kinds come from docs/problems/ and the README of the
 // context: a kind that a person can act on gets words of its own, at the
 // field that it is about where there is one. Any other problem shows its
-// title and detail as they are. Nothing here reads a title or a detail.
+// title and detail as they are. A notice carries the id of the trace of the
+// problem, which the screen asks the person to quote. Nothing here reads a
+// title or a detail.
 
 import {
   problemFieldErrors,
@@ -46,7 +48,7 @@ const period: ReservationField[] = ["start", "end"];
 export function reservationProblem(problem: Problem, operation: Operation): ProblemWords {
   const words = (notice: Notice, noticeFields: ReservationField[] = []): ProblemWords => ({
     fieldErrors: {},
-    notice,
+    notice: problemNotice(problem, notice),
     noticeFields,
     stale: false,
   });
@@ -156,5 +158,5 @@ export function reservationProblem(problem: Problem, operation: Operation): Prob
   if (Object.keys(fieldErrors).length > 0) {
     return { fieldErrors, stale: false };
   }
-  return words(problemNotice(problem));
+  return words(problem);
 }

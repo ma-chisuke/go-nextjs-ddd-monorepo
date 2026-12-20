@@ -4,15 +4,16 @@ import { unstable_rethrow } from "next/navigation";
 import { connection } from "next/server";
 
 import { isProblem, unavailable, type Result } from "@/lib/problem";
+import { traceId } from "@/lib/telemetry/context";
 import { log } from "@/lib/telemetry/log";
 
 /**
  * Turns one call to an API into a Result: the value of a successful answer,
  * or the problem of a failed one. An API that does not answer, or answers
  * with something that is not a problem, becomes a problem too, so a screen
- * has one way to show every failure. The log holds the cause under the id
- * of the trace of the request: one line, "a call of an API failed"
- * (lib/telemetry/log.ts).
+ * has one way to show every failure. That problem carries the id of the
+ * trace of the request, and the log holds the cause under the same id: one
+ * line, "a call of an API failed" (lib/telemetry/log.ts).
  *
  * The call waits for a request. The data of the contexts is live, and the
  * build has no API to ask: without this, a call that fails before it reaches
@@ -34,12 +35,10 @@ export async function outcome<Value>(
     if (isProblem(error)) {
       return { ok: false, problem: error };
     }
-    const notProblem = new Error("the answer was not a problem (RFC 9457)");
-    log.apiFailed(service, notProblem, response?.status);
-    return { ok: false, problem: unavailable(service, notProblem) };
+    log.apiFailed(service, new Error("the answer was not a problem (RFC 9457)"), response?.status);
   } catch (cause) {
     unstable_rethrow(cause);
     log.apiFailed(service, cause);
-    return { ok: false, problem: unavailable(service, cause) };
   }
+  return { ok: false, problem: unavailable(service, traceId()) };
 }

@@ -29,11 +29,14 @@ const filledIn = {
 
 const values: RoomValues = { ...filledIn, name: "Aoba" };
 
+const traceId = "4bf92f3577b34da6a3ce929d0e0e4736";
+
 function problem(kind: string, status: number, extra: Partial<Problem> = {}): Problem {
   return {
     type: `https://example.com/docs/problems/${kind}.md`,
     title: `Title of ${kind}`,
     status,
+    trace_id: traceId,
     ...extra,
   };
 }
@@ -122,13 +125,18 @@ test("a refusal of the API shows the same words as the screen", () => {
     problem("forbidden", 403, { detail: "Registering a room needs the role staff." }),
     values,
   );
-  assert.deepEqual(state, { values, fieldErrors: {}, notice: registrationRefused });
+  assert.deepEqual(state, {
+    values,
+    fieldErrors: {},
+    notice: { ...registrationRefused, trace_id: traceId },
+  });
 });
 
 test("a taken name shows as a notice about the name", () => {
   const state = registrationProblem(problem("room-name-taken", 409), values);
   assert.equal(state.notice?.title, "Another room has this name.");
   assert.match(state.notice.detail ?? "", /“Aoba”/);
+  assert.equal(state.notice.trace_id, traceId);
   assert.deepEqual(state.noticeFields, ["name"]);
   assert.deepEqual(state.values, values);
 });
@@ -171,6 +179,10 @@ test("any other problem shows as it is", () => {
     problem("internal-error", 500, { detail: "Try again later." }),
     values,
   );
-  assert.deepEqual(state.notice, { title: "Title of internal-error", detail: "Try again later." });
+  assert.deepEqual(state.notice, {
+    title: "Title of internal-error",
+    detail: "Try again later.",
+    trace_id: traceId,
+  });
   assert.deepEqual(state.fieldErrors, {});
 });
