@@ -75,10 +75,12 @@ inputs = {
     target_group_arn_suffix = dependency.web.outputs.target_group_arn_suffix
   }
 
+  # Terraform leaves an output whose value is null out of the outputs of a
+  # unit, so a context without a subscription has no key `subscription`.
   event_bus_name = dependency.platform.outputs.event_bus.name
   subscriptions = {
     for context in local.system.contexts : context => dependency[context].outputs.subscription
-    if dependency[context].outputs.subscription != null
+    if try(dependency[context].outputs.subscription, null) != null
   }
   relays = flatten([for context in local.system.contexts : dependency[context].outputs.relays])
 
