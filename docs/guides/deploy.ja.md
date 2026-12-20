@@ -38,8 +38,8 @@ stg と prd は、同じユニットを持つ 2 つの AWS アカウントであ
 
 <!-- init:remove:begin -->
 サンプルでは、stg のアラームは 21 個のメトリクスを、prd のアラームは 22 個のメトリクスを読み、どちらにも PromQL のアラームが 2 つある。キーと合わせて、stg で月 3.30 USD ほど、prd で月 3.40 USD ほどになる。無料のメトリクスの分の 1 USD は、ここから引かれる。ダッシュボードは、アカウントの最初の 3 つに入るものとした。
-<!-- init:remove:end -->
 
+<!-- init:remove:end -->
 ## アカウントを準備する
 
 stg について 1 度、prd について 1 度行う。prd では、`stg` の代わりに環境の名前を書く。
@@ -201,4 +201,4 @@ AWS の文書は「For typical production environments, the default email limit 
   - ECS が元に戻したデプロイの通知が、トピックへ届くこと。`aws events test-event-pattern` は、`stg-deployment-failed` のパターンがイベントに合うかを確かめる。メールは、stg で ECS が初めてデプロイを戻したとき確かめる。
   - ダッシュボード `stg` の種類 `chart` のウィジェット（各送信箱の経過時間と、要求の所要時間）が、PromQL の系列を示すこと。
 
-<!-- i18n-source: deploy.md sha256:f5edb9b6293934dceb57fa2f2e5a7a5d9b14d7a30f50447af096e0c2f2d2e689 -->
+<!-- i18n-source: deploy.md sha256:b855c6a75e2ca5bae02321847705794e99228cd45d5f64fef1676859a1e01c11 -->

@@ -38,8 +38,8 @@ A unit is a directory with a `terragrunt.hcl`; it has one Terraform state, and T
 
 <!-- init:remove:begin -->
 With the samples, the alarms of stg read 21 metrics and those of prd 22, beside two PromQL alarms in each: with the key, about 3.30 USD a month in stg and 3.40 USD in prd, less 1 USD for the free metrics, and with a dashboard that is one of the first three.
-<!-- init:remove:end -->
 
+<!-- init:remove:end -->
 ## Prepare an account
 
 Do this once for stg, and once for prd, with the name of the environment in place of `stg`.

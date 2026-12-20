@@ -480,7 +480,7 @@ flowchart LR
 - Web サーバーはセッションのシークレットと自身の秘密鍵を、各文脈の API は文書が名指す呼び出し元の公開鍵を、ユニット `keys` から受け取る。どれも Secrets Manager のシークレットである。各サービスの実行ロールが読むのは、そのタスクのシークレットだけなので、ほかの呼び出し元の秘密鍵を読むタスクはない（TPL-0030、[鍵を入れ替える](docs/guides/replace-a-key.ja.md)）。
 - ユニット `identity` は、OpenID Connect のプロバイダーを作る。Amazon Cognito のプレフィックスドメインにマネージドログインを置いたユーザープール、Web サーバーの公開クライアント、役割ごとのグループである。Amazon Cognito は、人のグループをクレーム `cognito:groups` に並べる。web のユニットは、発行者、クライアント、このクレーム、サイトのオリジン、サインアウトのアドレスを `identity` の出力から読み、タスクに渡す（TPL-0030、[モジュールの README](infra/modules/identity/README.ja.md)）。人に役割を与えるのは、運用者の手作業である（[AWS にデプロイする](docs/guides/deploy.ja.md#最初の適用のあと)）。
 - イベントバスはユニット `platform` が作る。受け取る文脈のキュー、デッドレターキュー、ルールは、その文脈のユニットが作る。どちらも、手元の環境が適用するのと同じモジュールを使う（TPL-0013）。
-- ユニット `monitoring` は、環境のアラームと、ダッシュボード 1 つと、どのアラームも通知する Amazon SNS のトピックを作る。トピックは、アカウントのキーで暗号化する。誰が通知を受け取るかは、`env.hcl` の `alarm_subscribers` が示す。各アラームが見るものは、ほかのユニットの出力から読み、そのどれも持たない。このモジュールは、監視のうち CloudWatch に依存する部分であり、データをほかへ送る利用者はこれを置き換える（TPL-0035、[アラーム](docs/guides/alarms.ja.md)）。
+- ユニット `monitoring` は、環境のアラームと、ダッシュボード 1 つと、どのアラームも状態の変化を送る Amazon SNS のトピックを作る。トピックは、アカウントのキーで暗号化する。誰がトピックを購読するかは、`env.hcl` の `alarm_subscribers` が示す。各アラームが見るものは、ほかのユニットの出力から読み、そのどれも持たない。このモジュールは、監視のうち CloudWatch に依存する部分であり、データをほかへ送る利用者はこれを置き換える（TPL-0035、[アラーム](docs/guides/alarms.ja.md)）。
 
 ### ユニット
 
@@ -497,7 +497,7 @@ flowchart LR
 | `contexts/<context>` | `context-service` | 1つの文脈のサービス、ロール、ログ、セキュリティグループ、購読（`event-subscription`）。その文脈が呼んでよい API を呼ぶためのルール |
 | `identity` | `identity` | Amazon Cognito のユーザープール、マネージドログインを置くそのドメイン、Web サーバーのクライアント、役割ごとのグループ（TPL-0030） |
 | `web` | `web` | Next.js のサービス、公開のロードバランサー、その証明書と DNS レコード。サーバーが呼んでよい API を呼ぶためのルール |
-| `monitoring` | `monitoring` | 環境のアラーム、そのダッシュボード、アラームが通知するトピックとそのキー、ECS のデプロイの失敗をトピックに送るルール（TPL-0035） |
+| `monitoring` | `monitoring` | 環境のアラーム、そのダッシュボード、アラームが状態の変化を送るトピックとそのキー、ECS のデプロイの失敗をトピックに送るルール（TPL-0035） |
 
 - `infra/live/<environment>/<unit>/terragrunt.hcl` は、どれも同じファイルである。ユニットが作るものは `infra/live/_units/<unit>.hcl` に、環境が何であるかはその `env.hcl` に、すべてに共通のもの（文脈の一覧など）は `infra/live/system.hcl` にある。
 - `infra/live/root.hcl` は、各ユニットに3つのものを与える。S3 の state、その環境のアカウントしか受け付けない provider、`providers.lock.hcl` のチェックサムを伴う `infra/live/providers.hcl` の provider である。
@@ -619,7 +619,7 @@ flowchart LR
 | stg のユニットはデプロイと同じ順序で AWS Emulator に適用でき、prd のユニットはそれに対して plan できる（TPL-0015、TPL-0017） | `rehearse-infra` | `make check-all` |
 | どのタスクも OpenTelemetry のコレクターを必須のコンテナとして動かし、どのプロセスもその起動を待ってループバックアドレスで送る。タスクロールが X-Ray と CloudWatch について許すのは、スパンとメトリクスの送信だけである（TPL-0035） | `infra/modules/context-service` と `web` のテスト（`validate-terraform`）。`rehearse-infra` は、stg のユニットが登録したとおりに各サービスのタスク定義を読む（`rehearse/collector`） | `make check-all` |
 | コレクターは設定を受け付け、プロセスから OTLP を受け取る。スパンを X-Ray に、メトリクスを CloudWatch に、各サービス向けに署名して、各エンドポイントが受け取る形で送る（TPL-0035） | `images.sh` は、ビルドしたコレクターのイメージごとに `otelcol-contrib validate` を実行する。`test-collector-image` は、イメージを通してスパンとメトリクスをエンドポイントの代役（`tools/tests/otlp-standin`）に送る。代役は、各要求のパス、ヘッダー、署名を確かめる | `make check-all`、デプロイのたび |
-| 各サービス、デッドレターキュー、イベントのルールにアラームがある。どのアラームも、デプロイの失敗のルールも、暗号化されたアラームのトピックに通知する。トピックのポリシーは、CloudWatch と EventBridge に発行を許す（TPL-0035） | `infra/modules/monitoring` のテスト（`validate-terraform`）。`rehearse-infra` は、ユニットが適用したとおりの stg のアラーム、トピック、ポリシーを読む（`rehearse/alarms`） | `make check-all` |
+| 各サービス、デッドレターキュー、イベントのルールにアラームがある。どのアラームも、デプロイの失敗のルールも、暗号化されたアラームのトピックに送る。トピックのポリシーは、CloudWatch と EventBridge に発行を許す（TPL-0035） | `infra/modules/monitoring` のテスト（`validate-terraform`）。`rehearse-infra` は、ユニットが適用したとおりの stg のアラーム、トピック、ポリシーを読む（`rehearse/alarms`） | `make check-all` |
 | どのユニットも、`infra/live/providers.lock.hcl` にある provider だけを入れる（TPL-0024） | `infra/live/root.hcl` の `-lockfile=readonly` | Terragrunt の実行のたび |
 | データベースを準備するイメージは、スーパーユーザーではないマスターユーザーとして動き、もう一度動かしても何も変えず、各実行時のロールには自分のスキーマだけを読ませる（TPL-0009、TPL-0016） | 手元の PostgreSQL に対する `test-db-image` | `make check-all` |
 | prd が変わるのは、レビュー担当者がジョブを承認したあとのワークフローを通したときだけである（TPL-0018） | GitHub Actions の外では prd を拒む `tools/scripts/infra.sh`。GitHub の環境 `prd` | 実行時 |
@@ -649,4 +649,4 @@ flowchart LR
 - `.trivyignore.yaml` の項目を人が承認していること（TPL-0024）
 - `equivalent-mutants.allow` の行が示す証明を、人が認めていること（TPL-0023）
 
-<!-- i18n-source: ARCHITECTURE.md sha256:9941d9bd03e45ec0210809bc5879fe1729e04695ab1dceffb91f6f360eff2d0f -->
+<!-- i18n-source: ARCHITECTURE.md sha256:909832cb10fb4703018e8766fbc3dc183d04a5c4bec948f4d390ec2063a05681 -->
