@@ -135,6 +135,23 @@ export default defineConfig([
         },
       ],
       "no-restricted-syntax": ["error", clientImportsServer, dynamicTelemetryImport],
+      // The log of the web server is one JSON object a line on standard
+      // output, which src/lib/telemetry/log.ts alone writes (TPL-0035).
+      "no-console": "error",
+    },
+  },
+  {
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: ["src/lib/telemetry/log.ts", "src/lib/telemetry/log.test.ts"],
+    rules: {
+      "no-restricted-properties": [
+        "error",
+        ...["stdout", "stderr"].map((property) => ({
+          object: "process",
+          property,
+          message: "Only src/lib/telemetry/log.ts writes to standard output (TPL-0035).",
+        })),
+      ],
     },
   },
   {
