@@ -449,5 +449,8 @@ resource "aws_ecs_service" "this" {
   }
 
   # The target group must belong to a listener before a service may use it.
-  depends_on = [aws_lb_listener.https]
+  # The tasks of a new task definition start once the execution role may read
+  # their secrets, such as the private key of a new generation
+  # (docs/guides/replace-a-key.md).
+  depends_on = [aws_lb_listener.https, aws_iam_role_policy.execution]
 }

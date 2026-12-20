@@ -494,4 +494,9 @@ resource "aws_ecs_service" "this" {
       }
     }
   }
+
+  # The tasks of a new task definition start once the execution role may read
+  # their secrets, such as a public key of a new generation
+  # (docs/guides/replace-a-key.md).
+  depends_on = [aws_iam_role_policy.execution]
 }
