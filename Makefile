@@ -11,6 +11,14 @@
 #
 # Each area keeps its targets in make/<area>.mk and registers them in
 # SETUP_TARGETS, FMT_TARGETS, GEN_TARGETS, CHECK_TARGETS, or CHECK_ALL_TARGETS.
+#
+# CI runs `make check-all` once for each group of checks, each on a runner of
+# its own, because the slowest checks slow each other down on one machine
+# (TPL-0018). An area names a group in CHECK_GROUPS and the slow checks of the
+# group in CHECK_GROUP_<group>. Every check that no group names is in the
+# group `rest`, so a new check runs without a line here or in the workflow.
+#   make check-groups                  the groups and their checks
+#   make check-all CHECK_GROUP=infra   the checks of one group
 
 SHELL := bash
 .DEFAULT_GOAL := help
@@ -41,8 +49,24 @@ FMT_TARGETS :=
 GEN_TARGETS :=
 CHECK_TARGETS :=
 CHECK_ALL_TARGETS :=
+CHECK_GROUPS :=
 
 include make/*.mk
+
+# The checks of `make check-all`: all of them, or those of CHECK_GROUP. A
+# name that is no group leaves the list empty, and check-all refuses it. A
+# check that runs make in a copy of the repository does not hand the group
+# on: the copy may not have it.
+unexport CHECK_GROUP
+CHECK_GROUPED := $(foreach group,$(CHECK_GROUPS),$(CHECK_GROUP_$(group)))
+CHECK_REST := $(CHECK_TARGETS) $(filter-out $(CHECK_GROUPED),$(CHECK_ALL_TARGETS))
+ifeq ($(strip $(CHECK_GROUP)),)
+CHECK_ALL_RUN := $(CHECK_TARGETS) $(CHECK_ALL_TARGETS)
+else ifeq ($(strip $(CHECK_GROUP)),rest)
+CHECK_ALL_RUN := $(CHECK_REST)
+else
+CHECK_ALL_RUN := $(if $(filter $(strip $(CHECK_GROUP)),$(CHECK_GROUPS)),$(CHECK_GROUP_$(strip $(CHECK_GROUP))))
+endif
 
 .PHONY: help
 help: ## Show the main targets
@@ -81,7 +105,12 @@ check: ## Fast checks. Run before you finish a change
 
 .PHONY: check-all
 check-all: ## Fast and slow checks. CI runs this
-	@MAKE="$(MAKE)" JOBS=$(JOBS) tools/scripts/check.sh check-all 0 $(CHECK_TARGETS) $(CHECK_ALL_TARGETS)
+	@$(if $(strip $(CHECK_ALL_RUN)),,$(error CHECK_GROUP=$(CHECK_GROUP) names no group of checks. The groups: $(CHECK_GROUPS) rest))
+	@MAKE="$(MAKE)" JOBS=$(JOBS) tools/scripts/check.sh check-all 0 $(CHECK_ALL_RUN)
+
+.PHONY: check-groups
+check-groups: ## Show the groups of checks that CI runs on runners of their own
+	@$(foreach group,$(CHECK_GROUPS),echo '$(group): $(strip $(CHECK_GROUP_$(group)))';) echo 'rest: $(strip $(CHECK_REST))'
 
 .PHONY: tools-lock
 tools-lock: ## Refresh mise.lock after editing mise.toml

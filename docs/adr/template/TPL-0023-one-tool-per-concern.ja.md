@@ -111,6 +111,7 @@ Go・TypeScript・Terraform・シェルスクリプト・YAML・2つの言語の
 | ハーネスの評価の採点を、エージェントなしで確かめること。どの作業も、いまのリポジトリでは不合格になり、その解答では合格する（TPL-0020） | `evals/run.sh verify` | `test-evals`（check-all） |
 | コミットメッセージを検査するスクリプト | 見本の件名を、いくつかのロケールで試すテスト（`tools/tests/commit_msg_test.sh`） | `test-commit-msg` |
 | チェックを動かし、時間の上限を守らせるスクリプト | 通る実行、失敗する実行、通るが上限を超える実行を、make の代役で試すテスト（`tools/tests/check_test.sh`） | `test-check` |
+| CI が別々のランナーで走らせるチェックのグループ（TPL-0018）。各グループは実在する遅いチェックを挙げ、同じチェックを2度は挙げない。ワークフローは、グループとちょうど同じジョブを起動する | このリポジトリのスクリプト（`tools/scripts/check-groups.sh`） | `lint-check-groups` |
 | チェックそのもの（既知の悪い入力で失敗し、既知の良い入力で通るか） | `tools/selftest/selftest.sh` | `selftest`（check-all） |
 | コミットメッセージとプルリクエストの題（Conventional Commits） | `tools/scripts/commit-msg.sh` | lefthook の `commit-msg` フックと、`lint-pr-title`（CI） |
 
@@ -212,4 +213,4 @@ Go・TypeScript・Terraform・シェルスクリプト・YAML・2つの言語の
 - [ミューテーションテスト](../../guides/mutation-tests.ja.md)が、`test-mutation` と `test-mutation-frontend` の指摘の読み方を説明している。画面に出す言葉をテストがどう扱うかと、`equivalent-mutants.allow` の行がふさわしい場合も、同じガイドにある。
 - 呼び出し元、文脈の間のつながりの一覧、`test-infra-callers` の行は、2026-12-19 に足した。これらのチェックは TPL-0033 と一緒に入った。
 
-<!-- i18n-source: TPL-0023-one-tool-per-concern.md sha256:3795488f9e2284ec18c0d4a2f88188f17f8184354e4f8a79f5a2635026885ae8 -->
+<!-- i18n-source: TPL-0023-one-tool-per-concern.md sha256:1714e53a4a4939a357494293a0d5fc555997d3fc2e4c403939f3406b670abdf9 -->

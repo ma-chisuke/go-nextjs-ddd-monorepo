@@ -5,6 +5,11 @@
 
 CHECK_ALL_TARGETS += selftest
 
+# The longest check, and the one that competes most with the others: a runner
+# of its own in CI (Makefile).
+CHECK_GROUPS += selftest
+CHECK_GROUP_selftest := selftest
+
 # Its copies run the checks that need PostgreSQL on the server of this
 # checkout (make/db.mk).
 selftest: | db-server

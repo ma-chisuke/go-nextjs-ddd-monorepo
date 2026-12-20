@@ -111,6 +111,7 @@ Inside `make`, each concern has one tool. Targets marked "check-all" run only in
 | The graders of the evaluation of the harness, proven without an agent: each task fails on the repository as it is, and passes with its solution (TPL-0020) | `evals/run.sh verify` | `test-evals` (check-all) |
 | The script that checks commit messages | sample subjects, each tried in several locales (`tools/tests/commit_msg_test.sh`) | `test-commit-msg` |
 | The script that runs the checks and enforces the budget | runs that pass, fail, and pass over the budget, with a stand-in for make (`tools/tests/check_test.sh`) | `test-check` |
+| The groups of checks that CI runs on runners of their own (TPL-0018): each names slow checks that exist, none twice, and the workflow starts a job for exactly the groups | a script of this repository (`tools/scripts/check-groups.sh`) | `lint-check-groups` |
 | The checks themselves: each fails on a known-bad input and passes on a known-good one | `tools/selftest/selftest.sh` | `selftest` (check-all) |
 | Commit messages and pull request titles (Conventional Commits) | `tools/scripts/commit-msg.sh` | the `commit-msg` hook of lefthook, and `lint-pr-title` (CI) |
 

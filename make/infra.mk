@@ -68,6 +68,10 @@ validate-terraform:
 CHECK_TARGETS += lint-infra-live test-infra-findings test-infra-callers test-infra-egress
 CHECK_ALL_TARGETS += validate-live rehearse-infra
 
+# The checks that run Terraform share a runner in CI (Makefile).
+CHECK_GROUPS += infra
+CHECK_GROUP_infra := validate-terraform validate-live rehearse-infra
+
 INFRA := tools/scripts/infra.sh
 
 # What an environment is made of: a change to it starts the checks that run
