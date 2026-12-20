@@ -85,6 +85,7 @@
    - ツリーのどれか1つの `terragrunt.hcl` を、すべての環境の `infra/live/<environment>/contexts/<context>/terragrunt.hcl` にコピーする。`terragrunt.hcl` はどれも同じファイルである。
    - 文脈は自分のセキュリティグループを持ち、文脈の API とワーカーがそれを共有する（TPL-0033）。ユニットは `infra/callers/<context>.gen.json` を読む。このファイルは、`x-callers` でこの文脈を名指す文書を持つ API を挙げ、`make gen` が書く。ユニットは、それらの API のグループを `calls` として渡す。するとモジュールは、文脈からそれらの API の 8080 への送信を許し、各 API にはそれを受け入れさせる。`calls` に API を手で書いてはならない。API のグループが受け入れるのは、その文書が名指す呼び出し元だけである。呼び出し元ごとのルールはその呼び出し元のユニットが足すので、API のユニットには何も要らない。API のない文脈は、8080 で何も受け入れない。
    - ほかの文脈の API を呼ぶなら、その文脈のユニットへの `dependency` を足す。モックの出力には `local.mocks.contexts["<other>"]` を使う。そして、その `api_url` を `environment_variables` に入れる。Reservation のユニットが Facility についてそうしている。この依存は、相手の API のグループも `calls` に渡す。その依存なしに API を挙げる一覧があると、ユニットは `validate-live` と `rehearse-infra` で失敗する。フロントエンドが新しい API を呼ぶなら、`infra/live/_units/web.hcl` にも同じように依存を足す。このユニットは `infra/callers/web.gen.json` を読む。
+   - 手本のユニットにあるとおり、ユニット `keys` への `dependency` と、`api` の `secrets` を残す（TPL-0030）。すると API は、文書が名指す呼び出し元の公開鍵を受け取る。文脈が API を呼ぶなら、文脈の秘密鍵も受け取る。API を呼ぶワーカーも秘密鍵を受け取る。そのワーカーの設定に `secrets = dependency.keys.outputs.signing_secrets[local.name]` を書く。中継のように API を呼ばないワーカーは、鍵を受け取らない。API を呼ぶ文脈には、すべての環境の `env.hcl` の `key_generations.api_token` に、`<context> = ["1"]` のような項目も要る。文脈のために `env.hcl` を変えるのは、この1か所だけである（[鍵を入れ替える](replace-a-key.ja.md#鍵の世代)）。
    - 手順4のロールは、AWS では、データベースを準備するタスクが Aurora のマスターユーザーとして作る。このユーザーはスーパーユーザーではない。`db/bootstrap.sql` の Facility の部分は、このユーザーを所有者のロールのメンバーにする。コピーするときは、その部分も残す。
 
    ```sh
@@ -150,6 +151,7 @@
 | `infra/live/system.hcl` の `contexts` にある文脈の名前、`infra/live/_units/contexts/` にあるユニットの定義、またはある環境のそのユニット | `lint-infra-live` |
 | あるユニットが読むのにほかのユニットにない出力、またはモジュールが拒む入力 | `validate-live`、`rehearse-infra` |
 | `infra/callers/<caller>.gen.json` が挙げる API のユニットへの、呼び出し元の `dependency` | `validate-live`、`rehearse-infra`（ユニットの `calls` で `Invalid index`） |
+| すべての `env.hcl` の `key_generations.api_token` にある、API の呼び出し元の項目。または、どの API も呼ばない名前の項目 | `rehearse-infra` と、ユニット `keys` の plan。どちらも、該当する名前を挙げる（モジュール `keys` の `generations`） |
 | 呼び出し元を API に届かせるルール、またはどの一覧も挙げない 8080 のルール | `rehearse-infra`（`rehearse/callers`）。エミュレーター上の stg のタスクのグループのルールを、`infra/callers/` と比べる |
 | `tools/schemathesis/schemathesis.toml` にある API のブロック | `test-api-fuzz`。ブロックがあれば許される拒否を、それぞれ指摘する。`title` が文書の `info.title` と違うブロックは無視され、それに気づくチェックはない |
 | `compose.yaml` にある文脈のプロセスのサービス、または `run-locally.md` にあるそのポートの行 | まだチェックはなく、レビューで見つける。`make up`・`make smoke`・`make e2e` が起動するのは、`compose.yaml` にあるサービスだけである |
@@ -157,4 +159,4 @@
 | 受け取る側の AsyncAPI 文書、または `infra/local/main.tf` の `event-subscription` の呼び出しか、ユニットの `subscription` | まだチェックはなく、レビューで見つける（TPL-0013）。購読がないことに `make smoke` が気づくのは、ワーカーの結果を待つときだけである |
 | 文脈の README | まだチェックはなく、レビューで見つける（TPL-0003） |
 
-<!-- i18n-source: add-a-context.md sha256:94b14c85107d5cde8c3296cc96d5bdd4700f8ee06ffd1cfedebffc58d97b1e00 -->
+<!-- i18n-source: add-a-context.md sha256:9760e0a4d41f553355543d55375cd203acf09d161e922d57c6678496d87c933d -->

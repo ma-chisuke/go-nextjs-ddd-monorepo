@@ -461,6 +461,7 @@ flowchart LR
 - 非公開サブネットには、インターネットへの経路がない。タスクは VPC エンドポイントを通して AWS のサービスに届き、VPC の外のアドレス範囲を名指しするセキュリティグループはない（TPL-0014）。
   各エンドポイントのポリシーが通すのは、自分のアカウントのプリンシパルが自分のアカウントのリソースを呼ぶ要求である。Amazon S3 のゲートウェイエンドポイントは、それに加えて、Amazon ECR が AWS のバケットに置くイメージのレイヤーの読み取りを通す。そのため、タスクは別のアカウントのリソースに届かず、別のアカウントの認証情報も使えない（TPL-0033、[モジュールの README](infra/modules/network/README.ja.md)）。
 - 各サービスは、Secrets Manager にある実行時のロールのシークレットから `DATABASE_URL` を受け取る。クラスターにリーダーがある間は、リーダーエンドポイントの `DATABASE_READ_URL` も受け取る（TPL-0032）。クラスターは、stg では 0 ACU からの Aurora Serverless v2、prd では provisioned のインスタンス2つである（TPL-0016）。
+- Web サーバーはセッションのシークレットと自身の秘密鍵を、各文脈の API は文書が名指す呼び出し元の公開鍵を、ユニット `keys` から受け取る。どれも Secrets Manager のシークレットである。各サービスの実行ロールが読むのは、そのタスクのシークレットだけなので、ほかの呼び出し元の秘密鍵を読むタスクはない（TPL-0030、[鍵を入れ替える](docs/guides/replace-a-key.ja.md)）。
 - イベントバスはユニット `platform` が作る。受け取る文脈のキュー、デッドレターキュー、ルールは、その文脈のユニットが作る。どちらも、手元の環境が適用するのと同じモジュールを使う（TPL-0013）。
 
 ### ユニット
@@ -474,6 +475,7 @@ flowchart LR
 | `registry` | `registry` | イメージごとの Amazon ECR のリポジトリ。各文脈のもの、`web`、`db` である |
 | `database` | `database` | Aurora のクラスター、各文脈のロールのシークレット、データベースを準備するタスク |
 | `platform` | `platform` | ECS のクラスター、Service Connect の名前空間、イベントバス（`event-bus`）、サービスのセキュリティグループ |
+| `keys` | `keys` | Web サーバーのセッションのシークレットと、API の各呼び出し元の鍵ペア。`env.hcl` の `key_generations` の世代ごと、ペアの片方ごとに、シークレットを1つ作る（TPL-0030） |
 | `contexts/<context>` | `context-service` | 1つの文脈のサービス、ロール、ログ、セキュリティグループ、購読（`event-subscription`）。その文脈が呼んでよい API を呼ぶためのルール |
 | `web` | `web` | Next.js のサービス、公開のロードバランサー、その証明書と DNS レコード。サーバーが呼んでよい API を呼ぶためのルール |
 
@@ -583,6 +585,9 @@ flowchart LR
 | どのタスクも、VPC の外のアドレス範囲には送らない（TPL-0014） | Trivy のチェック AWS-0104（`scan-config`）。モジュールのテスト | `make check`・`make check-all` |
 | 文脈の API が 8080 で受け入れるのは、文書が名指す呼び出し元のセキュリティグループだけである。すべてのタスクが加わるグループのルールは、このポートを指定しない（TPL-0033） | `infra/callers/` の一覧。`gen-check-api` が `x-callers` と一致させる。`infra/modules/context-service`・`web`・`platform` のテスト（`validate-terraform`）。`rehearse-infra` は、stg のユニットが適用したタスクのグループについて、8080 のルールをすべてその一覧と比べる | `make check`・`make check-all` |
 | 各 VPC エンドポイントが通すのは、自分のアカウントのプリンシパルが自分のアカウントのリソースを呼ぶ要求である。Amazon S3 のゲートウェイエンドポイントは、それ以外には Amazon ECR のレイヤーのバケットの読み取りだけを通す（TPL-0033） | `infra/modules/network` のテスト（`validate-terraform`） | `make check-all` |
+| ほかの呼び出し元の秘密鍵を受け取るタスクはない。API が受け取るのは、文書が名指す呼び出し元の公開鍵だけである。署名も検証もしないプロセスは、鍵を受け取らない（TPL-0030） | `infra/modules/keys`・`web`・`context-service` のテスト（`validate-terraform`） | `make check-all` |
+| `key_generations.api_token` の項目は、`infra/callers/` が API を挙げる呼び出し元と一致する。世代のリストは1つか2つの世代を持ち、同じ世代を2回挙げない（TPL-0030） | `infra/modules/keys` の `generations` の検証。ユニット `keys` の plan（`rehearse-infra`、`make infra-plan`）で働く。そのテスト（`validate-terraform`） | `make check-all` |
+| Terraform の plan にも state にも鍵がない（TPL-0030） | `infra/modules/keys` のエフェメラルリソースと書き込み専用の引数。そのテスト（`validate-terraform`） | `make check-all` |
 | デプロイが再起動するのは、変わった文脈だけである（TPL-0014） | 元になるファイルのハッシュで付ける各イメージのタグ（`tools/scripts/images.sh`）。文脈の元になるファイルが欠けないようにする、`lint-arch` のルール `arch/context-import` | `make check` |
 | stg と prd は同じユニットを持ち、どの `terragrunt.hcl` も同じファイルで、どの `env.hcl` も同じキーを設定し、どの文脈にもユニットがある（TPL-0015） | `lint-infra-live` | `make check` |
 | ほかのユニットの出力をモックにして、どのユニットも組み立てて検証できる（TPL-0015） | `validate-live` | `make check-all` |
@@ -616,4 +621,4 @@ flowchart LR
 - `.trivyignore.yaml` の項目を人が承認していること（TPL-0024）
 - `equivalent-mutants.allow` の行が示す証明を、人が認めていること（TPL-0023）
 
-<!-- i18n-source: ARCHITECTURE.md sha256:8ab9c3c25189d3592662e29c1b469cafd927c84335b9d9b90e031e953c798a42 -->
+<!-- i18n-source: ARCHITECTURE.md sha256:15ab748c22c809c810d077f4fd35f4d1d8837445761dc3a59d513da908ac878c -->

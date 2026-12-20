@@ -19,6 +19,7 @@ stg と prd は、同じユニットを持つ 2 つの AWS アカウントであ
 | `registry` | `registry` | イメージのリポジトリ |
 | `database` | `database` | Aurora のクラスター、各文脈のロールのシークレット、データベースを準備するタスク |
 | `platform` | `platform` | ECS のクラスター、Service Connect の名前空間、イベントバス、サービスのセキュリティグループ |
+| `keys` | `keys` | Web サーバーのセッションのシークレットと、API の各呼び出し元がトークンに署名する鍵ペア |
 | `contexts/<context>` | `context-service` | 1 つの文脈のサービス、ロール、ログ、セキュリティグループ、イベントの購読。その文脈が行ってよい呼び出しのルール |
 | `web` | `web` | Next.js のサーバーと、公開のロードバランサー。サーバーが行ってよい呼び出しのルール |
 
@@ -26,6 +27,7 @@ stg と prd は、同じユニットを持つ 2 つの AWS アカウントであ
 - すべての環境に共通のものは `infra/live/system.hcl` にある。システムの名前、GitHub のリポジトリ、文脈の一覧である。
 - provider のバージョンは `infra/live/providers.hcl` に、そのチェックサムは `providers.lock.hcl` にある。バージョンを変えたら、`make infra-lock` を実行する。
 - API を誰が呼んでよいかは、その文書の `x-callers` が決める（TPL-0033）。`web` と各文脈が呼んでよい API は、`make gen` が `infra/callers/<caller>.gen.json` に書く。呼び出し元のユニットは、そこからセキュリティグループのルールを作る。文脈の API が 8080 で受け入れるのは、呼び出し元のグループだけである。すべてのタスクが加わるサービスのグループは、VPC のエンドポイントに届き、どの API も呼べない。
+- 鍵は、ユニット `keys` のシークレットであり、`env.hcl` の `key_generations` が挙げる世代ごとに 1 つある（TPL-0030）。web と文脈のユニットは、各タスクに、そのタスクが読む鍵を渡す。タスクの実行ロールが読めるのは、その鍵だけである。呼び出し元は自身の秘密鍵を、API は文書が名指す呼び出し元の公開鍵を読み、web はセッションのシークレットも読む。鍵を変えるには、[鍵を入れ替える](replace-a-key.ja.md)に従う。
 
 ## アカウントを準備する
 
@@ -83,7 +85,8 @@ stg の最初のデプロイは、手元のマシンから実行してもよい�
 | 新しい文脈のユニット | `infra/live/_units/contexts/<context>.hcl`、各環境の同じ `terragrunt.hcl`、`system.hcl` の `contexts` | [文脈を足す](add-a-context.ja.md) |
 | provider のバージョン | `infra/live/providers.hcl` | `make infra-lock` |
 | タスクが AWS の外で届く先 | ユニット `network` の `nat_gateways` と、その文脈のセキュリティグループのルール | `infra/modules/network` の README を見る |
-| API を呼んでよい者 | API の文書の `x-callers` と、呼び出し元のクライアント | `infra/callers/` を書く `make gen`。[別の文脈に依存する](depend-on-a-context.ja.md)を見る |
+| API を呼んでよい者 | API の文書の `x-callers` と、呼び出し元のクライアント | `infra/callers/` を書く `make gen`。[別の文脈に依存する](depend-on-a-context.ja.md)を見る。それまで API を呼ばなかった呼び出し元には、すべての `env.hcl` の `key_generations.api_token` に項目が要る |
+| 鍵 | `infra/live/<environment>/env.hcl` の `key_generations` | [鍵を入れ替える](replace-a-key.ja.md)。プルリクエストを 3 つ使う |
 
 ## AWS アカウントなしで確かめる
 
@@ -109,7 +112,8 @@ stg の最初のデプロイは、手元のマシンから実行してもよい�
     --query 'ServiceDetails[].[ServiceName,VpcEndpointPolicySupported]' --output text
   ```
 
-- **エンドポイントのポリシーのもとでのタスクの起動（TPL-0033）。** 各サービスが起動し、動き続けること。イメージを取得したこと（`ecr.api`、`ecr.dkr`、`s3` を通したレイヤーのバケット）。データベースのシークレットを読んだこと（`secretsmanager`）。ロググループに、プロセスと Service Connect のプロキシの行が出ていること（`logs`）。プロキシが設定を得て（`ecs-agent`）、タスクがほかの文脈の名前（`http://<context>:8080` など）を解決できること。中継がイベントを発行し、受け取る側がそれを受け取ること。サンプルでは、さらにメールを送ること（`events`、`sqs`、`email`）。
+- **エンドポイントのポリシーのもとでのタスクの起動（TPL-0033）。** 各サービスが起動し、動き続けること。イメージを取得したこと（`ecr.api`、`ecr.dkr`、`s3` を通したレイヤーのバケット）。シークレット（データベースのシークレットと鍵）を読んだこと（`secretsmanager`）。ロググループに、プロセスと Service Connect のプロキシの行が出ていること（`logs`）。プロキシが設定を得て（`ecs-agent`）、タスクがほかの文脈の名前（`http://<context>:8080` など）を解決できること。中継がイベントを発行し、受け取る側がそれを受け取ること。サンプルでは、さらにメールを送ること（`events`、`sqs`、`email`）。
+- **鍵。** 人が Web サーバーにサインインできること、各 API が呼び出し元の呼び出しを受け入れること。ユニット `keys` は、コードが読む形で鍵を書く。セッションのシークレットは英数字 64 文字で、トークンの鍵は P-256 の PEM、秘密鍵は PKCS #8 である。エミュレーターはタスクを起動しないので、Terraform が書いた鍵を読んだチェックはない。
 - **タスクのあいだのセキュリティグループ。** 呼び出し元が、一覧の挙げる API に、Service Connect のプロキシを通して 8080 で届くこと。文書が名指さない文脈のタスクは、接続できないこと。たとえば、Notification のワーカーは Facility を呼べない。エミュレーターはルールを強制しない。
 - **拒まれた呼び出しの見え方。** エンドポイントのポリシーが拒んだ呼び出しは、エンドポイントのポリシーを名指すアクセス拒否のエラーで失敗する。形は `<principal> is not authorized to perform: <action> … because no VPC endpoint policy allows the <action> action` である。この形は、IAM ユーザーガイドの [Troubleshoot access denied error messages](https://docs.aws.amazon.com/IAM/latest/UserGuide/troubleshoot_access-denied.html) が示している。ただし、ポリシーの種類を書かないサービスもある。イメージを取得できなかったタスクや、シークレットを読めなかったタスクは停止し、`aws ecs describe-tasks` の `stoppedReason` がその理由を示す。プロセスは、エラーを自分のロググループに書く。メッセージのプリンシパルとアクションから、ポリシーが想定していない呼び出しが分かる。たとえば、アカウントの外にある AWS のプリンシパルによる呼び出しである。どのプリンシパルも通すポリシーにすると、TPL-0033 が成り立たなくなる。そうせずに、メッセージを添えて[呼び出しをテンプレートに報告する](template-feedback.ja.md)。
 - **Amazon SES の API のエンドポイント。** サービス名 `email` は、Amazon SES のガイドがエンドポイントのポリシーを説明する箇所で挙げている名前である。どの環境も、まだこのエンドポイントを作っていない（[モジュールの README](../../infra/modules/network/README.ja.md)）。
@@ -119,4 +123,4 @@ stg の最初のデプロイは、手元のマシンから実行してもよい�
 - **リーダーとフェイルオーバー。** prd のサービスが `DATABASE_READ_URL` を持って起動すること、サービスが起動し直さずにフェイルオーバーを乗り越えること。クラスターをフェイルオーバーさせるテストはない（TPL-0032）。そこで、最初のフェイルオーバーは stg で手で行う。`infra/live/stg/env.hcl` の `database_instance_count` を 2 にして、デプロイする。API にリクエストが届いているあいだに、`aws rds failover-db-cluster --db-cluster-identifier stg` を実行する。サービスが起動し直さずにまた応答すること、書き込みが新しいライターに届くことを確かめる。そのあと 1 に戻して、もう一度デプロイする。
 - **証明書。** ホストゾーンを通した検証。これを実行するチェックはない。
 
-<!-- i18n-source: deploy.md sha256:6a0788debc81c99f73a37273a21d02ce98f538eead0aa5af5e87066ccf496b43 -->
+<!-- i18n-source: deploy.md sha256:b0514482a936331621224d1cc5ef2daf338bd78f03a715156fbe32a9374ca270 -->

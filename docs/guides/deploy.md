@@ -19,6 +19,7 @@ A unit is a directory with a `terragrunt.hcl`; it has one Terraform state, and T
 | `registry` | `registry` | The image repositories |
 | `database` | `database` | The Aurora cluster, the secrets of the roles of each context, and the task that prepares the database |
 | `platform` | `platform` | The ECS cluster, the Service Connect namespace, the event bus, and the security group of the services |
+| `keys` | `keys` | The secrets of the sessions of the web server, and the key pair with which each caller of an API signs its tokens |
 | `contexts/<context>` | `context-service` | The services, the roles, the logs, the security group, and the event subscription of one context, and the rules of the calls that it may make |
 | `web` | `web` | The server of Next.js, the public load balancer, and the rules of the calls that the server may make |
 
@@ -26,6 +27,7 @@ A unit is a directory with a `terragrunt.hcl`; it has one Terraform state, and T
 - What all environments share is in `infra/live/system.hcl`: the name of the system, the repository on GitHub, and the list of contexts.
 - The versions of the providers are in `infra/live/providers.hcl`, with their checksums in `providers.lock.hcl`. After a change to the versions, run `make infra-lock`.
 - Who may call an API is `x-callers` of its document (TPL-0033). `make gen` writes the APIs that `web` and each context may call into `infra/callers/<caller>.gen.json`, and the unit of the caller creates the rules of the security groups from it: the API of a context accepts port 8080 from the groups of its callers alone. The group of the services, which every task joins, reaches the endpoints of the VPC and calls no API.
+- The keys are secrets of the unit `keys`, one for each generation in `key_generations` of `env.hcl` (TPL-0030). The units of web and of the contexts give each task the keys that it reads, and its execution role reads those alone: a caller its private key, an API the public keys of the callers that its document names, and web the secrets of the sessions too. [Replace a key](replace-a-key.md) changes a key.
 
 ## Prepare an account
 
@@ -83,7 +85,8 @@ A pull request from a fork gets no plan: GitHub gives it no token.
 | The units of a new context | `infra/live/_units/contexts/<context>.hcl`, the same `terragrunt.hcl` in each environment, and `contexts` in `system.hcl` | [Add a context](add-a-context.md) |
 | The version of a provider | `infra/live/providers.hcl` | `make infra-lock` |
 | What the tasks may reach outside AWS | `nat_gateways` of the unit `network`, and a rule in the security group of the context | See the README of `infra/modules/network` |
-| Who may call an API | `x-callers` of the API document, with the client of the caller | `make gen`, which writes `infra/callers/`; [Depend on another context](depend-on-a-context.md) |
+| Who may call an API | `x-callers` of the API document, with the client of the caller | `make gen`, which writes `infra/callers/`; [Depend on another context](depend-on-a-context.md). A caller that called no API before needs its entry in `key_generations.api_token` of every `env.hcl` |
+| A key | `key_generations` of `infra/live/<environment>/env.hcl` | [Replace a key](replace-a-key.md), in three pull requests |
 
 ## Without an AWS account
 
@@ -109,7 +112,8 @@ In the same way, it keeps the policy of each VPC endpoint, with the account of t
     --query 'ServiceDetails[].[ServiceName,VpcEndpointPolicySupported]' --output text
   ```
 
-- **The start of a task, through the policies of the endpoints (TPL-0033).** That each service starts and stays running: it pulled its image (`ecr.api`, `ecr.dkr`, and the bucket of the layers through `s3`), read the secret of the database (`secretsmanager`), and its log group shows lines of its process and of the proxy of Service Connect (`logs`). That the proxy got its configuration (`ecs-agent`), so that a task resolves the name of another context, such as `http://<context>:8080`. That a relay publishes an event, and that its consumer receives it and, in the samples, sends its mail (`events`, `sqs`, `email`).
+- **The start of a task, through the policies of the endpoints (TPL-0033).** That each service starts and stays running: it pulled its image (`ecr.api`, `ecr.dkr`, and the bucket of the layers through `s3`), read its secrets, that of the database and its keys (`secretsmanager`), and its log group shows lines of its process and of the proxy of Service Connect (`logs`). That the proxy got its configuration (`ecs-agent`), so that a task resolves the name of another context, such as `http://<context>:8080`. That a relay publishes an event, and that its consumer receives it and, in the samples, sends its mail (`events`, `sqs`, `email`).
+- **The keys.** That a person signs in to the web server, and that each API accepts the calls of its callers: the unit `keys` writes the keys in the forms that the code reads, a secret of 64 letters and digits for the sessions, and P-256 in PEM, the private key in PKCS #8, for the tokens. The emulator starts no task, so no check has read a key that Terraform wrote.
 - **The security groups between the tasks.** That a caller reaches the API that its list names on port 8080, through the proxies of Service Connect, and that a task of a context that the document does not name, such as the worker of Notification calling Facility, gets no connection. The emulator enforces no rule.
 - **What a refused call looks like.** A call that the policy of an endpoint refuses fails with an access denied error that names the endpoint policy: `<principal> is not authorized to perform: <action> … because no VPC endpoint policy allows the <action> action` ([Troubleshoot access denied error messages](https://docs.aws.amazon.com/IAM/latest/UserGuide/troubleshoot_access-denied.html) in the IAM User Guide; some services leave the type of the policy out). A task that could not pull its image or read its secret stops, and `aws ecs describe-tasks` gives the reason in `stoppedReason`; a process writes the error to its log group. The principal and the action in the message show which call the policies do not foresee, such as one by a principal of AWS outside the account. A policy that lets every principal through gives up TPL-0033: [report the call to the template](template-feedback.md) with the message instead.
 - **The endpoint of the API of Amazon SES.** Its service name, `email`, is the one that the guide of Amazon SES names where it describes endpoint policies; no environment has created it yet ([README of the module](../../infra/modules/network/README.md)).
