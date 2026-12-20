@@ -4,6 +4,11 @@
 
 CHECK_ALL_TARGETS += test-evals
 
+# A runner of its own in CI (Makefile): it runs the checks of a copy of the
+# repository for each task.
+CHECK_GROUPS += evals
+CHECK_GROUP_evals := test-evals
+
 EVALS := evals/run.sh
 
 .PHONY: eval eval-report

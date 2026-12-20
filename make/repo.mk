@@ -5,7 +5,7 @@ FMT_TARGETS += fmt-prettier fmt-toml fmt-shell
 CHECK_TARGETS += fmt-check-prettier fmt-check-toml fmt-check-shell \
 	lint-yaml lint-toml lint-schema lint-shell lint-dockerfile \
 	lint-typos lint-editorconfig lint-secrets lint-ignore-comments test-check \
-	test-schema-remote
+	test-schema-remote lint-check-groups
 CHECK_ALL_TARGETS += lint-schema-remote
 
 PRETTIER_GLOBS := "*.yaml" "*.yml" "*.json" "*.jsonc" "*.json5" "*.js" "*.jsx" "*.mjs" "*.cjs" "*.ts" "*.tsx" "*.css"
@@ -72,6 +72,12 @@ lint-shell:
 # over the time budget.
 test-check:
 	@$(TASK) $@ 'if [ -n "$$($(FILES) "tools/scripts/check.sh" "tools/scripts/task.sh" "tools/tests/check_test.sh")" ]; then tools/tests/check_test.sh; fi'
+
+# The groups of checks that CI runs on runners of their own (Makefile): each
+# names slow checks that exist, none twice, and the workflow starts a job for
+# exactly the groups, so that no check is left out of CI.
+lint-check-groups:
+	@$(TASK) $@ 'tools/scripts/check-groups.sh .github/workflows/ci.yml "$(CHECK_ALL_TARGETS)" $(foreach group,$(CHECK_GROUPS),"$(group)=$(strip $(CHECK_GROUP_$(group)))")'
 
 # A comment that turns a check off for one place, such as `//nolint`: only
 # those that ignore-comments.allow names, each with its reason (TPL-0020). It

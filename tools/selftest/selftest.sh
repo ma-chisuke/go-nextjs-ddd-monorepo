@@ -1003,6 +1003,25 @@ EOF
   passes
 }
 
+case_lint_check_groups() {
+  # A group that no job of CI runs: its checks would never run there.
+  run sed -i.orig -e '/^          - evals$/d' .github/workflows/ci.yml
+  fails 'check-groups/not-in-ci'
+  # A job for a group that make does not know.
+  run sed -i.orig -e 's/^          - rest$/          - remainder/' .github/workflows/ci.yml
+  fails 'check-groups/unknown-group'
+  run git checkout -q -- .github/workflows/ci.yml
+  # A group that names a check that does not exist, and a check in two groups.
+  put make/zz.mk << 'EOF'
+CHECK_GROUPS += extra
+CHECK_GROUP_extra := no-such-check test-evals
+EOF
+  fails 'check-groups/unknown-check'
+  prints 'check-groups/twice'
+  drop make/zz.mk
+  passes
+}
+
 case_test_schema_remote() {
   # A script that runs check-jsonschema once, and says nothing of its own,
   # must fail its tests.

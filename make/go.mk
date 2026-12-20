@@ -7,6 +7,11 @@ FMT_TARGETS += fmt-go
 CHECK_TARGETS += fmt-check-go lint-go test-go
 CHECK_ALL_TARGETS += vuln-go test-mutation
 
+# The mutation tests of the backend and of the frontend (make/frontend.mk)
+# share a runner in CI (Makefile).
+CHECK_GROUPS += mutation
+CHECK_GROUP_mutation += test-mutation
+
 GO_MODULES := $(patsubst %/go.mod,%,$(wildcard */go.mod))
 GO_GLOBS := "*.go" "*go.mod" "*go.sum" ".golangci.yml"
 GOLANGCI := golangci-lint --config $(CURDIR)/.golangci.yml
