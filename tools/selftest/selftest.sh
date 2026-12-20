@@ -2638,6 +2638,20 @@ case_scan_images() {
   fails 'fake docker: compose config' CHECK_SCOPE=changed CHECK_BASE=HEAD "$path"
 }
 
+# The test of the image of the collector builds it and runs containers, which
+# the stand-in for the Docker CLI refuses: a change outside its sources skips
+# it, and a change to them reaches the build.
+case_test_collector_image() {
+  local path
+  path=$(fake_docker)
+  put docs/notes.md '# Notes'
+  passes CHECK_SCOPE=changed CHECK_BASE=HEAD "$path"
+  omits 'fake docker'
+  printf '# A change to the collector.\n' >> "$COPY/infra/collector/config.yaml"
+  fails 'infra/collector/config.yaml:1: [collector/build]' CHECK_SCOPE=changed CHECK_BASE=HEAD "$path"
+  prints 'fake docker: build'
+}
+
 # The test of init initializes copies of HEAD and runs `make check` in each,
 # which takes minutes. Without a file in scope it does nothing, and a region
 # that a commit leaves without its end stops it before any check runs: init

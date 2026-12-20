@@ -66,7 +66,7 @@ validate-terraform:
 # each, for stg and prd (TPL-0015). The steps are in tools/scripts/infra.sh.
 
 CHECK_TARGETS += lint-infra-live test-infra-findings test-infra-callers test-infra-egress
-CHECK_ALL_TARGETS += validate-live rehearse-infra
+CHECK_ALL_TARGETS += validate-live rehearse-infra test-collector-image
 
 # The checks that run Terraform share a runner in CI (Makefile).
 CHECK_GROUPS += infra
@@ -109,6 +109,17 @@ test-infra-callers:
 # group of the tasks that accepts an address range.
 test-infra-egress:
 	@$(TASK) $@ 'if [ -n "$$($(FILES) "tools/scripts/infra-egress.sh" "tools/tests/infra_egress_test.sh")" ]; then tools/tests/infra_egress_test.sh; fi'
+
+# The image of the collector of OpenTelemetry (infra/collector, TPL-0035):
+# built as images.sh builds it, which checks that the collector accepts its
+# configuration, then run as a task runs it, with one span and one metric
+# sent through it to a stand-in of the OTLP endpoints of X-Ray and
+# CloudWatch, which AWS Emulator does not serve (tools/tests/otlp-standin).
+# It needs Docker and neither the emulator nor Terraform, so it runs with the
+# other slow checks, not in the group infra. See tools/scripts/collector-image.sh.
+COLLECTOR_SOURCES := "infra/collector" "tools/scripts/collector-image.sh" "tools/scripts/images.sh" "tools/tests/otlp-standin"
+test-collector-image:
+	@$(TASK) $@ 'if [ -n "$$($(FILES) $(COLLECTOR_SOURCES))" ]; then tools/scripts/collector-image.sh test; fi'
 
 # `terraform validate` of every unit, as Terragrunt builds it, with the
 # outputs of the other units mocked. One environment stands for all, because
