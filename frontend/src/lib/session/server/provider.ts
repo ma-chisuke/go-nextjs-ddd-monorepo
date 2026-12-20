@@ -3,11 +3,13 @@
 // and PKCE, verifies the ID token once, takes the person from it, and drops
 // every token of the provider. The provider is the issuer that the
 // environment names (settings.ts); discovery finds its endpoints, and nothing
-// here names one provider.
+// here names one provider. The client may have a secret or be a public one
+// (client.ts).
 import "server-only";
 
 import * as oidc from "openid-client";
 
+import { clientAuthentication } from "../client";
 import { callbackPath } from "../cookies";
 import { personOf, type Person } from "../person";
 import type { SignIn } from "../sealed";
@@ -26,9 +28,13 @@ function configuration(): Promise<oidc.Configuration> {
     // openid-client trusts an ID token from the token endpoint because TLS
     // proves where it comes from. The signature is verified as well, with the
     // keys that the provider publishes, so that the token itself proves it.
-    const found = oidc.discovery(issuer, clientId, clientSecret, undefined, {
-      execute: [oidc.enableNonRepudiationChecks],
-    });
+    const found = oidc.discovery(
+      issuer,
+      clientId,
+      clientSecret,
+      clientAuthentication(clientSecret),
+      { execute: [oidc.enableNonRepudiationChecks] },
+    );
     discovered = found;
     found.catch(() => {
       if (discovered === found) {
@@ -99,12 +105,18 @@ export async function signedIn(search: string, signIn: SignIn): Promise<Person |
 }
 
 /**
- * Where a person goes to sign out at the provider too, when its discovery
- * document names an end_session_endpoint: there, with the id of the client
- * (openid-client adds it) and the origin to come back to. Undefined when it
- * names none.
+ * Where a person goes to sign out at the provider too. OIDC_SIGN_OUT_URL,
+ * when it is set, as it is: a provider whose end_session_endpoint takes
+ * other parameters than those of OpenID Connect gets the whole URL from the
+ * environment, and nothing here names them. Otherwise the end_session_endpoint
+ * of the discovery document, with the id of the client (openid-client adds
+ * it) and the origin to come back to. Undefined when there is neither.
  */
 export async function signOutAt(): Promise<URL | undefined> {
+  const { signOut } = provider(process.env);
+  if (signOut !== undefined) {
+    return signOut;
+  }
   const config = await configuration();
   if (config.serverMetadata().end_session_endpoint === undefined) {
     return undefined;

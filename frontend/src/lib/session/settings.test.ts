@@ -15,6 +15,24 @@ test("provider reads the issuer and the client", () => {
   assert.equal(read.issuer.href, "https://id.example.com/pool");
   assert.equal(read.clientId, "web");
   assert.equal(read.clientSecret, "the secret");
+  assert.equal(read.signOut, undefined);
+});
+
+test("provider reads a client without a secret as a public client", () => {
+  const read = provider({ OIDC_ISSUER_URL: "https://id.example.com/pool", OIDC_CLIENT_ID: "web" });
+  assert.equal(read.clientId, "web");
+  assert.equal(read.clientSecret, undefined);
+});
+
+test("provider reads where a person signs out, with its query as it is", () => {
+  const url =
+    "https://web.auth.example.com/logout?client_id=web&logout_uri=https%3A%2F%2Fwww.example.com";
+  const read = provider({
+    OIDC_ISSUER_URL: "https://id.example.com/pool",
+    OIDC_CLIENT_ID: "web",
+    OIDC_SIGN_OUT_URL: url,
+  });
+  assert.equal(read.signOut?.href, url);
 });
 
 test("provider names each variable that is missing, and what it holds", () => {
@@ -31,10 +49,28 @@ test("provider names each variable that is missing, and what it holds", () => {
     message:
       "OIDC_CLIENT_ID is not set: it holds the id of the client of this frontend at the issuer",
   });
-  assert.throws(() => provider({ ...complete, OIDC_CLIENT_SECRET: undefined }), {
+});
+
+test("provider refuses an empty secret and an empty address of sign-out, which are not unset", () => {
+  const complete = { OIDC_ISSUER_URL: "https://id.example.com", OIDC_CLIENT_ID: "web" };
+  assert.throws(() => provider({ ...complete, OIDC_CLIENT_SECRET: "" }), {
     message:
-      "OIDC_CLIENT_SECRET is not set: it holds the secret of the client of this frontend at the issuer",
+      "OIDC_CLIENT_SECRET is empty: leave it unset for a public client, which has no secret and proves its code with PKCE alone, or set it to the secret of the client of this frontend at the issuer",
   });
+  assert.throws(() => provider({ ...complete, OIDC_SIGN_OUT_URL: "" }), {
+    message:
+      "OIDC_SIGN_OUT_URL is empty: leave it unset to sign a person out at the end_session_endpoint of the discovery document of the issuer, or set it to the https URL at which a person signs out at the provider, with the whole query that the provider needs, such as https://id.example.com/logout?client_id=web",
+  });
+});
+
+test("provider refuses an address of sign-out that is not a URL of https", () => {
+  const complete = { OIDC_ISSUER_URL: "https://id.example.com", OIDC_CLIENT_ID: "web" };
+  for (const url of ["http://id.example.com/logout", "/logout", "id.example.com/logout"]) {
+    assert.throws(() => provider({ ...complete, OIDC_SIGN_OUT_URL: url }), {
+      message:
+        "OIDC_SIGN_OUT_URL is not a URL of https: it holds the https URL at which a person signs out at the provider, with the whole query that the provider needs, such as https://id.example.com/logout?client_id=web",
+    });
+  }
 });
 
 test("provider refuses an issuer that is not a URL of https, also one of http", () => {

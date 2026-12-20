@@ -14,9 +14,10 @@ import { signOutAt } from "./server/provider";
 import { endSession } from "./server/session";
 
 /**
- * Ends the session, then signs the person out at the provider when it has an
- * end_session_endpoint, which sends the person back to the origin; goes to
- * the home page otherwise.
+ * Ends the session, then signs the person out at the provider when the
+ * environment or the discovery document says where (signOutAt), and the
+ * provider sends the person back to the origin; goes to the home page
+ * otherwise.
  */
 export async function signOut(): Promise<void> {
   await endSession();
