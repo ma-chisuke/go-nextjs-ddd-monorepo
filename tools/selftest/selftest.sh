@@ -2401,6 +2401,30 @@ EOF
   passes
 }
 
+case_lint_frontend__telemetry() {
+  # Only lib/telemetry/ and instrumentation.ts import a package of
+  # OpenTelemetry, and only lib/telemetry/log.ts writes to the console
+  # (TPL-0035).
+  put frontend/src/features/sample/rooms.ts << 'EOF'
+import { trace } from "@opentelemetry/api";
+
+export const tracer = trace.getTracer("sample");
+EOF
+  fails 'frontend/src/features/sample/rooms.ts:1: [no-restricted-imports]'
+  drop frontend/src/features/sample
+  put frontend/src/features/sample/server/rooms.ts << 'EOF'
+import "server-only";
+
+export function loadRooms(): string[] {
+  console.log("loading the rooms");
+  return [];
+}
+EOF
+  fails 'frontend/src/features/sample/server/rooms.ts:4: [no-console]'
+  drop frontend/src/features/sample
+  passes
+}
+
 case_lint_frontend_types() {
   put frontend/src/lib/format.ts << 'EOF'
 export function formatCapacity(capacity: number): string {
