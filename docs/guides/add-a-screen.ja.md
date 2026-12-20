@@ -21,7 +21,7 @@ Next.js 16 は、読み手の知っている Next.js と違うことがある。
 
 3. 純粋なロジックを `src/features/<context>/<name>.ts` に書く。フォームが持つものとサーバー関数によるその読み方、API の文書が与える型（`components["schemas"]`）でのリクエスト、problem の種類ごとに画面が言うことである。
    - フォームの各値は `lib/input.ts` で絞り込む。タイムゾーンの中の日付と時刻の変換には `lib/zoned-time.ts` を使う。
-   - problem は `problemKind` で見分ける。これは `docs/problems/` にある problem のページの名前である。人が対処できる種類には、関係する項目に専用の文言を出す。それ以外の problem の不正な部分は、`problemFieldErrors` で項目に対応づける。title や detail は解析しない（TPL-0008）。
+   - problem は `problemKind` で見分ける。これは `docs/problems/` にある problem のページの名前である。人が対処できる種類には、関係する項目に専用の文言を出す。それ以外の problem の不正な部分は、`problemFieldErrors` で項目に対応づける。title や detail は解析しない（TPL-0008）。通知の文言は `lib/input.ts` の `problemNotice(problem, words)` を通す。これは problem のトレースの ID を保つ（TPL-0035）。
    - Next.js のものは何も import せず、ほかのモジュールは拡張子 `.ts` 付きの相対パスで import する。Node のテストランナーが、ファイルをそのまま実行するからである。
 
    隣の `<name>.test.ts` で、`node:test` と `node:assert/strict` を使ってテストする。例は `registration.test.ts` である。
@@ -37,7 +37,7 @@ Next.js 16 は、読み手の知っている Next.js と違うことがある。
    サーバー関数には誰でも POST できる。そのため、フォームのどの値も信用せず、想定内の失敗では例外を投げずに状態を返す。プロキシ（`src/proxy.ts`）は、セッションのないページのリクエストを早めにサインインへ送るが、POST はすべて通す。そのため、POST に対してセッションを確かめるのは、サーバー関数だけである。置き場所が `server/` の外なのは、クライアントコンポーネントであるフォームがこれを import するからである。
 
 5. コンポーネントを `src/features/<context>/components/` に書く。
-   - サーバーコンポーネントは、`await currentPerson()` のあとで手順2を通してデータを読み、problem を `lib/components/` の `ProblemNotice` で表示する。
+   - サーバーコンポーネントは、`await currentPerson()` のあとで手順2を通してデータを読み、problem を `lib/components/` の `ProblemNotice` で表示する。`ProblemNotice` は、problem のトレースの ID を示す。人が助けを求めるときに伝える ID である（TPL-0035）。
    - フォームはクライアントコンポーネント（`"use client"`）である。サーバー関数を `useActionState` で呼び、各項目を `Field` で描き、フォーム全体へのメッセージを `ProblemNotice` で表示し、送信が失敗したら `useFocusOnProblem` でフォーカスを移す。`noValidate` を付ける。すべての項目をサーバー関数が確かめるからである。
    - 隠し項目は、サーバー関数が必要とし、人が入力しないものを運ぶ。部屋の ID、予約のバージョン、冪等キーなどである。新しい冪等キーのようにリクエストごとに違うべき値は、`connection()` のあとでサーバーコンポーネントが作る。ビルドの時点では作らない。
 
@@ -92,4 +92,4 @@ Next.js 16 は、読み手の知っている Next.js と違うことがある。
 - テンプレートには、デザインシステムがない。CSS は素の CSS（`app/globals.css`）で、コンポーネントライブラリは使わない。デザインシステムは、テンプレートをコピーしたチームが選ぶ。
 - 人はサインインし、セッションは役割を持つ。しかし、役割を確かめる画面はまだなく、誰の操作かを API はまだ知らない（TPL-0030）。
 
-<!-- i18n-source: add-a-screen.md sha256:f4d14c750beecc9e68d851ccff943d0ea09809eb3cf794e8232e86e8b1731a8d -->
+<!-- i18n-source: add-a-screen.md sha256:98c309191dadc6849d8041f82f9b6d2305d1232df96c727cb8646fbbf0bda713 -->

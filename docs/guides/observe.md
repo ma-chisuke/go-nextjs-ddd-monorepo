@@ -1,6 +1,6 @@
-# Observe the backend
+# Observe the backend and the web server
 
-Every process of the backend writes its log as lines of JSON, and sends its traces and its metrics with OpenTelemetry (TPL-0035). This guide lists the fields of a line and the metrics, shows how to find the lines of one trace, one actor, or one aggregate, and says what the record of who did what does not protect against.
+Every process of the backend, and the web server, writes its log as lines of JSON, and sends its traces and its metrics with OpenTelemetry (TPL-0035). This guide lists the fields of a line and the metrics, shows how to find the lines of one trace, one actor, or one aggregate, and says what the record of who did what does not protect against. Its last part is about the web server, and follows one action from the screen where a person reads an id to the lines and the trace of that action.
 
 ## The fields of a log
 
@@ -92,3 +92,85 @@ A product that needs a record that holds can add these mechanisms of AWS; the te
 | `outbox.oldest_event.age`, a gauge | `s` | None | Each relay, such as `reservation-relay` |
 
 No metric carries the id of a person, of an aggregate, or of an event, or a path: each value would make a series of its own. A request for a path that the API document does not have has no `http.route`. The gauge `outbox.oldest_event.age` is the age of the oldest event that waits in the outbox, from one query of an index at each collection, and 0 when none waits. It grows while the broker refuses the events, or while an event holds up the later events of its aggregate (TPL-0031). The relay logs an error of the query, and reports no value for that collection.
+
+## The web server
+
+The server of Next.js, the process `web`, writes its log as lines of JSON in the form of the backend, and sends its traces and its metrics with OpenTelemetry under the service name `web` (TPL-0035). Its telemetry lives in `frontend/src/lib/telemetry/`, which `register` of `frontend/src/instrumentation.ts` starts before the server answers a request. No telemetry comes from the browser: what a person does there shows in the requests that reach the server.
+
+### What it sends
+
+The web server reads the variables that the backend reads, with the same meaning:
+
+- `OTEL_EXPORTER_OTLP_ENDPOINT`, or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` and `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` for one signal;
+- the other variables of the exporters of OpenTelemetry, such as their headers and their timeout;
+- `OTEL_TRACES_SAMPLER` and `OTEL_TRACES_SAMPLER_ARG`, with the default `parentbased_always_on`;
+- `OTEL_METRIC_EXPORT_INTERVAL` and `OTEL_METRIC_EXPORT_TIMEOUT`;
+- `OTEL_RESOURCE_ATTRIBUTES`.
+
+The name of the service is `web`, whatever `OTEL_SERVICE_NAME` says. It sends with OTLP over HTTP, in protobuf. Without an address it builds no exporter, opens no connection, and logs nothing about it, which is the state of the local system and of the tests; its spans and their ids exist all the same, in its log, in its problems, and in `traceparent`. An address that is not an absolute URL of HTTP stops the start ([The start](#the-start)).
+
+- Next.js starts a span for each request, named after the method and the route, such as `GET /rooms/[roomId]`, which continues the trace that `traceparent` of the request names, and adds spans for its own work, such as the render of a route. A request that the proxy lets through has two spans of a request: the first, marked `next.bubble`, passes the request on to the route, whose span is its child. The spans of Next.js name their attributes after an older version of the semantic conventions, such as `http.method` and `http.target`, the path of the request.
+- Each call to an API adds a span of the client, named after the method, with `http.request.method`, `server.address`, `server.port`, `url.full` without its query, `http.response.status_code`, and `error.type` when the call failed or the API answered 400 or more, and sends `traceparent`: the span of the API is a child of the span of the call. The image turns off the span that Next.js adds to each `fetch` (`NEXT_OTEL_FETCH_DISABLED=1` in `frontend/Dockerfile`), which this span replaces.
+- A span holds a path and never a query or a fragment: the web server takes them out of the name and of each attribute of every span as it ends (`queryless.ts`). A query holds what a person or a provider put in it, such as the code and the state of `/auth/callback`, and the web server cannot count on a collector to drop it, because a project may send its traces elsewhere.
+- The web server ends without sending what it still holds: the spans of the last seconds, and the metrics since the last export, are lost when a task stops.
+
+| Metric | Unit | Attributes |
+|---|---|---|
+| `http.server.request.duration`, a histogram | `s` | `http.request.method`, `http.response.status_code`, `http.route` when the request has a route, `url.scheme`, and `error.type` when Next.js marks the request as failed |
+| `http.client.request.duration`, a histogram | `s` | `http.request.method`, `http.response.status_code`, `server.address`, `server.port`, and `error.type` when the call failed |
+
+The metric of the requests comes from the span of each request as it ends, once for each request, so while the metrics go out every span records, sampled or not, and the exporter sends the sampled ones alone.
+
+### Its log
+
+Each line holds `time`, `level`, `msg`, `service` (`web`), `trace_id` and `span_id` when it was written in a span, and the fields of the line. Only `frontend/src/lib/telemetry/log.ts` writes to the console or to standard output, which `lint-frontend` enforces. No line holds a token, a key, a cookie, a query, or the body of a request, which a test proves for each line. The web server writes no line for each request: the spans and the metric of the requests stand for an access log.
+
+| `msg` | Level | Fields | When |
+|---|---|---|---|
+| `unexpected error` | `ERROR` | `digest`, the id that the screen shows; `error`; `method`; `path` without the query; `route`, the route of the file, such as `/rooms/[roomId]` | An error that no screen expects, such as a bug, which Next.js hands to `onRequestError` |
+| `a call of an API failed` | `ERROR` | `api`, the name that the screen gives the API, such as `Facility`; `status` when an answer came; `error` | An API that did not answer in time, or answered with something that is not a problem |
+| `sign-in failed` | `WARN` | `error` | The answer of the provider to a sign-in could not be used |
+| `the server cannot start` | `ERROR` | `error`, the message of the setting | A setting is missing or wrong, and the process ends |
+
+```json
+{"time":"2026-12-20T11:47:43.513Z","level":"ERROR","msg":"a call of an API failed","service":"web","trace_id":"8c909d287f34678168037fa46ad8a26d","span_id":"3d1b2c5cd568476d","api":"Facility","error":"The operation was aborted due to timeout"}
+{"time":"2026-12-20T11:47:43.536Z","level":"ERROR","msg":"unexpected error","service":"web","trace_id":"70b5e1a23e57c0114969d22b536717a8","span_id":"8377b732a0a5e3b9","digest":"469337623","error":"Cannot read properties of undefined (reading 'name')","method":"GET","path":"/rooms/new","route":"/rooms/new"}
+```
+
+`error` is the message of the error and those of its causes, never its other properties. Next.js also writes lines of its own that are not JSON: the lines with which it starts, and, on standard error, a line that begins with `⨯` for each error that it catches, with the message and the digest of the error. Search for those by their text.
+
+### Follow an action from the screen
+
+Every screen that shows a failure shows an id, after the words "If you ask for help, quote this id:" (`IdToQuote` of `frontend/src/lib/components/`):
+
+- A problem shows its `trace_id`, 32 hexadecimal characters, whether an API answered with it or the web server made it because the API did not answer. The id finds every line of the request, in the web server and in each API that it called: choose the log group of the web server, `/<environment>/web`, and those of the contexts, and run this query. The same id opens the trace, from the request of the page to the calls of the APIs and what each did.
+
+  ```text
+  fields @timestamp, service, msg, error | filter trace_id = "<id>" | sort @timestamp asc
+  ```
+
+- The screen of an error that no screen expects shows the digest of the error, digits that Next.js computes from the error: the browser gets no other id of the error, and never its message. The line `unexpected error` holds the digest beside the ids of the trace: run this query on `/<environment>/web`, then follow its `trace_id` as above. One error in the code gives one digest each time it happens, so the time that the person names picks the line.
+
+  ```text
+  fields @timestamp, trace_id, error, path | filter msg = "unexpected error" and digest = "<digest>"
+  ```
+
+Two failures show no id. A form whose problem maps to its fields alone shows the messages at its fields and no id, because the person can fix the input alone. An error inside a component in the browser shows the screen of an error that no screen expects without an id, and writes no line, because Next.js gives it no digest and no telemetry comes from the browser.
+
+In the local system, `jq` does the same:
+
+```sh
+docker compose logs --no-log-prefix web facility reservation | jq -c 'select(.trace_id == "<id>")'
+```
+
+### The start
+
+Before the server answers a request, `register` checks the settings that each request of a person who signed in needs, then the addresses of OpenTelemetry:
+
+- `SESSION_KEY_1` and `SESSION_KEY_2`;
+- `WEB_ORIGIN`;
+- `OIDC_ISSUER_URL`, `OIDC_CLIENT_ID`, and `OIDC_ROLES_CLAIM`;
+- `OIDC_CLIENT_SECRET` and `OIDC_SIGN_OUT_URL`, which may be unset but not empty;
+- `API_TOKEN_SIGNING_KEY`.
+
+A setting that is missing or wrong ends the process with status 1, after the line `the server cannot start` with the message of the setting, so ECS shows a task that stopped with the exit code 1, and its log group holds the reason. Next.js 16 would keep a server whose `register` failed alive and answer each request with 500, so `register` ends the process itself. `next build` calls no `register`, and needs no setting.

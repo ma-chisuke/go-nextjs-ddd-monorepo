@@ -142,6 +142,9 @@ Use these Japanese terms. The table grows when a new term appears; add the term 
 | trace (of OpenTelemetry), trace id | トレース、トレースの ID |
 | span (of a trace), span id | スパン、スパンの ID |
 | collector (of OpenTelemetry) | コレクター |
+| metric, exporter, sampler (of OpenTelemetry) | メトリクス、エクスポーター、サンプラー |
+| web server (the server of Next.js) | Web サーバー |
+| digest (of an error that Next.js caught) | ダイジェスト |
 | wire (the parts of a context, in `module.go`) | 組み立てる |
 | generator (of code) | 生成器 |
 | owner role, runtime role (of a context) | 所有者のロール、実行時のロール |

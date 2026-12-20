@@ -38,5 +38,20 @@ export default defineConfig({
   // no animation frame here, and React waits for one before it shows what
   // streamed in behind a <Suspense> boundary, so every page stayed at its
   // fallback. tools/scripts/stack.sh installs this browser alone.
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"], channel: "chromium" } }],
+  //
+  // The scenarios tagged @outage stop a service of the system, so they run
+  // in a project of their own, after every other scenario has passed.
+  projects: [
+    {
+      name: "chromium",
+      use: { ...devices["Desktop Chrome"], channel: "chromium" },
+      grepInvert: /@outage/,
+    },
+    {
+      name: "outage",
+      use: { ...devices["Desktop Chrome"], channel: "chromium" },
+      grep: /@outage/,
+      dependencies: ["chromium"],
+    },
+  ],
 });

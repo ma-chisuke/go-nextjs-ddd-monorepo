@@ -33,6 +33,7 @@ function problem(kind: string, status: number): Problem {
     type: `https://example.com/docs/problems/${kind}.md`,
     title: `Title of ${kind}`,
     status,
+    trace_id: "4bf92f3577b34da6a3ce929d0e0e4736",
   };
 }
 

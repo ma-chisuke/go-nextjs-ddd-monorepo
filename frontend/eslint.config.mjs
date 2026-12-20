@@ -14,6 +14,66 @@ import tseslint from "typescript-eslint";
 // component imports it.
 const serverModules = ["src/**/server/**/*.{ts,tsx}"];
 
+const clientImportsServer = {
+  selector:
+    'Program:has(> ExpressionStatement[directive="use client"]) ImportDeclaration[source.value=/(^|\\/)server(\\/|$)/]',
+  message:
+    "A client component must not import a server module. Pass the data from a server component instead.",
+};
+
+// The telemetry of the web server lives in src/lib/telemetry/, which
+// src/instrumentation.ts starts: only they import a package of OpenTelemetry,
+// or a kit of a vendor of monitoring (TPL-0035). The kits are those that
+// tools/internal/arch/telemetry.go keeps out of the contexts of the backend,
+// as the registry of npm names them.
+const telemetryModules = ["src/lib/telemetry/**", "src/instrumentation.ts"];
+const telemetryKits = [
+  // OpenTelemetry: the API, the SDK, the exporters, the instrumentation, and
+  // the kits that build on it.
+  "@opentelemetry/.+",
+  "@vercel/otel",
+  // AWS: X-Ray, CloudWatch, Application Signals, the embedded metric format,
+  // and the distribution of OpenTelemetry.
+  "aws-xray-sdk(-.+)?",
+  "@aws-sdk/client-(xray|cloudwatch|cloudwatch-logs|application-signals)",
+  "aws-embedded-metrics",
+  "@aws/aws-distro-opentelemetry-.+",
+  // Google Cloud, Azure, Datadog, New Relic, Elastic, Honeycomb, Sentry,
+  // Instana, Lightstep, Splunk, Dynatrace, and Grafana.
+  "@google-cloud/trace-agent",
+  "@google-cloud/opentelemetry-.+",
+  "@azure/monitor-opentelemetry(-.+)?",
+  "applicationinsights",
+  "dd-trace",
+  "@datadog/.+",
+  "newrelic",
+  "@newrelic/.+",
+  "elastic-apm-node",
+  "@elastic/opentelemetry-node",
+  "@honeycombio/.+",
+  "@sentry/.+",
+  "@instana/.+",
+  "lightstep-tracer",
+  "@lightstep/.+",
+  "@splunk/.+",
+  "@dynatrace/.+",
+  "@grafana/faro-.+",
+  "@pyroscope/nodejs",
+  // Prometheus, and the predecessors of OpenTelemetry.
+  "prom-client",
+  "opentracing",
+  "@opencensus/.+",
+  "jaeger-client",
+  "zipkin(-.+)?",
+];
+const telemetryKit = `^(${telemetryKits.join("|")})(/.*)?$`;
+const telemetryMessage =
+  "Only src/lib/telemetry/ and src/instrumentation.ts import a package of telemetry (TPL-0035). Use what src/lib/telemetry/ exports.";
+const dynamicTelemetryImport = {
+  selector: `:matches(ImportExpression, CallExpression[callee.name="require"]) > Literal[value=/${telemetryKit.replaceAll("/", "\\/")}/]`,
+  message: telemetryMessage,
+};
+
 export default defineConfig([
   globalIgnores([".next/**", "out/**", "build/**", "next-env.d.ts", "**/*.gen.ts"]),
   ...nextVitals,
@@ -74,17 +134,43 @@ export default defineConfig([
           ],
         },
       ],
-      "no-restricted-syntax": [
+      "no-restricted-syntax": ["error", clientImportsServer, dynamicTelemetryImport],
+      // The log of the web server is one JSON object a line on standard
+      // output, which src/lib/telemetry/log.ts alone writes (TPL-0035).
+      "no-console": "error",
+    },
+  },
+  {
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: ["src/lib/telemetry/log.ts", "src/lib/telemetry/log.test.ts"],
+    rules: {
+      "no-restricted-properties": [
         "error",
-        {
-          selector:
-            'Program:has(> ExpressionStatement[directive="use client"]) ImportDeclaration[source.value=/(^|\\/)server(\\/|$)/]',
-          message:
-            "A client component must not import a server module. Pass the data from a server component instead.",
-        },
+        ...["stdout", "stderr"].map((property) => ({
+          object: "process",
+          property,
+          message: "Only src/lib/telemetry/log.ts writes to standard output (TPL-0035).",
+        })),
       ],
     },
   },
+  {
+    files: ["**/*.{js,mjs,cjs,ts,tsx,mts,cts}"],
+    ignores: telemetryModules,
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        { patterns: [{ regex: telemetryKit, message: telemetryMessage }] },
+      ],
+    },
+  },
+  {
+    files: telemetryModules,
+    rules: {
+      "no-restricted-syntax": ["error", clientImportsServer],
+    },
+  },
+
   {
     // The test runner of Node returns a promise from `test`, and runs the
     // test by itself: nothing waits for that promise.
@@ -109,6 +195,7 @@ export default defineConfig([
           selector: 'Program:not(:has(> ImportDeclaration[source.value="server-only"]))',
           message: 'A module in a server/ directory must import "server-only".',
         },
+        dynamicTelemetryImport,
       ],
     },
   },

@@ -140,7 +140,12 @@ describe("the Idempotency-Key", () => {
     assert.equal(read.ok, true);
     assert.equal(read.booking.idempotencyKey, "new-1");
     const failed = bookingFailed(
-      { type: "about:blank", title: "Reservation does not answer", status: 503 },
+      {
+        type: "about:blank",
+        title: "Reservation does not answer",
+        status: 503,
+        trace_id: "4bf92f3577b34da6a3ce929d0e0e4736",
+      },
       read.booking,
     );
     assert.equal(failed.sentWith, bookingFingerprint(changed));
@@ -193,6 +198,7 @@ describe("the Idempotency-Key", () => {
       type: "https://example.com/docs/problems/idempotency-key-reused.md",
       title: "The idempotency key came with another request",
       status: 422,
+      trace_id: "4bf92f3577b34da6a3ce929d0e0e4736",
     };
     const reservation = {
       id: "01a1eeef-dde4-79b2-b195-89894d81fb15",
@@ -224,6 +230,7 @@ test("a refused booking shows the words of its kind and keeps the key", () => {
       type: "https://example.com/docs/problems/room-already-booked.md",
       title: "The room is booked for the period",
       status: 409,
+      trace_id: "4bf92f3577b34da6a3ce929d0e0e4736",
     },
     read.booking,
   );
@@ -241,6 +248,7 @@ test("a booking that got no answer from Facility says that nothing was booked", 
       type: "https://example.com/docs/problems/facility-unavailable.md",
       title: "Facility does not answer",
       status: 503,
+      trace_id: "4bf92f3577b34da6a3ce929d0e0e4736",
     },
     read.booking,
   );

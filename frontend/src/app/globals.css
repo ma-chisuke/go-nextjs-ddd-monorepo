@@ -132,6 +132,21 @@ dd {
   font-weight: 600;
 }
 
+.id-to-quote {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.problem .id-to-quote {
+  margin-top: 0.5rem;
+}
+
+.id-to-quote code {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
 section {
   margin-top: calc(var(--space) * 2);
 }

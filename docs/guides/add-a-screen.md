@@ -21,7 +21,7 @@ Next.js 16 differs from what you may know. Before you write a part, read its gui
 
 3. Write the pure logic in `src/features/<context>/<name>.ts`: what a form holds and how a Server Function reads it, the request in the type that the API document gives (`components["schemas"]`), and what the screen says about each kind of problem.
    - Narrow each value of the form with `lib/input.ts`, and convert a date and a time of day in a time zone with `lib/zoned-time.ts`.
-   - Tell problems apart by `problemKind`, the name of the page of the problem in `docs/problems/`. Give the kinds that a person can act on words of their own, at the field that they are about, and map the invalid parts of any other problem to fields with `problemFieldErrors`. Never parse a title or a detail (TPL-0008).
+   - Tell problems apart by `problemKind`, the name of the page of the problem in `docs/problems/`. Give the kinds that a person can act on words of their own, at the field that they are about, and map the invalid parts of any other problem to fields with `problemFieldErrors`. Never parse a title or a detail (TPL-0008). Put the words of a notice through `problemNotice(problem, words)` from `lib/input.ts`, which keeps the id of the trace of the problem (TPL-0035).
    - Import nothing of Next.js, and import other modules by relative paths with the extension `.ts`, because the test runner of Node runs the file as it is.
 
    Test it in `<name>.test.ts` next to it, with `node:test` and `node:assert/strict`, as `registration.test.ts` does.
@@ -37,7 +37,7 @@ Next.js 16 differs from what you may know. Before you write a part, read its gui
    Anyone can post to a Server Function, so it trusts no value of the form, and it returns a state for an expected failure instead of throwing. The proxy (`src/proxy.ts`) sends a request for a page without a session to sign in early, but it lets every post through, so the session check of the Server Function is the one that holds. It lives outside `server/`, because the form, a client component, imports it.
 
 5. Write the components in `src/features/<context>/components/`.
-   - A server component reads its data through step 2, after `await currentPerson()`, and shows a problem with `ProblemNotice` from `lib/components/`.
+   - A server component reads its data through step 2, after `await currentPerson()`, and shows a problem with `ProblemNotice` from `lib/components/`, which shows the id of the trace of the problem that a person quotes to ask for help (TPL-0035).
    - A form is a client component (`"use client"`). It calls the Server Function through `useActionState`, renders each field with `Field`, shows a message about the whole form with `ProblemNotice`, and moves the focus after a failed submit with `useFocusOnProblem`. It sets `noValidate`, because the Server Function checks every field.
    - Hidden fields carry what the Server Function needs and the person does not enter, such as the id of the room, the version of a reservation, or an Idempotency-Key. A value that must differ for each request, such as a new Idempotency-Key, is made by a server component behind `connection()`, never at build time.
 

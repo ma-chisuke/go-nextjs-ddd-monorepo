@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process";
+
 import { expect, test } from "@playwright/test";
 
 import { field, registerRoom, signIn, signInAs, staff, unique } from "./support";
@@ -89,3 +91,48 @@ test("a form sent by a person who is no longer of the staff registers nothing, a
   await signInAs(page, staff());
   await registerRoom(page, room);
 });
+
+// The Facility API stops answering, as a person meets it: Docker Compose
+// pauses its container, and the call of the web server runs out of time.
+// The scenario runs after every other one, which need Facility
+// (playwright.config.ts), and in the lock of the local system that `make
+// e2e` and `make smoke` share.
+test(
+  "an API that does not answer shows the id that finds the failure in the log, and nothing of the error",
+  { tag: "@outage" },
+  async ({ page }) => {
+    await signIn(page);
+    execFileSync("docker", ["compose", "pause", "facility"]);
+    try {
+      await page.reload();
+      const alert = page.getByRole("main").getByRole("alert");
+      // The call waits 5 seconds for an answer (src/lib/api/server/clients.ts).
+      await expect(alert).toContainText("Facility does not answer", { timeout: 20_000 });
+      await expect(alert).toContainText("Try again in a moment.");
+      const id = /If you ask for help, quote this id: ([0-9a-f]{32})/.exec(await alert.innerText());
+      expect(id, "the screen shows the id of the trace to quote").not.toBeNull();
+      await expect(alert).not.toContainText(
+        /abort|time ?out|fetch failed|TypeError|ECONN|ENOTFOUND/i,
+      );
+
+      // The id finds the line of the log of the web server about the failure,
+      // which holds the error.
+      const log = execFileSync("docker", ["compose", "logs", "--no-log-prefix", "web"], {
+        encoding: "utf8",
+      });
+      const lines = log
+        .split("\n")
+        .filter((line) => line.startsWith("{"))
+        .map((line) => JSON.parse(line) as Record<string, unknown>);
+      expect(lines.find((line) => line.trace_id === id?.[1])).toMatchObject({
+        level: "ERROR",
+        msg: "a call of an API failed",
+        service: "web",
+        api: "Facility",
+        error: expect.stringMatching(/timeout|abort/i),
+      });
+    } finally {
+      execFileSync("docker", ["compose", "unpause", "facility"]);
+    }
+  },
+);

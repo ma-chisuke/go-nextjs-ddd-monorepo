@@ -7,12 +7,15 @@
 // Each request carries a new token of the person who signed in, for the API
 // that it goes to (TPL-0030, ../token.ts). The client reads the person
 // through currentPerson, so a call without a session sends the person to
-// sign in, as a page would.
+// sign in, as a page would. Each request also carries traceparent, so that
+// the API continues the trace of the request of the page (TPL-0035,
+// lib/telemetry/client.ts).
 import "server-only";
 
 import createClient, { type Client, type Middleware } from "openapi-fetch";
 
 import { currentPerson } from "@/lib/session/server/session";
+import { tracedFetch } from "@/lib/telemetry/client";
 
 import type { paths as FacilityPaths } from "../facility.gen";
 import type { paths as ReservationPaths } from "../reservation.gen";
@@ -70,7 +73,7 @@ function authorize(audience: string): Middleware {
 function client<Paths extends object>(variable: string, audience: string): Client<Paths> {
   const api = createClient<Paths>({
     baseUrl: baseUrl(variable),
-    fetch: (request) => fetch(request, { signal: AbortSignal.timeout(timeoutMs) }),
+    fetch: (request) => tracedFetch(request, { signal: AbortSignal.timeout(timeoutMs) }),
   });
   api.use(authorize(audience));
   return api;

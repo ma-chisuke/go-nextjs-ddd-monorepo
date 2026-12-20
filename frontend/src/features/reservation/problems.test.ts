@@ -4,11 +4,14 @@ import { test } from "node:test";
 import type { Problem } from "../../lib/problem.ts";
 import { reservationProblem } from "./problems.ts";
 
+const traceId = "4bf92f3577b34da6a3ce929d0e0e4736";
+
 function problem(kind: string, status: number, extra: Partial<Problem> = {}): Problem {
   return {
     type: `https://github.com/example/repo/blob/main/docs/problems/${kind}.md`,
     title: `Title of ${kind}`,
     status,
+    trace_id: traceId,
     ...extra,
   };
 }
@@ -43,6 +46,20 @@ test("every message about a problem is a sentence", () => {
       ];
       for (const message of messages.filter((text) => text !== undefined)) {
         assert.match(message, /^[A-Z].*\.$/, `${kind}, ${operation}`);
+      }
+    }
+  }
+});
+
+test("every notice about a problem carries the id of the trace of the problem", () => {
+  for (const kind of [...kinds, "internal-error"]) {
+    for (const operation of ["book", "reschedule", "cancel"] as const) {
+      const words = reservationProblem(
+        problem(kind, 422, { trace_id: "0af7651916cd43dd8448eb211c80319c" }),
+        operation,
+      );
+      if (words.notice !== undefined) {
+        assert.equal(words.notice.trace_id, "0af7651916cd43dd8448eb211c80319c", kind);
       }
     }
   }
@@ -93,6 +110,7 @@ test("a period in the past reads differently for a booking and a rescheduling", 
     notice: {
       title: "The period starts in the past.",
       detail: "Choose a period that starts later than now.",
+      trace_id: traceId,
     },
     noticeFields: ["start"],
     stale: false,
@@ -103,6 +121,7 @@ test("a period in the past reads differently for a booking and a rescheduling", 
       title: "The period starts in the past, or the reservation has already started.",
       detail:
         "Choose a period that starts later than now. A reservation that has started cannot be rescheduled.",
+      trace_id: traceId,
     },
     noticeFields: ["start"],
     stale: false,
@@ -138,6 +157,7 @@ test("a reservation that changed meanwhile is stale", () => {
   assert.deepEqual(reservationProblem(problem("cancellation-too-late", 422), "cancel").notice, {
     title: "It is too late to cancel this reservation.",
     detail: "A reservation can be cancelled until 30 minutes before it starts.",
+    trace_id: traceId,
   });
 });
 
@@ -148,6 +168,7 @@ test("a change by a person who may not make it says who may, and that nothing ch
       title: "Only the organizer reschedules this reservation.",
       detail:
         "Nothing was changed. Ask the person who booked it to reschedule it, or book the room yourself.",
+      trace_id: traceId,
     },
     noticeFields: [],
     stale: false,
@@ -156,6 +177,7 @@ test("a change by a person who may not make it says who may, and that nothing ch
     title: "Only the organizer or staff cancels this reservation.",
     detail:
       "Nothing was cancelled. Ask the person who booked it, or a person of the staff, to cancel it.",
+    trace_id: traceId,
   });
 });
 
@@ -186,7 +208,11 @@ test("any other problem shows its title and detail as they are", () => {
     problem("internal-error", 500, { detail: "Try again later." }),
     "book",
   );
-  assert.deepEqual(words.notice, { title: "Title of internal-error", detail: "Try again later." });
+  assert.deepEqual(words.notice, {
+    title: "Title of internal-error",
+    detail: "Try again later.",
+    trace_id: traceId,
+  });
   const unknown = reservationProblem(
     problem("validation-error", 422, {
       errors: [{ pointer: "/roomId", detail: "must be a uuid" }],

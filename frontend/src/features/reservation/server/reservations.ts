@@ -7,7 +7,7 @@ import { cache } from "react";
 import type { components } from "@/lib/api/reservation.gen";
 import { reservationApi } from "@/lib/api/server/clients";
 import { outcome } from "@/lib/api/server/outcome";
-import { unavailable, type Result } from "@/lib/problem";
+import type { Result } from "@/lib/problem";
 
 import type { NewReservation } from "../booking";
 import { isVersion, type ReservationChanges, type Target } from "../changes";
@@ -40,12 +40,12 @@ export const getReservation = cache(async (reservationId: string): Promise<Resul
       params: { path: { reservationId } },
     });
     if (data === undefined) {
-      return { error };
+      return { error, response };
     }
     const version = response.headers.get("ETag") ?? "";
     if (!isVersion(version)) {
       // Without its version, the page could not change the reservation.
-      return { error: unavailable(service, new Error("The answer carried no ETag.")) };
+      throw new Error("the answer carried no ETag");
     }
     return { data: { reservation: data, version } };
   }),

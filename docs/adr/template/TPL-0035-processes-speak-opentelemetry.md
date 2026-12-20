@@ -62,8 +62,10 @@ The rules are as follows.
 
 - A request carries the `traceparent` of W3C Trace Context from the web server to an API, from an API to another API, and into the envelope of an event (TPL-0031), from which a consumer continues the trace.
 - Every line of a log that is written while a request or an event is handled carries the ids of the trace and of the span.
-- A problem (TPL-0008) carries the id of the trace as a member, and the screen for an error shows it, so that a person can quote it.
+- A problem (TPL-0008) carries the id of the trace as a member, and the screen that shows a problem shows it, so that a person can quote it.
+- The screen for an error that no screen expects shows the digest that Next.js computes from the error, because the browser gets no other id of it. The line of the log for that error holds the digest beside the ids of the trace.
 - A screen never shows the message of an exception.
+- A span never holds the query of a URL: a query can hold a secret, such as the code of a sign-in.
 
 **The fields of a log.**
 
@@ -126,6 +128,7 @@ The rules are as follows.
 - A rule of `lint-arch` fails for a package outside `platform` that imports an exporter or a kit of a vendor.
 - A linter of the keys of a log (sloglint, in `lint-go`) fails where a line is written with a key that is not in snake case, or with a known other name for a field of the table, such as `user_id`. A rule of `lint-arch` fails for a use case that changes something and is not handed to the one place that writes its line.
 - The tests of the modules assert the alarms, the topic, the dead-letter queue and the retry policy of each target, the archive, and the access log.
+- The tests of `frontend/src/lib/telemetry` assert the same for the web server, with an exporter in memory: a call of an API carries the `traceparent` of the trace of its request, no span holds a query, and no line of a log holds a token or a query. A rule of ESLint (`lint-frontend`) fails for an import of OpenTelemetry or of a kit of a vendor outside that directory, and for a write to the console outside the one module that writes the lines.
 - A scenario in a browser causes an error and expects an id on the screen, and no message of an exception.
 - The first apply of stg proves what no test can: that the collector reaches its endpoints, that a trace appears, and that each alarm can fire. The guide for deployment lists these steps.
 
@@ -173,3 +176,4 @@ The rules are as follows.
 - TPL-0008 (problems), TPL-0013 (events), TPL-0014 (tasks and endpoints), TPL-0018 (the approval of prd), TPL-0030 (the actor).
 - TPL-0031 (`traceparent` in the envelope), TPL-0034 (working hours).
 - On 2026-12-19 the text was aligned with the first two pieces that were built: an API reports the name of its context as `service`, where the example was `reservation-api`; the id of what a use case changed is the field `aggregate_id`; and a linter holds the names of the fields where a line is written, where the text named tests, which see only the lines that they produce.
+- On 2026-12-20 the text was aligned with the third piece, the web server. The screen for an unexpected error shows the digest of Next.js, where the text promised the id of the trace: Next.js sends the browser nothing else, and the line of the log ties the two. The rule on queries is new: the spans of Next.js held the query of a request, with the code of a sign-in in it. The lines of the web server add the fields `api`, `route`, and `digest`, which the guide lists. Next.js also writes lines of its own, a banner and one line for each error that it catches, with the message of the error: they are not JSON and carry no id, and the rules on lines hold for the lines that the template writes. An error inside a component of the browser shows no id and writes no line.

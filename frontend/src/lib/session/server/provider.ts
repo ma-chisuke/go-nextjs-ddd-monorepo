@@ -9,6 +9,8 @@ import "server-only";
 
 import * as oidc from "openid-client";
 
+import { log } from "@/lib/telemetry/log";
+
 import { clientAuthentication } from "../client";
 import { callbackPath } from "../cookies";
 import { personOf, type Person } from "../person";
@@ -99,7 +101,7 @@ export async function signedIn(search: string, signIn: SignIn): Promise<Person |
   } catch (cause) {
     // For the operators; the person sees that signing in failed, and nothing
     // of what the provider sent.
-    console.error(`sign-in: ${cause instanceof Error ? cause.message : String(cause)}`);
+    log.signInFailed(cause);
     return undefined;
   }
 }

@@ -1,8 +1,9 @@
-# バックエンドを観測する
+# バックエンドと Web サーバーを観測する
 
-バックエンドのどのプロセスも、ログを JSON の行として書き、トレースとメトリクスを OpenTelemetry で送る（TPL-0035）。
+バックエンドのどのプロセスも Web サーバーも、ログを JSON の行として書き、トレースとメトリクスを OpenTelemetry で送る（TPL-0035）。
 このガイドは、行のフィールドとメトリクスを並べ、1つのトレース・1人の操作者・1つの集約の行を探す方法を示す。
-最後に、誰が何をしたかの記録が何に対して無防備かを述べる。
+続いて、誰が何をしたかの記録が何に対して無防備かを述べる。
+最後の部分は Web サーバーについてであり、人が画面で読んだ ID から、その操作の行とトレースまでをたどる。
 
 ## ログのフィールド
 
@@ -116,4 +117,111 @@ API の文書にないパスへのリクエストは、`http.route` を持たな
 この値は、ブローカーがイベントを拒むあいだと、あるイベントがその集約の後続のイベントを止めているあいだに増える（TPL-0031）。
 クエリが失敗すると、中継はそれをログに書き、その収集では値を報告しない。
 
-<!-- i18n-source: observe.md sha256:5409af716fd5248f825b8842621f9a1ffaecb551562c3866767004dfebb6991d -->
+## Web サーバー
+
+Next.js のサーバー（プロセス `web`）も、バックエンドと同じ形の JSON の行でログを書き、サービス名 `web` でトレースとメトリクスを OpenTelemetry で送る（TPL-0035）。
+そのテレメトリーは `frontend/src/lib/telemetry/` にある。`frontend/src/instrumentation.ts` の `register` が、サーバーがリクエストを受け付ける前にそれを始める。
+ブラウザーからはテレメトリーを送らない。人がブラウザーでしたことは、サーバーが受け取るリクエストから分かる。
+
+### 送るもの
+
+Web サーバーは、バックエンドが読む次の変数を、同じ意味で読む。
+
+- `OTEL_EXPORTER_OTLP_ENDPOINT`。1つのシグナルだけなら `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` と `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT`
+- ヘッダーやタイムアウトのような、OpenTelemetry のエクスポーターのほかの変数
+- `OTEL_TRACES_SAMPLER` と `OTEL_TRACES_SAMPLER_ARG`。既定は `parentbased_always_on` である
+- `OTEL_METRIC_EXPORT_INTERVAL` と `OTEL_METRIC_EXPORT_TIMEOUT`
+- `OTEL_RESOURCE_ATTRIBUTES`
+
+サービスの名前は、`OTEL_SERVICE_NAME` の値にかかわらず `web` である。
+送るのは protobuf の OTLP over HTTP である。
+送り先がなければ、エクスポーターを作らず、接続を開かず、そのことをログにも書かない。手元のシステムとテストはこの状態である。
+それでもスパンとその ID はあり、ログ、problem、`traceparent` に現れる。
+送り先が HTTP の絶対 URL でなければ、起動が止まる（[起動](#起動)）。
+
+- Next.js は、リクエストごとにスパンを始める。名前は `GET /rooms/[roomId]` のようにメソッドとルートからなり、リクエストの `traceparent` が指すトレースを続ける。ルートの描画のような、Next.js 自身の処理のスパンも足す。
+  プロキシが通したリクエストには、リクエストのスパンが2つある。1つめは `next.bubble` の印を持ち、リクエストをルートへ渡す。ルートのスパンはその子である。
+  Next.js のスパンは、`http.method` や `http.target` のように、セマンティック規約の古い版の名前で属性を書く。`http.target` はリクエストのパスを持つ。
+- API の呼び出しのたびに、クライアントのスパンを1つ足し、`traceparent` を送る。API のスパンは、この呼び出しのスパンの子になる。
+  スパンの名前はメソッドである。属性は `http.request.method`、`server.address`、`server.port`、クエリを除いた `url.full`、`http.response.status_code` と `error.type` である。`error.type` は、呼び出しが失敗したときと、API が 400 以上を返したときだけ付く。
+  イメージは、Next.js が `fetch` ごとに足すスパンを止めている（`frontend/Dockerfile` の `NEXT_OTEL_FETCH_DISABLED=1`）。クライアントのスパンがその代わりである。
+- スパンはパスを持つが、クエリもフラグメントも持たない。Web サーバーは、各スパンが終わるときに、その名前と各属性からそれらを除く（`queryless.ts`）。
+  クエリは、`/auth/callback` のコードと state のような、人やプロバイダーが入れた値を持つ。利用者はトレースをほかの送り先へ送ることがあるので、Web サーバーはコレクターがクエリを除くことを当てにできない。
+- Web サーバーは、手元に残ったものを送らずに終わる。タスクが止まると、最後の数秒のスパンと、最後に送ってからのメトリクスは失われる。
+
+| メトリクス | 単位 | 属性 |
+|---|---|---|
+| `http.server.request.duration`（ヒストグラム） | `s` | `http.request.method`、`http.response.status_code`、リクエストにルートがあるときの `http.route`、`url.scheme`、Next.js がリクエストを失敗とした印を付けたときの `error.type` |
+| `http.client.request.duration`（ヒストグラム） | `s` | `http.request.method`、`http.response.status_code`、`server.address`、`server.port`、呼び出しが失敗したときの `error.type` |
+
+リクエストのメトリクスは、各リクエストのスパンが終わるときに、リクエストごとに1回記録する。
+そのため、メトリクスを送るあいだは、サンプリングされたかどうかにかかわらずすべてのスパンが記録し、エクスポーターはサンプリングされたものだけを送る。
+
+### ログ
+
+どの行も、`time`、`level`、`msg`、`service`（`web`）、スパンの中で書いたときの `trace_id` と `span_id`、その行のフィールドを持つ。
+コンソールと標準出力に書くのは `frontend/src/lib/telemetry/log.ts` だけであり、`lint-frontend` がこれを守らせる。
+どの行も、トークン、鍵、クッキー、クエリ、リクエストの本文を含まない。テストが行ごとにこれを確かめる。
+Web サーバーは、リクエストごとの行を書かない。リクエストのスパンとメトリクスが、アクセスログの代わりである。
+
+| `msg` | レベル | フィールド | 書くとき |
+|---|---|---|---|
+| `unexpected error` | `ERROR` | 画面が示す ID である `digest`、`error`、`method`、クエリを除いた `path`、`/rooms/[roomId]` のようなファイルのルートである `route` | バグのように、どの画面も想定しないエラー。Next.js が `onRequestError` に渡す |
+| `a call of an API failed` | `ERROR` | `Facility` のように画面が API に付ける名前である `api`、応答が来たときの `status`、`error` | API が時間内に応えなかったか、problem でないものを返した |
+| `sign-in failed` | `WARN` | `error` | サインインへのプロバイダーの応答を使えなかった |
+| `the server cannot start` | `ERROR` | 設定のメッセージである `error` | 設定が欠けているか誤っていて、プロセスが終わる |
+
+```json
+{"time":"2026-12-20T11:47:43.513Z","level":"ERROR","msg":"a call of an API failed","service":"web","trace_id":"8c909d287f34678168037fa46ad8a26d","span_id":"3d1b2c5cd568476d","api":"Facility","error":"The operation was aborted due to timeout"}
+{"time":"2026-12-20T11:47:43.536Z","level":"ERROR","msg":"unexpected error","service":"web","trace_id":"70b5e1a23e57c0114969d22b536717a8","span_id":"8377b732a0a5e3b9","digest":"469337623","error":"Cannot read properties of undefined (reading 'name')","method":"GET","path":"/rooms/new","route":"/rooms/new"}
+```
+
+`error` は、エラーとその原因のメッセージであり、エラーのほかのプロパティは含まない。
+Next.js は、JSON でない自身の行も書く。起動するときの行と、捕まえたエラーごとに標準エラー出力へ書く `⨯` で始まる行である。後者は、エラーのメッセージとダイジェストを含む。これらはその文字列で探す。
+
+### 画面から操作をたどる
+
+失敗を示す画面はどれも、「If you ask for help, quote this id:」という言葉のあとに ID を示す（`frontend/src/lib/components/` の `IdToQuote`）。
+
+- problem は、その `trace_id`（16進数32文字）を示す。API が返した problem でも、API が応えなかったために Web サーバーが作った problem でも同じである。
+  この ID で、Web サーバーと、それが呼んだ各 API にあるそのリクエストの行がすべて見つかる。Web サーバーのロググループ `/<environment>/web` と文脈のロググループを選び、次のクエリを実行する。
+  同じ ID でトレースも開ける。ページのリクエストから、API の呼び出しと、それぞれの API がしたことまでが入っている。
+
+  ```text
+  fields @timestamp, service, msg, error | filter trace_id = "<id>" | sort @timestamp asc
+  ```
+
+- どの画面も想定しないエラーの画面は、エラーのダイジェストを示す。ダイジェストは、Next.js がエラーから計算する数字である。ブラウザーはエラーのほかの ID を受け取らず、メッセージも受け取らない。
+  行 `unexpected error` は、ダイジェストとトレースの ID を並べて持つ。`/<environment>/web` で次のクエリを実行し、その `trace_id` を上のとおりにたどる。
+  コードの中の1つのエラーは、何度起きても同じダイジェストを持つ。そのため、人が伝えた時刻で行を選ぶ。
+
+  ```text
+  fields @timestamp, trace_id, error, path | filter msg = "unexpected error" and digest = "<digest>"
+  ```
+
+ID を示さない失敗が2つある。
+problem の不正な部分がすべて項目に対応するとき、フォームは項目ごとのメッセージだけを示し、ID は示さない。人が自分で入力を直せるからである。
+ブラウザーの中のコンポーネントで起きたエラーは、想定しないエラーの画面を ID なしで示し、行も書かない。Next.js はこのエラーにダイジェストを付けず、ブラウザーからはテレメトリーを送らないからである。
+
+手元のシステムでは、`jq` で同じことができる。
+
+```sh
+docker compose logs --no-log-prefix web facility reservation | jq -c 'select(.trace_id == "<id>")'
+```
+
+### 起動
+
+`register` は、サーバーがリクエストを受け付ける前に、サインインした人のどのリクエストでも要る次の設定を確かめ、続いて OpenTelemetry の送り先を確かめる。
+
+- `SESSION_KEY_1` と `SESSION_KEY_2`
+- `WEB_ORIGIN`
+- `OIDC_ISSUER_URL`、`OIDC_CLIENT_ID`、`OIDC_ROLES_CLAIM`
+- `OIDC_CLIENT_SECRET` と `OIDC_SIGN_OUT_URL`。未設定はよいが、空は許さない
+- `API_TOKEN_SIGNING_KEY`
+
+設定が欠けているか誤っていれば、その設定のメッセージを持つ行 `the server cannot start` を書いて、プロセスを状態 1 で終える。
+そのため ECS には終了コード 1 で止まったタスクが表れ、そのロググループに理由が残る。
+`register` が失敗しても、Next.js 16 はサーバーを生かしたまま、どのリクエストにも 500 を返してしまう。そのため `register` が自分でプロセスを終える。
+`next build` は `register` を呼ばないので、設定を必要としない。
+
+<!-- i18n-source: observe.md sha256:0f2c52df36e3db0334a39cee58ff59ea8b7ab0da674ddaf31ab1bfeddea8a707 -->

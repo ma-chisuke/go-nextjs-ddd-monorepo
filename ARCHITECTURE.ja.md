@@ -9,7 +9,7 @@
 - 各文脈は、`backend/cmd/<context>` から自分のイメージにビルドする。文脈どうしが共有するコードは `backend/internal/platform/` だけで、データは共有しない。どの文脈も、見えるのは自分のスキーマだけである。
 - ほかの文脈が持つものを必要とする文脈は、その文脈の API に HTTP で問い合わせる。そのクライアントは、相手の API の文書から oapi-codegen が生成する。答えは自分のアダプター `adapter/<other>` が自分の型に変換するので、相手の文脈の型がユースケースやドメインに届くことはない（TPL-0005）。
 - そのクライアントの設定は、文脈が呼ぶ操作を `operationId` で並べ、クライアントはそれらの操作だけを持つ。そのため、相手の API のほかの操作を変えても、その文脈は何も変わらない。フロントエンドも、各 API について呼ぶ操作を同じように並べ、その型はそれらの操作だけを持つ。こうして、どの呼び出し元がどの操作を呼ぶかが一覧からわかる（TPL-0033）。
-- 別の文脈から呼ばれる文脈は、自分では文脈を呼ばない。そのため、1つのリクエストが待つ相手の文脈は、多くても1つである。この決まりでは、web サーバーを文脈に数えない。それ以上を必要とする文脈は、相手のイベントで更新する写しを持つ（TPL-0033）。
+- 別の文脈から呼ばれる文脈は、自分では文脈を呼ばない。そのため、1つのリクエストが待つ相手の文脈は、多くても1つである。この決まりでは、Web サーバーを文脈に数えない。それ以上を必要とする文脈は、相手のイベントで更新する写しを持つ（TPL-0033）。
 - `make gen` は、文脈の間のつながりを [docs/generated/edges.md](docs/generated/edges.md) に書く。クライアントの一覧からは、誰がどの API のどの操作を呼ぶかを書く。AsyncAPI 文書からは、誰がどの文脈からどのイベントのどのバージョンを受け取るかを書く（TPL-0033）。文脈がいつ別の文脈を呼び、いつ写しを持つかは、[別の文脈に依存する](docs/guides/depend-on-a-context.ja.md)が示す。
 - 文脈は、起きたことを統合イベントでほかの文脈に知らせる（TPL-0013）。どの文脈がそれを受け取るかは知らない。変更から受け取る側の処理までのイベントの道のりは、[イベントの流れ](#イベントの流れ)で追う。
 - API を持たない文脈は、ワーカーとして動く（TPL-0014）。イベントを受け取るワーカーは、自分の文脈のキューからイベントを読む。
@@ -90,9 +90,10 @@ flowchart LR
   `telemetry.Start` は、プロセスのメトリクスを同じコレクターへ送る。送り先は `OTEL_EXPORTER_OTLP_ENDPOINT` か `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` が指し、送り先がなければメトリクスを記録しない。
   メトリクスは、API が応える各リクエストとほかの API への各呼び出しの所要時間、各イベントの処理の所要時間、送信箱で待ついちばん古いイベントの経過時間であり、どれも ID で分けない。
   何かを変えるユースケースは、`module.go` で `platform/usecase` を通し、誰が何をしたかの行を1つ書く。
-  [バックエンドを観測する](docs/guides/observe.ja.md)は、ログのフィールドとメトリクスを並べ、1つのトレース・1人の操作者・1つの集約の行を探す方法を示す。
+  [バックエンドと Web サーバーを観測する](docs/guides/observe.ja.md)は、ログのフィールドとメトリクスを並べ、1つのトレース・1人の操作者・1つの集約の行を探す方法を示す。
 - 中継やワーカーのように AWS を呼ぶプロセスは、`platform/awsconfig` で AWS SDK の設定を読む。設定はリージョンと、手元では AWS Emulator のエンドポイントとその CA である（TPL-0017）。AWS では、SDK はいつもの名前で各サービスに届き、その名前は VPC エンドポイントに解決される。
 - フロントエンドのイメージは `frontend/Dockerfile` がビルドする。中身は、`next build` の standalone の出力を distroless の Node に載せたものである。サーバーは、各文脈の API のベース URL を、文脈ごとの変数 `<CONTEXT>_API_URL` から読む。API 宛てのトークンの署名に使う鍵は、`API_TOKEN_SIGNING_KEY` から読む。そのヘルスチェック `GET /healthz` は 200 を返し、API を呼ばない。そのため、止まっている文脈があってもフロントエンドは再起動されない。イメージにシェルがないので、このチェックは Node が実行する（`healthcheck.mjs`）。
+- Next.js のサーバーは、バックエンドと同じ形の JSON の行でログを書く。書くのは `frontend/src/lib/telemetry/log.ts` だけである。処理のトレースは、`frontend/src/lib/telemetry/` を通して OpenTelemetry で取り、名前は `web`、変数はバックエンドが読むものと同じである（TPL-0035）。Next.js はリクエストごとにスパンを始め、API の呼び出しはそれぞれスパンを足して `traceparent` を送る。そのため、ページのリクエストと、それがする呼び出しは1つのトレースになる。`frontend/src/instrumentation.ts` の `register` は、リクエストを受け付ける前に、サインインした人のどのリクエストでも要る設定を確かめ、欠けているか誤っていればプロセスを状態 1 で終える。
 
 ## 文脈の中の層
 
@@ -191,6 +192,8 @@ Notification に固有の決まりは、事実1つにつきメールを1回だ�
 frontend/src/
 ├── app/                         ルート。各ページは機能を組み合わせ、リクエストのたびにデータを読む部分を <Suspense> で包む
 │   ├── page.tsx                 ホームページ
+│   ├── error.tsx、global-error.tsx
+│   │                            どの画面も想定しないエラーの画面。伝えるためのダイジェストを示す
 │   ├── healthz/                 ヘルスチェック
 │   ├── auth/                    サインインの開始、プロバイダーの応答の受け取り、失敗したサインインのページ
 │   └── _compose/                ある文脈が渡すものを、別の文脈が必要とする形にする変換。2つの文脈を見せるページができたら置く
@@ -206,14 +209,18 @@ frontend/src/
 │   ├── api/server/              API のクライアント（openapi-fetch）と outcome。server-only
 │   ├── problem.ts               problem。その種類と、フォームの項目へのメッセージ
 │   ├── input.ts、zoned-time.ts  フォームの値。タイムゾーンの中の日付と時刻
-│   ├── components/              Field、ProblemNotice、useFocusOnProblem
-│   └── session/                 OpenID Connect でのサインインと、暗号化した Cookie に入れたセッション。
-│                                currentPerson とプロバイダーの呼び出しは server/ にある
+│   ├── components/              Field、ProblemNotice、IdToQuote、UnexpectedError、useFocusOnProblem
+│   ├── session/                 OpenID Connect でのサインインと、暗号化した Cookie に入れたセッション。
+│   │                            currentPerson とプロバイダーの呼び出しは server/ にある
+│   ├── telemetry/               OpenTelemetry、クライアントのスパン、メトリクス、ログ。テレメトリーのパッケージの
+│   │                            import とコンソールへの書き込みは、ここ以外でしない
+│   └── settings.ts、start.ts    設定の確認と、サーバーの起動
+├── instrumentation.ts           lib/start.ts を実行する register と、エラーをログに書く onRequestError
 └── proxy.ts                     セッションなしでページへ移る人を、サインインへ送る
 ```
 
 - ページは既定で静的であり、文脈のデータを読む部分は、それぞれ `<Suspense>` の内側であとからストリーミングされる（Cache Components）。`outcome` はリクエストを待つ（`connection()`）ので、ビルドのデータが静的なページに入ることはない。
-- API の呼び出しは、どれも `Result` になる。答えの値か、problem である。答えない API や、problem でないもので答える API も problem になるので、画面はどの失敗も同じ方法で表示する。
+- API の呼び出しは、どれも `Result` になる。答えの値か、problem である。答えない API や、problem でないもので答える API も problem になるので、画面はどの失敗も同じ方法で表示する。この problem は、API の problem と同じく、リクエストのトレースの ID を `trace_id` に持ち、エラーのメッセージは持たない。メッセージは、同じ ID でログに書く。problem を示す画面は、どれも `IdToQuote` でその ID を示す。どの画面も想定しないエラーの画面は、エラーのダイジェストを示す。ログの行は、ダイジェストとトレースの ID を並べて持つ（TPL-0035）。
 - 画面は、`problemKind`（`docs/problems/` にある problem のページの名前）で文言を選び、リクエストの不正な部分をそれぞれの項目に表示する（`fieldErrors`）。title や detail は解析しない（TPL-0008）。
 - フォームは API の決まりに従う。操作が冪等キーを受け取るフォームは、フォームを描くときにサーバーが作る冪等キーを送る。操作が `If-Match` を受け取るフォームは、ページが表示したバージョンを送り、バージョンのない変更は送らない。
 - `lib/zoned-time.ts` は、タイムゾーンの中の日付と時刻を、`Intl.DateTimeFormat` で API の日時と相互に変換する。日付のライブラリは使わない。`Temporal` も使わない。いまのブラウザーのすべてにあるわけではないからである。
@@ -588,6 +595,9 @@ flowchart LR
 | フロントエンドのリンクは、存在するルートを指す | Next.js の型付きのルート。TypeScript のコンパイラーで調べる（`lint-frontend-types`） | `make check` |
 | どのページも、ビルドの時点で文脈のデータを描かない | リクエストを待つ `outcome`。ページがキャッシュしないデータを `<Suspense>` の外で読んだときの `next build` | イメージのビルド |
 | フロントエンドの純粋なロジック（フォーム、problem、タイムゾーンの中の時刻）は、そのテストのとおりに動く | Node のテストランナーで動く単体テスト（`test-frontend`） | `make check` |
+| OpenTelemetry のパッケージと監視ベンダーのキットを import するのは `frontend/src/lib/telemetry/` と `frontend/src/instrumentation.ts` だけであり、コンソールと標準出力に書くのは `lib/telemetry/log.ts` だけである（TPL-0035） | ESLint のルール `no-restricted-imports`、`import()` に対する `no-restricted-syntax`、`no-console`、`no-restricted-properties`（`lint-frontend`） | `make check` |
+| Web サーバーのリクエストと、それがする API の呼び出しは1つのトレースを共有する。画面が示すどの problem もトレースの ID を持つ。Web サーバーのログのどの行も、トークン、鍵、クッキー、クエリ、リクエストの本文を含まない（TPL-0035） | メモリーのエクスポーターと API の代役を使う `frontend/src/lib/telemetry/` の単体テストと、`lib/problem.ts` の単体テスト（`test-frontend`）。API が応えない `frontend/e2e/` のシナリオ（`e2e`） | `make check`・`make check-all` |
+| サインインした人のどのリクエストにも要る設定が欠けているか誤っていると、Web サーバーは起動しない（TPL-0035） | `frontend/src/lib/settings.ts` の単体テスト（`test-frontend`） | `make check` |
 | 人がブラウザーで行うことは、画面から変更の結果まで動く。拒まれた変更は画面の言葉で表示される（TPL-0008、TPL-0017） | `make e2e`。`frontend/e2e/` のシナリオを、Playwright と Chromium で手元のシステムに対して実行する | `make check-all` |
 | どの文脈の API にも、VPC の外からは届かない（TPL-0014） | `infra/modules/context-service` のテスト（`validate-terraform`）。公開のロードバランサーを `infra/modules/web/main.tf` に限って認める Trivy（`scan-config`、`.trivyignore.yaml`） | `make check`・`make check-all` |
 | 文脈のタスクは、VPC の外のアドレス範囲には送らない。Web のタスクがそこへ送るのは、OpenID Connect のプロバイダーへの HTTPS だけである（TPL-0014、TPL-0030） | VPC の外のアドレスを `infra/modules/web/main.tf` に限って認める、Trivy のチェック AWS-0104（`scan-config`、`.trivyignore.yaml`）。`infra/modules/web`・`context-service`・`database`・`platform` のテスト（`validate-terraform`）。`rehearse-infra` は、stg のユニットが適用したタスクのグループについて、アドレス範囲を示すルールをすべてただ 1 つの出口と比べる（`rehearse/egress`） | `make check`・`make check-all` |
@@ -631,4 +641,4 @@ flowchart LR
 - `.trivyignore.yaml` の項目を人が承認していること（TPL-0024）
 - `equivalent-mutants.allow` の行が示す証明を、人が認めていること（TPL-0023）
 
-<!-- i18n-source: ARCHITECTURE.md sha256:60aafe88ce6c5598f783c815d65140bf48e566419a8af67cc52c488a6b14a28a -->
+<!-- i18n-source: ARCHITECTURE.md sha256:529e87a0f3bed877d81a60f9ec3f5de5497e5e0ccb15a339ce1fe92919e360fa -->

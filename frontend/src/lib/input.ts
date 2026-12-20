@@ -5,10 +5,19 @@
 
 import { fieldErrors, type Problem } from "./problem.ts";
 
-/** A message about a whole form, in the words of the screen. */
+/**
+ * A message about a whole form, or about a part of a page, in the words of
+ * the screen. A problem is one as it is.
+ */
 export interface Notice {
   title: string;
   detail?: string;
+  /**
+   * The id of the trace of the problem that the message is about, which the
+   * screen asks the person to quote (lib/components/id-to-quote.tsx). A
+   * message that no problem caused has none.
+   */
+  trace_id?: string;
 }
 
 /** The messages for the fields of a form that are not valid, by the name of the field. */
@@ -58,9 +67,15 @@ export function problemFieldErrors<Field extends string>(
   return messages;
 }
 
-/** The problem as it is: its title, and what went wrong this time. */
-export function problemNotice(problem: Problem): Notice {
-  return problem.detail === undefined
-    ? { title: problem.title }
-    : { title: problem.title, detail: problem.detail };
+/**
+ * What a screen says about a problem: the problem as it is, its title and
+ * what went wrong this time, or the words of the screen for its kind; with
+ * the id of the trace of the problem, either way.
+ */
+export function problemNotice(problem: Problem, words: Notice = problem): Notice {
+  const notice: Notice = { title: words.title, trace_id: problem.trace_id };
+  if (words.detail !== undefined) {
+    notice.detail = words.detail;
+  }
+  return notice;
 }

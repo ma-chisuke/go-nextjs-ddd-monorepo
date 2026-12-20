@@ -16,7 +16,7 @@ Follow `docs/guides/add-a-screen.md`. It has the steps, the files, and the check
 5. Verify, before you finish:
    - every call to an API goes through `outcome` in a module under `server/`, and every part of a page that reads data of a context sits inside `<Suspense>`;
    - the Server Function narrows each value of its `FormData` before it uses one, and returns a state for an expected failure instead of throwing;
-   - the screen tells problems apart by `problemKind`, never by a title or a detail, and each problem that the operation can answer shows either words of its own or its title and detail;
+   - the screen tells problems apart by `problemKind`, never by a title or a detail, and each problem that the operation can answer shows either words of its own or its title and detail, with the id to quote: `ProblemNotice` shows it, and `problemNotice(problem, words)` keeps it in words of the screen;
    - a form whose operation takes an Idempotency-Key sends the key of the form, and a form whose operation takes `If-Match` sends the version that the page showed;
    - a page that shows two contexts hands data from one feature to the other through `src/app/_compose/`, and no feature imports another;
    - the part on screens in the README of each context, and its translation, name the page.

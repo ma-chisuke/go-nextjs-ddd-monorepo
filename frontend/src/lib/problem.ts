@@ -17,6 +17,13 @@ export interface Problem {
   instance?: string;
   /** The parts of the request that are not valid. */
   errors?: InvalidParam[];
+  /**
+   * The id of the trace of the request, 32 hexadecimal characters: the field
+   * trace_id of every line logged about the request. A person who reports
+   * the problem quotes it, and the people who run the service find the
+   * request by it (TPL-0035).
+   */
+  trace_id: string;
 }
 
 /** One part of a request that is not valid. */
@@ -60,14 +67,17 @@ export function fieldErrors(problem: Problem): Record<string, string> {
 /**
  * A problem for a failure that brought no problem with it: the API did not
  * answer, or answered with something else. The screen shows it like any other
- * problem.
+ * problem, with the id of the trace of the request that the web server
+ * handles, under which the log holds the cause. The problem never holds the
+ * cause, whose words are not for the person.
  */
-export function unavailable(service: string, cause: unknown): Problem {
+export function unavailable(service: string, traceId: string): Problem {
   return {
     type: "about:blank",
     title: `${service} does not answer`,
     status: 503,
-    detail: cause instanceof Error ? cause.message : "The service could not be reached.",
+    detail: "Try again in a moment.",
+    trace_id: traceId,
   };
 }
 
@@ -80,6 +90,7 @@ export function isProblem(value: unknown): value is Problem {
   return (
     typeof candidate.type === "string" &&
     typeof candidate.title === "string" &&
-    typeof candidate.status === "number"
+    typeof candidate.status === "number" &&
+    typeof candidate.trace_id === "string"
   );
 }

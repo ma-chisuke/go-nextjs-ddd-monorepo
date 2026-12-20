@@ -278,6 +278,7 @@ mise exec -- go run ./cmd/<context> relay
 バックエンドのどのプロセスも、`OTEL_EXPORTER_OTLP_ENDPOINT` が指すコレクターへ、トレースとメトリクスを OTLP over HTTP で送る。
 自分のコレクターへ送るなら、`OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318` のように指定する。
 この変数がなければ何も送らない。手元のシステムはこの状態である（TPL-0035）。
+Web サーバーも同じ変数を読む（[バックエンドと Web サーバーを観測する](observe.ja.md#web-サーバー)）。
 
 <!-- init:remove:begin -->
 見本では、1つ目のターミナルで Facility を起動する。Facility の文書は web と Reservation を名指すので、両方の鍵が要る。
@@ -317,7 +318,7 @@ make frontend-dev
 
 開発サーバーは、フロントエンドを <http://127.0.0.1:3000> で配信し、ソースが変わるとページを読み込み直す。各 API は、`compose.yaml` がその API に公開するポートで呼ぶ。環境変数が別のベース URL を示していれば、そちらを呼ぶ。変数は API ごとに1つある（`make/frontend.mk`）。
 
-開発サーバーは、手元のシステムの代役で人をサインインさせるので、代役が動いていなければならない。API に宛てたトークンには、`make up` のフロントエンドと同じく、`.cache/api-token/web.pem` にある web の鍵で署名する。代役には `https://127.0.0.1:18090` で届く。これはどのマシンでも解決でき、証明書の対象にも入っているアドレスである。証明書はコンテナから `.cache/oidc/ca.pem` に写して信頼する。ブラウザーはこのアドレスについても一度警告する。[サインインする](#サインインする)と同じである。
+開発サーバーは、手元のシステムの代役で人をサインインさせるので、代役が動いていなければならない。API に宛てたトークンには、`make up` のフロントエンドと同じく、`.cache/api-token/web.pem` にある web の鍵で署名する。サーバーは、イメージと同じく、起動するときにこれらの設定を確かめる。要るのは `SESSION_KEY_1`、`WEB_ORIGIN`、`OIDC_ISSUER_URL`、`OIDC_CLIENT_ID`、`OIDC_ROLES_CLAIM`、`API_TOKEN_SIGNING_KEY` である。`SESSION_KEY_2`、`OIDC_CLIENT_SECRET`、`OIDC_SIGN_OUT_URL` は、設定されていれば確かめる。どれかが欠けているか誤っていれば、その設定のメッセージを持つ行 `the server cannot start` を書いて終わる。`make frontend-dev` はこれらを設定する（`make/frontend.mk`）。代役には `https://127.0.0.1:18090` で届く。これはどのマシンでも解決でき、証明書の対象にも入っているアドレスである。証明書はコンテナから `.cache/oidc/ca.pem` に写して信頼する。ブラウザーはこのアドレスについても一度警告する。[サインインする](#サインインする)と同じである。
 
 <!-- init:remove:begin -->
 見本では、呼ぶ API は、[システムを起動する](#システムを起動する)の表のポートか、`FACILITY_PORT` と `RESERVATION_PORT` が示すポートにあるものである。ソースから動かした API を呼ぶには、ベース URL を設定する。`FACILITY_API_URL=http://127.0.0.1:8081 RESERVATION_API_URL=http://127.0.0.1:8082 make frontend-dev` のようにする。
@@ -355,4 +356,4 @@ AWS Emulator のバージョンを更新する Renovate のルールはまだな
 2. `EMULATOR_VERSION` と、2つのチェックサム `EMULATOR_SHA256_ARM64` と `EMULATOR_SHA256_AMD64` を変える。各パッケージ（`aarch64` 用と `x86_64` 用）のチェックサムは、`curl --location <パッケージの URL> | shasum -a 256` で得る。パッケージの URL は、Dockerfile の `RUN` 命令にある。
 3. `make up` でイメージをビルドしてエミュレーターのコンテナを作り直し、`make test-integration smoke rehearse-infra` を実行する。新しいバージョンがテンプレートの頼る動きを続けているかは、次のものでわかる。エミュレーターを呼ぶ結合テスト（`platform/awsevents` や Amazon SES へのアダプターのものなど）、スモークテスト、リハーサルである。パッケージがチェックサムや AWS の署名に合わなければ、ビルドが失敗する。
 
-<!-- i18n-source: run-locally.md sha256:dd1826be7d8444dd7e94990b92182827458b90000bc64699c0608d93b1262c82 -->
+<!-- i18n-source: run-locally.md sha256:2e53271d6b083f562527529d8a61d54068a11ef7ca2e8abf8f8eebebd4ccf465 -->

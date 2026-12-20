@@ -142,6 +142,9 @@
 | trace（OpenTelemetry の）、trace id | トレース、トレースの ID |
 | span（トレースの）、span id | スパン、スパンの ID |
 | collector（OpenTelemetry の） | コレクター |
+| metric、exporter、sampler（OpenTelemetry の） | メトリクス、エクスポーター、サンプラー |
+| web server（Next.js のサーバー） | Web サーバー |
+| digest（Next.js が捕まえたエラーの） | ダイジェスト |
 | wire（`module.go` で文脈の部品を） | 組み立てる |
 | generator（コードの） | 生成器 |
 | owner role、runtime role（文脈の） | 所有者のロール、実行時のロール |
@@ -280,4 +283,4 @@
 | key pair、private key、public key | 鍵ペア、秘密鍵、公開鍵 |
 | seal、open（セッションを） | 暗号化する、復号する |
 
-<!-- i18n-source: translation.md sha256:5e2b7d081aa89101f2f863a1ae84dc3e47fb6e0c0bed35327ada1b31ed2c06ee -->
+<!-- i18n-source: translation.md sha256:79d16cffa8722804f5113088db9ef3dcc8fe5e400af79360d06136c05c0b6a3d -->
