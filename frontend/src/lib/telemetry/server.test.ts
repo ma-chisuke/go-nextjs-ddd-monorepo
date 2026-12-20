@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { SpanKind, trace, type Attributes } from "@opentelemetry/api";
+import { SpanKind, trace, type Attributes, type HrTime } from "@opentelemetry/api";
 import type { HistogramMetricData } from "@opentelemetry/sdk-metrics";
 
 import { installInMemory } from "./in-memory.ts";
@@ -11,8 +11,15 @@ const telemetry = installInMemory((meter) => [new ServerDuration(meter)]);
 
 // A span as Next.js ends one: the span of a request has the type
 // BaseServer.handleRequest, and the names of an older version of the
-// conventions. It lasts from `start` to `end`, in milliseconds.
-function nextSpan(attributes: Attributes, start = 1000, end = 2250): void {
+// conventions. It lasts from `start` to `end`, each as seconds and
+// nanoseconds: the kit reads a number as the time since the process started
+// when it is smaller than that, so a number would mean one thing or another
+// by how long the test took to start.
+function nextSpan(
+  attributes: Attributes,
+  start: HrTime = [1, 0],
+  end: HrTime = [2, 250_000_000],
+): void {
   const span = trace.getTracer("next.js").startSpan("GET /rooms/[roomId]", {
     kind: SpanKind.SERVER,
     startTime: start,
@@ -65,7 +72,7 @@ test("each request that Next.js handles is recorded once, in seconds, by its rou
 });
 
 test("a request that failed is recorded with the error.type of its span", async () => {
-  nextSpan({ ...request, "http.status_code": 500, "error.type": "500" }, 5000, 5300);
+  nextSpan({ ...request, "http.status_code": 500, "error.type": "500" }, [5, 0], [5, 300_000_000]);
   const metric = await serverDuration();
   const failed = metric?.dataPoints.find((p) => p.attributes["error.type"] === "500");
   assert.ok(failed);
