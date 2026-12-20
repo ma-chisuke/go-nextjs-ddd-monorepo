@@ -991,6 +991,18 @@ EOF
   passes
 }
 
+case_test_infra_egress() {
+  # A script that finds nothing must fail its tests: the context that reaches
+  # the internet goes unseen.
+  put tools/scripts/infra-egress.sh << 'EOF'
+#!/usr/bin/env bash
+exit 0
+EOF
+  fails 'FAIL context'
+  run git checkout -q -- tools/scripts/infra-egress.sh
+  passes
+}
+
 case_test_schema_remote() {
   # A script that runs check-jsonschema once, and says nothing of its own,
   # must fail its tests.

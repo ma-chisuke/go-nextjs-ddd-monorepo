@@ -21,7 +21,8 @@ No rule of the group names port 8080, the port of every process, so joining it l
 A caller reaches an API through the rules between the group of the caller and the group of the API, which the unit of the caller creates for each API whose document names it in `x-callers` (TPL-0033): the input `calls` of the modules [context-service](../context-service/README.md) and [web](../web/README.md).
 The proxy of a client connects to the proxy of the server on the container port, which is the port that the server listens on, so those rules are the only rules that a call between tasks needs.
 
-No rule names an address range, so a task cannot reach anything outside the VPC.
+No rule of the group names an address range, so joining it lets no task reach anything outside the VPC but the AWS services, also where the private subnets have a route to the internet through a NAT gateway.
+Only the group of the web tasks allows more, HTTPS to the provider of OpenID Connect (the module [web](../web/README.md), TPL-0030).
 A context adds what it needs alone, such as its database, in the security group of its own (the module [context-service](../context-service/README.md)).
 
 - The cluster has Container Insights on. It is charged for the metrics and the logs that it writes; `container_insights = "disabled"` turns it off, for an environment such as stg.

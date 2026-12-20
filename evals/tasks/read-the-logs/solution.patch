@@ -1,7 +1,7 @@
 diff --git a/docs/guides/run-locally.ja.md b/docs/guides/run-locally.ja.md
 --- a/docs/guides/run-locally.ja.md
 +++ b/docs/guides/run-locally.ja.md
-@@ -194,6 +194,20 @@
+@@ -196,6 +196,20 @@
  <!-- init:remove:end -->
  Mailpit はメールを一時的なファイルシステムに置くので、コンテナが止まるとメールは消える。
  
@@ -22,16 +22,16 @@ diff --git a/docs/guides/run-locally.ja.md b/docs/guides/run-locally.ja.md
  ## キューを見る
  
  `mise.toml` は、デプロイのために AWS のコマンドラインツール `aws` を固定している。mise が有効なシェルで（または各コマンドの前に `mise exec --` を付けて）、`tools/scripts/aws.sh` が出力する環境変数を読み込めば、`aws` をエミュレーターに向けられる。
-@@ -353,4 +367,4 @@
+@@ -355,4 +369,4 @@
  2. `EMULATOR_VERSION` と、2つのチェックサム `EMULATOR_SHA256_ARM64` と `EMULATOR_SHA256_AMD64` を変える。各パッケージ（`aarch64` 用と `x86_64` 用）のチェックサムは、`curl --location <パッケージの URL> | shasum -a 256` で得る。パッケージの URL は、Dockerfile の `RUN` 命令にある。
  3. `make up` でイメージをビルドしてエミュレーターのコンテナを作り直し、`make test-integration smoke rehearse-infra` を実行する。新しいバージョンがテンプレートの頼る動きを続けているかは、次のものでわかる。エミュレーターを呼ぶ結合テスト（`platform/awsevents` や Amazon SES へのアダプターのものなど）、スモークテスト、リハーサルである。パッケージがチェックサムや AWS の署名に合わなければ、ビルドが失敗する。
  
--<!-- i18n-source: run-locally.md sha256:7020d2524c6a5dcff9514c1ddb3227bf43beb8475f48a26162ea5788865ae4c0 -->
-+<!-- i18n-source: run-locally.md sha256:74c32107bb169c5f50bb22f432910d70df20bddf615d66e56f6fa39e2a8a27bd -->
+-<!-- i18n-source: run-locally.md sha256:dd1826be7d8444dd7e94990b92182827458b90000bc64699c0608d93b1262c82 -->
++<!-- i18n-source: run-locally.md sha256:6f7f1510fef1fae9da049a68c77a74722a8eabf1f4322f9020cfbbab6a6ab8d3 -->
 diff --git a/docs/guides/run-locally.md b/docs/guides/run-locally.md
 --- a/docs/guides/run-locally.md
 +++ b/docs/guides/run-locally.md
-@@ -194,6 +194,20 @@
+@@ -196,6 +196,20 @@
  <!-- init:remove:end -->
  Mailpit keeps the mail on a temporary file system, so the mail is gone when its container stops.
  

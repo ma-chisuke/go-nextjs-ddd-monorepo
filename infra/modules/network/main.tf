@@ -10,11 +10,16 @@
 #
 # By default nothing in the private subnets can reach the internet either.
 # The tasks reach the AWS services that they call through VPC endpoints (AWS
-# PrivateLink), so their traffic stays inside the VPC, and their security
-# groups allow no address outside it. The policies of the endpoints let
-# through the principals and the resources of the account alone (TPL-0033).
-# A NAT gateway is there for the team whose context calls a service outside
-# AWS (var.nat_gateways).
+# PrivateLink), so their traffic stays inside the VPC. The policies of the
+# endpoints let through the principals and the resources of the account alone
+# (TPL-0033).
+#
+# A NAT gateway (var.nat_gateways) gives the private subnets a route to the
+# internet, for a task that calls a service outside AWS. The environments of
+# the template have one, for the web tasks, which sign a person in at the
+# provider of OpenID Connect over the internet (TPL-0030). The security group
+# of each task still decides what it reaches: that of the web tasks allows
+# HTTPS out, and those of the contexts allow no address outside the VPC.
 
 locals {
   zones = { for index, zone in var.availability_zones : zone => index }

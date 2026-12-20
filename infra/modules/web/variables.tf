@@ -75,9 +75,16 @@ variable "certificate_arn" {
 }
 
 variable "environment_variables" {
-  description = "The environment variables of the server, such as `FACILITY_API_URL = \"http://facility:8080\"`. Their values are plain in the task definition, so a secret belongs in `secrets`, not here."
+  description = <<-EOT
+    The environment variables of the server, such as `FACILITY_API_URL = "http://facility:8080"`. Their values are plain in the task definition, so a secret belongs in `secrets`, not here.
+    The unit passes those of the provider of OpenID Connect from the module identity, `WEB_ORIGIN` among them, which must be `https://<domain_name>`: the server builds the addresses of sign-in and sign-out from it, and the client at the provider allows those built from the same origin.
+  EOT
   type        = map(string)
-  default     = {}
+
+  validation {
+    condition     = lookup(var.environment_variables, "WEB_ORIGIN", null) == "https://${var.domain_name}"
+    error_message = "WEB_ORIGIN is ${jsonencode(lookup(var.environment_variables, "WEB_ORIGIN", null))}, and the load balancer serves the site at https://${var.domain_name}. The server builds the addresses of sign-in and sign-out from WEB_ORIGIN, and the client at the provider allows those built from the same origin, so pass the variables of the module identity, built from the domain name of the environment."
+  }
 }
 
 variable "secrets" {

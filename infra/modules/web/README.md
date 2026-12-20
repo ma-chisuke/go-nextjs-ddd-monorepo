@@ -8,6 +8,8 @@ The web front end of one environment: the server of Next.js as an ECS service on
 - The server reaches the APIs of `calls` alone (TPL-0033). For each, the module lets the group of the tasks send to port 8080 of the group of that API, and adds the rule to the group of that API that accepts it. The unit passes the APIs that `infra/callers/web.gen.json` lists, which `make gen` writes from `x-callers` of the API documents: an API is there when its document names `web`. The tasks also join the group of the services, from the module [platform](../platform/README.md), through which they reach AWS.
 - The module requests a certificate for `domain_name` and validates it through the hosted zone, unless `certificate_arn` names one that exists. It points the domain name at the load balancer.
 - The server holds secrets: the secrets of the sessions, and the private key with which it signs a token for each call of an API (TPL-0030). The unit passes them in `secrets`, from the module [keys](../keys/README.md), and ECS reads them from Secrets Manager into the environment of a task when it starts. The execution role may read exactly those secrets; the task definition holds their ARNs, never their values.
+- The server signs a person in at the provider of OpenID Connect, which the unit names in `environment_variables` from the module [identity](../identity/README.md), with `WEB_ORIGIN`, the origin from which the server builds the addresses of sign-in and sign-out (TPL-0030). The module refuses a `WEB_ORIGIN` other than `https://<domain_name>`, the origin at which the load balancer serves the site: the client at the provider allows the addresses built from that origin alone.
+- The tasks may send HTTPS to any address, through the NAT gateway of the network, and nothing else outside the VPC: the provider is reachable over the internet alone ([The one way out](#the-one-way-out)).
 - The role of the task has no policy: the server calls no AWS service.
 - The health check of the load balancer and of the container, `/healthz`, calls no API, so a context that is down does not take the site down.
 
@@ -16,6 +18,14 @@ The web front end of one environment: the server of Next.js as an ECS service on
 Only this module creates something that the internet can reach.
 Trivy reports a load balancer that faces the internet (`AWS-0053`), and [.trivyignore.yaml](../../../.trivyignore.yaml) allows that finding for `infra/modules/web/main.tf` alone.
 A public load balancer in any other file still fails `make check`.
+
+## The one way out
+
+Only this module lets a task send to the internet.
+The server reaches the discovery document, the keys, and the token endpoint of the provider of OpenID Connect, and Amazon Cognito serves the domain of a user pool through no VPC endpoint and publishes no list of its addresses (TPL-0030).
+So the group of the tasks allows TCP on port 443 to `0.0.0.0/0`, and no other port; the private subnets reach the internet through the NAT gateway of the module [network](../network/README.md).
+Trivy reports egress to any address (`AWS-0104`), and [.trivyignore.yaml](../../../.trivyignore.yaml) allows that finding for `infra/modules/web/main.tf` alone.
+Such a rule in any other file, such as one of a context, still fails `make check`, and the rehearsal fails on a rule of a group of the tasks of stg that names an address range other than this one (`tools/scripts/infra-egress.sh`).
 
 ## Not yet applied to AWS
 
@@ -62,6 +72,7 @@ No modules.
 | [aws_security_group.load_balancer](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/security_group) | resource |
 | [aws_security_group.tasks](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/security_group) | resource |
 | [aws_vpc_security_group_egress_rule.calls](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/vpc_security_group_egress_rule) | resource |
+| [aws_vpc_security_group_egress_rule.provider](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/vpc_security_group_egress_rule) | resource |
 | [aws_vpc_security_group_egress_rule.to_tasks](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/vpc_security_group_egress_rule) | resource |
 | [aws_vpc_security_group_ingress_rule.calls](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/vpc_security_group_ingress_rule) | resource |
 | [aws_vpc_security_group_ingress_rule.from_load_balancer](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/vpc_security_group_ingress_rule) | resource |
@@ -84,7 +95,7 @@ No modules.
 | desired\_count | How many tasks run. | `number` | `1` | no |
 | domain\_name | The domain name of the site, such as `stg.example.com`. The module requests a certificate for it and points the name at the load balancer. | `string` | n/a | yes |
 | environment | The name of the environment, such as `stg`. Every resource is named after it. | `string` | n/a | yes |
-| environment\_variables | The environment variables of the server, such as `FACILITY_API_URL = "http://facility:8080"`. Their values are plain in the task definition, so a secret belongs in `secrets`, not here. | `map(string)` | `{}` | no |
+| environment\_variables | The environment variables of the server, such as `FACILITY_API_URL = "http://facility:8080"`. Their values are plain in the task definition, so a secret belongs in `secrets`, not here. The unit passes those of the provider of OpenID Connect from the module identity, `WEB_ORIGIN` among them, which must be `https://<domain_name>`: the server builds the addresses of sign-in and sign-out from it, and the client at the provider allows those built from the same origin. | `map(string)` | n/a | yes |
 | hosted\_zone\_id | The ID of the public hosted zone in Amazon Route 53 that holds `domain_name`. The records of the name and of the validation of the certificate go there. | `string` | n/a | yes |
 | image | The image of the frontend, with its tag, such as `111111111111.dkr.ecr.ap-northeast-1.amazonaws.com/web:0123456789abcdef`. | `string` | n/a | yes |
 | log\_retention\_days | How many days CloudWatch Logs keeps the logs of the server. | `number` | `30` | no |

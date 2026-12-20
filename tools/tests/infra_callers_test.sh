@@ -36,7 +36,8 @@ EOF
 )
 # The rules of the samples, as the units applied them: HTTPS of the services
 # to the endpoints and to Amazon S3, PostgreSQL of each context, the calls of
-# the lists, and the load balancer in front of web.
+# the lists, the load balancer in front of web, and HTTPS of web to the
+# provider of OpenID Connect.
 rules=$(
   cat << 'EOF'
 sg-0ec egress tcp 443 443 - - - pl-cadbbe15 stg/platform
@@ -51,6 +52,7 @@ sg-0f2 ingress tcp 8080 8080 sg-10c - - - stg/web
 sg-10c egress tcp 8080 8080 sg-0fe - - - stg/web
 sg-10c egress tcp 8080 8080 sg-0f2 - - - stg/web
 sg-10c ingress tcp 3000 3000 sg-10a - - - stg/web
+sg-10c egress tcp 443 443 - 0.0.0.0/0 - - stg/web
 EOF
 )
 

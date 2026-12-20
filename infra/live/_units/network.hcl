@@ -14,6 +14,7 @@ inputs = merge(
     environment                       = local.env.name
     availability_zones                = local.env.availability_zones
     interface_endpoints_in_every_zone = local.env.interface_endpoints_in_every_zone
+    nat_gateways                      = local.env.nat_gateways
   },
   # AWS Emulator does not know the endpoint of the API of Amazon SES, so the
   # rehearsal leaves it out of the default list of the module.

@@ -19,3 +19,13 @@ misconfigurations:
       The load balancer of the web front end is the public entry of the
       system (TPL-0014). It is the only one: the APIs of the contexts have no
       load balancer.
+  - id: AWS-0104
+    paths:
+      - infra/modules/web/main.tf
+    statement: >-
+      The web tasks sign a person in at the identity provider, whose
+      endpoints are reachable over the internet alone (TPL-0030): Amazon
+      Cognito serves a user pool domain through no VPC endpoint and
+      publishes no list of its addresses. The rule allows HTTPS and
+      nothing else, and the security groups of the contexts allow no
+      address outside the VPC.

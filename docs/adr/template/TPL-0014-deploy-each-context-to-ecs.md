@@ -65,10 +65,10 @@ The rules are as follows.
 
 The tasks reach AWS through VPC endpoints (AWS PrivateLink), and not through the internet.
 
-- By default, the private subnets of the tasks have no route to the internet. A gateway endpoint serves Amazon S3, and an interface endpoint serves each of `ecr.api`, `ecr.dkr`, `logs`, `secretsmanager`, `ecs-agent` (which the proxy of Service Connect uses), `events`, `sqs`, and `email` (the API of Amazon SES).
-- So no rule of a security group names an address range outside the VPC: a task may send HTTPS to the security group of the endpoints and to the prefix list of Amazon S3, and nowhere else outside the VPC.
+- The private subnets of the tasks have one route to the internet, through one NAT gateway, and the web tasks alone may use it, to reach the identity provider (TPL-0030). No task reaches an AWS service that way: a gateway endpoint serves Amazon S3, and an interface endpoint serves each of `ecr.api`, `ecr.dkr`, `logs`, `secretsmanager`, `ecs-agent` (which the proxy of Service Connect uses), `events`, `sqs`, and `email` (the API of Amazon SES).
+- No rule of the security group of a context names an address range outside the VPC: a task of a context may send HTTPS to the security group of the endpoints and to the prefix list of Amazon S3, and nowhere else outside the VPC. The security group of the web tasks has one rule more, HTTPS to any address, because Amazon Cognito publishes no list of its addresses (TPL-0030).
 - The documentation of Amazon ECS calls a NAT gateway the easiest way to reach the AWS services, and names its cost: a NAT gateway cannot limit the destinations that a task talks to. The security pillar of the AWS Well-Architected Framework recommends VPC endpoints as the default way to reach managed services, and Trivy rates egress to `0.0.0.0/0` as critical (AWS-0104, TPL-0024). The template follows the recommendation of AWS.
-- A NAT gateway remains an option of the module `network` (`nat_gateways`), for a context that calls a service outside AWS.
+- The NAT gateway is an option of the module `network` (`nat_gateways`), and both environments set `single` (TPL-0030). A context that calls a service outside AWS needs a rule in its own security group beside it.
 
 Two parts of this decision differ from the first plan.
 
@@ -81,13 +81,13 @@ Two parts of this decision differ from the first plan.
 - Good, because the boundaries hold at run time too: the contexts are separate processes, so one reaches another only through its API or its events.
 - Good, because an API has the same address in AWS and in Docker Compose, such as `http://facility:8080`, so a setting that names an API, such as `FACILITY_API_URL`, is the same in both.
 - Good, because the AWS provider of Terraform has every resource of the decision, so Terraform wires every address, and its tests, the validation of every unit, and the rehearsal on AWS Emulator check the code without an account (TPL-0015, TPL-0017).
-- Good, because no API can be reached from outside the VPC, and the security groups of the tasks name no address range outside it.
+- Good, because no API can be reached from outside the VPC, and the security groups of the contexts name no address range outside it.
 - Bad, because there are more services than with one deployable: more images, task definitions, logs, and alarms, and a minimum cost for each service, since a Fargate task is charged while it runs, even when idle.
 - Bad, because the traffic between tasks inside the VPC is plain HTTP. Service Connect can encrypt it with TLS from AWS Private CA, which is not set up.
 - Bad, because the load balancer of the one public entry, with its listeners, its target group, its certificate, and its DNS record, is written by hand in the module `web`, where ECS Gateway would have provisioned it.
 - Bad, because the proxy of Service Connect runs in every task and shares the CPU and the memory of the task.
 - Bad, because the interface endpoints are charged by the hour for each zone, and for a small environment they cost more than one NAT gateway. stg keeps one network interface for each endpoint (`interface_endpoints_in_every_zone = false`), which costs less and fails with its zone; prd keeps one in every zone.
-- Bad, because a task reaches only the AWS services that have an endpoint. A new service that the tasks call needs one more entry in `interface_endpoints`, and a service outside AWS needs a NAT gateway and a rule in the security group of the context.
+- Bad, because a task reaches only the AWS services that have an endpoint. A new service that the tasks call needs one more entry in `interface_endpoints`, and a service outside AWS needs a rule in the security group of the context.
 - Bad, because a call between contexts crosses the network, with latency and failures that a call inside one process does not have.
 - Bad, because nothing has run on AWS yet. That a task pulls its image through the endpoints, reads its secrets, and reaches another context by name is checked when an environment is first deployed ([Deploy to AWS](../../guides/deploy.md#what-the-first-apply-must-confirm)).
 
@@ -100,7 +100,7 @@ Two parts of this decision differ from the first plan.
 - `lint-frontend` fails on a module under `frontend/src/**/server/` that does not import `server-only`, and on a client component that imports such a module (`no-restricted-syntax`). The build of Next.js fails when a client component imports `server-only`.
 - `lint-arch`, in `make check`, fails on an import of another context, which keeps the files behind the tag of an image complete.
 - The tests of `infra/modules/context-service` (`validate-terraform`, in `make check-all`) plan the module against a mock of the AWS provider. They assert that a service runs in the private subnets with no public address and no load balancer, that a rule of the context names a security group and never an address range, that the API serves through Service Connect under the name of its context, and that a deployment that fails rolls back.
-- `scan-config`, in `make check`, fails on a load balancer that faces the internet in any file but `infra/modules/web/main.tf`, the one file for which `.trivyignore.yaml` accepts the finding AWS-0053, and on a rule that allows egress to `0.0.0.0/0` (AWS-0104).
+- `scan-config`, in `make check`, fails on a load balancer that faces the internet in any file but `infra/modules/web/main.tf`, the one file for which `.trivyignore.yaml` accepts the finding AWS-0053, and on a rule that allows egress to `0.0.0.0/0` (AWS-0104) in any file but that one, where `.trivyignore.yaml` accepts the rule of the web tasks for the identity provider. The rehearsal (`rehearse-infra`) fails for any other rule of a task that names an address range, in whichever file it is (`rehearse/egress`).
 - `validate-live` and `rehearse-infra`, in `make check-all`, validate every unit and apply the units of stg to AWS Emulator (TPL-0015, TPL-0017).
 - Review checks that only `infra/modules/web` creates a public entry.
 
@@ -165,3 +165,4 @@ Not yet verified: the service name of the endpoint of the API of Amazon SES, `em
 
 - The modules: `infra/modules/network`, `platform`, `context-service`, and `web`, each with a README.
 - [Deploy to AWS](../../guides/deploy.md) prepares an account and describes a deployment.
+- Until 2026-12-20 the private subnets had no route to the internet, and no rule of any task named an address range outside the VPC. TPL-0030 then gave both environments one NAT gateway, and the web tasks a rule for HTTPS to any address, for the identity provider. The rules above say what holds since.

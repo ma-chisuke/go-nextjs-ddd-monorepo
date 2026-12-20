@@ -14,6 +14,12 @@ locals {
 
   availability_zones = ["ap-northeast-1a", "ap-northeast-1c", "ap-northeast-1d"]
 
+  # One NAT gateway, which every zone shares, for the web tasks: they sign a
+  # person in at Amazon Cognito, which the internet alone reaches (TPL-0030).
+  # It is charged by the hour, also while no task runs; per-zone keeps the
+  # sign-in when the zone of the gateway fails, for a gateway in each zone.
+  nat_gateways = "single"
+
   # An interface of each endpoint in every zone, so the loss of a zone does
   # not cut the tasks of the other zones off from AWS.
   interface_endpoints_in_every_zone = true
@@ -28,7 +34,8 @@ locals {
   }
   database_instance_count = 2
 
-  # Whether the database and the load balancer refuse to be deleted.
+  # Whether the database, the load balancer, and the user pool refuse to be
+  # deleted.
   deletion_protection = true
 
   # How many tasks each service runs.

@@ -218,6 +218,7 @@ frontend/src/
 - フォームは API の決まりに従う。操作が冪等キーを受け取るフォームは、フォームを描くときにサーバーが作る冪等キーを送る。操作が `If-Match` を受け取るフォームは、ページが表示したバージョンを送り、バージョンのない変更は送らない。
 - `lib/zoned-time.ts` は、タイムゾーンの中の日付と時刻を、`Intl.DateTimeFormat` で API の日時と相互に変換する。日付のライブラリは使わない。`Temporal` も使わない。いまのブラウザーのすべてにあるわけではないからである。
 - 人は、環境が示すプロバイダーに OpenID Connect でサインインする。セッションは、Next.js のサーバーが暗号化した Cookie である（TPL-0030）。どのサーバー関数も、API を呼ぶどのページとコンポーネントも、最初に `currentPerson()` でセッションを読む。`currentPerson()` は、セッションのない人をサインインへ送る。ページのリクエストなら、それより前に `proxy.ts` が送る。サインインを始めるのは、人がページへ移るリクエストだけである。ルーターの先読みのような、セッションのない裏側のリクエストは拒む。2つ目のサインインは、進行中のサインインの状態を置き換えるからである（`lib/session/navigation.ts`）。この状態は1つの Cookie である。そのため、人が2つのタブでサインインを始めると、うまく終わるのは後のほうだけである。先のタブは、サインインに失敗したときのページを表示する。両方を終えられるようにする製品は、サインインごとに別の名前で状態を保つ。手元のシステムでのプロバイダーは代役である（[サービスを手元で動かす](docs/guides/run-locally.ja.md#サインインする)）。
+- AWS では、サーバーはプロバイダーの公開クライアントである。シークレットを持たず、コードが自分のものであることは PKCE が証明する。代役のように環境が `OIDC_CLIENT_SECRET` を渡す場合は、サーバーはコードと一緒にシークレットを送る（`lib/session/client.ts`）。環境が `OIDC_SIGN_OUT_URL` を示す場合は、サーバーはそこで人をサインアウトさせる。これは、インフラが Amazon Cognito のために丸ごと組み立てるアドレスである。示さない場合は、ディスカバリー文書の `end_session_endpoint` でサインアウトさせる。フロントエンドのどのコードも、Amazon Cognito を名指さない。
 - プロバイダーのトークンは、どの API にも届かない。API のクライアントは、呼び出しのたびに、サインインした人のトークンに署名する（`lib/api/token.ts`）。トークンは JWT であり、`API_TOKEN_SIGNING_KEY` にある web の秘密鍵で ES256 によって署名する。宛先は1つの文脈の API で、人、その人のメールアドレス、役割を示し、1分後に終わる（TPL-0030）。
 - CSS は素の CSS で、コンポーネントライブラリは使わない。デザインシステムは、テンプレートをコピーしたチームに任せる。
 
@@ -407,8 +408,8 @@ AWS にはまだ何も適用していない。モジュールは AWS provider �
 ### アカウントの中で動くもの
 
 環境はそれぞれ専用の AWS アカウントであり、同じ部品を持つ。
-VPC は、公開サブネットに唯一のロードバランサーを、非公開サブネットに Fargate 上の ECS のサービス（Service Connect 付き）と AWS のサービスの VPC エンドポイントを持つ。データベースサブネットには Aurora PostgreSQL 18 を持つ。
-EventBridge のイベントバスと SQS のキューは、VPC の外にある。
+VPC は、公開サブネットに唯一のロードバランサーと NAT ゲートウェイを、非公開サブネットに Fargate 上の ECS のサービス（Service Connect 付き）と AWS のサービスの VPC エンドポイントを持つ。データベースサブネットには Aurora PostgreSQL 18 を持つ。
+EventBridge のイベントバス、SQS のキュー、Amazon Cognito のユーザープールは、VPC の外にある。
 
 <!-- init:remove:begin -->
 見本では次のようになる。
@@ -419,6 +420,7 @@ flowchart LR
     subgraph vpc["1つの環境の VPC"]
         subgraph public["公開サブネット"]
             alb["ロードバランサー<br/>HTTPS、唯一の公開の入口"]
+            nat["NAT ゲートウェイ<br/>web のためのただ 1 つの出口"]
         end
         subgraph private["非公開サブネット：Fargate 上の ECS と Service Connect"]
             web["web<br/>Next.js"]
@@ -435,7 +437,11 @@ flowchart LR
     bus["EventBridge<br/>バス contexts"]
     queue["SQS<br/>notification-events"]
     ses["Amazon SES"]
+    cognito["Amazon Cognito<br/>ユーザープール、マネージドログイン"]
     browser -- "HTTPS" --> alb
+    browser -- "サインイン" --> cognito
+    web -- "HTTPS、OpenID Connect" --> nat
+    nat --> cognito
     alb --> web
     web -- "http://facility:8080" --> facility
     web -- "http://reservation:8080" --> reservation
@@ -458,10 +464,11 @@ flowchart LR
 - `compose.yaml` の各プロセスは、同じイメージと同じコマンドで、ECS のサービスとして動く。文脈の API はサービス `<context>` であり、各ワーカーはサービス `<context>-<worker>` である（[プロセス](#プロセス)）。1つの文脈のサービスは、タスク実行ロールとタスクロールを1つずつ共有する。タスクロールが許すのは、その文脈が呼ぶものだけである（TPL-0014）。
 - インターネットから届くのは、モジュール `web` のロードバランサーだけである。API にはロードバランサーもパブリックアドレスもない。サービスは、ECS Service Connect を通して `http://<context>:8080` で API を呼ぶ。Docker Compose の中と同じアドレスである（TPL-0014）。
 - 各文脈は自分のセキュリティグループを持ち、文脈の API とワーカーがそれを共有する。web のタスクも自分のグループを持つ。文脈の API が 8080 で受け入れるのは、文書の `x-callers` が名指す呼び出し元のグループだけである。そのため、web や文脈のタスク（リレーとワーカーを含む）が届くのは、web やその文脈を名指す文書を持つ API だけである（TPL-0033）。すべてのタスクが加わるユニット `platform` のグループは、VPC のエンドポイントにしか届かない。
-- 非公開サブネットには、インターネットへの経路がない。タスクは VPC エンドポイントを通して AWS のサービスに届き、VPC の外のアドレス範囲を名指しするセキュリティグループはない（TPL-0014）。
+- タスクは、VPC エンドポイントを通して AWS のサービスに届く。非公開サブネットには、1 つの NAT ゲートウェイを通るインターネットへの経路がある。これは Web のタスクだけのためのものである。Web のタスクは Amazon Cognito で人をサインインさせるが、そのドメインに届く VPC エンドポイントはない（TPL-0030）。Web のタスクのグループはどのアドレスへの HTTPS も許可し、ほかのセキュリティグループは VPC の外のアドレス範囲を名指ししない（TPL-0014）。
   各エンドポイントのポリシーが通すのは、自分のアカウントのプリンシパルが自分のアカウントのリソースを呼ぶ要求である。Amazon S3 のゲートウェイエンドポイントは、それに加えて、Amazon ECR が AWS のバケットに置くイメージのレイヤーの読み取りを通す。そのため、タスクは別のアカウントのリソースに届かず、別のアカウントの認証情報も使えない（TPL-0033、[モジュールの README](infra/modules/network/README.ja.md)）。
 - 各サービスは、Secrets Manager にある実行時のロールのシークレットから `DATABASE_URL` を受け取る。クラスターにリーダーがある間は、リーダーエンドポイントの `DATABASE_READ_URL` も受け取る（TPL-0032）。クラスターは、stg では 0 ACU からの Aurora Serverless v2、prd では provisioned のインスタンス2つである（TPL-0016）。
 - Web サーバーはセッションのシークレットと自身の秘密鍵を、各文脈の API は文書が名指す呼び出し元の公開鍵を、ユニット `keys` から受け取る。どれも Secrets Manager のシークレットである。各サービスの実行ロールが読むのは、そのタスクのシークレットだけなので、ほかの呼び出し元の秘密鍵を読むタスクはない（TPL-0030、[鍵を入れ替える](docs/guides/replace-a-key.ja.md)）。
+- ユニット `identity` は、OpenID Connect のプロバイダーを作る。Amazon Cognito のプレフィックスドメインにマネージドログインを置いたユーザープール、Web サーバーの公開クライアント、役割ごとのグループである。Amazon Cognito は、人のグループをクレーム `cognito:groups` に並べる。web のユニットは、発行者、クライアント、このクレーム、サイトのオリジン、サインアウトのアドレスを `identity` の出力から読み、タスクに渡す（TPL-0030、[モジュールの README](infra/modules/identity/README.ja.md)）。人に役割を与えるのは、運用者の手作業である（[AWS にデプロイする](docs/guides/deploy.ja.md#最初の適用のあと)）。
 - イベントバスはユニット `platform` が作る。受け取る文脈のキュー、デッドレターキュー、ルールは、その文脈のユニットが作る。どちらも、手元の環境が適用するのと同じモジュールを使う（TPL-0013）。
 
 ### ユニット
@@ -471,12 +478,13 @@ flowchart LR
 | ユニット | モジュール | 作るもの |
 |---|---|---|
 | `ci` | `github-oidc` | GitHub Actions が引き受けるロール `github-plan` と `github-deploy`（TPL-0018） |
-| `network` | `network` | VPC、その公開・非公開・データベースのサブネット、AWS のサービスのエンドポイント |
+| `network` | `network` | VPC、その公開・非公開・データベースのサブネット、AWS のサービスのエンドポイント、Web のタスクのための NAT ゲートウェイ |
 | `registry` | `registry` | イメージごとの Amazon ECR のリポジトリ。各文脈のもの、`web`、`db` である |
 | `database` | `database` | Aurora のクラスター、各文脈のロールのシークレット、データベースを準備するタスク |
 | `platform` | `platform` | ECS のクラスター、Service Connect の名前空間、イベントバス（`event-bus`）、サービスのセキュリティグループ |
 | `keys` | `keys` | Web サーバーのセッションのシークレットと、API の各呼び出し元の鍵ペア。`env.hcl` の `key_generations` の世代ごと、ペアの片方ごとに、シークレットを1つ作る（TPL-0030） |
 | `contexts/<context>` | `context-service` | 1つの文脈のサービス、ロール、ログ、セキュリティグループ、購読（`event-subscription`）。その文脈が呼んでよい API を呼ぶためのルール |
+| `identity` | `identity` | Amazon Cognito のユーザープール、マネージドログインを置くそのドメイン、Web サーバーのクライアント、役割ごとのグループ（TPL-0030） |
 | `web` | `web` | Next.js のサービス、公開のロードバランサー、その証明書と DNS レコード。サーバーが呼んでよい API を呼ぶためのルール |
 
 - `infra/live/<environment>/<unit>/terragrunt.hcl` は、どれも同じファイルである。ユニットが作るものは `infra/live/_units/<unit>.hcl` に、環境が何であるかはその `env.hcl` に、すべてに共通のもの（文脈の一覧など）は `infra/live/system.hcl` にある。
@@ -582,7 +590,9 @@ flowchart LR
 | フロントエンドの純粋なロジック（フォーム、problem、タイムゾーンの中の時刻）は、そのテストのとおりに動く | Node のテストランナーで動く単体テスト（`test-frontend`） | `make check` |
 | 人がブラウザーで行うことは、画面から変更の結果まで動く。拒まれた変更は画面の言葉で表示される（TPL-0008、TPL-0017） | `make e2e`。`frontend/e2e/` のシナリオを、Playwright と Chromium で手元のシステムに対して実行する | `make check-all` |
 | どの文脈の API にも、VPC の外からは届かない（TPL-0014） | `infra/modules/context-service` のテスト（`validate-terraform`）。公開のロードバランサーを `infra/modules/web/main.tf` に限って認める Trivy（`scan-config`、`.trivyignore.yaml`） | `make check`・`make check-all` |
-| どのタスクも、VPC の外のアドレス範囲には送らない（TPL-0014） | Trivy のチェック AWS-0104（`scan-config`）。モジュールのテスト | `make check`・`make check-all` |
+| 文脈のタスクは、VPC の外のアドレス範囲には送らない。Web のタスクがそこへ送るのは、OpenID Connect のプロバイダーへの HTTPS だけである（TPL-0014、TPL-0030） | VPC の外のアドレスを `infra/modules/web/main.tf` に限って認める、Trivy のチェック AWS-0104（`scan-config`、`.trivyignore.yaml`）。`infra/modules/web`・`context-service`・`database`・`platform` のテスト（`validate-terraform`）。`rehearse-infra` は、stg のユニットが適用したタスクのグループについて、アドレス範囲を示すルールをすべてただ 1 つの出口と比べる（`rehearse/egress`） | `make check`・`make check-all` |
+| Web サーバーのクライアントはシークレットを持たない。サーバーは、シークレットを持つときはコードと一緒に送り、持たないときは送らない（TPL-0030） | `infra/modules/identity` のテスト（`validate-terraform`）。`frontend/src/lib/session/` の単体テスト（`test-frontend`） | `make check`・`make check-all` |
+| クライアントが許すコールバックとサインアウトのあとのアドレスは、Web サーバーが組み立てるものと一致する。どちらも、サイトのオリジンと `callbackPath` から作る。オリジンは、モジュール `web` がそのドメインと一致させる（TPL-0030） | `infra/modules/identity` と `web` のテスト（`validate-terraform`）。`callbackPath` をコードから読み、読めなければ失敗するユニット `identity`（`validate-live`、`rehearse-infra`） | `make check-all` |
 | 文脈の API が 8080 で受け入れるのは、文書が名指す呼び出し元のセキュリティグループだけである。すべてのタスクが加わるグループのルールは、このポートを指定しない（TPL-0033） | `infra/callers/` の一覧。`gen-check-api` が `x-callers` と一致させる。`infra/modules/context-service`・`web`・`platform` のテスト（`validate-terraform`）。`rehearse-infra` は、stg のユニットが適用したタスクのグループについて、8080 のルールをすべてその一覧と比べる | `make check`・`make check-all` |
 | 各 VPC エンドポイントが通すのは、自分のアカウントのプリンシパルが自分のアカウントのリソースを呼ぶ要求である。Amazon S3 のゲートウェイエンドポイントは、それ以外には Amazon ECR のレイヤーのバケットの読み取りだけを通す（TPL-0033） | `infra/modules/network` のテスト（`validate-terraform`） | `make check-all` |
 | ほかの呼び出し元の秘密鍵を受け取るタスクはない。API が受け取るのは、文書が名指す呼び出し元の公開鍵だけである。署名も検証もしないプロセスは、鍵を受け取らない（TPL-0030） | `infra/modules/keys`・`web`・`context-service` のテスト（`validate-terraform`） | `make check-all` |
@@ -621,4 +631,4 @@ flowchart LR
 - `.trivyignore.yaml` の項目を人が承認していること（TPL-0024）
 - `equivalent-mutants.allow` の行が示す証明を、人が認めていること（TPL-0023）
 
-<!-- i18n-source: ARCHITECTURE.md sha256:15ab748c22c809c810d077f4fd35f4d1d8837445761dc3a59d513da908ac878c -->
+<!-- i18n-source: ARCHITECTURE.md sha256:60aafe88ce6c5598f783c815d65140bf48e566419a8af67cc52c488a6b14a28a -->

@@ -65,7 +65,7 @@ validate-terraform:
 # The environments (infra/live/): the units that Terragrunt runs, one state
 # each, for stg and prd (TPL-0015). The steps are in tools/scripts/infra.sh.
 
-CHECK_TARGETS += lint-infra-live test-infra-findings test-infra-callers
+CHECK_TARGETS += lint-infra-live test-infra-findings test-infra-callers test-infra-egress
 CHECK_ALL_TARGETS += validate-live rehearse-infra
 
 INFRA := tools/scripts/infra.sh
@@ -73,9 +73,11 @@ INFRA := tools/scripts/infra.sh
 # What an environment is made of: a change to it starts the checks that run
 # every unit. The units read what make gen writes from the contracts: the
 # subscriptions from contracts/events/, and the APIs that each caller may
-# call from contracts/http/.
+# call from contracts/http/. The unit identity reads the path of the callback
+# of the web server from its code.
 LIVE_SOURCES := "infra/live/*" "infra/modules/*" "contracts/events/*" "contracts/http/*" "tools/scripts/infra.sh" \
-	"tools/scripts/infra-findings.sh" "tools/scripts/infra-callers.sh"
+	"tools/scripts/infra-findings.sh" "tools/scripts/infra-callers.sh" "tools/scripts/infra-egress.sh" \
+	"frontend/src/lib/session/cookies.ts"
 
 .PHONY: infra-lock infra-bootstrap infra-plan deploy
 
@@ -96,6 +98,14 @@ test-infra-findings:
 test-infra-callers:
 	@$(TASK) $@ 'if [ -n "$$($(FILES) "tools/scripts/infra-callers.sh" "tools/tests/infra_callers_test.sh")" ]; then tools/tests/infra_callers_test.sh; fi'
 
+# The script that finds the rules of the security groups of the tasks that
+# name an address outside the VPC, tried on the rules that the rehearsal of
+# the samples applied: a context that reaches the internet, web tasks with
+# more than HTTPS, the group that every task joins beyond Amazon S3, and a
+# group of the tasks that accepts an address range.
+test-infra-egress:
+	@$(TASK) $@ 'if [ -n "$$($(FILES) "tools/scripts/infra-egress.sh" "tools/tests/infra_egress_test.sh")" ]; then tools/tests/infra_egress_test.sh; fi'
+
 # `terraform validate` of every unit, as Terragrunt builds it, with the
 # outputs of the other units mocked. One environment stands for all, because
 # they have the same units (lint-infra-live). It needs no account and no Docker;
@@ -109,8 +119,10 @@ validate-live:
 # an output that another unit does not have, or a value of an env.hcl that a
 # module rejects fails here (TPL-0017). So does a rule on port 8080 between the
 # groups of the tasks of stg that the lists of infra/callers/ do not name, or a
-# call that they name without its rules (TPL-0033). make/aws.mk starts the
-# emulator first.
+# call that they name without its rules (TPL-0033), and a rule of those groups
+# that names an address outside the VPC, but the HTTPS of the web tasks to any
+# address and that of every task to Amazon S3 (TPL-0030). make/aws.mk starts
+# the emulator first.
 rehearse-infra:
 	@$(TASK) $@ 'if [ -n "$$($(FILES) $(LIVE_SOURCES))" ]; then $(INFRA) rehearse; fi'
 

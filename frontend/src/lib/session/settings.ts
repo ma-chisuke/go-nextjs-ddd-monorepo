@@ -18,7 +18,17 @@ export interface Provider {
   /** The issuer, whose discovery document names the endpoints. */
   issuer: URL;
   clientId: string;
-  clientSecret: string;
+  /**
+   * The secret with which the client authenticates at the token endpoint;
+   * undefined for a public client, which has no secret, and whose code PKCE
+   * alone proves.
+   */
+  clientSecret: string | undefined;
+  /**
+   * Where a person signs out at the provider, the whole URL with its query;
+   * undefined when the discovery document of the issuer says where.
+   */
+  signOut: URL | undefined;
 }
 
 /** The fewest characters of a secret of the session. */
@@ -32,30 +42,66 @@ function required(env: Environment, variable: string, holds: string): string {
   return value;
 }
 
+// A variable that may be left unset, which `unset` says the meaning of. An
+// empty value is refused, and does not mean unset: a variable that the
+// environment names and leaves empty is a value that went missing, such as a
+// secret that nobody filled in, more often than a decision to have none.
+function optional(
+  env: Environment,
+  variable: string,
+  unset: string,
+  holds: string,
+): string | undefined {
+  const value = env[variable];
+  if (value === "") {
+    throw new Error(`${variable} is empty: leave it unset ${unset}, or set it to ${holds}`);
+  }
+  return value;
+}
+
+// An https URL in the variable, which holds what `holds` says.
+function httpsUrl(variable: string, value: string, holds: string): URL {
+  const url = URL.parse(value);
+  if (url?.protocol !== "https:") {
+    throw new Error(`${variable} is not a URL of https: it holds ${holds}`);
+  }
+  return url;
+}
+
 /**
- * The provider of OpenID Connect: OIDC_ISSUER_URL, OIDC_CLIENT_ID, and
- * OIDC_CLIENT_SECRET. The issuer is reached over https alone, also in the
- * local system, whose stand-in has a certificate of its own.
+ * The provider of OpenID Connect: OIDC_ISSUER_URL, OIDC_CLIENT_ID,
+ * OIDC_CLIENT_SECRET, and OIDC_SIGN_OUT_URL. The issuer is reached over
+ * https alone, also in the local system, whose stand-in has a certificate of
+ * its own. OIDC_CLIENT_SECRET unset makes the client a public one, and
+ * OIDC_SIGN_OUT_URL unset leaves where a person signs out to the discovery
+ * document; either set and empty is an error.
  */
 export function provider(env: Environment): Provider {
-  const holds =
+  const holdsIssuer =
     "the https URL of the issuer of OpenID Connect, under which its discovery document lies at /.well-known/openid-configuration, such as https://id.example.com";
-  const issuer = URL.parse(required(env, "OIDC_ISSUER_URL", holds));
-  if (issuer?.protocol !== "https:") {
-    throw new Error(`OIDC_ISSUER_URL is not a URL of https: it holds ${holds}`);
-  }
+  const holdsSignOut =
+    "the https URL at which a person signs out at the provider, with the whole query that the provider needs, such as https://id.example.com/logout?client_id=web";
+  const signOut = optional(
+    env,
+    "OIDC_SIGN_OUT_URL",
+    "to sign a person out at the end_session_endpoint of the discovery document of the issuer",
+    holdsSignOut,
+  );
   return {
-    issuer,
+    issuer: httpsUrl("OIDC_ISSUER_URL", required(env, "OIDC_ISSUER_URL", holdsIssuer), holdsIssuer),
     clientId: required(
       env,
       "OIDC_CLIENT_ID",
       "the id of the client of this frontend at the issuer",
     ),
-    clientSecret: required(
+    clientSecret: optional(
       env,
       "OIDC_CLIENT_SECRET",
+      "for a public client, which has no secret and proves its code with PKCE alone",
       "the secret of the client of this frontend at the issuer",
     ),
+    signOut:
+      signOut === undefined ? undefined : httpsUrl("OIDC_SIGN_OUT_URL", signOut, holdsSignOut),
   };
 }
 
