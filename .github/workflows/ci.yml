@@ -1,7 +1,7 @@
 # The checks of the repository. Every step calls a make target, the same one
 # that people and agents run, so CI and a local run cannot disagree.
 # The ruleset of main requires the job `check` alone; it waits for every other
-# job, so adding a job never changes the ruleset.
+# job, so adding a job or a group of `full` never changes the ruleset.
 name: CI
 
 on:
@@ -92,14 +92,30 @@ jobs:
   # Compose of the runner, for the smoke test and the image scan. Their layers
   # are not cached between runs: a cache would need another action to trust,
   # and a cold build of both images takes one to two minutes.
-  # On main it takes 18 to 29 minutes, by the runner that it gets. The limit
-  # leaves room for a slow one.
+  # The job runs once for each group of checks, each on a runner of its own:
+  # on one runner the slowest checks slowed each other down, and the job took
+  # 25 to 38 minutes over every file. `make check-groups` lists the groups,
+  # and lint-check-groups fails when this list differs from it. A project
+  # that wants one runner removes `strategy` and CHECK_GROUP.
   full:
-    name: full
+    name: full (${{ matrix.group }})
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
       contents: read
+    strategy:
+      # A group that fails does not stop the others: one run shows every
+      # finding.
+      fail-fast: false
+      matrix:
+        group:
+          # init:remove:begin
+          - selftest
+          # init:remove:end
+          - evals
+          - mutation
+          - infra
+          - rest
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -132,6 +148,7 @@ jobs:
       - name: make check-all
         run: make check-all
         env:
+          CHECK_GROUP: ${{ matrix.group }}
           CHECK_SCOPE: ${{ github.event_name == 'pull_request' && 'changed' || 'all' }}
           CHECK_BASE: HEAD^1
           # pinact (as above) and lychee, for links to GitHub, use the token to
