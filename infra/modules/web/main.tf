@@ -8,6 +8,13 @@
 # that faces the internet, and .trivyignore.yaml allows that finding for the
 # files of this module alone, so a public load balancer anywhere else still
 # fails `make check`.
+#
+# Only this module lets a task send to the internet: the server signs a
+# person in at the provider of OpenID Connect, whose endpoints are reachable
+# over the internet alone (TPL-0030, the module identity). It may send HTTPS
+# there, through the NAT gateway of the network, and nothing else. Trivy
+# reports egress to any address, and .trivyignore.yaml allows that finding
+# for this file alone, so such a rule anywhere else still fails `make check`.
 
 locals {
   name           = "${var.environment}-web"
@@ -228,6 +235,19 @@ resource "aws_vpc_security_group_ingress_rule" "calls" {
   from_port                    = local.api_port
   to_port                      = local.api_port
   ip_protocol                  = "tcp"
+}
+
+# The provider of OpenID Connect: its discovery document, its keys, and its
+# token endpoint. Amazon Cognito serves a user pool domain through no VPC
+# endpoint and publishes no list of its addresses, so the rule names every
+# address, on HTTPS alone (TPL-0030).
+resource "aws_vpc_security_group_egress_rule" "provider" {
+  security_group_id = aws_security_group.tasks.id
+  description       = "HTTPS to the provider of OpenID Connect, through the NAT gateway."
+  cidr_ipv4         = "0.0.0.0/0"
+  from_port         = 443
+  to_port           = 443
+  ip_protocol       = "tcp"
 }
 
 resource "aws_cloudwatch_log_group" "this" {

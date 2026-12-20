@@ -73,9 +73,11 @@ INFRA := tools/scripts/infra.sh
 # What an environment is made of: a change to it starts the checks that run
 # every unit. The units read what make gen writes from the contracts: the
 # subscriptions from contracts/events/, and the APIs that each caller may
-# call from contracts/http/.
+# call from contracts/http/. The unit identity reads the path of the callback
+# of the web server from its code.
 LIVE_SOURCES := "infra/live/*" "infra/modules/*" "contracts/events/*" "contracts/http/*" "tools/scripts/infra.sh" \
-	"tools/scripts/infra-findings.sh" "tools/scripts/infra-callers.sh" "tools/scripts/infra-egress.sh"
+	"tools/scripts/infra-findings.sh" "tools/scripts/infra-callers.sh" "tools/scripts/infra-egress.sh" \
+	"frontend/src/lib/session/cookies.ts"
 
 .PHONY: infra-lock infra-bootstrap infra-plan deploy
 

@@ -74,6 +74,19 @@ locals {
     }
   }
 
+  # The variables of the web tasks, as the module identity hands them on. The
+  # unit of web replaces WEB_ORIGIN with the origin of its environment.
+  identity = {
+    environment_variables = {
+      OIDC_ISSUER_URL   = "https://cognito-idp.ap-northeast-1.amazonaws.com/ap-northeast-1_Mock00000"
+      OIDC_CLIENT_ID    = "mock0000000000000000000000"
+      OIDC_ROLES_CLAIM  = "cognito:groups"
+      OIDC_SIGN_OUT_URL = "https://mock.auth.ap-northeast-1.amazoncognito.com/logout?client_id=mock0000000000000000000000&logout_uri=https%3A%2F%2Fmock.example.com"
+      WEB_ORIGIN        = "https://mock.example.com"
+    }
+    user_pool_id = "ap-northeast-1_Mock00000"
+  }
+
   # The unit of a context, as the unit of a caller of its API reads it: the
   # address at which the API answers, and the group that accepts the caller
   # (infra/modules/context-service). Each context has a group of its own.

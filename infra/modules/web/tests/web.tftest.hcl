@@ -46,9 +46,12 @@ variables {
   domain_name                = "test.example.com"
   hosted_zone_id             = "Z00000000000000000000"
 
+  # The addresses of the APIs, and the origin of the site, as the module
+  # identity hands it on with the variables of the provider.
   environment_variables = {
     RESERVATION_API_URL = "http://reservation:8080"
     FACILITY_API_URL    = "http://facility:8080"
+    WEB_ORIGIN          = "https://test.example.com"
   }
 
   # The documents of both APIs name web in x-callers (TPL-0033).
@@ -149,7 +152,40 @@ run "the_server_reaches_the_apis_that_it_may_call_alone" {
       for rule in aws_vpc_security_group_egress_rule.calls :
       rule.cidr_ipv4 == null && rule.cidr_ipv6 == null && rule.prefix_list_id == null
     ])
-    error_message = "A rule of the server names a security group, never an address range."
+    error_message = "A rule of the server to an API names a security group, never an address range."
+  }
+}
+
+# The server signs a person in at the provider of OpenID Connect, which the
+# internet alone reaches (TPL-0030): HTTPS to any address, and no other port.
+# Every other rule of the group names a security group.
+run "the_server_sends_https_to_the_internet_and_nothing_else" {
+  command = plan
+
+  assert {
+    condition = (
+      aws_vpc_security_group_egress_rule.provider.security_group_id == "sg-0web"
+      && aws_vpc_security_group_egress_rule.provider.ip_protocol == "tcp"
+      && aws_vpc_security_group_egress_rule.provider.from_port == 443
+      && aws_vpc_security_group_egress_rule.provider.to_port == 443
+      && aws_vpc_security_group_egress_rule.provider.cidr_ipv4 == "0.0.0.0/0"
+      && aws_vpc_security_group_egress_rule.provider.cidr_ipv6 == null
+      && aws_vpc_security_group_egress_rule.provider.prefix_list_id == null
+      && aws_vpc_security_group_egress_rule.provider.referenced_security_group_id == null
+    )
+    error_message = "The group of the tasks may send TCP on port 443 to any IPv4 address, and no other port."
+  }
+
+  assert {
+    condition = alltrue([
+      for rule in concat(
+        [aws_vpc_security_group_ingress_rule.from_load_balancer],
+        values(aws_vpc_security_group_egress_rule.calls),
+        values(aws_vpc_security_group_ingress_rule.calls),
+      ) :
+      rule.cidr_ipv4 == null && rule.cidr_ipv6 == null && rule.prefix_list_id == null
+    ])
+    error_message = "Every other rule of the tasks names a security group, never an address range."
   }
 }
 
@@ -173,6 +209,7 @@ run "the_server_gets_its_settings_and_can_be_rolled_back" {
     condition = jsondecode(aws_ecs_task_definition.this.container_definitions)[0].environment == [
       { name = "FACILITY_API_URL", value = "http://facility:8080" },
       { name = "RESERVATION_API_URL", value = "http://reservation:8080" },
+      { name = "WEB_ORIGIN", value = "https://test.example.com" },
     ]
     error_message = "The server gets the environment variables, in the order of their names."
   }
@@ -287,10 +324,37 @@ run "a_secret_that_is_also_a_plain_variable_is_rejected" {
   variables {
     environment_variables = {
       SESSION_KEY_1 = "a secret in plain text"
+      WEB_ORIGIN    = "https://test.example.com"
     }
   }
 
   expect_failures = [var.secrets]
+}
+
+# The client at the provider allows the addresses that are built from the
+# origin of the module identity; the server builds them from WEB_ORIGIN.
+run "an_origin_other_than_that_of_the_site_is_rejected" {
+  command = plan
+
+  variables {
+    environment_variables = {
+      WEB_ORIGIN = "https://www.example.com"
+    }
+  }
+
+  expect_failures = [var.environment_variables]
+}
+
+run "a_server_without_its_origin_is_rejected" {
+  command = plan
+
+  variables {
+    environment_variables = {
+      FACILITY_API_URL = "http://facility:8080"
+    }
+  }
+
+  expect_failures = [var.environment_variables]
 }
 
 run "no_task_is_rejected" {

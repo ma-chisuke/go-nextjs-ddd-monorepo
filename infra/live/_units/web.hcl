@@ -46,6 +46,20 @@ dependency "keys" {
   mock_outputs                            = local.mocks.keys
   mock_outputs_allowed_terraform_commands = ["init", "validate", "plan"]
 }
+
+# The provider of OpenID Connect, and the origin of the site, which the
+# module web compares with its domain name: the mock names the origin of this
+# environment, so that a plan before the first apply passes.
+dependency "identity" {
+  config_path = "../identity"
+
+  mock_outputs = merge(local.mocks.identity, {
+    environment_variables = merge(local.mocks.identity.environment_variables, {
+      WEB_ORIGIN = "https://${local.env.domain_name}"
+    })
+  })
+  mock_outputs_allowed_terraform_commands = ["init", "validate", "plan"]
+}
 # init:remove:begin
 
 # The APIs that the server calls, for their addresses and their groups.
@@ -95,13 +109,19 @@ inputs = merge(
     # signs a token for each call of an API, when it calls one (TPL-0030).
     secrets = merge(dependency.keys.outputs.session_secrets, dependency.keys.outputs.signing_secrets["web"])
 
-    # The variables of the service `web` in compose.yaml.
-    environment_variables = {
-      # init:remove:begin
-      FACILITY_API_URL    = dependency.facility.outputs.api_url
-      RESERVATION_API_URL = dependency.reservation.outputs.api_url
-      # init:remove:end
-    }
+    # The variables of the service `web` in compose.yaml: the provider of
+    # OpenID Connect and the origin of the site, from the unit identity, whose
+    # client is public, so there is no OIDC_CLIENT_SECRET (TPL-0030); and the
+    # addresses of the APIs.
+    environment_variables = merge(
+      dependency.identity.outputs.environment_variables,
+      {
+        # init:remove:begin
+        FACILITY_API_URL    = dependency.facility.outputs.api_url
+        RESERVATION_API_URL = dependency.reservation.outputs.api_url
+        # init:remove:end
+      },
+    )
   },
   # AWS Emulator holds no hosted zone of the team and never issues a
   # certificate, so the rehearsal creates the one and requests the other
