@@ -1,0 +1,658 @@
+# The alarms of one environment, one dashboard, and the topic that the alarms
+# notify (TPL-0035). This module is the part of the monitoring that depends on
+# where the data goes, CloudWatch: a project that sends its data elsewhere
+# replaces it, and nothing else reads it (docs/guides/alarms.md).
+#
+# It owns no resource of another module: the units read the names of what an
+# alarm watches from the outputs of the other units.
+#
+# Every alarm and the rule of a failed deployment notify one SNS topic, on
+# ALARM and on OK, which env.hcl lets people subscribe to. The topic is
+# encrypted with a key of the account, because an AWS service can publish to
+# an encrypted topic only with a customer managed key whose policy lets it
+# use the key (Amazon SNS, "Enable compatibility between event sources from
+# AWS services and encrypted topics", read on 2026-12-21). A topic that the
+# alarms cannot reach is the failure to avoid: the policies below name
+# CloudWatch and EventBridge, and the tests and the rehearsal check both.
+#
+# The name of every alarm starts with the environment, and its description
+# says what a person does next, with the heading of docs/guides/alarms.md
+# that explains it.
+
+locals {
+  account   = data.aws_caller_identity.current.account_id
+  region    = data.aws_region.current.region
+  partition = data.aws_partition.current.partition
+
+  topic = [aws_sns_topic.alarms.arn]
+  guide = "docs/guides/alarms.md"
+
+  # Every alarm of this module, and only those, in the policies of the topic
+  # and of its key.
+  alarm_arns = "arn:${local.partition}:cloudwatch:${local.region}:${local.account}:alarm:${var.environment}-*"
+
+  t = var.thresholds
+
+  # The number of an instance, without the environment in front, such as 1
+  # for stg-1, for the name of its alarms.
+  instances = { for id in var.database.instance_identifiers : trimprefix(id, "${var.environment}-") => id }
+
+  # The alarms on one metric each, by name. `missing` is what a period
+  # without data counts as: each choice says why.
+  metric_alarms = merge(
+    {
+      "${var.environment}-web-unhealthy-targets" = {
+        description = "A web task fails the health check of the load balancer: read the log of web for the reason (${local.guide}#unhealthy-targets)."
+        namespace   = "AWS/ApplicationELB"
+        metric      = "UnHealthyHostCount"
+        dimensions = tomap({
+          LoadBalancer = var.load_balancer.arn_suffix
+          TargetGroup  = var.load_balancer.target_group_arn_suffix
+        })
+        # Every node of the load balancer sees the target fail, as Elastic
+        # Load Balancing recommends.
+        statistic  = "Minimum"
+        period     = 60
+        periods    = 5
+        threshold  = local.t.unhealthy_targets
+        comparison = "GreaterThanThreshold"
+        # Reported only while targets are registered: a service without a
+        # task has none, and the alarm on its tasks watches that.
+        missing = "notBreaching"
+      }
+    },
+    merge([
+      for context, subscription in var.subscriptions : {
+        "${var.environment}-queue-${subscription.queue_name}-age" = {
+          description = "Events wait in the queue of ${context}: look at the tasks and the log of its worker (${local.guide}#old-messages-in-a-queue)."
+          namespace   = "AWS/SQS"
+          metric      = "ApproximateAgeOfOldestMessage"
+          dimensions  = tomap({ QueueName = subscription.queue_name })
+          statistic   = "Maximum"
+          period      = 60
+          periods     = 5
+          threshold   = local.t.queue_age_seconds
+          comparison  = "GreaterThanThreshold"
+          # Reported only while the queue holds a message.
+          missing = "notBreaching"
+        }
+        "${var.environment}-queue-${subscription.dead_letter_queue_name}-messages" = {
+          description = "An event that ${context} gave up on waits in its dead-letter queue: read why in its log, then move it back or delete it (${local.guide}#a-message-in-a-dead-letter-queue)."
+          namespace   = "AWS/SQS"
+          metric      = "ApproximateNumberOfMessagesVisible"
+          dimensions  = tomap({ QueueName = subscription.dead_letter_queue_name })
+          statistic   = "Maximum"
+          period      = 60
+          periods     = 1
+          threshold   = local.t.dead_letter_messages
+          comparison  = "GreaterThanThreshold"
+          # SQS reports the metric only while the queue is active (SQS,
+          # "Available CloudWatch metrics for Amazon SQS", read on
+          # 2026-12-21), and a queue that is not holds no message.
+          missing = "notBreaching"
+        }
+        "${var.environment}-queue-${subscription.dead_letter_queue_name}-age" = {
+          description = "An event that ${context} gave up on still waits in its dead-letter queue, and expires with the retention of the queue: move it back or delete it (${local.guide}#a-message-in-a-dead-letter-queue)."
+          namespace   = "AWS/SQS"
+          # In a dead-letter queue, the age counts from when the message
+          # moved there.
+          metric     = "ApproximateAgeOfOldestMessage"
+          dimensions = tomap({ QueueName = subscription.dead_letter_queue_name })
+          statistic  = "Maximum"
+          period     = 300
+          periods    = 1
+          threshold  = local.t.dead_letter_age_seconds
+          comparison = "GreaterThanThreshold"
+          # Reported only while the queue holds a message.
+          missing = "notBreaching"
+        }
+        "${var.environment}-rule-${subscription.rule_name}-failed-invocations" = {
+          description = "The bus could not deliver events to the queue of ${context}, which never receives them: find why the queue refused them (${local.guide}#failed-invocations-of-a-rule)."
+          namespace   = "AWS/Events"
+          metric      = "FailedInvocations"
+          dimensions = tomap({
+            EventBusName = var.event_bus_name
+            RuleName     = subscription.rule_name
+          })
+          statistic  = "Sum"
+          period     = 300
+          periods    = 1
+          threshold  = local.t.failed_invocations
+          comparison = "GreaterThanThreshold"
+          # EventBridge sends the metric only when it is not zero.
+          missing = "notBreaching"
+        }
+      }
+    ]...),
+    merge([
+      for number, id in local.instances : merge(
+        {
+          "${var.environment}-database-${number}-cpu" = {
+            description = "The instance ${id} of the database is busy: find the requests that got slower in the traces of the services (${local.guide}#database-cpu)."
+            namespace   = "AWS/RDS"
+            metric      = "CPUUtilization"
+            dimensions  = tomap({ DBInstanceIdentifier = id })
+            statistic   = "Average"
+            period      = 60
+            periods     = 5
+            threshold   = local.t.database_cpu_percent
+            comparison  = "GreaterThanThreshold"
+            # A paused instance reports 0: no data is no instance to watch.
+            missing = "notBreaching"
+          }
+          "${var.environment}-database-${number}-connections" = {
+            description = "The instance ${id} of the database holds many connections: find which service opens them (${local.guide}#database-connections)."
+            namespace   = "AWS/RDS"
+            metric      = "DatabaseConnections"
+            dimensions  = tomap({ DBInstanceIdentifier = id })
+            statistic   = "Average"
+            period      = 60
+            periods     = 5
+            threshold   = local.t.database_connections
+            comparison  = "GreaterThanThreshold"
+            # A paused instance reports no connections: it has none.
+            missing = "notBreaching"
+          }
+        },
+        var.database.serverless ? {
+          "${var.environment}-database-${number}-capacity" = {
+            description = "The instance ${id} of the database runs near the maximum capacity of the cluster: raise the maximum, or find the load that needs it (${local.guide}#database-capacity)."
+            namespace   = "AWS/RDS"
+            metric      = "ACUUtilization"
+            dimensions  = tomap({ DBInstanceIdentifier = id })
+            statistic   = "Average"
+            period      = 300
+            periods     = 3
+            threshold   = local.t.database_capacity_percent
+            comparison  = "GreaterThanThreshold"
+            # A paused instance reports 0: no data is no instance to watch.
+            missing = "notBreaching"
+          }
+        } : {},
+      )
+    ]...),
+  )
+
+  # The alarms on an expression of metric math, by name.
+  math_alarms = merge(
+    {
+      "${var.environment}-web-server-errors" = {
+        description = "Many requests of the site get a 5xx: find the failing route in the log of web and in the trace of one of its requests (${local.guide}#server-errors-of-the-site)."
+        # 5xx of the load balancer itself, such as 503 without a healthy
+        # target, are not in RequestCount, which counts the requests that
+        # reached a target: the share counts them on both sides.
+        expression = "100 * (FILL(elb, 0) + FILL(target, 0)) / (FILL(requests, 0) + FILL(elb, 0))"
+        label      = "Requests answered with a 5xx, in percent"
+        metrics = tomap({
+          requests = { namespace = "AWS/ApplicationELB", metric = "RequestCount", stat = "Sum", dimensions = tomap({ LoadBalancer = var.load_balancer.arn_suffix }) }
+          target   = { namespace = "AWS/ApplicationELB", metric = "HTTPCode_Target_5XX_Count", stat = "Sum", dimensions = tomap({ LoadBalancer = var.load_balancer.arn_suffix }) }
+          elb      = { namespace = "AWS/ApplicationELB", metric = "HTTPCode_ELB_5XX_Count", stat = "Sum", dimensions = tomap({ LoadBalancer = var.load_balancer.arn_suffix }) }
+        })
+        period     = 60
+        periods    = 5
+        threshold  = local.t.server_errors_percent
+        comparison = "GreaterThanThreshold"
+        # Elastic Load Balancing reports nothing while no request flows: no
+        # request is no error.
+        missing = "notBreaching"
+      }
+    },
+    {
+      for service in var.services : "${var.environment}-service-${service}-tasks" => {
+        description = "The service ${service} runs fewer tasks than it wants: read why its tasks stopped in the events of the service and in its log (${local.guide}#fewer-tasks-than-wanted)."
+        # Both counts come from Container Insights, which the cluster has on
+        # (infra/modules/platform), once a minute for every service. A
+        # service that wants no task, outside working hours (TPL-0034),
+        # runs as many as it wants, so the alarm stays quiet with no
+        # mechanism of its own. Over five minutes, a task that comes and
+        # goes lowers the average of the running tasks.
+        expression = "desired - running"
+        label      = "Tasks that the service wants and does not run"
+        metrics = tomap({
+          desired = { namespace = "ECS/ContainerInsights", metric = "DesiredTaskCount", stat = "Maximum", dimensions = tomap({ ClusterName = var.cluster_name, ServiceName = service }) }
+          running = { namespace = "ECS/ContainerInsights", metric = "RunningTaskCount", stat = "Average", dimensions = tomap({ ClusterName = var.cluster_name, ServiceName = service }) }
+        })
+        period     = 300
+        periods    = local.t.missing_tasks_minutes / 5
+        threshold  = 0
+        comparison = "GreaterThanThreshold"
+        # Container Insights reports both counts, zero included, while the
+        # service exists. No data means that nothing reports on the
+        # service: it is not known to be healthy.
+        missing = "breaching"
+      }
+    },
+  )
+
+  # The PromQL alarms on the metrics that the processes send over OTLP, by
+  # name. A PromQL alarm holds its threshold in its query, and each series
+  # that the query returns breaches; the alarm fires when one has breached
+  # for the pending period (CloudWatch, "PromQL alarms", read on 2026-12-21).
+  # max() makes one series of the tasks of a relay, whatever their labels.
+  # A series that stops does not breach, so each relay also gets an alarm on
+  # absent(), unless the schedule of the environment stops the relay
+  # (var.tasks_stop_outside_working_hours). Missing data does not apply to
+  # PromQL alarms.
+  outbox_selector = { for relay in var.relays : relay => "{\"outbox.oldest_event.age\", \"@resource.service.name\"=\"${relay}\"}" }
+  promql_alarms = merge(
+    {
+      for relay, selector in local.outbox_selector : "${var.environment}-outbox-${relay}-age" => {
+        description = "Events wait in the outbox that ${relay} publishes: read the errors of ${relay} in its log (${local.guide}#old-events-in-an-outbox)."
+        query       = "max(${selector}) > ${local.t.outbox_age_seconds}"
+        pending     = 300
+        recovery    = 300
+      }
+    },
+    {
+      for relay, selector in local.outbox_selector : "${var.environment}-outbox-${relay}-silent" => {
+        description = "${relay} reports no age of its outbox: look at its tasks and its log (${local.guide}#a-silent-relay)."
+        query       = "absent(${selector})"
+        pending     = local.t.outbox_silent_seconds
+        recovery    = 120
+      }
+      if !var.tasks_stop_outside_working_hours
+    },
+  )
+}
+
+data "aws_caller_identity" "current" {}
+
+data "aws_region" "current" {}
+
+data "aws_partition" "current" {}
+
+# The topic ----------------------------------------------------------------
+
+resource "aws_kms_key" "alarms" {
+  description             = "Encrypts the topic of the alarms of ${var.environment}."
+  enable_key_rotation     = true
+  deletion_window_in_days = 30
+  policy                  = data.aws_iam_policy_document.key.json
+}
+
+resource "aws_kms_alias" "alarms" {
+  name          = "alias/${var.environment}-alarms"
+  target_key_id = aws_kms_key.alarms.key_id
+}
+
+# The account manages the key, as the default policy of a key lets it.
+# CloudWatch and EventBridge encrypt what they publish to the topic with it.
+# SNS does not support aws:SourceAccount or aws:SourceArn for EventBridge on
+# an encrypted topic, so the statement of EventBridge has none.
+data "aws_iam_policy_document" "key" {
+  statement {
+    sid       = "TheAccountManagesTheKey"
+    actions   = ["kms:*"]
+    resources = ["*"]
+
+    principals {
+      type        = "AWS"
+      identifiers = ["arn:${local.partition}:iam::${local.account}:root"]
+    }
+  }
+
+  statement {
+    sid       = "TheAlarmsPublish"
+    actions   = ["kms:Decrypt", "kms:GenerateDataKey*"]
+    resources = ["*"]
+
+    principals {
+      type        = "Service"
+      identifiers = ["cloudwatch.amazonaws.com"]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [local.account]
+    }
+
+    condition {
+      test     = "ArnLike"
+      variable = "aws:SourceArn"
+      values   = [local.alarm_arns]
+    }
+  }
+
+  statement {
+    sid       = "TheRulePublishes"
+    actions   = ["kms:Decrypt", "kms:GenerateDataKey*"]
+    resources = ["*"]
+
+    principals {
+      type        = "Service"
+      identifiers = ["events.amazonaws.com"]
+    }
+  }
+}
+
+resource "aws_sns_topic" "alarms" {
+  name              = "${var.environment}-alarms"
+  kms_master_key_id = aws_kms_key.alarms.arn
+}
+
+# The alarms of this module, and the rule of a failed deployment, may
+# publish, and nothing else from outside the account. The account reaches
+# the topic through the policies of its roles.
+resource "aws_sns_topic_policy" "alarms" {
+  arn    = aws_sns_topic.alarms.arn
+  policy = data.aws_iam_policy_document.topic.json
+}
+
+data "aws_iam_policy_document" "topic" {
+  statement {
+    sid       = "TheAlarmsPublish"
+    actions   = ["sns:Publish"]
+    resources = [aws_sns_topic.alarms.arn]
+
+    principals {
+      type        = "Service"
+      identifiers = ["cloudwatch.amazonaws.com"]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [local.account]
+    }
+
+    condition {
+      test     = "ArnLike"
+      variable = "aws:SourceArn"
+      values   = [local.alarm_arns]
+    }
+  }
+
+  statement {
+    sid       = "TheRulePublishes"
+    actions   = ["sns:Publish"]
+    resources = [aws_sns_topic.alarms.arn]
+
+    principals {
+      type        = "Service"
+      identifiers = ["events.amazonaws.com"]
+    }
+
+    condition {
+      test     = "ArnEquals"
+      variable = "aws:SourceArn"
+      values   = [aws_cloudwatch_event_rule.deployment_failed.arn]
+    }
+  }
+}
+
+resource "aws_sns_topic_subscription" "subscribers" {
+  for_each = { for subscriber in var.subscribers : "${subscriber.protocol}:${subscriber.endpoint}" => subscriber }
+
+  topic_arn = aws_sns_topic.alarms.arn
+  protocol  = each.value.protocol
+  endpoint  = each.value.endpoint
+}
+
+# A failed deployment ----------------------------------------------------------
+
+# ECS sends SERVICE_DEPLOYMENT_FAILED to the default bus when the circuit
+# breaker of a service, which every service has on, stops a deployment and
+# rolls it back. The rule selects that event alone, not the start or the end
+# of a deployment, so the topic hears of a failure, and of nothing that goes
+# back to OK after it.
+resource "aws_cloudwatch_event_rule" "deployment_failed" {
+  name        = "${var.environment}-deployment-failed"
+  description = "A deployment of a service of ${var.environment} failed, and ECS rolled it back."
+
+  event_pattern = jsonencode({
+    source      = ["aws.ecs"]
+    detail-type = ["ECS Deployment State Change"]
+    resources   = [{ prefix = "arn:${local.partition}:ecs:${local.region}:${local.account}:service/${var.cluster_name}/" }]
+    detail = {
+      eventName = ["SERVICE_DEPLOYMENT_FAILED"]
+    }
+  })
+}
+
+resource "aws_cloudwatch_event_target" "deployment_failed" {
+  rule      = aws_cloudwatch_event_rule.deployment_failed.name
+  target_id = "topic"
+  arn       = aws_sns_topic.alarms.arn
+
+  # The notification says which service failed, why, and what to do, as the
+  # description of an alarm does.
+  input_transformer {
+    input_paths = {
+      service = "$.resources[0]"
+      reason  = "$.detail.reason"
+      time    = "$.time"
+    }
+    input_template = <<-EOT
+      {"rule": "${var.environment}-deployment-failed", "service": <service>, "reason": <reason>, "time": <time>, "next": "ECS rolled the deployment back: read why its tasks stopped in the events of the service and in its log (${local.guide}#a-deployment-failed)."}
+    EOT
+  }
+}
+
+# The alarms -------------------------------------------------------------------
+
+resource "aws_cloudwatch_metric_alarm" "metric" {
+  for_each = local.metric_alarms
+
+  alarm_name          = each.key
+  alarm_description   = each.value.description
+  namespace           = each.value.namespace
+  metric_name         = each.value.metric
+  dimensions          = each.value.dimensions
+  statistic           = each.value.statistic
+  period              = each.value.period
+  evaluation_periods  = each.value.periods
+  datapoints_to_alarm = each.value.periods
+  threshold           = each.value.threshold
+  comparison_operator = each.value.comparison
+  treat_missing_data  = each.value.missing
+
+  alarm_actions = local.topic
+  ok_actions    = local.topic
+}
+
+resource "aws_cloudwatch_metric_alarm" "math" {
+  for_each = local.math_alarms
+
+  alarm_name          = each.key
+  alarm_description   = each.value.description
+  evaluation_periods  = each.value.periods
+  datapoints_to_alarm = each.value.periods
+  threshold           = each.value.threshold
+  comparison_operator = each.value.comparison
+  treat_missing_data  = each.value.missing
+
+  metric_query {
+    id          = "alarm"
+    expression  = each.value.expression
+    label       = each.value.label
+    return_data = true
+  }
+
+  dynamic "metric_query" {
+    for_each = each.value.metrics
+
+    content {
+      id = metric_query.key
+
+      metric {
+        namespace   = metric_query.value.namespace
+        metric_name = metric_query.value.metric
+        dimensions  = metric_query.value.dimensions
+        period      = each.value.period
+        stat        = metric_query.value.stat
+      }
+    }
+  }
+
+  alarm_actions = local.topic
+  ok_actions    = local.topic
+}
+
+resource "aws_cloudwatch_metric_alarm" "promql" {
+  for_each = local.promql_alarms
+
+  alarm_name          = each.key
+  alarm_description   = each.value.description
+  evaluation_interval = 60
+
+  evaluation_criteria {
+    promql_criteria {
+      query           = each.value.query
+      pending_period  = each.value.pending
+      recovery_period = each.value.recovery
+    }
+  }
+
+  alarm_actions = local.topic
+  ok_actions    = local.topic
+}
+
+# The dashboard ----------------------------------------------------------------
+
+locals {
+  # Classic widgets read metrics by namespace and dimensions; a widget of
+  # type chart runs PromQL on the metrics that arrive over OTLP
+  # (CloudWatch API Reference, "Dashboard Body Structure and Syntax", read on
+  # 2026-12-21). A widget without anything to show is left out, so the
+  # dashboard of a system without a context or a database still loads.
+  widgets = concat(
+    [
+      {
+        type = "alarm"
+        properties = {
+          title  = "Alarms"
+          alarms = sort(concat(values(aws_cloudwatch_metric_alarm.metric)[*].arn, values(aws_cloudwatch_metric_alarm.math)[*].arn, values(aws_cloudwatch_metric_alarm.promql)[*].arn))
+        }
+      },
+      {
+        type = "metric"
+        properties = {
+          title  = "Requests and 5xx of the site, a minute"
+          region = local.region
+          period = 60
+          stat   = "Sum"
+          metrics = [
+            ["AWS/ApplicationELB", "RequestCount", "LoadBalancer", var.load_balancer.arn_suffix, { label = "Requests" }],
+            ["AWS/ApplicationELB", "HTTPCode_Target_5XX_Count", "LoadBalancer", var.load_balancer.arn_suffix, { label = "5xx of web" }],
+            ["AWS/ApplicationELB", "HTTPCode_ELB_5XX_Count", "LoadBalancer", var.load_balancer.arn_suffix, { label = "5xx of the load balancer" }],
+          ]
+        }
+      },
+      {
+        type = "metric"
+        properties = {
+          title  = "Running and wanted tasks of each service"
+          region = local.region
+          period = 60
+          stat   = "Average"
+          metrics = flatten([
+            for service in var.services : [
+              ["ECS/ContainerInsights", "RunningTaskCount", "ClusterName", var.cluster_name, "ServiceName", service, { label = "${service} running" }],
+              ["ECS/ContainerInsights", "DesiredTaskCount", "ClusterName", var.cluster_name, "ServiceName", service, { label = "${service} wanted" }],
+            ]
+          ])
+        }
+      },
+      {
+        type = "chart"
+        properties = {
+          title  = "Request duration of each service, 99th percentile over five minutes"
+          view   = "line"
+          region = local.region
+          data = {
+            queries = [{
+              id       = "duration"
+              type     = "cloudwatch-metrics"
+              language = "PromQL"
+              query    = "histogram_quantile(0.99, sum by (\"@resource.service.name\") (rate({\"http.server.request.duration\"}[5m])))"
+              label    = "__verbose__"
+            }]
+          }
+        }
+      },
+    ],
+    [for widget in [
+      {
+        type = "metric"
+        properties = {
+          title  = "Messages of the queues"
+          region = local.region
+          period = 60
+          stat   = "Maximum"
+          metrics = flatten([
+            for context, subscription in var.subscriptions : [
+              ["AWS/SQS", "ApproximateNumberOfMessagesVisible", "QueueName", subscription.queue_name, { label = "${subscription.queue_name} waiting" }],
+              ["AWS/SQS", "ApproximateNumberOfMessagesVisible", "QueueName", subscription.dead_letter_queue_name, { label = "${subscription.dead_letter_queue_name} waiting" }],
+              ["AWS/SQS", "ApproximateAgeOfOldestMessage", "QueueName", subscription.queue_name, { label = "${subscription.queue_name} oldest, seconds", yAxis = "right" }],
+            ]
+          ])
+        }
+      },
+    ] : widget if length(var.subscriptions) > 0],
+    [for widget in [
+      {
+        type = "chart"
+        properties = {
+          title  = "Age of the oldest event in each outbox, seconds"
+          view   = "line"
+          region = local.region
+          data = {
+            queries = [{
+              id       = "outbox"
+              type     = "cloudwatch-metrics"
+              language = "PromQL"
+              query    = "max by (\"@resource.service.name\") ({\"outbox.oldest_event.age\"})"
+              label    = "__verbose__"
+            }]
+          }
+        }
+      },
+    ] : widget if length(var.relays) > 0],
+    [for widget in [
+      {
+        type = "metric"
+        properties = {
+          title  = "CPU and capacity of the database, percent"
+          region = local.region
+          period = 60
+          stat   = "Average"
+          metrics = flatten([
+            for number, id in local.instances : concat(
+              [["AWS/RDS", "CPUUtilization", "DBInstanceIdentifier", id, { label = "${id} CPU" }]],
+              var.database.serverless ? [["AWS/RDS", "ACUUtilization", "DBInstanceIdentifier", id, { label = "${id} capacity" }]] : [],
+            )
+          ])
+        }
+      },
+      {
+        type = "metric"
+        properties = {
+          title  = "Connections to the database"
+          region = local.region
+          period = 60
+          stat   = "Average"
+          metrics = [
+            for number, id in local.instances : ["AWS/RDS", "DatabaseConnections", "DBInstanceIdentifier", id, { label = id }]
+          ]
+        }
+      },
+    ] : widget if length(local.instances) > 0],
+  )
+}
+
+# Two widgets a row, half the width of the dashboard each.
+resource "aws_cloudwatch_dashboard" "this" {
+  dashboard_name = var.environment
+
+  dashboard_body = jsonencode({
+    widgets = [
+      for index, widget in local.widgets : merge(widget, {
+        x      = (index % 2) * 12
+        y      = floor(index / 2) * 6
+        width  = 12
+        height = 6
+      })
+    ]
+  })
+}

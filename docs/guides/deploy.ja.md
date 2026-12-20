@@ -23,6 +23,7 @@ stg と prd は、同じユニットを持つ 2 つの AWS アカウントであ
 | `contexts/<context>` | `context-service` | 1 つの文脈のサービス、ロール、ログ、セキュリティグループ、イベントの購読。その文脈が行ってよい呼び出しのルール |
 | `identity` | `identity` | Amazon Cognito のユーザープール（ドメインにマネージドログインを置く）、Web サーバーのクライアント、役割ごとのグループ |
 | `web` | `web` | Next.js のサーバーと、公開のロードバランサー。サーバーが行ってよい呼び出しのルール |
+| `monitoring` | `monitoring` | アラーム、ダッシュボード、アラームが通知するトピック（[アラーム](alarms.ja.md)） |
 
 - 環境ごとの違いは `infra/live/<environment>/env.hcl` にあり、ほかにはない。`terragrunt.hcl` はどれも同じファイルである。2 つのツリーが食い違うと、`make check` が失敗する（`lint-infra-live`）。
 - すべての環境に共通のものは `infra/live/system.hcl` にある。システムの名前、GitHub のリポジトリ、文脈の一覧である。
@@ -33,6 +34,11 @@ stg と prd は、同じユニットを持つ 2 つの AWS アカウントであ
 - NAT ゲートウェイの料金は、時間と、通ったデータのギガバイト数で決まる。時間の料金は、タスクが動いていないあいだもかかる。アジアパシフィック（東京）では、パブリック IPv4 アドレスと合わせて、データの料金を除き、環境ごとに月 49 USD ほどになる。これは 2026 年 12 月の料金である（[Amazon VPC の料金](https://aws.amazon.com/vpc/pricing/)）。
 - インターフェイスエンドポイントの料金は、ネットワークインターフェイスを置いたゾーンごとの時間と、通ったデータのギガバイト数で決まる。時間の料金は、タスクが動いていないあいだもかかる。アジアパシフィック（東京）では、2026 年 12 月に 1 時間 0.014 USD、1 GB 0.01 USD だった（[AWS PrivateLink の料金](https://aws.amazon.com/privatelink/pricing/)）。エンドポイント 1 つ、ゾーン 1 つあたり月 10 USD ほどになる。すべてのタスクのコレクターは、エンドポイント `xray` と `monitoring` を通してスパンとメトリクスを送る（TPL-0035）。この 2 つで、インターフェイスが 1 つずつの stg では月 20 USD ほど、3 つのゾーンに 1 つずつの prd では月 61 USD ほどが増える。
 - スパンの料金はログとしてかかり、X-Ray が各サービスのロググループに書くギガバイト数で決まる（0.76 USD）。メトリクスの料金は、CloudWatch が OTLP によって受け取るギガバイト数で決まる（0.50 USD）。どちらもアジアパシフィック（東京）の 2026 年 12 月の料金である（[Amazon CloudWatch の料金](https://aws.amazon.com/cloudwatch/pricing/)）。使われていない環境でも、各プロセスは 1 分ごとにメトリクスを送る。また、Web サーバーは、ロードバランサーと ECS のヘルスチェックのたびにスパンを作る。`env.hcl` の `trace_sampling_ratio` により、stg はトレースをすべて残し、prd は 10 分の 1 を残す（[バックエンドと Web サーバーを観測する](observe.ja.md#aws-の中)）。
+- アラームの料金は、従来のアラームが読むメトリクス 1 つにつき月 0.10 USD である。読むメトリクスは、5xx の割合のアラームで 3 つ、各サービスのタスクのアラームで 2 つ、ほかのアラームで 1 つである。PromQL のアラームは、1 つにつき月 0.10 USD と、読んだサンプル 100 万あたり 0.01 USD である。アカウントのアラームのメトリクスのうち、最初の 10 個は無料である。ダッシュボードは、アカウントの最初の 3 つを超えると月 3 USD で、トピックのキーは月 1 USD である。どれもアジアパシフィック（東京）の 2026 年 12 月の料金である（[Amazon CloudWatch の料金](https://aws.amazon.com/cloudwatch/pricing/)、[AWS KMS の料金](https://aws.amazon.com/kms/pricing/)）。タスクのアラームは Container Insights を読む。モジュール `platform` がこれを有効にし、その料金はそれ自身のメトリクスの分だけかかる（[アラーム](alarms.ja.md#fewer-tasks-than-wanted)）。
+
+<!-- init:remove:begin -->
+サンプルでは、stg のアラームは 21 個のメトリクスを、prd のアラームは 22 個のメトリクスを読み、どちらにも PromQL のアラームが 2 つある。キーと合わせて、stg で月 3.30 USD ほど、prd で月 3.40 USD ほどになる。無料のメトリクスの分の 1 USD は、ここから引かれる。ダッシュボードは、アカウントの最初の 3 つに入るものとした。
+<!-- init:remove:end -->
 
 ## アカウントを準備する
 
@@ -130,6 +136,8 @@ AWS の文書は「For typical production environments, the default email limit 
 | サインインのドメインや、ユーザープールのメール | `infra/modules/identity` | [モジュールの README](../../infra/modules/identity/README.ja.md) と、[ユーザープールのメール](#ユーザープールのメール)を見る |
 | API を呼んでよい者 | API の文書の `x-callers` と、呼び出し元のクライアント | `infra/callers/` を書く `make gen`。[別の文脈に依存する](depend-on-a-context.ja.md)を見る。それまで API を呼ばなかった呼び出し元には、すべての `env.hcl` の `key_generations.api_token` に項目が要る |
 | 鍵 | `infra/live/<environment>/env.hcl` の `key_generations` | [鍵を入れ替える](replace-a-key.ja.md)。プルリクエストを 3 つ使う |
+| アラームを受け取る者 | `infra/live/<environment>/env.hcl` の `alarm_subscribers` | メールの購読者は、SNS のメールから購読を確認する（[アラーム](alarms.ja.md#通知を受け取る)） |
+| アラームやしきい値 | `infra/modules/monitoring`、または `infra/live/_units/monitoring.hcl` の `thresholds` | [アラーム](alarms.ja.md#しきい値を調整する) |
 
 ## AWS アカウントなしで確かめる
 
@@ -176,5 +184,20 @@ AWS の文書は「For typical production environments, the default email limit 
 - **Aurora。** エンジンのバージョン、0 ACU での一時停止、クラスターの再開のあいだにデータベースを準備するタスクが待つ時間。
 - **リーダーとフェイルオーバー。** prd のサービスが `DATABASE_READ_URL` を持って起動すること、サービスが起動し直さずにフェイルオーバーを乗り越えること。クラスターをフェイルオーバーさせるテストはない（TPL-0032）。そこで、最初のフェイルオーバーは stg で手で行う。`infra/live/stg/env.hcl` の `database_instance_count` を 2 にして、デプロイする。API にリクエストが届いているあいだに、`aws rds failover-db-cluster --db-cluster-identifier stg` を実行する。サービスが起動し直さずにまた応答すること、書き込みが新しいライターに届くことを確かめる。そのあと 1 に戻して、もう一度デプロイする。
 - **証明書。** ホストゾーンを通した検証。これを実行するチェックはない。
+- **アラームとそのトピック（TPL-0035）。** まだどのアラームも誰にも通知したことがない（[アラーム](alarms.ja.md)）。
+  - `alarm_subscribers` の購読者が SNS のメールを受け取り、そのリンクから手で購読を確認すること。確認のあと、`aws sns list-subscriptions-by-topic --topic-arn <arn of stg-alarms>` は、`PendingConfirmation` の代わりに購読の ARN を示す。
+  - アラームが、暗号化されたトピックを通して購読者に届くこと。アラームを 1 つ、手で `ALARM` にする。CloudWatch はトピックに通知し、次の評価でアラームを戻して `OK` を通知する。両方のメールが届かなければならない。
 
-<!-- i18n-source: deploy.md sha256:483663a2ff256a5624a61ac5c04b4b28111f1a4a5284741f556bb0fa59880862 -->
+    ```sh
+    aws cloudwatch set-alarm-state --alarm-name stg-web-unhealthy-targets \
+      --state-value ALARM --state-reason "A test of the topic of the alarms"
+    aws cloudwatch describe-alarm-history --alarm-name stg-web-unhealthy-targets \
+      --history-item-type Action --max-records 5
+    ```
+
+    履歴に失敗したアクションがあり、メールが届かないなら、トピックかそのキーのポリシーが CloudWatch に発行を許していない。メッセージを添えてテンプレートに報告する。
+  - 中継がいなくなるとそのアラームが鳴り、タスクを求めないときはタスクのアラームが鳴らないこと。まず、次のコマンドで stg の中継のタスクを 0 にする。`aws ecs update-service --cluster stg --service reservation-relay --desired-count 0`。そして、`stg-outbox-reservation-relay-silent` が鳴るのを待つ。鳴るまでの時間から、CloudWatch の PromQL が最後のサンプルをいつまで見ているかが分かる。その文書は、これを示していない。`stg-service-reservation-relay-tasks` は `OK` のままでなければならない。これで、Container Insights がタスクのないサービスを報告することが分かる。そのあと数を戻すか、もう一度デプロイする。
+  - ECS が元に戻したデプロイの通知が、トピックへ届くこと。`aws events test-event-pattern` は、`stg-deployment-failed` のパターンがイベントに合うかを確かめる。メールは、stg で ECS が初めてデプロイを戻したとき確かめる。
+  - ダッシュボード `stg` の種類 `chart` のウィジェット（各送信箱の経過時間と、要求の所要時間）が、PromQL の系列を示すこと。
+
+<!-- i18n-source: deploy.md sha256:6bc521e9dbad7b9806871e1d280ec0020b3ecb59c1712637f821d0063b0924cd -->

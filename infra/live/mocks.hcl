@@ -38,14 +38,18 @@ locals {
       for context in local.system.contexts :
       context => "arn:aws:secretsmanager:ap-northeast-1:000000000000:secret:mock/database/${context}/runtime-000000"
     }
-    # The mocks are the same in every environment: a cluster with one instance.
-    has_reader = false
+    # The mocks are the same in every environment: a cluster with one
+    # instance of Aurora Serverless v2.
+    has_reader           = false
+    instance_identifiers = ["mock-1"]
+    serverless           = true
   }
 
   platform = {
     cluster_arn                = "arn:aws:ecs:ap-northeast-1:000000000000:cluster/mock"
     namespace_arn              = "arn:aws:servicediscovery:ap-northeast-1:000000000000:namespace/ns-0000000000000000"
     services_security_group_id = "sg-00000000000000003"
+    cluster_name               = "mock"
     event_bus = {
       name = local.system.event_bus_name
       arn  = "arn:aws:events:ap-northeast-1:000000000000:event-bus/${local.system.event_bus_name}"
@@ -87,13 +91,26 @@ locals {
     user_pool_id = "ap-northeast-1_Mock00000"
   }
 
+  # The unit of web, as the unit monitoring reads it: its service, and the
+  # dimensions of its load balancer and its target group in CloudWatch.
+  web = {
+    service_name             = "web"
+    load_balancer_arn_suffix = "app/mock-web/0000000000000000"
+    target_group_arn_suffix  = "targetgroup/mock-web/0000000000000000"
+  }
+
   # The unit of a context, as the unit of a caller of its API reads it: the
   # address at which the API answers, and the group that accepts the caller
-  # (infra/modules/context-service). Each context has a group of its own.
+  # (infra/modules/context-service). Each context has a group of its own. The
+  # unit monitoring reads its services, its subscription, and its relays: a
+  # mock context runs one service, and has neither.
   contexts = {
     for context in local.system.contexts : context => {
       api_url           = "http://${context}:8080"
       security_group_id = "sg-${substr(sha256(context), 0, 17)}"
+      service_names     = [context]
+      subscription      = null
+      relays            = []
     }
   }
 }

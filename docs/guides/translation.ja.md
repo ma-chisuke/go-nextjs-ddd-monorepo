@@ -282,5 +282,11 @@
 | signer（トークンの。web か、API を呼ぶ文脈） | 署名する側 |
 | key pair、private key、public key | 鍵ペア、秘密鍵、公開鍵 |
 | seal、open（セッションを） | 暗号化する、復号する |
+| alarm（CloudWatch の）、dashboard | アラーム。ダッシュボード |
+| topic（Amazon SNS の）、subscriber（トピックの） | トピック。購読者 |
+| notify（アラームがトピックに） | 通知する |
+| threshold、breach（しきい値を越える値が） | しきい値。違反する |
+| pending period（PromQL のアラームの） | 保留期間 |
+| missing data（アラームの） | 欠損データ |
 
-<!-- i18n-source: translation.md sha256:79d16cffa8722804f5113088db9ef3dcc8fe5e400af79360d06136c05c0b6a3d -->
+<!-- i18n-source: translation.md sha256:b7c12e9b964b50ac5394ae18c3a1e5ec1a440f5e567ecf5cc3b56b7036821a86 -->

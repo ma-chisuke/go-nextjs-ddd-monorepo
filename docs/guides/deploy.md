@@ -23,6 +23,7 @@ A unit is a directory with a `terragrunt.hcl`; it has one Terraform state, and T
 | `contexts/<context>` | `context-service` | The services, the roles, the logs, the security group, and the event subscription of one context, and the rules of the calls that it may make |
 | `identity` | `identity` | The user pool of Amazon Cognito with managed login at its domain, the client of the web server, and a group for each role |
 | `web` | `web` | The server of Next.js, the public load balancer, and the rules of the calls that the server may make |
+| `monitoring` | `monitoring` | The alarms, the dashboard, and the topic that the alarms notify ([Alarms](alarms.md)) |
 
 - What differs between the environments is in `infra/live/<environment>/env.hcl`, and nowhere else. Every `terragrunt.hcl` is the same file, and `make check` fails when the two trees differ (`lint-infra-live`).
 - What all environments share is in `infra/live/system.hcl`: the name of the system, the repository on GitHub, and the list of contexts.
@@ -33,6 +34,11 @@ A unit is a directory with a `terragrunt.hcl`; it has one Terraform state, and T
 - The NAT gateway is charged by the hour, also while no task runs, and by the gigabyte that passes through it. In Asia Pacific (Tokyo), with its public IPv4 address, that is about 49 USD a month for each environment before the data, at the prices of December 2026 ([Amazon VPC pricing](https://aws.amazon.com/vpc/pricing/)).
 - Each interface endpoint is charged by the hour for each zone in which it has a network interface, also while no task runs, and by the gigabyte that passes through it: in Asia Pacific (Tokyo), 0.014 USD an hour and 0.01 USD a gigabyte in December 2026 ([AWS PrivateLink pricing](https://aws.amazon.com/privatelink/pricing/)), about 10 USD a month for each endpoint in each zone. The endpoints `xray` and `monitoring`, through which the collector in every task sends the spans and the metrics (TPL-0035), add about 20 USD a month in stg, with one interface each, and about 61 USD in prd, with one in each of three zones.
 - The spans are charged as logs, by the gigabyte that X-Ray writes to the log group of each service (0.76 USD), and the metrics by the gigabyte that CloudWatch takes over OTLP (0.50 USD), in Asia Pacific (Tokyo) in December 2026 ([Amazon CloudWatch pricing](https://aws.amazon.com/cloudwatch/pricing/)). An idle environment still sends the metrics of every process once a minute, and the web server makes a span for each health check of the load balancer and of ECS. `trace_sampling_ratio` of `env.hcl` keeps all the traces in stg and a tenth in prd ([Observe the backend and the web server](observe.md#in-aws)).
+- The alarms cost 0.10 USD a month for each metric that a classic alarm reads, three for the share of 5xx, two for the tasks of each service, and one for each other alarm, and 0.10 USD for each PromQL alarm and 0.01 USD for each million samples that it scans. The first ten metrics of alarms of an account cost nothing. The dashboard costs 3 USD a month beyond the first three of an account, and the key of the topic 1 USD a month. These are the prices of Asia Pacific (Tokyo) in December 2026 ([Amazon CloudWatch pricing](https://aws.amazon.com/cloudwatch/pricing/), [AWS KMS pricing](https://aws.amazon.com/kms/pricing/)). The alarm on the tasks reads Container Insights, which the module `platform` turns on and which is charged for its own metrics ([Alarms](alarms.md#fewer-tasks-than-wanted)).
+
+<!-- init:remove:begin -->
+With the samples, the alarms of stg read 21 metrics and those of prd 22, beside two PromQL alarms in each: with the key, about 3.30 USD a month in stg and 3.40 USD in prd, less 1 USD for the free metrics, and with a dashboard that is one of the first three.
+<!-- init:remove:end -->
 
 ## Prepare an account
 
@@ -127,6 +133,8 @@ A pull request from a fork gets no plan: GitHub gives it no token.
 | The domain of the sign-in, or the mail of the user pool | `infra/modules/identity` | The [README of the module](../../infra/modules/identity/README.md), and [The mail of the user pool](#the-mail-of-the-user-pool) |
 | Who may call an API | `x-callers` of the API document, with the client of the caller | `make gen`, which writes `infra/callers/`; [Depend on another context](depend-on-a-context.md). A caller that called no API before needs its entry in `key_generations.api_token` of every `env.hcl` |
 | A key | `key_generations` of `infra/live/<environment>/env.hcl` | [Replace a key](replace-a-key.md), in three pull requests |
+| Who receives the alarms | `alarm_subscribers` of `infra/live/<environment>/env.hcl` | A subscriber by mail confirms the subscription from the mail of SNS ([Alarms](alarms.md#receive-the-notifications)) |
+| An alarm or a threshold | `infra/modules/monitoring`, or `thresholds` in `infra/live/_units/monitoring.hcl` | [Alarms](alarms.md#tune-a-threshold) |
 
 ## Without an AWS account
 
@@ -173,3 +181,18 @@ The emulator does not serve the OTLP endpoints of X-Ray and CloudWatch. `make te
 - **Aurora.** The engine version, the pause at 0 ACU, and the time that the task that prepares the database waits while the cluster resumes.
 - **The reader and a failover.** That the services of prd start with `DATABASE_READ_URL`, and that the services get over a failover without a restart. No test fails over a cluster (TPL-0032), so do the first failover by hand in stg. Set `database_instance_count = 2` in `infra/live/stg/env.hcl` and deploy, and run `aws rds failover-db-cluster --db-cluster-identifier stg` while requests reach the APIs. Check that the services answer again without a restart, and that writes reach the new writer. Then set it back to 1 and deploy again.
 - **The certificate.** The validation through the hosted zone, which no check runs.
+- **The alarms and their topic (TPL-0035).** No alarm has notified anyone yet ([Alarms](alarms.md)).
+  - That a subscriber of `alarm_subscribers` gets the mail of SNS and confirms the subscription by hand, from its link: `aws sns list-subscriptions-by-topic --topic-arn <arn of stg-alarms>` then gives the ARN of the subscription in place of `PendingConfirmation`.
+  - That an alarm reaches the subscriber through the encrypted topic. Set one alarm to `ALARM` by hand: CloudWatch notifies the topic, and sets the alarm back at its next evaluation, which notifies `OK`. Both mails must arrive.
+
+    ```sh
+    aws cloudwatch set-alarm-state --alarm-name stg-web-unhealthy-targets \
+      --state-value ALARM --state-reason "A test of the topic of the alarms"
+    aws cloudwatch describe-alarm-history --alarm-name stg-web-unhealthy-targets \
+      --history-item-type Action --max-records 5
+    ```
+
+    A failed action in the history, and no mail, means that the policy of the topic or of its key does not let CloudWatch publish: report it to the template with the message.
+  - That the absence of a relay fires its alarm, and that the alarm on its tasks stays quiet when it wants none: set the relay of stg to no task with `aws ecs update-service --cluster stg --service reservation-relay --desired-count 0`, and wait for `stg-outbox-reservation-relay-silent`. The time until it fires shows for how long PromQL in CloudWatch still sees the last sample, which its documentation does not give. `stg-service-reservation-relay-tasks` must stay in `OK`, which shows that Container Insights reports a service without a task. Set the count back, or deploy again.
+  - That a deployment that ECS rolls back reaches the topic: `aws events test-event-pattern` checks the pattern of `stg-deployment-failed` against an event, and the first rollback of stg shows the mail.
+  - That the widgets of type `chart` of the dashboard `stg`, the age of each outbox and the durations of the requests, show their PromQL series.
