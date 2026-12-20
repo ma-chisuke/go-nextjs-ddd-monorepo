@@ -9,7 +9,6 @@
 GEN_TARGETS += gen-api-ts
 CHECK_TARGETS += gen-check-api-ts lint-frontend lint-frontend-types lint-frontend-unused lint-new-pages test-frontend
 CHECK_ALL_TARGETS += test-mutation-frontend
-CHECK_GROUP_mutation += test-mutation-frontend
 
 FRONTEND_BIN := $(CURDIR)/frontend/node_modules/.bin
 FRONTEND_GEN := tools/scripts/gen-frontend.sh

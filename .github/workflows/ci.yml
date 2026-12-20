@@ -113,7 +113,6 @@ jobs:
           - selftest
           # init:remove:end
           - evals
-          - mutation
           - infra
           - rest
     steps:
