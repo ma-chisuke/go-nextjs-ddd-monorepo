@@ -94,13 +94,14 @@ jobs:
   # and a cold build of both images takes one to two minutes.
   # The job runs once for each group of checks, each on a runner of its own:
   # on one runner the slowest checks slowed each other down, and the job took
-  # 25 to 38 minutes over every file. `make check-groups` lists the groups,
-  # and lint-check-groups fails when this list differs from it. A project
-  # that wants one runner removes `strategy` and CHECK_GROUP.
+  # 25 to 38 minutes over every file. In groups the longest took 12 to 15
+  # minutes, and the limit leaves room for a slow runner. `make check-groups`
+  # lists the groups, and lint-check-groups fails when this list differs from
+  # it. A project that wants one runner removes `strategy` and CHECK_GROUP.
   full:
     name: full (${{ matrix.group }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 30
     permissions:
       contents: read
     strategy:

@@ -123,5 +123,6 @@ CI をどこで動かし、そのワークフローを手元のチェックと�
 - アクションとその固定の守りは TPL-0024 に、固定の更新は TPL-0025 にある。
 - [actionlint](https://github.com/rhysd/actionlint)・[zizmor](https://github.com/zizmorcore/zizmor)・[ghalint](https://github.com/suzuki-shunsuke/ghalint)・[pinact](https://github.com/suzuki-shunsuke/pinact)
 - [Configuring OpenID Connect in Amazon Web Services](https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-in-aws)
+- 2026-12-20 まで、`make check-all` のすべてのチェックを1つのジョブで実行していた。その日、すべてのファイルを検査する実行は、ランナーによって25〜38分かかった。上限は45分だった。その中で `selftest` は1227〜2005秒かかったが、専用のランナーでは約400秒で済む。4つのグループ（`selftest`・`evals`・`infra`・残り）に分けると、いちばん長いジョブは14分25秒だった。ジョブの上限は30分である。ミューテーションテストを分けた5つのグループも試した。どちらの場合も、いちばん長いのは評価のジョブだったので、5つ目のグループはやめた。
 
-<!-- i18n-source: TPL-0018-github-actions-with-oidc.md sha256:759f703aacf2fe138f9566d6338e77035f66c416660669fa15c4568da009c43d -->
+<!-- i18n-source: TPL-0018-github-actions-with-oidc.md sha256:1fd879ebb909d5b69e3ded6c4e2111336b8d7cd3784e3d47bf82fa61dfac6dbf -->
