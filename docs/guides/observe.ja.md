@@ -3,7 +3,8 @@
 バックエンドのどのプロセスも Web サーバーも、ログを JSON の行として書き、トレースとメトリクスを OpenTelemetry で送る（TPL-0035）。
 このガイドは、行のフィールドとメトリクスを並べ、1つのトレース・1人の操作者・1つの集約の行を探す方法を示す。
 続いて、誰が何をしたかの記録が何に対して無防備かを述べる。
-最後の部分は Web サーバーについてであり、人が画面で読んだ ID から、その操作の行とトレースまでをたどる。
+Web サーバーについての部分では、人が画面で読んだ ID から、その操作の行とトレースまでをたどる。
+最後の部分は、AWS の中でトレースとメトリクスがどこへ行くか、どの名前で探すか、ほかへどう送るかを述べる。
 
 ## ログのフィールド
 
@@ -185,7 +186,7 @@ Next.js は、JSON でない自身の行も書く。起動するときの行と�
 
 - problem は、その `trace_id`（16進数32文字）を示す。API が返した problem でも、API が応えなかったために Web サーバーが作った problem でも同じである。
   この ID で、Web サーバーと、それが呼んだ各 API にあるそのリクエストの行がすべて見つかる。Web サーバーのロググループ `/<environment>/web` と文脈のロググループを選び、次のクエリを実行する。
-  同じ ID でトレースも開ける。ページのリクエストから、API の呼び出しと、それぞれの API がしたことまでが入っている。
+  同じ ID でトレースも開ける。ページのリクエストから、API の呼び出しと、それぞれの API がしたことまでが入っている（[ID からトレースを探す](#id-からトレースを探す)）。
 
   ```text
   fields @timestamp, service, msg, error | filter trace_id = "<id>" | sort @timestamp asc
@@ -224,4 +225,112 @@ docker compose logs --no-log-prefix web facility reservation | jq -c 'select(.tr
 `register` が失敗しても、Next.js 16 はサーバーを生かしたまま、どのリクエストにも 500 を返してしまう。そのため `register` が自分でプロセスを終える。
 `next build` は `register` を呼ばないので、設定を必要としない。
 
-<!-- i18n-source: observe.md sha256:0f2c52df36e3db0334a39cee58ff59ea8b7ab0da674ddaf31ab1bfeddea8a707 -->
+## AWS の中
+
+AWS では、どのタスクも、プロセスの隣で OpenTelemetry のコレクターを 2 つ目のコンテナとして動かす。Web サーバーのタスクも同じである（`infra/collector`、TPL-0035）。
+モジュール `context-service` と `web` は、コレクターへ送るための次の変数を各プロセスに渡す。
+
+| 変数 | 値 |
+|---|---|
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | `http://127.0.0.1:4318`。タスクのループバックアドレスにいるコレクターである |
+| `OTEL_TRACES_SAMPLER` | `parentbased_traceidratio` |
+| `OTEL_TRACES_SAMPLER_ARG` | `infra/live/<environment>/env.hcl` の `trace_sampling_ratio`。stg では `1`、prd では `0.1` である |
+
+コレクターは、スパンを AWS X-Ray の `https://xray.<region>.amazonaws.com/v1/traces` に送る。メトリクスは、Amazon CloudWatch の `https://monitoring.<region>.amazonaws.com/v1/metrics` に送る。どちらも gzip で圧縮した protobuf である。
+コレクターは、各要求に Signature Version 4 で署名する。署名にはタスクロールの認証情報を使い、署名の対象はタスクのリージョンである。
+要求は VPC のインターフェイスエンドポイント `xray` と `monitoring` を通るので、どのタスクもインターネット越しにはどちらのサービスにも届かない。
+ログの行はコレクターを通らない。これまでどおり、ECS が各コンテナの出力を CloudWatch Logs に送る。
+コレクター自身が行を書くのは、何かが失敗したときだけである。たとえば、X-Ray や CloudWatch が要求を拒んだときである。その行は、サービスのロググループの `<process>-collector/` のストリームに入る。
+
+X-Ray は、プロセスのスパンを 1 つずつログイベントとして、サービスのロググループに書く。ストリームは、モジュールが作る次のものである。`/<environment>/<context>` では `spans/api`、`spans/relay`、`spans/worker` のどれかで、`/<environment>/web` では `spans/web` である。
+スパンはロググループの保持期間に従う。CloudWatch Logs Insights では、1 つのリクエストの行とスパンが並んで見つかる。
+
+### トレースを残す割合
+
+プロセスは、自分で始まるトレースを `trace_sampling_ratio` の割合で残す。残すかどうかは、トレースの ID から決める。それ以外のトレースでは、`traceparent` が運ぶ呼び出し元の判断に従う。
+そのため、トレースはすべてのプロセスで残るか、どのプロセスでも残らないかのどちらかになる。
+stg はすべてのトレースを残す。prd は 10 分の 1 を残す。X-Ray は各スパンをログイベントとして保存し、その料金は GB 単位でかかるからである。計算は `infra/live/prd/env.hcl` にある。
+メトリクスと行は間引かない。トレースを残したかどうかによらず、どの行も `trace_id` を持ち、メトリクスはすべてのリクエストを数える。
+割合は `env.hcl` で変える。両方の環境が同じキーを持つことは、`lint-infra-live` が保つ。
+
+### 探すときの名前
+
+アラーム、ダッシュボード、人は、次の名前でデータを指す。
+
+| 対象 | 名前 |
+|---|---|
+| スパンのプロセス（`resource.attributes.service.name`） | `facility`、`reservation`、`reservation-relay`、`notification`、`web` のどれか。同じプロセスの行のフィールド `service` と同じである |
+| スパンのロググループとストリーム | `/<environment>/<context>` と `spans/<process>`（`/stg/reservation` の `spans/relay` など）。Web サーバーは `/<environment>/web` と `spans/web` である |
+| メトリクスの名前空間 | ない。CloudWatch は、OTLP で届いたメトリクスを名前空間なしで保存する。PromQL は、名前とラベルでメトリクスを選ぶ |
+| メトリクスの名前 | [メトリクス](#メトリクス)と[送るもの](#送るもの)の表にある名前（`outbox.oldest_event.age` など）。ドットを含む名前は、波かっこの中で `{"outbox.oldest_event.age"}` のように引用符で囲む |
+| メトリクスのプロセス | ラベル `@resource.service.name`。値は、上のプロセスの名前である |
+| データポイントの属性 | 同じ名前のラベル（`http.route` など）。`@datapoint.` を前に付けてもよい |
+| アカウントとリージョン | ラベル `@aws.account` と `@aws.region` |
+
+CloudWatch のコンソールの Query Studio で次の PromQL を実行すると、2 つのことが分かる。1 つ目は、Reservation の outbox で待つ最も古いイベントの経過時間である。2 つ目は、5 分間に各 API のリクエストの 99 % が終わるまでの時間である。
+SDK は累積のヒストグラムを送るので、期間を区切るには `rate` が要る。
+
+```text
+{"outbox.oldest_event.age", "@resource.service.name"="reservation-relay"}
+histogram_quantile(0.99, sum by ("@resource.service.name") (rate({"http.server.request.duration"}[5m])))
+```
+
+これらのメトリクスのアラームは、PromQL のアラームである。しきい値はクエリの一部であり、クエリが返す系列はどれも違反とみなされる。どれかの系列が保留期間のあいだ違反を続けると、アラームは `ALARM` になる（[PromQL alarms](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/alarm-promql.html)、[Create an alarm using a PromQL query](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Create_PromQL_Alarm.html)、2026-12-20 に読んだ）。
+OTLP のメトリクス、PromQL、このアラームは、アジアパシフィック（東京）で使える。`infra/live/providers.hcl` が固定する AWS provider 6.74.0 は、`aws_cloudwatch_metric_alarm` でこのアラームを作れる。
+Reservation の outbox のアラームが名指すのは、次のとおりメトリクスとプロセスだけである。
+
+```hcl
+resource "aws_cloudwatch_metric_alarm" "outbox" {
+  alarm_name          = "stg-reservation-outbox"
+  evaluation_interval = 60
+
+  evaluation_criteria {
+    promql_criteria {
+      query           = "max({\"outbox.oldest_event.age\", \"@resource.service.name\"=\"reservation-relay\"}) > 300"
+      pending_period  = 300
+      recovery_period = 300
+    }
+  }
+}
+```
+
+届かなくなった系列は、違反とみなされない。何も報告しない中継があっても、このアラームは `OK` のままである。そのため、`absent(...)` を使う別のアラームが要る。
+PromQL のアラームの料金は、アジアパシフィック（東京）の 2026 年 12 月の価格で、1 つあたり月 0.10 USD である。
+
+### ID からトレースを探す
+
+画面が示す ID、つまり行の `trace_id` は、そのリクエストの各スパンの `traceId` である。
+Web サーバーと文脈のロググループ（`/<environment>/web` と `/<environment>/<context>`）を選び、CloudWatch Logs Insights で次のクエリを実行する。
+トレースのスパンが始まった順に並び、各スパンのプロセス、名前、ミリ秒単位の所要時間が分かる。
+
+```text
+fields @timestamp, @log, resource.attributes.service.name as process, name, durationNano / 1000000 as ms
+| filter traceId in ["<id>", "1-<the first 8 characters of the id>-<the other 24>"]
+| sort @timestamp asc
+```
+
+X-Ray がトレースの ID を書く形は、2 つのどちらかである。1 つは届いたままの 16 進数 32 文字である。もう 1 つは X-Ray 自身の形で、`1-` のあとに ID の最初の 8 文字、ハイフン、残りの 24 文字が続く。
+どちらの形かは最初の適用で分かる（[最初の適用で確かめること](deploy.ja.md#最初の適用で確かめること)）。それまでは、クエリで両方を照合する。
+トレースを残さなかったときはスパンがない。それでも、行は残っている。
+
+X-Ray のコンソールのトレースマップとトレースの検索は、トレースの要約を読む。
+X-Ray が自分のロググループのスパンからトレースの要約を作るのは、次のどちらかがあるときだけである。1 つは Transaction Search である。もう 1 つは、CloudWatch Logs にスパンの索引付けを許す X-Ray のリソースポリシーである（[Sending spans to your own log group](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/CloudWatch-Transaction-Search-custom-log-group.html)、2026-12-20 に読んだ）。
+テンプレートはどちらも作らないので、確実に使えるのは Logs Insights である。これらがなくてもコンソールが ID からトレースのタイムラインを開けるかは、最初の適用で確かめる。
+
+### データをほかへ送る
+
+スパンとメトリクスの送り先を決めるのは、`infra/collector/config.yaml` だけである。
+どの場合も、プロセスはコレクターに OTLP を送る。そのため、`backend/` と `frontend/` は何も変わらない。
+データをほかのバックエンドに送るには、次のようにする。
+
+1. `infra/collector/config.yaml` で、エクスポーター `otlp_http/xray` と `otlp_http/monitoring` を、新しい送り先のものに置き換える。拡張機能 `sigv4auth/xray` と `sigv4auth/monitoring` も同じように置き換える。レシーバー、メモリリミッター、コレクター自身のテレメトリーの設定は残す。`tools/scripts/images.sh` は、イメージのビルド時に `validate` を実行する。そのため、コレクターが受け付けない設定は、イメージをプッシュする前にデプロイを止める。
+2. `tools/scripts/collector-image.sh` と、その代役 `tools/tests/otlp-standin` を変える。どちらも、X-Ray と CloudWatch が受け取るパス、ヘッダー、署名を確かめているので、新しい送り先のものを確かめるようにする（`make test-collector-image`）。
+3. AWS の外の送り先はインターネットの上にあり、文脈のタスクはそこに届かない（TPL-0014）。それを変える決定記録か、ベンダーが提供する AWS PrivateLink のエンドポイントが要る。送り先の認証情報は、Secrets Manager のシークレットとしてコレクターのコンテナに渡す。これはモジュール `context-service` と `web` で行う。
+4. X-Ray と CloudWatch のためにあったものを、モジュール `network`、`context-service`、`web` から取り除く。
+   - `interface_endpoints` のエンドポイント `xray` と `monitoring`。それぞれ、ゾーンごとに時間単位の料金がかかる。
+   - タスクロールのステートメント `SendSpans`、`WriteSpans`、`SendMetrics`。
+   - ストリーム `spans/<process>`。
+   - コレクターの変数 `SPANS_LOG_GROUP` と `SPANS_LOG_STREAM`。
+5. メトリクスのアラームは、モジュール `monitoring` が CloudWatch の PromQL で作る予定である。メトリクスをほかへ送ると、これらのアラームはデータを見られなくなる。アラームを新しいバックエンドに移すか、メトリクスのパイプラインに CloudWatch へのエクスポーターを 2 つ目として残す。
+
+<!-- i18n-source: observe.md sha256:1ca269b562135b28e195aa7a969a9ad85429826d34f29f65f43f1684faba919a -->

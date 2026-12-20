@@ -420,7 +420,7 @@ flowchart LR
             reservation["reservation<br/>API"]
             relay["reservation-relay"]
             worker["notification-worker"]
-            endpoints["VPC endpoints<br/>ECR, S3, Logs, Secrets Manager,<br/>ECS agent, EventBridge, SQS, SES"]
+            endpoints["VPC endpoints<br/>ECR, S3, Logs, Secrets Manager,<br/>ECS agent, EventBridge, SQS, SES,<br/>X-Ray, CloudWatch"]
         end
         subgraph data["Database subnets"]
             aurora[("Aurora PostgreSQL 18<br/>a schema per context")]
@@ -429,6 +429,7 @@ flowchart LR
     bus["EventBridge<br/>bus contexts"]
     queue["SQS<br/>notification-events"]
     ses["Amazon SES"]
+    telemetry["AWS X-Ray, Amazon CloudWatch<br/>spans and metrics"]
     cognito["Amazon Cognito<br/>user pool, managed login"]
     browser -- "HTTPS" --> alb
     browser -- "sign-in" --> cognito
@@ -448,12 +449,14 @@ flowchart LR
     bus -- "the rule of Notification" --> queue
     endpoints --> queue
     endpoints --> ses
+    endpoints --> telemetry
 ```
 
-The diagram leaves out the task that prepares the database before each deployment, the image repositories, the logs in CloudWatch Logs, and the roles of GitHub Actions.
+The diagram leaves out the task that prepares the database before each deployment, the collector beside each process, which sends the spans and the metrics through the endpoints, the image repositories, the logs in CloudWatch Logs, and the roles of GitHub Actions.
 
 <!-- init:remove:end -->
 - Each process of `compose.yaml` runs as an ECS service, from the same image and with the same command: the API of a context is the service `<context>`, and each worker the service `<context>-<worker>` ([Processes](#processes)). The services of a context share one task execution role and one task role, and the task role allows only what the context calls (TPL-0014).
+- Every task, those of web included, runs the collector of OpenTelemetry (`infra/collector`) as a second container, essential as the process is. The process sends its spans and its metrics to it on the loopback address of the task, and the collector sends them on, signed with the task role, to AWS X-Ray and Amazon CloudWatch through their VPC endpoints. X-Ray writes the spans to the log group of the service, beside its lines. `trace_sampling_ratio` in `env.hcl` is the share of the traces that the processes keep: all of them in stg (TPL-0035, [Observe the backend and the web server](docs/guides/observe.md#in-aws)).
 - Only the load balancer of the module `web` can be reached from the internet. The APIs have no load balancer and no public address: a service calls an API through ECS Service Connect at `http://<context>:8080`, the address that it has in Docker Compose (TPL-0014).
 - Each context has a security group of its own, which its API and its workers share, and the web tasks have theirs. The API of a context accepts port 8080 from the groups of the callers that `x-callers` of its document names, and from no other, so a task of web or of a context, its relay and its worker included, reaches only the APIs whose documents name web or that context (TPL-0033). The group that every task joins, from the unit `platform`, reaches the endpoints of the VPC alone.
 - The tasks reach the AWS services through VPC endpoints. The private subnets have a route to the internet through one NAT gateway, for the web tasks alone: they sign a person in at Amazon Cognito, whose domain no VPC endpoint serves (TPL-0030). The group of the web tasks allows HTTPS to any address, and no other security group names an address range outside the VPC (TPL-0014).
@@ -471,7 +474,7 @@ The diagram leaves out the task that prepares the database before each deploymen
 |---|---|---|
 | `ci` | `github-oidc` | The roles that GitHub Actions assumes, `github-plan` and `github-deploy` (TPL-0018) |
 | `network` | `network` | The VPC, its public, private, and database subnets, the endpoints of the AWS services, and the NAT gateway of the web tasks |
-| `registry` | `registry` | A repository in Amazon ECR for each image: one for each context, `web`, and `db` |
+| `registry` | `registry` | A repository in Amazon ECR for each image: one for each context, `web`, `db`, and `collector` |
 | `database` | `database` | The Aurora cluster, the secrets of the roles of each context, and the task that prepares the database |
 | `platform` | `platform` | The ECS cluster, the namespace of Service Connect, the event bus (`event-bus`), and the security group of the services |
 | `keys` | `keys` | The secrets of the sessions of the web server, and the key pair of each caller of an API: a secret for each generation in `key_generations` of `env.hcl`, and for each half of a pair (TPL-0030) |
@@ -597,6 +600,8 @@ Each rule below holds because a check fails when a change breaks it.
 | stg and prd have the same units, every `terragrunt.hcl` is the same file, every `env.hcl` sets the same keys, and every context has a unit (TPL-0015) | `lint-infra-live` | `make check` |
 | Every unit builds and validates, with the outputs of the other units mocked (TPL-0015) | `validate-live` | `make check-all` |
 | The units of stg apply to AWS Emulator in the order of a deployment, and those of prd plan against them (TPL-0015, TPL-0017) | `rehearse-infra` | `make check-all` |
+| Every task runs the collector of OpenTelemetry, essential, and every process waits for it and sends to it on the loopback address; the task role may send spans and metrics and nothing more of X-Ray and CloudWatch (TPL-0035) | The tests of `infra/modules/context-service` and `web` (`validate-terraform`); `rehearse-infra`, which reads the task definition of every service of stg as the units registered it (`rehearse/collector`) | `make check-all` |
+| The collector accepts its configuration, takes OTLP from a process, and sends the spans to X-Ray and the metrics to CloudWatch, signed for each service, in the form that each endpoint takes (TPL-0035) | `images.sh`, which runs `otelcol-contrib validate` on each image of the collector that it builds; `test-collector-image`, which sends a span and a metric through the image to a stand-in of the endpoints (`tools/tests/otlp-standin`) that checks the path, the headers, and the signature of each request | `make check-all`, every deployment |
 | Every unit installs the providers that `infra/live/providers.lock.hcl` names (TPL-0024) | `-lockfile=readonly` in `infra/live/root.hcl` | Every Terragrunt run |
 | The image that prepares the database works as a master user that is not a superuser, changes nothing when it runs again, and lets each runtime role read its own schema and no other (TPL-0009, TPL-0016) | `test-db-image`, against the local PostgreSQL | `make check-all` |
 | prd changes only through the workflow, after a reviewer approved the job (TPL-0018) | `tools/scripts/infra.sh`, which refuses prd outside GitHub Actions; the GitHub environment `prd` | Run time |
