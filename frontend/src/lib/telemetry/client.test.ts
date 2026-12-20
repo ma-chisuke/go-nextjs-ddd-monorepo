@@ -100,7 +100,7 @@ test("the span of a call is named and described as the conventions of HTTP say",
     "http.request.method": "POST",
     "server.address": "127.0.0.1",
     "server.port": port,
-    "url.full": `${base}/201/rooms?limit=1`,
+    "url.full": `${base}/201/rooms`,
     "http.response.status_code": 201,
   });
   assert.equal(call.status.code, SpanStatusCode.UNSET);

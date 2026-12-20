@@ -1,5 +1,6 @@
 // Telemetry in memory, for the unit tests of this directory: the SDK as
-// start.ts installs it, with an exporter of spans and a reader of metrics
+// start.ts installs it, spans without queries included (queryless.ts), with
+// an exporter of spans and a reader of metrics
 // that keep what they get, so that a test reads the spans that ended and the
 // metrics that were recorded. Only the tests import it.
 
@@ -13,6 +14,8 @@ import {
   TracerProvider,
   type SpanProcessor,
 } from "@opentelemetry/sdk-trace";
+
+import { spanProcessors } from "./queryless.ts";
 
 // A reader that collects when a test asks.
 class TestReader extends MetricReader {
@@ -48,10 +51,10 @@ export function installInMemory(
   metrics.setGlobalMeterProvider(meters);
   trace.setGlobalTracerProvider(
     new TracerProvider({
-      spanProcessors: [
+      spanProcessors: spanProcessors([
         new SimpleSpanProcessor({ exporter: spans }),
         ...processors(meters.getMeter("test")),
-      ],
+      ]),
     }),
   );
   return {

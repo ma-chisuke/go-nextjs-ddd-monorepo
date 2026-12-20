@@ -47,6 +47,7 @@ import { ATTR_SERVICE_NAME } from "@opentelemetry/semantic-conventions";
 
 import type { Environment } from "../session/settings.ts";
 import { scope, service } from "./context.ts";
+import { spanProcessors } from "./queryless.ts";
 import { ServerDuration } from "./server.ts";
 import {
   hasEndpoint,
@@ -71,7 +72,7 @@ export function startTelemetry(env: Environment): void {
   context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable());
   propagation.setGlobalPropagator(new W3CTraceContextPropagator());
 
-  const spanProcessors: SpanProcessor[] = [];
+  const exporting: SpanProcessor[] = [];
   if (sendsMetrics) {
     const { intervalMs, timeoutMs } = metricExport(env);
     // The exporter reads the variables of OTLP from the environment itself.
@@ -86,10 +87,10 @@ export function startTelemetry(env: Environment): void {
       ],
     });
     metrics.setGlobalMeterProvider(meters);
-    spanProcessors.push(new ServerDuration(meters.getMeter(scope)));
+    exporting.push(new ServerDuration(meters.getMeter(scope)));
   }
   if (sendsTraces) {
-    spanProcessors.push(new BatchSpanProcessor({ exporter: new OTLPTraceExporter() }));
+    exporting.push(new BatchSpanProcessor({ exporter: new OTLPTraceExporter() }));
   }
   trace.setGlobalTracerProvider(
     new TracerProvider({
@@ -98,7 +99,7 @@ export function startTelemetry(env: Environment): void {
       // records while metrics go out; the exporter sends the sampled ones
       // alone.
       sampler: sendsMetrics ? createAlwaysRecordSampler(sampler(env)) : sampler(env),
-      spanProcessors,
+      spanProcessors: spanProcessors(exporting),
     }),
   );
 }

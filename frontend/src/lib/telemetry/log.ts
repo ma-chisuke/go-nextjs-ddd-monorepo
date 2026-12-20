@@ -15,6 +15,7 @@
 
 import { digestOf } from "../digest.ts";
 import { currentIds, service } from "./context.ts";
+import { withoutQuery } from "./queryless.ts";
 
 /** The levels of the lines that the web server writes, as the backend names them. */
 type Level = "WARN" | "ERROR";
@@ -123,10 +124,4 @@ function describe(cause: unknown): string {
     messages.push(error.message);
   }
   return messages.length > 0 ? messages.join(": ") : "a value that is not an Error";
-}
-
-/** A path without its query. */
-function withoutQuery(path: string): string {
-  const query = path.indexOf("?");
-  return query === -1 ? path : path.slice(0, query);
 }

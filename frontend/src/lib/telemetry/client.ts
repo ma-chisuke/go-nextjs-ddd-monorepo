@@ -75,7 +75,12 @@ export async function tracedFetch(request: Request, init?: RequestInit): Promise
   const started = performance.now();
   return tracer().startActiveSpan(
     request.method,
-    { kind: SpanKind.CLIENT, attributes: { ...server, [ATTR_URL_FULL]: url.href } },
+    // The URL without its query, which may hold what a person typed
+    // (queryless.ts).
+    {
+      kind: SpanKind.CLIENT,
+      attributes: { ...server, [ATTR_URL_FULL]: `${url.origin}${url.pathname}` },
+    },
     async (span) => {
       const outcome: Attributes = {};
       try {
