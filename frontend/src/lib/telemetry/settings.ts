@@ -52,8 +52,8 @@ export function hasEndpoint(env: Environment, signal: string): boolean {
  * one that is not a number from 0 to 1.
  */
 export function sampler(env: Environment): Sampler {
-  const name = (env.OTEL_TRACES_SAMPLER ?? "").trim().toLowerCase();
-  const arg = (env.OTEL_TRACES_SAMPLER_ARG ?? "").trim();
+  const name = env.OTEL_TRACES_SAMPLER?.trim().toLowerCase();
+  const arg = env.OTEL_TRACES_SAMPLER_ARG;
   switch (name) {
     case "always_on":
       return new AlwaysOnSampler();
@@ -70,10 +70,11 @@ export function sampler(env: Environment): Sampler {
   }
 }
 
-// The share of the traces that a sampler keeps, from its argument.
-function ratio(arg: string): number {
-  const value = Number(arg);
-  return arg !== "" && value >= 0 && value <= 1 ? value : 1;
+// The share of the traces that a sampler keeps, from its argument: 1 without
+// a number of 0 or more. The sampler holds a share above 1 at 1.
+function ratio(arg: string | undefined): number {
+  const value = arg?.trim() ? Number(arg) : Number.NaN;
+  return value >= 0 ? value : 1;
 }
 
 /**

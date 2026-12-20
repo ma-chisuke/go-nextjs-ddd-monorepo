@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { loggingErrorHandler, setGlobalErrorHandler } from "@opentelemetry/core";
+
 import {
   endpointVariable,
   hasEndpoint,
@@ -94,6 +96,11 @@ test("each sampler that the specification names, as the SDK of Go reads it", () 
     [{ OTEL_TRACES_SAMPLER: "traceidratio", OTEL_TRACES_SAMPLER_ARG: "1" }, "TraceIdRatioBased{1}"],
     // Without an argument, or with one that is no ratio, every trace.
     [{ OTEL_TRACES_SAMPLER: "traceidratio" }, "TraceIdRatioBased{1}"],
+    [{ OTEL_TRACES_SAMPLER: "traceidratio", OTEL_TRACES_SAMPLER_ARG: "" }, "TraceIdRatioBased{1}"],
+    [
+      { OTEL_TRACES_SAMPLER: "traceidratio", OTEL_TRACES_SAMPLER_ARG: "  " },
+      "TraceIdRatioBased{1}",
+    ],
     [
       { OTEL_TRACES_SAMPLER: "traceidratio", OTEL_TRACES_SAMPLER_ARG: "half" },
       "TraceIdRatioBased{1}",
@@ -124,6 +131,27 @@ test("each sampler that the specification names, as the SDK of Go reads it", () 
     String(sampler({ OTEL_TRACES_SAMPLER: "always_on", OTEL_TRACES_SAMPLER_ARG: "0.1" })),
     "AlwaysOnSampler",
   );
+});
+
+test("the SDK takes each sampler without a complaint", () => {
+  const complaints: unknown[] = [];
+  setGlobalErrorHandler((error) => complaints.push(error));
+  try {
+    for (const name of [
+      undefined,
+      "always_on",
+      "always_off",
+      "traceidratio",
+      "parentbased_always_on",
+      "parentbased_always_off",
+      "parentbased_traceidratio",
+    ]) {
+      sampler({ OTEL_TRACES_SAMPLER: name });
+    }
+  } finally {
+    setGlobalErrorHandler(loggingErrorHandler());
+  }
+  assert.deepEqual(complaints, []);
 });
 
 test("the metrics go out once a minute, within 30 seconds, by default", () => {

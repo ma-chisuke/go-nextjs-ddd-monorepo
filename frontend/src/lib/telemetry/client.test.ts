@@ -151,9 +151,11 @@ test("a call that ends with a value that is no Error is an error of the type _OT
 });
 
 test("the duration of each call is recorded in seconds, without its path", async () => {
+  const before = performance.now();
   await inRequest(() =>
     tracedFetch(new Request(`${base}/204/rooms/1?limit=1`, { method: "DELETE" })),
   );
+  const elapsed = (performance.now() - before) / 1000;
   await inRequest(() => tracedFetch(new Request(`${base}/reset/rooms`)));
   const metric = await clientDuration();
   assert.equal(metric.descriptor.unit, "s");
@@ -170,11 +172,10 @@ test("the duration of each call is recorded in seconds, without its path", async
     "http.response.status_code": 204,
   });
   assert.equal(answered.value.count, 1);
-  // The stand-in answers after 50 milliseconds.
-  assert.ok(
-    (answered.value.sum ?? 0) >= 0.04 && (answered.value.sum ?? 0) < 5,
-    `${String(answered.value.sum)} seconds`,
-  );
+  // The stand-in answers after 50 milliseconds, and the call lasts no
+  // longer than the test waited for it.
+  const sum = answered.value.sum ?? 0;
+  assert.ok(sum >= 0.04 && sum <= elapsed, `${String(sum)} seconds, of ${String(elapsed)}`);
   assert.deepEqual(
     answered.value.buckets.boundaries,
     [0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5, 7.5, 10],

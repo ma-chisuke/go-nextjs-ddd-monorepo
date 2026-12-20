@@ -13,7 +13,7 @@
 // counts the request once, by the span that answered it.
 
 import type { Attributes, Histogram, Meter } from "@opentelemetry/api";
-import type { ReadableSpan, SpanProcessor } from "@opentelemetry/sdk-trace";
+import { NoopSpanProcessor, type ReadableSpan } from "@opentelemetry/sdk-trace";
 import {
   ATTR_ERROR_TYPE,
   ATTR_HTTP_REQUEST_METHOD,
@@ -41,7 +41,7 @@ const requestSpan = {
 
 // The methods of HTTP that the conventions name; any other is _OTHER, so that
 // a request with a method of its own makes no series of its own.
-const knownMethods = new Set([
+const knownMethods = [
   "CONNECT",
   "DELETE",
   "GET",
@@ -51,18 +51,19 @@ const knownMethods = new Set([
   "POST",
   "PUT",
   "TRACE",
-]);
+] as const;
 
 /** The method of a request, as the conventions name it in a metric. */
 export function knownMethod(method: unknown): string {
-  return typeof method === "string" && knownMethods.has(method) ? method : "_OTHER";
+  return knownMethods.find((known) => known === method) ?? "_OTHER";
 }
 
 /** Records http.server.request.duration for each request that Next.js handles. */
-export class ServerDuration implements SpanProcessor {
+export class ServerDuration extends NoopSpanProcessor {
   readonly #duration: Histogram;
 
   constructor(meter: Meter) {
+    super();
     this.#duration = meter.createHistogram(METRIC_HTTP_SERVER_REQUEST_DURATION, {
       unit: "s",
       description: "The duration of the requests that the web server handles.",
@@ -70,11 +71,9 @@ export class ServerDuration implements SpanProcessor {
     });
   }
 
-  onStart(): void {
-    // The metric needs the span as it ends.
-  }
-
-  onEnd(span: ReadableSpan): void {
+  // It holds nothing: the metric comes from the span as it ends, and the
+  // reader of the metrics sends it.
+  override onEnd(span: ReadableSpan): void {
     const given = span.attributes;
     if (given[requestSpan.typeAttribute] !== requestSpan.type || given[requestSpan.passedOn]) {
       return;
@@ -99,13 +98,5 @@ export class ServerDuration implements SpanProcessor {
     }
     const [seconds, nanoseconds] = span.duration;
     this.#duration.record(seconds + nanoseconds / 1e9, attributes);
-  }
-
-  forceFlush(): Promise<void> {
-    return Promise.resolve();
-  }
-
-  shutdown(): Promise<void> {
-    return Promise.resolve();
   }
 }
