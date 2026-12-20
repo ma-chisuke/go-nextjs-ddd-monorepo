@@ -24,14 +24,14 @@ accf9c797f6d7f148b5bb2e840fe4f68d7ca862b718cfe96ccc1346a7e0360c2  TPL-0012-uuidv
 a28bfa97407abd9b95e57dfef1ea1c5b1f94bd9222ca401b834a9ceff61b2f38  TPL-0012-uuidv7-primary-keys.md
 a8e6ddef8a354fb8e55d539572c27a4f36d3e7e8ac2f5b02e094ebeb3cf2f13c  TPL-0013-events-with-outbox-cloudevents-eventbridge-sqs.ja.md
 e609495c6a2a50a3ce11d2d0dca9827f898360b80d22e1660ef4802eb16e18aa  TPL-0013-events-with-outbox-cloudevents-eventbridge-sqs.md
-80d4b237bb05a5219f14a782f79fdbb810ef3fccb43a11b5d6eb40171c390549  TPL-0014-deploy-each-context-to-ecs.ja.md
-a8d74347d03fc557fe4e53d17913dd8db679b299b3359489ac31db7b2c5a14ba  TPL-0014-deploy-each-context-to-ecs.md
+89b961a263d55413e764554148251a157aa7ffaa8ee2b966753153c86e6b0dea  TPL-0014-deploy-each-context-to-ecs.ja.md
+eb857c936bac41441113b49fdca63260a26b0a7f1b8df9db5596230616a7af02  TPL-0014-deploy-each-context-to-ecs.md
 9be51db7e119c2c88e12b85bb98856928237a285c8d99be8a57f67860e68e8c6  TPL-0015-terraform-and-terragrunt.ja.md
 f5f010de524e74ddd9853d026c8081ebdd5b7ebdffc1181a0f306c3e91ec316e  TPL-0015-terraform-and-terragrunt.md
 3d8bed2fcc1c57224ea099dbac8d1fc77e1ac65942c232b5dc243cea88e3b459  TPL-0016-aurora-serverless-v2-by-default.ja.md
 5c6b1b8f66445525a67ea1fdc6ad7721d9eb1e7fa57cdf426de3be1b338631d2  TPL-0016-aurora-serverless-v2-by-default.md
-d0482e24c7e1d1036f8c8878ba6c30f1120e78077cc327fa263da3a6bc17463b  TPL-0017-aws-emulator-for-local-development.ja.md
-022413f24f237aab4fd7547475be792f4a3b32902e59ab576bf45f598c82209e  TPL-0017-aws-emulator-for-local-development.md
+9f242ebd82eaa9e4b4c000a50c648778e4c143b3d92cf0d43ae09e5394ca073a  TPL-0017-aws-emulator-for-local-development.ja.md
+037d4338aeb6614903f1a526e3d6b3462354e068074f0817ad1c4362e60f591e  TPL-0017-aws-emulator-for-local-development.md
 da48bddf4ca87b4973938b7b5462abe05def0ec04465d997b4ce4717069e173b  TPL-0018-github-actions-with-oidc.ja.md
 1fd879ebb909d5b69e3ded6c4e2111336b8d7cd3784e3d47bf82fa61dfac6dbf  TPL-0018-github-actions-with-oidc.md
 43eb0eb050aba6d1771a24ae8cde6faeec2e9f57ed7ab613d400f00a2128ac28  TPL-0019-mit-0-license.ja.md
@@ -44,8 +44,8 @@ d366946983cbfc41529a5632f0d349a6f61fe3d59c6986cc1bed13319c765fe5  TPL-0022-pin-t
 255feea9710b1c5f915166566bae2bf4e0f2e78ad0186b15db502a6e7e9dd244  TPL-0022-pin-tool-versions-with-mise.md
 8d4495837cd6d8283196e7e83d2d00a3fe72a91a49349dd806c9a17c71373207  TPL-0023-one-tool-per-concern.ja.md
 1714e53a4a4939a357494293a0d5fc555997d3fc2e4c403939f3406b670abdf9  TPL-0023-one-tool-per-concern.md
-682b471b6419f2841a4f4a499e29491b26b58bd324bf971781682f09f943aac3  TPL-0024-supply-chain-defenses.ja.md
-bce2ae397bbc838daea46154d3a33d1c19cf0c04cb03300a8f3d15dfc81c142d  TPL-0024-supply-chain-defenses.md
+70af53a48655fe21b08ca85245cada35e4a7fb28cd0e97c70388954f429f95a6  TPL-0024-supply-chain-defenses.ja.md
+74b99da5e91cb0ab20fdb2f4fd021db36b2f3ebdbce729e0bef64687e0748ed5  TPL-0024-supply-chain-defenses.md
 ae3e10c9250bc859d341d0c7d541ecbe8098f2d8785d354bfde88bb2cdf79ac6  TPL-0025-dependency-updates-with-renovate.ja.md
 536384425b54ec510cc079934246faa60c3a0cccf57ab932d5a03b941a337eb0  TPL-0025-dependency-updates-with-renovate.md
 174f155555a339f0281f4892627e85ec6c4935720087ce6e23fcb6ff106bd294  TPL-0026-init-removes-the-samples.ja.md
@@ -66,5 +66,5 @@ e15c61c7c471948d11c3031de7980a4eb8adf4dc5bde0602443b41a5672db789  TPL-0030-who-a
 da0ade8ebe7a3f6118ef8529bb7cebfc3a24fbc5dbf0a9f96f686bd0fce915c1  TPL-0033-an-api-names-its-callers.md
 c6c421336214c4cd739d817e439c2b9b2af1c3cb67c7bd0093518051f060e8e3  TPL-0034-stg-stops-its-tasks-outside-working-hours.ja.md
 9c2ca690e9b8db94428553898b329e836fe5bee6a58398e3e20e4cf67c84c591  TPL-0034-stg-stops-its-tasks-outside-working-hours.md
-67429cf4509486ad6ec44775aa645dc89bbde64e24b4ee68fe0cbacfc131ddd2  TPL-0035-processes-speak-opentelemetry.ja.md
-618ae87b487eafb474d76a6d69740480a63dc89ada9b14103ae4cf615f3c09a1  TPL-0035-processes-speak-opentelemetry.md
+24e2a57a7b4c974051ff9ab425771466ff7a70c5e2c4109798f289dbe15dea67  TPL-0035-processes-speak-opentelemetry.ja.md
+e433fe30cbabb31f75cc1eb813f97ac6779f106e585fa16697438fff3b03237e  TPL-0035-processes-speak-opentelemetry.md

@@ -65,7 +65,7 @@ AWS でサービスごとに入口を作るよくある方法は、ロードバ�
 
 タスクは、インターネットではなく VPC エンドポイント（AWS PrivateLink）を通して AWS に届く。
 
-- タスクの置かれる非公開サブネットは、1つの NAT ゲートウェイを通るインターネットへの経路を1つ持つ。この経路を使えるのは web のタスクだけであり、用途は ID プロバイダーへの通信である（TPL-0030）。どのタスクも、この経路で AWS のサービスに届くことはない。Amazon S3 にはゲートウェイエンドポイントを置く。インターフェイスエンドポイントは、次のサービスにそれぞれ1つ置く。`ecr.api`・`ecr.dkr`・`logs`・`secretsmanager`・`ecs-agent`（Service Connect のプロキシが使う）・`events`・`sqs`・`email`（Amazon SES の API）である。
+- タスクの置かれる非公開サブネットは、1つの NAT ゲートウェイを通るインターネットへの経路を1つ持つ。この経路を使えるのは web のタスクだけであり、用途は ID プロバイダーへの通信である（TPL-0030）。どのタスクも、この経路で AWS のサービスに届くことはない。Amazon S3 にはゲートウェイエンドポイントを置く。インターフェイスエンドポイントは、次のサービスにそれぞれ1つ置く。`ecr.api`・`ecr.dkr`・`logs`・`secretsmanager`・`ecs-agent`（Service Connect のプロキシが使う）・`events`・`sqs`・`email`（Amazon SES の API）である。`xray` と `monitoring` にも1つずつ置く。この2つには、各タスクのコレクターがスパンとメトリクスを送る（TPL-0035）。
 - 文脈のセキュリティグループのどのルールも、VPC の外のアドレス範囲を名指ししない。文脈のタスクが VPC の外へ送れるのは、エンドポイントのセキュリティグループと Amazon S3 のプレフィックスリストへの HTTPS だけである。web のタスクのセキュリティグループは、ルールをもう1つ持つ。すべてのアドレスへの HTTPS である。Amazon Cognito がアドレスの一覧を公開していないからである（TPL-0030）。
 - Amazon ECS のドキュメントは、NAT ゲートウェイを AWS のサービスに届くいちばん簡単な方法だと説明し、その代償として、NAT ゲートウェイではタスクの通信先を絞れないことを挙げている。AWS Well-Architected Framework のセキュリティの柱は、マネージドサービスに届く既定の方法として VPC エンドポイントを勧めている。また Trivy は、`0.0.0.0/0` への送信を重大と評価する（AWS-0104、TPL-0024）。テンプレートは AWS の勧めに従う。
 - NAT ゲートウェイはモジュール `network` の選択肢（`nat_gateways`）であり、どちらの環境も `single` を選ぶ（TPL-0030）。AWS の外のサービスを呼ぶ文脈には、それに加えて、その文脈のセキュリティグループのルールが要る。
@@ -165,6 +165,7 @@ Terraform の AWS provider が ECS Gateway のリソースを持ち、ゲート�
 
 - モジュールは `infra/modules/network`・`platform`・`context-service`・`web` で、それぞれに README がある。
 - [AWS にデプロイする](../../guides/deploy.ja.md)は、アカウントの準備とデプロイの流れを説明する。
+- 2026-12-21 から、どのタスクも2つのコンテナを動かす。プロセスと、OpenTelemetry のコレクターである（TPL-0035）。ネットワークには、インターフェイスエンドポイント `xray` と `monitoring` が加わった。
 - 2026-12-20 まで、非公開サブネットにインターネットへの経路はなかった。どのタスクのルールも、VPC の外のアドレス範囲を名指ししていなかった。その後、TPL-0030 に従って、どちらの環境も NAT ゲートウェイを1つ持つようになった。web のタスクは、ID プロバイダーのために、すべてのアドレスへの HTTPS のルールを持つ。上の規則は、それ以降の状態を述べている。
 
-<!-- i18n-source: TPL-0014-deploy-each-context-to-ecs.md sha256:a8d74347d03fc557fe4e53d17913dd8db679b299b3359489ac31db7b2c5a14ba -->
+<!-- i18n-source: TPL-0014-deploy-each-context-to-ecs.md sha256:eb857c936bac41441113b49fdca63260a26b0a7f1b8df9db5596230616a7af02 -->
