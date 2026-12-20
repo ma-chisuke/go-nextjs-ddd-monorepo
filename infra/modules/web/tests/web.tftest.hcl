@@ -15,12 +15,21 @@ mock_provider "aws" {
   }
 }
 
-# The group of the tasks, which AWS would name during the apply.
+# The group of the tasks and the log group, which AWS would name during the
+# apply.
 override_resource {
   target          = aws_security_group.tasks
   override_during = plan
   values = {
     id = "sg-0web"
+  }
+}
+
+override_resource {
+  target          = aws_cloudwatch_log_group.this
+  override_during = plan
+  values = {
+    arn = "arn:aws:logs:ap-northeast-1:111111111111:log-group:/test/web"
   }
 }
 
@@ -46,6 +55,14 @@ variables {
   calls = {
     facility    = "sg-0facility"
     reservation = "sg-0reservation"
+  }
+
+  # The secrets of the sessions while one is replaced, and the private key of
+  # web, as the module keys hands them on.
+  secrets = {
+    SESSION_KEY_1         = "arn:aws:secretsmanager:ap-northeast-1:111111111111:secret:test/keys/session/2-AbCdEf"
+    SESSION_KEY_2         = "arn:aws:secretsmanager:ap-northeast-1:111111111111:secret:test/keys/session/1-GhIjKl"
+    API_TOKEN_SIGNING_KEY = "arn:aws:secretsmanager:ap-northeast-1:111111111111:secret:test/keys/api-token/web/1/private-MnOpQr"
   }
 }
 
@@ -179,6 +196,101 @@ run "the_server_gets_its_settings_and_can_be_rolled_back" {
     condition     = aws_ecs_service.this.service_connect_configuration[0].enabled == true && length(aws_ecs_service.this.service_connect_configuration[0].service) == 0
     error_message = "The service is a client of Service Connect and offers no name."
   }
+}
+
+# ECS reads each secret into the environment of a task when it starts, and
+# the execution role may read those secrets and no other: no private key of
+# another signer, and no public key that the server does not need.
+run "the_server_gets_its_secrets_from_secrets_manager_alone" {
+  command = plan
+
+  assert {
+    condition = jsondecode(aws_ecs_task_definition.this.container_definitions)[0].secrets == [
+      { name = "API_TOKEN_SIGNING_KEY", valueFrom = "arn:aws:secretsmanager:ap-northeast-1:111111111111:secret:test/keys/api-token/web/1/private-MnOpQr" },
+      { name = "SESSION_KEY_1", valueFrom = "arn:aws:secretsmanager:ap-northeast-1:111111111111:secret:test/keys/session/2-AbCdEf" },
+      { name = "SESSION_KEY_2", valueFrom = "arn:aws:secretsmanager:ap-northeast-1:111111111111:secret:test/keys/session/1-GhIjKl" },
+    ]
+    error_message = "The server gets each secret as a secret of ECS, from its ARN, in the order of the names."
+  }
+
+  assert {
+    condition     = length(setintersection([for variable in jsondecode(aws_ecs_task_definition.this.container_definitions)[0].environment : variable.name], keys(var.secrets))) == 0
+    error_message = "No secret is a plain environment variable."
+  }
+
+  assert {
+    condition = {
+      for statement in local.execution_statements : statement.sid => toset(statement.resources)
+      } == {
+      SignInToTheRegistry = toset(["*"])
+      PullTheImage        = toset(["arn:aws:ecr:ap-northeast-1:111111111111:repository/web"])
+      WriteTheLogs        = toset(["arn:aws:logs:ap-northeast-1:111111111111:log-group:/test/web:*"])
+      ReadTheSecrets = toset([
+        "arn:aws:secretsmanager:ap-northeast-1:111111111111:secret:test/keys/api-token/web/1/private-MnOpQr",
+        "arn:aws:secretsmanager:ap-northeast-1:111111111111:secret:test/keys/session/1-GhIjKl",
+        "arn:aws:secretsmanager:ap-northeast-1:111111111111:secret:test/keys/session/2-AbCdEf",
+      ])
+    }
+    error_message = "The execution role may pull the image, write the logs, and read exactly the secrets of the task; only the token of the registry takes no resource."
+  }
+
+  assert {
+    condition     = length(data.aws_iam_policy_document.execution.statement) == length(local.execution_statements)
+    error_message = "The policy of the execution role holds the statements of local.execution_statements."
+  }
+}
+
+# A secret that is one key of a JSON secret: the role reads the secret.
+run "the_role_reads_the_secret_of_a_key_of_json" {
+  command = plan
+
+  variables {
+    secrets = {
+      SESSION_KEY_1 = "arn:aws:secretsmanager:ap-northeast-1:111111111111:secret:test/web-AbCdEf:session::"
+    }
+  }
+
+  assert {
+    condition     = toset(one([for statement in local.execution_statements : statement.resources if statement.sid == "ReadTheSecrets"])) == toset(["arn:aws:secretsmanager:ap-northeast-1:111111111111:secret:test/web-AbCdEf"])
+    error_message = "The execution role reads the secret whose key the task names, by the ARN of the secret."
+  }
+}
+
+run "a_server_without_secrets_reads_none" {
+  command = plan
+
+  variables {
+    secrets = {}
+  }
+
+  assert {
+    condition     = !contains([for statement in local.execution_statements : statement.sid], "ReadTheSecrets")
+    error_message = "Without secrets, the execution role reads no secret."
+  }
+}
+
+run "a_secret_outside_secrets_manager_is_rejected" {
+  command = plan
+
+  variables {
+    secrets = {
+      SESSION_KEY_1 = "arn:aws:ssm:ap-northeast-1:111111111111:parameter/test/session"
+    }
+  }
+
+  expect_failures = [var.secrets]
+}
+
+run "a_secret_that_is_also_a_plain_variable_is_rejected" {
+  command = plan
+
+  variables {
+    environment_variables = {
+      SESSION_KEY_1 = "a secret in plain text"
+    }
+  }
+
+  expect_failures = [var.secrets]
 }
 
 run "no_task_is_rejected" {

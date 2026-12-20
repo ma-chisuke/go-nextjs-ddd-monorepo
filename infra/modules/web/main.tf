@@ -246,28 +246,52 @@ data "aws_iam_policy_document" "assume" {
   }
 }
 
-# What ECS needs to start a task: the image and the log stream.
+locals {
+  # The secrets that a task reads, by the ARN of each: `valueFrom` may add the
+  # key of a JSON secret, and its version, after the seven fields of the ARN.
+  secret_arns = sort(distinct([for value_from in values(var.secrets) : join(":", slice(split(":", value_from), 0, 7))]))
+
+  # What ECS needs to start a task: the image, the log stream, and exactly
+  # the secrets that become its environment. The secrets use the key that AWS
+  # manages for Secrets Manager, which a role may use through Secrets Manager
+  # without a grant of its own.
+  execution_statements = concat(
+    [
+      # The token of ECR is for the whole registry; the action takes no
+      # resource.
+      {
+        sid       = "SignInToTheRegistry"
+        actions   = ["ecr:GetAuthorizationToken"]
+        resources = ["*"]
+      },
+      {
+        sid       = "PullTheImage"
+        actions   = ["ecr:BatchCheckLayerAvailability", "ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"]
+        resources = [var.repository_arn]
+      },
+      {
+        sid       = "WriteTheLogs"
+        actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+        resources = ["${aws_cloudwatch_log_group.this.arn}:*"]
+      },
+    ],
+    length(local.secret_arns) == 0 ? [] : [{
+      sid       = "ReadTheSecrets"
+      actions   = ["secretsmanager:GetSecretValue"]
+      resources = local.secret_arns
+    }],
+  )
+}
+
 data "aws_iam_policy_document" "execution" {
-  statement {
-    sid       = "SignInToTheRegistry"
-    actions   = ["ecr:GetAuthorizationToken"]
-    resources = ["*"]
-  }
+  dynamic "statement" {
+    for_each = local.execution_statements
 
-  statement {
-    sid = "PullTheImage"
-    actions = [
-      "ecr:BatchCheckLayerAvailability",
-      "ecr:BatchGetImage",
-      "ecr:GetDownloadUrlForLayer",
-    ]
-    resources = [var.repository_arn]
-  }
-
-  statement {
-    sid       = "WriteTheLogs"
-    actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
-    resources = ["${aws_cloudwatch_log_group.this.arn}:*"]
+    content {
+      sid       = statement.value.sid
+      actions   = statement.value.actions
+      resources = statement.value.resources
+    }
   }
 }
 
@@ -339,6 +363,16 @@ resource "aws_ecs_task_definition" "this" {
         for name in sort(keys(var.environment_variables)) : {
           name  = name
           value = var.environment_variables[name]
+        }
+      ]
+
+      # ECS reads each secret from Secrets Manager into a variable when the
+      # task starts, so the server calls no AWS API for it, and the task
+      # definition holds the ARN alone (TPL-0014).
+      secrets = [
+        for name in sort(keys(var.secrets)) : {
+          name      = name
+          valueFrom = var.secrets[name]
         }
       ]
 
