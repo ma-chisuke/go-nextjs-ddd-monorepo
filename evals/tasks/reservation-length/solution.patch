@@ -17,8 +17,8 @@ diff --git a/docs/contexts/reservation/README.ja.md b/docs/contexts/reservation/
  - 変更するフォームと取り消すフォームは、ページが表示したバージョンを `If-Match` で送る。precondition-failed か reservation-cancelled のときは、ページがメッセージと予約の今の状態を表示する（`changes.ts`）。
  - 人が対処できる problem の種類には、それぞれ専用の文言がある。関係する項目があれば、文言はその項目に出る（`problems.ts`）。ほかの problem は、title と detail をそのまま表示する。
  
--<!-- i18n-source: README.md sha256:02ccfc0851740365e98eefb315a7f94ad10383817d4a752e6e11084f02082cd1 -->
-+<!-- i18n-source: README.md sha256:c85bc100061358625c958cb54f8923c7b0ffabc42db42bf7654780b7d6021faa -->
+-<!-- i18n-source: README.md sha256:eb0e05752085ef2b4cd7687d3b4f55dd3c2072c8aa398cb3d77222fa66da61e2 -->
++<!-- i18n-source: README.md sha256:ffac5be178cc8bcd148f9ae1cccf10b9a86447b30e77d74c0f49f62d3de934e7 -->
 diff --git a/docs/contexts/reservation/README.md b/docs/contexts/reservation/README.md
 --- a/docs/contexts/reservation/README.md
 +++ b/docs/contexts/reservation/README.md

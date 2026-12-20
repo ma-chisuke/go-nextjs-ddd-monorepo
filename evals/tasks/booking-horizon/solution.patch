@@ -1,7 +1,7 @@
 diff --git a/backend/internal/reservation/internal/adapter/http/handler_test.go b/backend/internal/reservation/internal/adapter/http/handler_test.go
 --- a/backend/internal/reservation/internal/adapter/http/handler_test.go
 +++ b/backend/internal/reservation/internal/adapter/http/handler_test.go
-@@ -250,6 +250,11 @@
+@@ -263,6 +263,11 @@
  			with(with(newReservation("", ""), "startsAt", "2026-11-18T09:45:00+09:00"), "endsAt", "2026-11-18T10:45:00+09:00"),
  			"period-in-past", http.StatusUnprocessableEntity, "",
  		},
@@ -168,8 +168,8 @@ diff --git a/docs/contexts/reservation/README.ja.md b/docs/contexts/reservation/
  - 変更するフォームと取り消すフォームは、ページが表示したバージョンを `If-Match` で送る。precondition-failed か reservation-cancelled のときは、ページがメッセージと予約の今の状態を表示する（`changes.ts`）。
  - 人が対処できる problem の種類には、それぞれ専用の文言がある。関係する項目があれば、文言はその項目に出る（`problems.ts`）。ほかの problem は、title と detail をそのまま表示する。
  
--<!-- i18n-source: README.md sha256:02ccfc0851740365e98eefb315a7f94ad10383817d4a752e6e11084f02082cd1 -->
-+<!-- i18n-source: README.md sha256:4a00f9074008bc6a12f7c2bdc68d49a40f890455624436b4cce0e101f5678781 -->
+-<!-- i18n-source: README.md sha256:eb0e05752085ef2b4cd7687d3b4f55dd3c2072c8aa398cb3d77222fa66da61e2 -->
++<!-- i18n-source: README.md sha256:f92afdd14a95c36cb503f01eecbc360459f920bbecba0e344195632557b072a7 -->
 diff --git a/docs/contexts/reservation/README.md b/docs/contexts/reservation/README.md
 --- a/docs/contexts/reservation/README.md
 +++ b/docs/contexts/reservation/README.md

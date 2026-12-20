@@ -7,8 +7,11 @@
 /** The variables of the environment of the server, such as process.env. */
 export type Environment = Readonly<Record<string, string | undefined>>;
 
-/** The secrets of the session: the first seals, and each of them opens. */
-export type Secrets = readonly [string, ...string[]];
+/**
+ * The secrets of the session: the first seals and opens, and the second,
+ * while the first is replaced, opens alone.
+ */
+export type Secrets = readonly [seals: string] | readonly [seals: string, opens: string];
 
 /** The provider of OpenID Connect, and the client of this frontend at it. */
 export interface Provider {
@@ -18,12 +21,8 @@ export interface Provider {
   clientSecret: string;
 }
 
-/** The fewest characters of a secret of SESSION_KEYS. */
+/** The fewest characters of a secret of the session. */
 export const shortestSecret = 32;
-
-// The most secrets of SESSION_KEYS: the one that seals, and the one that it
-// replaces, which still opens the sessions that it sealed.
-const mostSecrets = 2;
 
 function required(env: Environment, variable: string, holds: string): string {
   const value = env[variable];
@@ -86,24 +85,71 @@ export function webOrigin(env: Environment): URL {
   return origin;
 }
 
+// The secrets of the session, each in a variable of its own, so that each
+// can be a secret of Secrets Manager of its own in AWS: Amazon ECS gives one
+// secret to one variable, and Terraform, which makes a secret without keeping
+// it in its state, cannot join two into one variable. SESSION_KEY_1 holds the
+// secret that seals the session, and opens it; SESSION_KEY_2, while that
+// secret is replaced, holds one more that opens a session and seals none.
+// The number is the place of a secret, not its age, so a secret is replaced
+// in three changes of the environment of the web tasks, and a person keeps
+// the session throughout, though the tasks change one after the other:
+//
+//  1. The new secret joins as SESSION_KEY_2. Every task still seals with the
+//     old one, and opens with both.
+//  2. The two change places: the new secret seals, and the old one opens
+//     what it sealed before. A task of step 1 opens what the new one seals.
+//  3. The old secret goes, once no session that it sealed lives: an hour
+//     after the last task of step 2 started.
+//
+// SESSION_KEYS held one or two secrets separated by a comma, before each had
+// a variable of its own. The server refuses it while it is set, so that an
+// environment that was not changed fails, and does not run without the
+// secrets that it meant.
+const sealing = "SESSION_KEY_1";
+const opening = "SESSION_KEY_2";
+const retired = "SESSION_KEYS";
+
+const form = `one secret of at least ${String(shortestSecret)} characters, without a comma`;
+const holdsSealing = `the secret that seals the session and opens it, ${form}`;
+const holdsOpening = `one more secret that opens the session and seals none, while the secret of ${sealing} is replaced, ${form}`;
+
+// The secret in the variable, which holds what `holds` says. A secret has no
+// comma, as it had none when a comma separated two: a variable that holds
+// two secrets of before so is refused, and is not read as one.
+function secretIn(variable: string, secret: string, holds: string): string {
+  if (secret.length < shortestSecret) {
+    throw new Error(`${variable} has ${String(secret.length)} characters: it holds ${holds}`);
+  }
+  if (secret.includes(",")) {
+    throw new Error(`${variable} has a comma: it holds ${holds}`);
+  }
+  return secret;
+}
+
 /**
- * The secrets of the session: SESSION_KEYS, one or two secrets separated by
- * a comma, each of at least 32 characters. The first seals; both open, so
- * that a secret can be replaced without ending the sessions.
+ * The secrets of the session: SESSION_KEY_1, which seals the session and
+ * opens it, and SESSION_KEY_2, when it is set, which opens it alone, so that
+ * a secret can be replaced without ending the sessions. Each holds one
+ * secret of at least 32 characters, without a comma. SESSION_KEY_2 without
+ * SESSION_KEY_1 is an error, and so is SESSION_KEYS, the variable of before.
  */
 export function sessionSecrets(env: Environment): Secrets {
-  const holds = `one or two secrets of at least ${String(shortestSecret)} characters each, separated by a comma: the first seals the session, and both open it`;
-  // A split gives one part at least.
-  const secrets = required(env, "SESSION_KEYS", holds).split(",") as [string, ...string[]];
-  if (secrets.length > mostSecrets) {
-    throw new Error(`SESSION_KEYS holds ${String(secrets.length)} secrets: it holds ${holds}`);
+  if (env[retired]) {
+    throw new Error(
+      `${retired} is no longer read: each secret of the session has a variable of its own, ${sealing}, which seals the session and opens it, and, while a secret is replaced, ${opening}, which opens it`,
+    );
   }
-  secrets.forEach((secret, index) => {
-    if (secret.length < shortestSecret) {
+  const first = env[sealing];
+  const second = env[opening];
+  if (!first) {
+    if (second) {
       throw new Error(
-        `SESSION_KEYS: secret ${String(index + 1)} has ${String(secret.length)} characters: it holds ${holds}`,
+        `${opening} is set, and ${sealing} is not: ${sealing} holds the secret that seals the session and opens it, and ${opening} one more that opens it while that secret is replaced`,
       );
     }
-  });
-  return secrets;
+    throw new Error(`${sealing} is not set: it holds ${holdsSealing}`);
+  }
+  const seals = secretIn(sealing, first, holdsSealing);
+  return second ? [seals, secretIn(opening, second, holdsOpening)] : [seals];
 }

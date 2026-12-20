@@ -83,10 +83,9 @@ func TestTheKeysGoThroughPEM(t *testing.T) {
 	if err != nil || !private.Equal(key) {
 		t.Fatalf("the private key did not come back: %v", err)
 	}
-	other := newKey(t)
-	keys, err := apitoken.ParsePublicKeys(publicPEM(t, key) + publicPEM(t, other))
-	if err != nil || len(keys) != 2 || !keys[0].Equal(&key.PublicKey) || !keys[1].Equal(&other.PublicKey) {
-		t.Fatalf("got %d public keys and %v, want the two keys in order", len(keys), err)
+	public, err := apitoken.ParsePublicKey(publicPEM(t, key))
+	if err != nil || !public.Equal(&key.PublicKey) {
+		t.Fatalf("the public key did not come back: %v", err)
 	}
 }
 
@@ -114,6 +113,11 @@ func TestKeysThatAreRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	rsaPrivate := string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))
+	der, err = x509.MarshalPKIXPublicKey(&rsaKey.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rsaPublic := string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))
 	key := newKey(t)
 	der, err = x509.MarshalECPrivateKey(key)
 	if err != nil {
@@ -139,13 +143,15 @@ func TestKeysThatAreRefused(t *testing.T) {
 		"nothing":                "\n",
 		"no PEM":                 "a key",
 		"a key of P-384":         p384Public,
+		"a key of RSA":           rsaPublic,
 		"a private key":          privatePEM(t, key),
-		"three keys":             strings.Repeat(publicPEM(t, key), 3),
+		"two keys":               publicPEM(t, key) + publicPEM(t, newKey(t)),
+		"the same key, twice":    strings.Repeat(publicPEM(t, key), 2),
 		"a key and no PEM":       publicPEM(t, key) + "a key",
 		"a block that is no key": string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: []byte("no key")})),
 	} {
-		if _, err := apitoken.ParsePublicKeys(text); err == nil {
-			t.Errorf("ParsePublicKeys accepted %s", name)
+		if _, err := apitoken.ParsePublicKey(text); err == nil {
+			t.Errorf("ParsePublicKey accepted %s", name)
 		}
 	}
 }
@@ -326,16 +332,75 @@ func TestTheKindOfAnIssuerFollowsFromItsName(t *testing.T) {
 	}
 }
 
+// firstPlace and secondPlace name the variables of the public keys of the
+// issuer, in the first place and in the second.
+func firstPlace(issuer string) string {
+	first, _ := apitoken.PublicKeyVariables(issuer)
+	return first
+}
+
+func secondPlace(issuer string) string {
+	_, second := apitoken.PublicKeyVariables(issuer)
+	return second
+}
+
+// personToken is a token of a person for the API of Facility, which the
+// issuer signed with the key.
+func personToken(t *testing.T, issuer string, key *ecdsa.PrivateKey) string {
+	t.Helper()
+	signer, err := apitoken.NewSigner(issuer, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := signer.Person("facility", "person-1", "person-1@example.com", nil, apitoken.Lifetime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return token
+}
+
+func TestTheVariablesOfThePublicKeysOfAnIssuer(t *testing.T) {
+	t.Parallel()
+	for issuer, want := range map[string][2]string{
+		"web":          {"API_TOKEN_PUBLIC_KEY_1_WEB", "API_TOKEN_PUBLIC_KEY_2_WEB"},
+		"room-service": {"API_TOKEN_PUBLIC_KEY_1_ROOM_SERVICE", "API_TOKEN_PUBLIC_KEY_2_ROOM_SERVICE"},
+	} {
+		if first, second := apitoken.PublicKeyVariables(issuer); first != want[0] || second != want[1] {
+			t.Errorf("got the variables %s and %s for the issuer %s, want %s and %s", first, second, issuer, want[0], want[1])
+		}
+	}
+}
+
+// ReadPublicKeys gives the key of the first place, and the key of the
+// second after it when that is set.
+func TestReadPublicKeysGivesTheKeyOfEachPlace(t *testing.T) {
+	key, other := newKey(t), newKey(t)
+	keys, err := apitoken.ReadPublicKeys(env(map[string]string{firstPlace("web"): publicPEM(t, key)}))("web")
+	if err != nil || len(keys) != 1 || !keys[0].Equal(&key.PublicKey) {
+		t.Errorf("the first place alone: got %d keys, %v, want the key", len(keys), err)
+	}
+	keys, err = apitoken.ReadPublicKeys(env(map[string]string{
+		firstPlace("web"):  publicPEM(t, key),
+		secondPlace("web"): publicPEM(t, other),
+	}))("web")
+	if err != nil || len(keys) != 2 || !keys[0].Equal(&key.PublicKey) || !keys[1].Equal(&other.PublicKey) {
+		t.Errorf("both places: got %d keys, %v, want the key of the first place, then that of the second", len(keys), err)
+	}
+}
+
 // A verifier that trusts the callers of an API document with the keys of the
-// environment accepts the tokens of those callers, each as its kind, with
-// either of two keys, and no token of another issuer, though its keys are in
-// the environment too.
+// environment accepts the tokens of those callers, each as its kind, and no
+// token of another issuer, though its keys are in the environment too. The
+// variables of an issuer that the document does not name change nothing,
+// also those that would stop the API for a caller.
 func TestTrustAcceptsTheCallersAlone(t *testing.T) {
-	web, webBefore, reservation, notification := newKey(t), newKey(t), newKey(t), newKey(t)
+	web, reservation, notification := newKey(t), newKey(t), newKey(t)
 	keys := apitoken.ReadPublicKeys(env(map[string]string{
-		apitoken.PublicKeysVariable("web"):          strings.Join([]string{publicPEM(t, web), publicPEM(t, webBefore)}, "\n"),
-		apitoken.PublicKeysVariable("reservation"):  publicPEM(t, reservation),
-		apitoken.PublicKeysVariable("notification"): publicPEM(t, notification),
+		firstPlace("web"):                    publicPEM(t, web),
+		firstPlace("reservation"):            publicPEM(t, reservation),
+		firstPlace("notification"):           publicPEM(t, notification),
+		"API_TOKEN_PUBLIC_KEYS_NOTIFICATION": publicPEM(t, notification),
+		secondPlace("billing"):               publicPEM(t, notification),
 	}))
 	verifier, err := apitoken.Trust("facility", []string{"reservation", "web"}, keys)
 	if err != nil {
@@ -345,7 +410,7 @@ func TestTrustAcceptsTheCallersAlone(t *testing.T) {
 		issuer string
 		key    *ecdsa.PrivateKey
 		want   apitoken.CallerKind
-	}{{"web", web, apitoken.Person}, {"web", webBefore, apitoken.Person}, {"reservation", reservation, apitoken.Process}} {
+	}{{"web", web, apitoken.Person}, {"reservation", reservation, apitoken.Process}} {
 		s, err := apitoken.NewSigner(signer.issuer, signer.key)
 		if err != nil {
 			t.Fatal(err)
@@ -369,8 +434,111 @@ func TestTrustAcceptsTheCallersAlone(t *testing.T) {
 	if caller, err := verifier.Verify(token); err == nil {
 		t.Errorf("the verifier accepted %+v, an issuer that is no caller", caller)
 	}
-	if got := apitoken.PublicKeysVariable("room-service"); got != "API_TOKEN_PUBLIC_KEYS_ROOM_SERVICE" {
-		t.Errorf("got the variable %s for the issuer room-service", got)
+}
+
+// A key is replaced in three changes of the environment of the API (env.go):
+// the new key joins in the second place, the two change places, and the old
+// one goes. A token that the old key signed is accepted in each state that
+// names the old key, and one that the new key signed in each state that
+// names the new key: while both are named, a token signed with either is
+// accepted, whichever key the caller signs with.
+func TestAKeyIsReplacedWithoutAGap(t *testing.T) {
+	old, next := newKey(t), newKey(t)
+	first, second := apitoken.PublicKeyVariables("web")
+	for _, state := range []struct {
+		name                    string
+		variables               map[string]string
+		acceptsOld, acceptsNext bool
+	}{
+		{"before", map[string]string{first: publicPEM(t, old)}, true, false},
+		{"the new key joins in the second place", map[string]string{first: publicPEM(t, old), second: publicPEM(t, next)}, true, true},
+		{"the two change places", map[string]string{first: publicPEM(t, next), second: publicPEM(t, old)}, true, true},
+		{"the old key goes", map[string]string{first: publicPEM(t, next)}, false, true},
+	} {
+		verifier, err := apitoken.Trust("facility", []string{"web"}, apitoken.ReadPublicKeys(env(state.variables)))
+		if err != nil {
+			t.Fatalf("%s: %v", state.name, err)
+		}
+		for _, signed := range []struct {
+			by   string
+			key  *ecdsa.PrivateKey
+			want bool
+		}{{"the old key", old, state.acceptsOld}, {"the new key", next, state.acceptsNext}} {
+			if _, err := verifier.Verify(personToken(t, "web", signed.key)); (err == nil) != signed.want {
+				t.Errorf("%s: a token signed with %s: got %v, want it accepted: %t", state.name, signed.by, err, signed.want)
+			}
+		}
+	}
+}
+
+// ReadPublicKeys refuses each variable that does not hold exactly one public
+// key of P-256, a key in the second place without one in the first, and the
+// variable of before, and its error names the variables and repeats no key.
+func TestReadPublicKeysRefusesWhatIsNotOneKeyInEachPlace(t *testing.T) {
+	key := publicPEM(t, newKey(t))
+	other := publicPEM(t, newKey(t))
+	p384, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.MarshalPKIXPublicKey(&p384.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p384Public := string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))
+	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err = x509.MarshalPKIXPublicKey(&rsaKey.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rsaPublic := string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))
+	noKey := string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: []byte("no key")}))
+	first, second := firstPlace("web"), secondPlace("web")
+	const (
+		notSet       = "config: API_TOKEN_PUBLIC_KEY_1_WEB is not set: it holds the public key of the issuer web, one key of P-256 in PEM"
+		firstNotOne  = "config: API_TOKEN_PUBLIC_KEY_1_WEB does not hold one public key of P-256 in PEM: "
+		secondNotOne = "config: API_TOKEN_PUBLIC_KEY_2_WEB does not hold one public key of P-256 in PEM: "
+		retired      = "config: API_TOKEN_PUBLIC_KEYS_WEB is no longer read: each public key of the issuer web has a variable of its own, API_TOKEN_PUBLIC_KEY_1_WEB and, while a key is replaced, API_TOKEN_PUBLIC_KEY_2_WEB"
+	)
+	for _, tt := range []struct {
+		name      string
+		issuer    string
+		variables map[string]string
+		want      string
+	}{
+		{"no key", "web", nil, notSet},
+		{"a blank key", "web", map[string]string{first: " \n"}, notSet},
+		{"two keys in the first place", "web", map[string]string{first: key + other}, firstNotOne + "more than one PEM block"},
+		{"two keys in the second place", "web", map[string]string{first: key, second: other + key}, secondNotOne + "more than one PEM block"},
+		{"a key of P-384", "web", map[string]string{first: p384Public}, firstNotOne + "the key is not an ECDSA key of P-256"},
+		{"a key of RSA in the second place", "web", map[string]string{first: key, second: rsaPublic}, secondNotOne + "the key is not an ECDSA key of P-256"},
+		{"a private key", "web", map[string]string{first: privatePEM(t, newKey(t))}, firstNotOne + `no PEM block "PUBLIC KEY"`},
+		{"a block that is no key", "web", map[string]string{first: noKey}, firstNotOne + "the block is not a public key"},
+		{"a second key without a first", "web", map[string]string{second: key},
+			"config: API_TOKEN_PUBLIC_KEY_2_WEB is set, and API_TOKEN_PUBLIC_KEY_1_WEB is not: the first holds the public key of the issuer web, and the second one more while that key is replaced"},
+		{"the variable of before", "web", map[string]string{"API_TOKEN_PUBLIC_KEYS_WEB": key}, retired},
+		{"the variable of before beside the new ones", "web", map[string]string{"API_TOKEN_PUBLIC_KEYS_WEB": key, first: key, second: other}, retired},
+		{"the variable of before of an issuer with a hyphen", "room-service", map[string]string{"API_TOKEN_PUBLIC_KEYS_ROOM_SERVICE": key, firstPlace("room-service"): key},
+			"config: API_TOKEN_PUBLIC_KEYS_ROOM_SERVICE is no longer read: each public key of the issuer room-service has a variable of its own, API_TOKEN_PUBLIC_KEY_1_ROOM_SERVICE and, while a key is replaced, API_TOKEN_PUBLIC_KEY_2_ROOM_SERVICE"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			keys, err := apitoken.ReadPublicKeys(env(tt.variables))(tt.issuer)
+			if err == nil {
+				t.Fatalf("got %d keys, want the error %q", len(keys), tt.want)
+			}
+			if err.Error() != tt.want {
+				t.Errorf("got the error %q, want %q", err, tt.want)
+			}
+		})
+	}
+
+	// The error of a key that does not parse keeps its cause.
+	_, err = apitoken.ReadPublicKeys(env(map[string]string{first: "a key"}))("web")
+	if err == nil || errors.Unwrap(err) == nil {
+		t.Errorf("got %v, want an error that wraps why the key does not parse", err)
 	}
 }
 
@@ -380,8 +548,8 @@ func TestTrustAcceptsTheCallersAlone(t *testing.T) {
 func TestVerifyAsksEachKindForWhatItsTokensHold(t *testing.T) {
 	web, reservation := newKey(t), newKey(t)
 	keys := apitoken.ReadPublicKeys(env(map[string]string{
-		apitoken.PublicKeysVariable("web"):         publicPEM(t, web),
-		apitoken.PublicKeysVariable("reservation"): publicPEM(t, reservation),
+		firstPlace("web"):         publicPEM(t, web),
+		firstPlace("reservation"): publicPEM(t, reservation),
 	}))
 	verifier, err := apitoken.Trust("facility", []string{"reservation", "web"}, keys)
 	if err != nil {
@@ -419,32 +587,28 @@ func TestVerifyAsksEachKindForWhatItsTokensHold(t *testing.T) {
 	if err != nil || process.Kind != apitoken.Process || process.ID != "reservation" || process.Email != "" {
 		t.Errorf("a process: got %+v, %v", process, err)
 	}
-
-	// The error of a key that does not parse keeps its cause.
-	_, err = apitoken.ReadPublicKeys(env(map[string]string{apitoken.PublicKeysVariable("web"): "a key"}))("web")
-	if err == nil || errors.Unwrap(err) == nil {
-		t.Errorf("got %v, want an error that wraps why the key does not parse", err)
-	}
 }
 
 // Trust names each caller whose keys the environment lacks or holds wrong,
 // and the callers that no verifier takes.
 func TestTrustNamesEachCallerWithoutKeys(t *testing.T) {
 	key := publicPEM(t, newKey(t))
-	webKeys, reservationKeys := apitoken.PublicKeysVariable("web"), apitoken.PublicKeysVariable("reservation")
+	webKey, reservationKey := firstPlace("web"), firstPlace("reservation")
 	tests := []struct {
 		name      string
 		callers   []string
 		variables map[string]string
 		want      []string
 	}{
-		{"no caller", nil, map[string]string{webKeys: key}, []string{"no issuer"}},
+		{"no caller", nil, map[string]string{webKey: key}, []string{"no issuer"}},
 		{"a caller without a key, and a key that does not parse", []string{"web", "reservation"},
-			map[string]string{reservationKeys: "a key"},
-			[]string{"API_TOKEN_PUBLIC_KEYS_WEB is not set", "the issuer web", "API_TOKEN_PUBLIC_KEYS_RESERVATION does not hold"}},
-		{"a blank key", []string{"web"}, map[string]string{webKeys: " \n"}, []string{"API_TOKEN_PUBLIC_KEYS_WEB is not set"}},
-		{"a caller in upper case", []string{"Web"}, map[string]string{webKeys: key}, []string{`"Web"`}},
-		{"a caller twice", []string{"web", "web"}, map[string]string{webKeys: key}, []string{"web", "named twice"}},
+			map[string]string{reservationKey: "a key"},
+			[]string{"API_TOKEN_PUBLIC_KEY_1_WEB is not set", "the issuer web", "API_TOKEN_PUBLIC_KEY_1_RESERVATION does not hold"}},
+		{"a caller with the variable of before", []string{"web", "reservation"},
+			map[string]string{webKey: key, reservationKey: key, "API_TOKEN_PUBLIC_KEYS_RESERVATION": key},
+			[]string{"API_TOKEN_PUBLIC_KEYS_RESERVATION is no longer read", "API_TOKEN_PUBLIC_KEY_1_RESERVATION", "API_TOKEN_PUBLIC_KEY_2_RESERVATION"}},
+		{"a caller in upper case", []string{"Web"}, map[string]string{webKey: key}, []string{`"Web"`}},
+		{"a caller twice", []string{"web", "web"}, map[string]string{webKey: key}, []string{"web", "named twice"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

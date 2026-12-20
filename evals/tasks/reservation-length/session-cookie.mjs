@@ -2,7 +2,7 @@
 // reservation-length (evals/): every page asks a person to sign in
 // (TPL-0030), and the grader has no provider to sign in at. The session is
 // sealed by the modules of the copy itself, with the secret that the grader
-// gives the frontend as SESSION_KEYS, so the frontend opens it.
+// gives the frontend as SESSION_KEY_1, so the frontend opens it.
 //
 // Usage: node session-cookie.mjs <secret>, in the root of the copy. It prints
 // the cookie as `name=value`.

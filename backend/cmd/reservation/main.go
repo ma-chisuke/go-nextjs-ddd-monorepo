@@ -11,15 +11,18 @@
 //	HTTP_ADDR          the address to listen on (default ":8080")
 //	LOG_LEVEL          debug, info, warn, or error (default "info")
 //
-// The tokens of the API (TPL-0030, TPL-0033), all required. The API accepts
-// the tokens of the callers that x-callers of
-// contracts/http/reservation.openapi.yaml names, and of no other issuer:
+// The tokens of the API (TPL-0030, TPL-0033). The API accepts the tokens of
+// the callers that x-callers of contracts/http/reservation.openapi.yaml names,
+// and of no other issuer, which either public key of the caller verifies.
+// Each variable holds one key of P-256 in PEM:
 //
-//	API_TOKEN_PUBLIC_KEYS_<NAME> for each caller, such as API_TOKEN_PUBLIC_KEYS_WEB:
-//	                             one or two public keys of P-256 in PEM
-//	API_TOKEN_SIGNING_KEY        the private key with which Reservation signs the
-//	                             tokens of its calls to Facility, as the issuer
-//	                             reservation: P-256 in PEM, PKCS #8
+//	API_TOKEN_PUBLIC_KEY_1_<NAME>  for each caller, such as API_TOKEN_PUBLIC_KEY_1_WEB:
+//	                               the public key of the caller (required)
+//	API_TOKEN_PUBLIC_KEY_2_<NAME>  one more key of the caller, while a key is
+//	                               replaced (optional; package apitoken says how)
+//	API_TOKEN_SIGNING_KEY          the private key with which Reservation signs the
+//	                               tokens of its calls to Facility, as the issuer
+//	                               reservation, in PKCS #8 (required)
 //
 // Configuration of the relay, which uses the writer alone:
 //

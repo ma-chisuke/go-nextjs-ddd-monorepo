@@ -1,9 +1,9 @@
 // The keys that seal and open what the server keeps in a cookie (TPL-0030).
-// A secret of SESSION_KEYS is a string that Terraform or Secrets Manager can
-// make, or a readable sentence on a machine of development, not a key: the key
-// of AES-256-GCM is derived from it with HKDF-SHA-256. Each purpose has a key
-// of its own, so that what was sealed for one purpose never opens as another,
-// such as the state of a sign-in as a session.
+// A secret of the session (settings.ts) is a string that Terraform or Secrets
+// Manager can make, or a readable sentence on a machine of development, not a
+// key: the key of AES-256-GCM is derived from it with HKDF-SHA-256. Each
+// purpose has a key of its own, so that what was sealed for one purpose never
+// opens as another, such as the state of a sign-in as a session.
 
 /** What a key seals: the session, or the state of a sign-in between its two requests. */
 export type Purpose = "session" | "sign-in";

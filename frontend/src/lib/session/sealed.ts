@@ -4,7 +4,8 @@
 // the key of its purpose (keys.ts), so the browser can neither read nor
 // change it, and only a web task, which holds the secrets, opens it.
 //
-// The first secret seals; each secret opens. A value that does not open with
+// The first secret, SESSION_KEY_1, seals; each secret opens (settings.ts says
+// how a secret is replaced). A value that does not open with
 // any of them, that has ended, or whose content has the wrong shape is
 // nothing: never an error.
 

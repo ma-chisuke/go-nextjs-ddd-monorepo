@@ -26,7 +26,7 @@ Reservation は、部屋の予約を受け持つ。ある時間帯に部屋を�
 どの操作も、すべての API に共通する problem で答えることもある。有効なトークンのないリクエストには [unauthenticated](../../problems/unauthenticated.ja.md) で答える。ほかは [malformed-request](../../problems/malformed-request.ja.md)・[validation-error](../../problems/validation-error.ja.md)・[unsupported-media-type](../../problems/unsupported-media-type.ja.md)・[not-found](../../problems/not-found.ja.md)・[method-not-allowed](../../problems/method-not-allowed.ja.md)・[internal-error](../../problems/internal-error.ja.md) である。
 予約を変える操作は、共通の problem [too-many-conflicts](../../problems/too-many-conflicts.ja.md) で答えることもある。3回の試行のどれでも、同じデータへの別の変更が割り込んだときである。
 `bookRoom` は、予約が保持できない ID かメールアドレスをトークンが示す人に、共通の problem [forbidden](../../problems/forbidden.ja.md) で答える。文書が文脈を名指したなら、プロセスも同じく拒む。
-この API に届くのはプライベートなネットワークからだけであり（TPL-0014）、どの操作も、誰が呼ぶかを示すトークンを必要とする（TPL-0030）。API は、文書の `x-callers` が名指す呼び出し元を、`API_TOKEN_PUBLIC_KEYS_<ISSUER>` の公開鍵で信頼する。呼び出し元は、人の代わりに呼ぶ web だけである（TPL-0033）。人のトークンは、その人のメールアドレスを示す。その人が取った予約についてのメールは、このアドレスに届く。API は、文脈のトークンやアドレスのない人のトークンを含め、ほかのリクエストに 401 で答える。
+この API に届くのはプライベートなネットワークからだけであり（TPL-0014）、どの操作も、誰が呼ぶかを示すトークンを必要とする（TPL-0030）。API は、文書の `x-callers` が名指す呼び出し元を信頼する。呼び出し元は、人の代わりに呼ぶ web だけである（TPL-0033）。API は、web の公開鍵を `API_TOKEN_PUBLIC_KEY_1_WEB` に持ち、鍵を入れ替える間はもう1つを `API_TOKEN_PUBLIC_KEY_2_WEB` に持つ。人のトークンは、その人のメールアドレスを示す。その人が取った予約についてのメールは、このアドレスに届く。API は、文脈のトークンやアドレスのない人のトークンを含め、ほかのリクエストに 401 で答える。
 各操作は、トークンが示す操作者をユースケースに渡す。操作者は、ID、メールアドレス、役割を持つ人である。メールアドレスを含む答えはない。予約は、主催者を ID だけで示す。
 
 ## イベント
@@ -95,4 +95,4 @@ Reservation は、予約と変更のたびに、部屋の定員・利用時間�
 - 変更するフォームと取り消すフォームは、ページが表示したバージョンを `If-Match` で送る。precondition-failed か reservation-cancelled のときは、ページがメッセージと予約の今の状態を表示する（`changes.ts`）。
 - 人が対処できる problem の種類には、それぞれ専用の文言がある。関係する項目があれば、文言はその項目に出る（`problems.ts`）。ほかの problem は、title と detail をそのまま表示する。
 
-<!-- i18n-source: README.md sha256:02ccfc0851740365e98eefb315a7f94ad10383817d4a752e6e11084f02082cd1 -->
+<!-- i18n-source: README.md sha256:eb0e05752085ef2b4cd7687d3b4f55dd3c2072c8aa398cb3d77222fa66da61e2 -->

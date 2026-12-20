@@ -14,10 +14,13 @@
 //
 // The tokens that the API accepts (TPL-0030, TPL-0033): those of the callers
 // that x-callers of contracts/http/facility.openapi.yaml names, and of no
-// other issuer. The public keys of each are required:
+// other issuer, which either public key of the caller verifies. Each variable
+// holds one public key of P-256 in PEM:
 //
-//	API_TOKEN_PUBLIC_KEYS_<NAME> for each caller, such as API_TOKEN_PUBLIC_KEYS_WEB:
-//	                             one or two public keys of P-256 in PEM
+//	API_TOKEN_PUBLIC_KEY_1_<NAME>  for each caller, such as API_TOKEN_PUBLIC_KEY_1_WEB:
+//	                               the public key of the caller (required)
+//	API_TOKEN_PUBLIC_KEY_2_<NAME>  one more key of the caller, while a key is
+//	                               replaced (optional; package apitoken says how)
 //
 // With the argument healthcheck, it asks the service that runs on this host
 // for its health (GET /healthz on HTTP_ADDR) and exits with 0 when the service

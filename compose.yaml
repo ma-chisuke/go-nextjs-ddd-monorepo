@@ -41,17 +41,20 @@ x-aws-emulator: &aws-emulator
   AWS_ACCESS_KEY_ID: emulator
   AWS_SECRET_ACCESS_KEY: emulator
 
-# The public keys of every issuer of tokens of the local system (TPL-0030),
+# The public key of every issuer of tokens of the local system (TPL-0030),
 # which tools/scripts/stack.sh makes on this machine and passes in the
-# variables LOCAL_API_TOKEN_PUBLIC_KEYS_<ISSUER>: web, and each context that
+# variables LOCAL_API_TOKEN_PUBLIC_KEY_<ISSUER>: web, and each context that
 # calls an API. Every API gets them all, and trusts the tokens of the callers
-# that its API document names in x-callers alone (TPL-0033); without the keys
+# that its API document names in x-callers alone (TPL-0033); without the key
 # of one of them, it refuses to start. Who calls whom is written there, not
-# here.
+# here. Each issuer has one key, in the first place: the second place,
+# API_TOKEN_PUBLIC_KEY_2_<ISSUER>, holds one more key while a key is replaced
+# (backend/internal/platform/apitoken/env.go), which the local system never
+# does.
 x-api-token-keys: &api-token-keys
-  API_TOKEN_PUBLIC_KEYS_WEB: ${LOCAL_API_TOKEN_PUBLIC_KEYS_WEB:-}
+  API_TOKEN_PUBLIC_KEY_1_WEB: ${LOCAL_API_TOKEN_PUBLIC_KEY_WEB:-}
   # init:remove:begin
-  API_TOKEN_PUBLIC_KEYS_RESERVATION: ${LOCAL_API_TOKEN_PUBLIC_KEYS_RESERVATION:-}
+  API_TOKEN_PUBLIC_KEY_1_RESERVATION: ${LOCAL_API_TOKEN_PUBLIC_KEY_RESERVATION:-}
   # init:remove:end
 
 services:
@@ -223,9 +226,11 @@ services:
     image: go-nextjs-ddd-monorepo/web:local
     environment:
       # The stand-in of the service oidc. The client and its secret are what
-      # the stand-in accepts: any. The secrets of the session are a sentence
-      # for this machine alone, with no comma, which would split it in two
-      # (frontend/src/lib/session/settings.ts).
+      # the stand-in accepts: any. The secret of the session is a sentence for
+      # this machine alone, without a comma, in the first place alone: the
+      # second, SESSION_KEY_2, holds one more secret while a secret is
+      # replaced (frontend/src/lib/session/settings.ts), which the local
+      # system never does.
       OIDC_ISSUER_URL: https://oidc.localhost:${OIDC_PORT:-18090}/default
       OIDC_CLIENT_ID: web
       OIDC_CLIENT_SECRET: the client secret of the local system
@@ -233,7 +238,7 @@ services:
       # The origin of the published port, to which the stand-in sends a
       # person back after the sign-in.
       WEB_ORIGIN: http://127.0.0.1:${WEB_PORT:-13000}
-      SESSION_KEYS: the secret of the sessions of the local system and of no other
+      SESSION_KEY_1: the secret of the sessions of the local system and of no other
       # The certificate of the stand-in, which Node trusts beside its own
       # authorities.
       NODE_EXTRA_CA_CERTS: /oidc-tls/ca.pem

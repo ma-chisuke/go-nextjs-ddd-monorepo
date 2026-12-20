@@ -1,7 +1,7 @@
 diff --git a/backend/internal/facility/internal/adapter/http/handler.go b/backend/internal/facility/internal/adapter/http/handler.go
 --- a/backend/internal/facility/internal/adapter/http/handler.go
 +++ b/backend/internal/facility/internal/adapter/http/handler.go
-@@ -99,6 +99,7 @@
+@@ -114,6 +114,7 @@
  		OpenFrom:  openFrom,
  		OpenUntil: openUntil,
  		TimeZone:  body.TimeZone,
@@ -9,7 +9,7 @@ diff --git a/backend/internal/facility/internal/adapter/http/handler.go b/backen
  	})
  	if err != nil {
  		return nil, toProblem(err)
-@@ -157,6 +158,7 @@
+@@ -172,6 +173,7 @@
  		OpenFrom:  room.OpenFrom.String(),
  		OpenUntil: room.OpenUntil.String(),
  		TimeZone:  room.TimeZone,
@@ -28,7 +28,7 @@ diff --git a/backend/internal/facility/internal/adapter/http/handler_test.go b/b
  	"log/slog"
  	"net/http"
  	"strings"
-@@ -82,6 +83,10 @@
+@@ -89,6 +90,10 @@
  	if created.Name != "Aoba" || created.Capacity != 8 || created.OpenFrom != "09:00" || created.OpenUntil != "18:00" || created.TimeZone != "Asia/Tokyo" {
  		t.Errorf("the registered room is not the one that was sent: %+v", created)
  	}
@@ -39,7 +39,7 @@ diff --git a/backend/internal/facility/internal/adapter/http/handler_test.go b/b
  	if !created.CreatedAt.Equal(registeredAt) {
  		t.Errorf("got createdAt %s, want %s", created.CreatedAt, registeredAt)
  	}
-@@ -101,6 +106,45 @@
+@@ -108,6 +113,45 @@
  	}
  }
  
@@ -85,7 +85,7 @@ diff --git a/backend/internal/facility/internal/adapter/http/handler_test.go b/b
  func TestRegisterRoomRejections(t *testing.T) {
  	t.Parallel()
  	with := func(key string, value any) map[string]any {
-@@ -129,8 +173,11 @@
+@@ -136,8 +180,11 @@
  		// before the store fails with 500.
  		{"name holds U+0000", with("name", "Aoba\x00"), "validation-error", http.StatusUnprocessableEntity, "/name"},
  		{"openFrom is not a time of day", with("openFrom", "9am"), "validation-error", http.StatusUnprocessableEntity, "/openFrom"},
@@ -278,7 +278,7 @@ diff --git a/backend/internal/facility/internal/app/rooms_integration_test.go b/
 diff --git a/backend/internal/reservation/internal/adapter/facility/directory_test.go b/backend/internal/reservation/internal/adapter/facility/directory_test.go
 --- a/backend/internal/reservation/internal/adapter/facility/directory_test.go
 +++ b/backend/internal/reservation/internal/adapter/facility/directory_test.go
-@@ -35,6 +35,7 @@
+@@ -37,6 +37,7 @@
  	"openFrom": "09:00",
  	"openUntil": "18:00",
  	"timeZone": "Asia/Tokyo",
@@ -345,8 +345,8 @@ diff --git a/docs/contexts/facility/README.ja.md b/docs/contexts/facility/README
  - フォームは、room-name-taken を名前についてのメッセージとして表示する。invalid-opening-hours は閉まる時刻の項目に、unknown-time-zone はタイムゾーンの項目に表示する（`registration.ts`）。ほかの problem は、title と detail をそのまま表示する。
  - 存在しない部屋では、`frontend/src/app/rooms/[roomId]/not-found.tsx` のページを表示する。
  
--<!-- i18n-source: README.md sha256:af3198fa82389e6e3253118aa911723c928bf271ed3b7726fcf9dba4a6dfcdbd -->
-+<!-- i18n-source: README.md sha256:8aa038a15a9544002ccb69ee4bcd30685d1e3fcf1a8381ee4c9fd49c5b03d917 -->
+-<!-- i18n-source: README.md sha256:a202260a8902fd4da44a557ea339604a4fbaad0fd9e009a17c401df99c8eae23 -->
++<!-- i18n-source: README.md sha256:414cb7507a2d48394141c4f50ac51de8dd27112e31e5c25836c3027e68795e50 -->
 diff --git a/docs/contexts/facility/README.md b/docs/contexts/facility/README.md
 --- a/docs/contexts/facility/README.md
 +++ b/docs/contexts/facility/README.md
