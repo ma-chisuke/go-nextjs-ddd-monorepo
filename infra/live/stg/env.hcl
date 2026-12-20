@@ -39,6 +39,12 @@ locals {
   # How many tasks each service runs.
   desired_count = 1
 
+  # The share of the traces that the processes keep, from 0 to 1: all of
+  # them, so that the trace of every id that a test quotes is there
+  # (TPL-0035). A process keeps a trace that starts in it at this ratio, and
+  # follows its caller for the others, so a trace is whole or absent.
+  trace_sampling_ratio = 1
+
   # The generations of each key, the first in use (docs/guides/replace-a-key.md).
   key_generations = {
     session = ["1"]

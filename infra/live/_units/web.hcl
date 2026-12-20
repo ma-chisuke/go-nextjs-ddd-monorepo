@@ -10,6 +10,10 @@ locals {
   # deployment restarts the server only when the frontend changed.
   image_tag = run_cmd("--terragrunt-quiet", "${get_repo_root()}/tools/scripts/images.sh", "tag", "web")
 
+  # The tag of the image of the collector beside the server, in the same way
+  # (TPL-0035).
+  collector_tag = run_cmd("--terragrunt-quiet", "${get_repo_root()}/tools/scripts/images.sh", "tag", "collector")
+
   # The APIs that the server may call: those whose documents name web in
   # x-callers. `make gen` writes the file (TPL-0033).
   calls = jsondecode(file("${get_repo_root()}/infra/callers/web.gen.json")).apis
@@ -85,6 +89,14 @@ inputs = merge(
 
     image          = "${dependency.registry.outputs.repository_urls["web"]}:${local.image_tag}"
     repository_arn = dependency.registry.outputs.repository_arns["web"]
+
+    # The collector beside the server, and the share of the traces that the
+    # environment keeps (TPL-0035).
+    collector = {
+      image          = "${dependency.registry.outputs.repository_urls["collector"]}:${local.collector_tag}"
+      repository_arn = dependency.registry.outputs.repository_arns["collector"]
+    }
+    trace_sampling_ratio = local.env.trace_sampling_ratio
 
     cluster_arn                = dependency.platform.outputs.cluster_arn
     namespace_arn              = dependency.platform.outputs.namespace_arn

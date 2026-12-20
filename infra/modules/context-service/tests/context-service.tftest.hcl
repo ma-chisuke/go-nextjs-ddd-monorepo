@@ -97,6 +97,12 @@ variables {
     arn  = "arn:aws:events:ap-northeast-1:123456789012:event-bus/contexts"
   }
   publishes_events = true
+
+  collector = {
+    image          = "123456789012.dkr.ecr.ap-northeast-1.amazonaws.com/collector:0123456789abcdef"
+    repository_arn = "arn:aws:ecr:ap-northeast-1:123456789012:repository/collector"
+  }
+  trace_sampling_ratio = 1
 }
 
 run "an_api_and_a_worker_that_publishes" {
@@ -135,12 +141,15 @@ run "an_api_and_a_worker_that_publishes" {
       for definition in aws_ecs_task_definition.this : {
         for variable in jsondecode(definition.container_definitions)[0].environment : variable.name => variable.value
         } == {
-        AWS_REGION       = "ap-northeast-1"
-        EVENT_BUS_NAME   = "contexts"
-        FACILITY_API_URL = "http://facility:8080"
+        AWS_REGION                  = "ap-northeast-1"
+        EVENT_BUS_NAME              = "contexts"
+        FACILITY_API_URL            = "http://facility:8080"
+        OTEL_EXPORTER_OTLP_ENDPOINT = "http://127.0.0.1:4318"
+        OTEL_TRACES_SAMPLER         = "parentbased_traceidratio"
+        OTEL_TRACES_SAMPLER_ARG     = "1"
       }
     ])
-    error_message = "Every process gets the variables of the context, the Region, and the name of the bus."
+    error_message = "Every process gets the variables of the context, the Region, the name of the bus, and those of OpenTelemetry."
   }
 
   assert {
@@ -296,13 +305,15 @@ run "the_tasks_are_hardened" {
   }
 
   assert {
-    condition = alltrue([
-      for definition in aws_ecs_task_definition.this :
-      jsondecode(definition.container_definitions)[0].readonlyRootFilesystem == true
-      && jsondecode(definition.container_definitions)[0].linuxParameters.capabilities == { drop = ["ALL"] }
-      && !contains(keys(jsondecode(definition.container_definitions)[0]), "privileged")
-    ])
-    error_message = "A container has a read-only root file system and no Linux capability."
+    condition = alltrue(flatten([
+      for definition in aws_ecs_task_definition.this : [
+        for container in jsondecode(definition.container_definitions) :
+        container.readonlyRootFilesystem == true
+        && container.linuxParameters.capabilities == { drop = ["ALL"] }
+        && !contains(keys(container), "privileged")
+      ]
+    ]))
+    error_message = "Every container, the process and the collector, has a read-only root file system and no Linux capability."
   }
 
   assert {
@@ -329,6 +340,170 @@ run "the_tasks_are_hardened" {
       && service.propagate_tags == "SERVICE"
     ])
     error_message = "A service has no ECS Exec, rolls a failed deployment back, and tags its tasks."
+  }
+}
+
+# Every task runs the collector of OpenTelemetry beside its process
+# (TPL-0035): the process first in the definition, the collector second.
+run "every_task_runs_a_collector" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      for definition in aws_ecs_task_definition.this :
+      [for container in jsondecode(definition.container_definitions) : container.name] == ["reservation", "collector"]
+    ])
+    error_message = "A task runs two containers: its process and the collector."
+  }
+
+  assert {
+    condition = alltrue([
+      for definition in aws_ecs_task_definition.this :
+      jsondecode(definition.container_definitions)[1].image == "123456789012.dkr.ecr.ap-northeast-1.amazonaws.com/collector:0123456789abcdef"
+      && jsondecode(definition.container_definitions)[0].essential == true
+      && jsondecode(definition.container_definitions)[1].essential == true
+    ])
+    error_message = "The collector runs the image of the collector, and both containers are essential: a task whose collector stopped is replaced."
+  }
+
+  assert {
+    condition = alltrue([
+      for definition in aws_ecs_task_definition.this :
+      jsondecode(definition.container_definitions)[1].memoryReservation == 64
+      && jsondecode(definition.container_definitions)[1].memory == 128
+      && !contains(keys(jsondecode(definition.container_definitions)[1]), "cpu")
+      && !contains(keys(jsondecode(definition.container_definitions)[0]), "cpu")
+      && definition.cpu == "256" && definition.memory == "512"
+    ])
+    error_message = "The collector reserves 64 MiB and may use 128, neither container weighs its share of CPU, and the task keeps its size."
+  }
+
+  assert {
+    condition = alltrue([
+      for definition in aws_ecs_task_definition.this :
+      jsondecode(definition.container_definitions)[1].user == "10001:10001"
+    ])
+    error_message = "The collector runs as the user of its image, not as root."
+  }
+
+  assert {
+    condition = {
+      for service, definition in aws_ecs_task_definition.this : service => {
+        for variable in jsondecode(definition.container_definitions)[1].environment : variable.name => variable.value
+      }
+      } == {
+      reservation = {
+        AWS_REGION       = "ap-northeast-1"
+        GOMEMLIMIT       = "102MiB"
+        SPANS_LOG_GROUP  = "/test/reservation"
+        SPANS_LOG_STREAM = "spans/api"
+      }
+      reservation-relay = {
+        AWS_REGION       = "ap-northeast-1"
+        GOMEMLIMIT       = "102MiB"
+        SPANS_LOG_GROUP  = "/test/reservation"
+        SPANS_LOG_STREAM = "spans/relay"
+      }
+    }
+    error_message = "The collector gets the Region, a limit for Go at 80 % of its memory, and the log group and the stream of the spans of its process."
+  }
+
+  assert {
+    condition = {
+      for service, stream in aws_cloudwatch_log_stream.spans : service => [stream.log_group_name, stream.name]
+      } == {
+      reservation       = ["/test/reservation", "spans/api"]
+      reservation-relay = ["/test/reservation", "spans/relay"]
+    }
+    error_message = "The module creates the stream of the spans of each process in the log group of the context."
+  }
+
+  assert {
+    condition = {
+      for service, definition in aws_ecs_task_definition.this :
+      service => jsondecode(definition.container_definitions)[1].logConfiguration.options
+      } == {
+      reservation = {
+        awslogs-group         = "/test/reservation"
+        awslogs-region        = "ap-northeast-1"
+        awslogs-stream-prefix = "api-collector"
+      }
+      reservation-relay = {
+        awslogs-group         = "/test/reservation"
+        awslogs-region        = "ap-northeast-1"
+        awslogs-stream-prefix = "relay-collector"
+      }
+    }
+    error_message = "The collector logs to the log group of the context, under a prefix of its own after that of its process."
+  }
+}
+
+run "the_process_starts_after_its_collector_and_sends_to_it" {
+  command = plan
+
+  variables {
+    trace_sampling_ratio = 0.1
+  }
+
+  assert {
+    condition = alltrue([
+      for definition in aws_ecs_task_definition.this :
+      jsondecode(definition.container_definitions)[0].dependsOn == [{ containerName = "collector", condition = "START" }]
+      && !contains(keys(jsondecode(definition.container_definitions)[1]), "dependsOn")
+    ])
+    error_message = "The process starts once the collector has started, and so stops before it."
+  }
+
+  assert {
+    condition = alltrue([
+      for definition in aws_ecs_task_definition.this : {
+        for variable in jsondecode(definition.container_definitions)[0].environment : variable.name => variable.value
+        if startswith(variable.name, "OTEL_")
+        } == {
+        OTEL_EXPORTER_OTLP_ENDPOINT = "http://127.0.0.1:4318"
+        OTEL_TRACES_SAMPLER         = "parentbased_traceidratio"
+        OTEL_TRACES_SAMPLER_ARG     = "0.1"
+      }
+    ])
+    error_message = "The process sends to the receiver of the collector on the loopback address, and keeps the share of the traces of the environment, after the decision of its caller."
+  }
+}
+
+# The role of the tasks may send spans and metrics through the collector, and
+# nothing more of X-Ray, CloudWatch, or CloudWatch Logs.
+run "the_role_may_send_spans_and_metrics_and_nothing_more" {
+  command = plan
+
+  assert {
+    condition = {
+      for statement in local.collector_statements : statement.sid => [statement.actions, statement.resources, statement.conditions]
+      } == {
+      SendSpans   = [["xray:PutTraceSegments"], ["*"], []]
+      WriteSpans  = [["logs:PutLogEvents"], ["arn:aws:logs:ap-northeast-1:123456789012:log-group:/test/reservation:log-stream:spans/*"], []]
+      SendMetrics = [["cloudwatch:PutMetricData"], ["*"], [{ test = "Null", variable = "cloudwatch:namespace", values = ["true"] }]]
+    }
+    error_message = "The collector may put spans into X-Ray and write them to the streams of the spans of the context, and put metrics without a namespace, the OTLP kind, into CloudWatch."
+  }
+
+  assert {
+    condition = alltrue([
+      for statement in local.task_statements : alltrue([
+        for action in statement.actions :
+        !can(regex("^(xray|cloudwatch|logs):", action)) || contains(local.collector_statements, statement)
+      ])
+    ])
+    error_message = "No other statement names an action of X-Ray, CloudWatch, or CloudWatch Logs."
+  }
+
+  assert {
+    condition = (
+      length(data.aws_iam_policy_document.task.statement) == length(local.task_statements)
+      && jsonencode([
+        for condition in one([for statement in data.aws_iam_policy_document.task.statement : statement if statement.sid == "SendMetrics"]).condition :
+        [condition.test, condition.variable, condition.values]
+      ]) == jsonencode([["Null", "cloudwatch:namespace", ["true"]]])
+    )
+    error_message = "The policy of the role holds every statement, the condition on the namespace of the metrics with it."
   }
 }
 
@@ -479,8 +654,11 @@ run "the_execution_role_starts_the_tasks_of_this_context_alone" {
       for statement in local.execution_statements : statement.sid => toset(statement.resources)
       } == {
       SignInToTheRegistry = toset(["*"])
-      PullTheImage        = toset(["arn:aws:ecr:ap-northeast-1:123456789012:repository/reservation"])
-      WriteTheLogs        = toset(["arn:aws:logs:ap-northeast-1:123456789012:log-group:/test/reservation:*"])
+      PullTheImages = toset([
+        "arn:aws:ecr:ap-northeast-1:123456789012:repository/reservation",
+        "arn:aws:ecr:ap-northeast-1:123456789012:repository/collector",
+      ])
+      WriteTheLogs = toset(["arn:aws:logs:ap-northeast-1:123456789012:log-group:/test/reservation:*"])
       ReadTheSecrets = toset([
         "arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:test/reservation-AbCdEf",
         "arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:test/keys/api-token/reservation/1/private-AbCdEf",
@@ -488,7 +666,7 @@ run "the_execution_role_starts_the_tasks_of_this_context_alone" {
         "arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:test/keys/api-token/web/1/public-MnOpQr",
       ])
     }
-    error_message = "The execution role may pull the image of the context, write its logs, and read exactly the secrets of its tasks, by the ARN of each: no private key of another signer, and no public key that no process of the context reads. Only the token of the registry takes no resource."
+    error_message = "The execution role may pull the images of the context and of the collector, write its logs, and read exactly the secrets of its tasks, by the ARN of each: no private key of another signer, and no public key that no process of the context reads. Only the token of the registry takes no resource."
   }
 
   assert {
@@ -521,21 +699,21 @@ run "the_role_of_a_publisher_may_put_events_on_the_bus" {
   command = plan
 
   assert {
-    condition     = [for statement in local.task_statements : statement.sid] == ["PublishEvents"]
-    error_message = "A context that publishes and consumes nothing may use the bus alone."
+    condition     = [for statement in local.task_statements : statement.sid] == ["SendSpans", "WriteSpans", "SendMetrics", "PublishEvents"]
+    error_message = "A context that publishes and consumes nothing may use the bus alone, beside what its collectors send."
   }
 
   assert {
     condition = (
-      toset(local.task_statements[0].actions) == toset(["events:DescribeEventBus", "events:PutEvents"])
-      && toset(local.task_statements[0].resources) == toset(["arn:aws:events:ap-northeast-1:123456789012:event-bus/contexts"])
+      toset(local.task_statements[3].actions) == toset(["events:DescribeEventBus", "events:PutEvents"])
+      && toset(local.task_statements[3].resources) == toset(["arn:aws:events:ap-northeast-1:123456789012:event-bus/contexts"])
     )
     error_message = "The relay may describe the bus and put events on it, on that bus alone."
   }
 
   assert {
-    condition     = length(aws_iam_role_policy.task) == 1
-    error_message = "The role of the tasks needs its policy."
+    condition     = aws_iam_role_policy.task.name == "run-the-context"
+    error_message = "The role of the tasks has its policy."
   }
 }
 
@@ -586,9 +764,12 @@ run "a_worker_alone_that_consumes" {
     condition = {
       for variable in jsondecode(aws_ecs_task_definition.this["notification-worker"].container_definitions)[0].environment : variable.name => variable.value
       } == {
-      AWS_REGION       = "ap-northeast-1"
-      EVENTS_QUEUE_URL = "https://sqs.ap-northeast-1.amazonaws.com/123456789012/notification-events"
-      SMTP_ADDR        = "email-smtp.ap-northeast-1.amazonaws.com:587"
+      AWS_REGION                  = "ap-northeast-1"
+      EVENTS_QUEUE_URL            = "https://sqs.ap-northeast-1.amazonaws.com/123456789012/notification-events"
+      SMTP_ADDR                   = "email-smtp.ap-northeast-1.amazonaws.com:587"
+      OTEL_EXPORTER_OTLP_ENDPOINT = "http://127.0.0.1:4318"
+      OTEL_TRACES_SAMPLER         = "parentbased_traceidratio"
+      OTEL_TRACES_SAMPLER_ARG     = "1"
     }
     error_message = "The worker gets the URL of its queue, and no name of a bus."
   }
@@ -612,22 +793,27 @@ run "a_worker_alone_that_consumes" {
   }
 
   assert {
-    condition     = [for statement in local.task_statements : statement.sid] == ["ConsumeEvents", null]
-    error_message = "A context that consumes and does not publish may use its queue, and what iam_statements add; not the bus."
+    condition     = [for statement in local.task_statements : statement.sid] == ["SendSpans", "WriteSpans", "SendMetrics", "ConsumeEvents", null]
+    error_message = "A context that consumes and does not publish may use its queue, and what iam_statements add, beside what its collectors send; not the bus."
   }
 
   assert {
     condition = (
-      toset(local.task_statements[0].actions) == toset(["sqs:DeleteMessage", "sqs:ReceiveMessage"])
-      && toset(local.task_statements[0].resources) == toset(["arn:aws:sqs:ap-northeast-1:123456789012:notification-events"])
-      && toset(local.task_statements[1].actions) == toset(["ses:SendEmail"])
+      toset(local.task_statements[3].actions) == toset(["sqs:DeleteMessage", "sqs:ReceiveMessage"])
+      && toset(local.task_statements[3].resources) == toset(["arn:aws:sqs:ap-northeast-1:123456789012:notification-events"])
+      && toset(local.task_statements[4].actions) == toset(["ses:SendEmail"])
     )
     error_message = "The worker may receive and delete the messages of its own queue alone."
+  }
+
+  assert {
+    condition     = aws_cloudwatch_log_stream.spans["notification-worker"].name == "spans/worker"
+    error_message = "The spans of the worker go to the stream spans/worker."
   }
 }
 
 # Facility: an API alone, which neither publishes nor consumes.
-run "an_api_alone_calls_no_aws_service" {
+run "an_api_alone_calls_no_aws_service_but_through_its_collector" {
   command = plan
 
   variables {
@@ -644,8 +830,8 @@ run "an_api_alone_calls_no_aws_service" {
   }
 
   assert {
-    condition     = length(local.task_statements) == 0 && length(aws_iam_role_policy.task) == 0
-    error_message = "The role of a context that calls no AWS service has no permission."
+    condition     = local.task_statements == local.collector_statements
+    error_message = "The role of a context whose process calls no AWS service has the permissions of its collector alone."
   }
 
   assert {
@@ -764,4 +950,55 @@ run "an_image_without_a_tag_is_rejected" {
   }
 
   expect_failures = [var.image]
+}
+
+run "a_share_of_traces_above_one_is_rejected" {
+  command = plan
+
+  variables {
+    trace_sampling_ratio = 10
+  }
+
+  expect_failures = [var.trace_sampling_ratio]
+}
+
+run "a_variable_of_opentelemetry_in_the_environment_is_rejected" {
+  command = plan
+
+  variables {
+    environment_variables = {
+      OTEL_EXPORTER_OTLP_ENDPOINT = "https://elsewhere.example.com"
+    }
+  }
+
+  expect_failures = [var.environment_variables]
+}
+
+run "a_collector_as_large_as_its_task_is_rejected" {
+  command = plan
+
+  variables {
+    collector = {
+      image          = "123456789012.dkr.ecr.ap-northeast-1.amazonaws.com/collector:0123456789abcdef"
+      repository_arn = "arn:aws:ecr:ap-northeast-1:123456789012:repository/collector"
+      memory         = 512
+    }
+  }
+
+  expect_failures = [var.collector]
+}
+
+run "a_collector_that_reserves_its_limit_is_rejected" {
+  command = plan
+
+  variables {
+    collector = {
+      image              = "123456789012.dkr.ecr.ap-northeast-1.amazonaws.com/collector:0123456789abcdef"
+      repository_arn     = "arn:aws:ecr:ap-northeast-1:123456789012:repository/collector"
+      memory_reservation = 128
+      memory             = 128
+    }
+  }
+
+  expect_failures = [var.collector]
 }

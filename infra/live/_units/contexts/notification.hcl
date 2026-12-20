@@ -12,6 +12,10 @@ locals {
   # deployment restarts this context only when it changed.
   image_tag = run_cmd("--terragrunt-quiet", "${get_repo_root()}/tools/scripts/images.sh", "tag", local.name)
 
+  # The tag of the image of the collector beside each process, in the same
+  # way (TPL-0035).
+  collector_tag = run_cmd("--terragrunt-quiet", "${get_repo_root()}/tools/scripts/images.sh", "tag", "collector")
+
   # The APIs that this context may call: those whose documents name it in
   # x-callers. `make gen` writes the file (TPL-0033).
   calls = jsondecode(file("${get_repo_root()}/infra/callers/${local.name}.gen.json")).apis
@@ -55,6 +59,14 @@ inputs = {
 
   image          = "${dependency.registry.outputs.repository_urls[local.name]}:${local.image_tag}"
   repository_arn = dependency.registry.outputs.repository_arns[local.name]
+
+  # The collector beside every process, and the share of the traces that the
+  # environment keeps (TPL-0035).
+  collector = {
+    image          = "${dependency.registry.outputs.repository_urls["collector"]}:${local.collector_tag}"
+    repository_arn = dependency.registry.outputs.repository_arns["collector"]
+  }
+  trace_sampling_ratio = local.env.trace_sampling_ratio
 
   cluster_arn                = dependency.platform.outputs.cluster_arn
   namespace_arn              = dependency.platform.outputs.namespace_arn

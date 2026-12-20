@@ -1,7 +1,7 @@
 # context-service
 
 1 つの区切られた文脈を ECS で動かすためのものをすべて作るモジュールである（TPL-0014）。API があればその API のサービス、ワーカーごとのサービス、タスクのロール、ログ、セキュリティグループ、イベントの購読（TPL-0013）を作る。
-動かすプロセスは `compose.yaml` のものと同じで、同じイメージを同じコマンドで動かす。
+動かすプロセスは `compose.yaml` のものと同じで、同じイメージを同じコマンドで動かす。AWS では、各プロセスの隣で OpenTelemetry のコレクターが動く（[コレクター](#コレクター)）。
 
 | プロセス | ECS のサービス | コマンド | 呼ぶときのアドレス |
 |---|---|---|---|
@@ -37,6 +37,8 @@
 - `DATABASE_READ_URL`。`database.has_reader` が true のときに、同じシークレットのキー `read_url` から取る。値はデータベースのリーダーエンドポイントで、ユースケースが古くてもよいとした読み取りに使う（TPL-0032）。false なら、タスク定義はこのキーを名指さず、サービスは `DATABASE_URL` だけでライターから読む。リーダーがなければリーダーエンドポイントはライターにつながり、2 つ目のプールはライターへの接続を増やすだけだからである。文脈のユニットは、モジュール [database](../database/README.md) の `has_reader` を渡す。これは、インスタンスが 2 つ以上なら true である。モジュールは、`environment_variables` に `DATABASE_READ_URL` があるときも拒否する。
 - `EVENT_BUS_NAME`。`publishes_events` が true のときに渡す。
 - `EVENTS_QUEUE_URL`。`subscription` があるときに渡す。モジュールが [event-subscription](../event-subscription/README.md) で作るキューの URL である。
+- `OTEL_EXPORTER_OTLP_ENDPOINT`。値は `http://127.0.0.1:4318` で、同じタスクのコレクターを指す（[コレクター](#コレクター)）。
+- `OTEL_TRACES_SAMPLER` と `OTEL_TRACES_SAMPLER_ARG`。値は `parentbased_traceidratio` と `trace_sampling_ratio` である。プロセスは、自分で始まるトレースをこの割合で残し、それ以外は呼び出し元に従う。そのため、トレースは全部残るか、まったく残らないかのどちらかになる。ユニットは、`env.hcl` の `trace_sampling_ratio` を渡す。モジュールは、`environment_variables` に OpenTelemetry のこの 3 つの変数があると拒否する。
 
 各プロセスは、自分だけのシークレットも受け取る。API は `api.secrets` を、ワーカーはそれぞれの `secrets` を受け取る。どちらも、変数の名前から Secrets Manager のシークレットの ARN への対応である。JSON のシークレットの 1 つのキーなら、`<ARN>:<key>::` と書く。
 ユニットは、ここにトークンの鍵を渡す。鍵はモジュール [keys](../keys/README.ja.md) から受け取る（TPL-0030）。API には、文書が名指す呼び出し元ごとの公開鍵 `API_TOKEN_PUBLIC_KEY_1_<CALLER>` と `API_TOKEN_PUBLIC_KEY_2_<CALLER>` を渡す。API がほかの API を呼ぶなら、文脈の秘密鍵 `API_TOKEN_SIGNING_KEY` も渡す。API を呼ぶワーカーには、秘密鍵を渡す。
@@ -45,8 +47,14 @@
 
 ## ロール
 
-- タスク実行ロール。ECS がタスクを起動するときに使う。プルできるのはリポジトリ `repository_arn` だけ、書き込めるのは文脈のロググループだけである。読めるシークレットは、データベースのシークレットと、各プロセスのシークレットだけである。データベースのシークレットをカスタマーマネージドキーで暗号化している場合は、`database.kms_key_arn` への `kms:Decrypt` も持つ。プロセスのシークレットは、モジュール keys のものと同じく、AWS が Secrets Manager のために管理するキーを使う。1 つの実行ロールが文脈のすべてのプロセスを起動するので、このロールはどのプロセスのシークレットも読む。ただし、ほかの署名する側の秘密鍵は読まない。プロセスがこのロールの権限を得ることはない。
-- タスクロール。プロセスが AWS を呼ぶときに使う。権限は、文脈が呼ぶものだけである。`publishes_events` が true なら、バスへの `events:DescribeEventBus` と `events:PutEvents` を持つ。購読があれば、文脈のキューへの `sqs:ReceiveMessage` と `sqs:DeleteMessage` を持つ。ほかに `iam_statements` の各ステートメント（Amazon SES でメールを送る文脈の `ses:SendEmail` など）を持つ。このロールを引き受けられるのは、同じアカウントと同じリージョンの ECS だけである。
+- タスク実行ロール。ECS がタスクを起動するときに使う。プルできるのはリポジトリ `repository_arn` と `collector.repository_arn` だけ、書き込めるのは文脈のロググループだけである。読めるシークレットは、データベースのシークレットと、各プロセスのシークレットだけである。データベースのシークレットをカスタマーマネージドキーで暗号化している場合は、`database.kms_key_arn` への `kms:Decrypt` も持つ。プロセスのシークレットは、モジュール keys のものと同じく、AWS が Secrets Manager のために管理するキーを使う。1 つの実行ロールが文脈のすべてのプロセスを起動するので、このロールはどのプロセスのシークレットも読む。ただし、ほかの署名する側の秘密鍵は読まない。プロセスがこのロールの権限を得ることはない。
+- タスクロール。プロセスとコレクターが AWS を呼ぶときに使う。権限は、文脈が呼ぶものだけである。`publishes_events` が true なら、バスへの `events:DescribeEventBus` と `events:PutEvents` を持つ。購読があれば、文脈のキューへの `sqs:ReceiveMessage` と `sqs:DeleteMessage` を持つ。ほかに `iam_statements` の各ステートメント（Amazon SES でメールを送る文脈の `ses:SendEmail` など）を持つ。このロールを引き受けられるのは、同じアカウントと同じリージョンの ECS だけである。
+- どの文脈のタスクロールも、コレクターのための 3 つのステートメントを持つ。X-Ray と CloudWatch の権限は、これ以外に持たない。
+  - `xray:PutTraceSegments`。X-Ray は、OTLP のエンドポイントでスパンをこのアクションとして受け取る。
+  - 文脈のロググループのストリーム `spans/*` への `logs:PutLogEvents`。X-Ray はスパンをここに書く。
+  - 名前空間を名指さない要求に限った `cloudwatch:PutMetricData`。CloudWatch の OTLP のエンドポイントへの要求は、名前空間を名指さない。
+
+  X-Ray と CloudWatch の 2 つのアクションは、どちらもリソースを名指さない。
 
 2 つのロールは文脈ごとにあるので、1 つの文脈の API とワーカーはこれを共有する。
 
@@ -55,14 +63,25 @@
 - Fargate で動き、ネットワークモードは `awsvpc`、CPU アーキテクチャは `cpu_architecture`（既定は `X86_64`）である。
 - ヘルスチェックには、API とワーカーのどちらでもイメージのもの（`/service healthcheck`）を使い、間隔などは `backend/Dockerfile` に合わせる。
 - `compose.yaml` と同じく、ルートファイルシステムは読み取り専用で、Linux ケーパビリティは 1 つも持たない。イメージは root 以外のユーザーでプロセスを動かす。
-- すべてのプロセスとそのプロキシのログは、ロググループ `/<environment>/<name>` に送る。ストリームの名前は、`api/` や `relay/` のようにプロセスの名前で始まる。
+- すべてのプロセスとそのプロキシのログは、ロググループ `/<environment>/<name>` に送る。ストリームの名前は、`api/` や `relay/` のようにプロセスの名前で始まる。コレクターのログのストリームは、`api-collector/` や `relay-collector/` で始まる。
 - タスクが正常にならないデプロイは止まり、ロールバックする（デプロイのサーキットブレーカー）。ECS Exec は使えない。
 - Service Connect のプロキシは、各タスクの中でプロセスと並んで動き、CPU とメモリをプロセスと分け合う。AWS は、プロキシのために CPU を 256 ユニット、メモリを 64 MiB 以上足すよう勧めている。既定の 256 CPU ユニットと 512 MiB では、プロキシは小さなタスクの一部を分けてもらうだけになる。
 
-AWS にはまだ適用していない。AWS Emulator は、モジュール network、registry、platform と組み合わせた 3 つの文脈分のこのモジュールを受け付けたが、タスクを 1 つも起動しない。タスクがイメージをプルできること、シークレットを読めること、別の文脈に名前で届くことは、初めて AWS で動かすときに確かめる。
+## コレクター
+
+どのタスクも、OpenTelemetry のコレクター（`infra/collector`、TPL-0035）を 2 つ目のコンテナ `collector` として動かす。イメージは `collector.image` で、ユニットがモジュール [registry](../registry/README.md) のリポジトリ `collector` から取る。
+
+- プロセスは、スパンとメトリクスを OTLP/HTTP でコレクターに送る。宛先は、タスクのループバックアドレス `http://127.0.0.1:4318` である。コレクターは、これらをタスクロールで署名し、タスクのリージョンの AWS X-Ray と Amazon CloudWatch に送る。経路は、モジュール [network](../network/README.ja.md) のインターフェイスエンドポイント `xray` と `monitoring` である。文脈には、インターネットへの経路がない（TPL-0014）。データの送り先を決めるのは、`infra/collector/config.yaml` だけである（[バックエンドと Web サーバーを観測する](../../../docs/guides/observe.ja.md)）。
+- X-Ray は、スパンをログイベントとして文脈のロググループに保存する。ストリームはモジュールが作る `spans/<process>`（`spans/api` など）であり、アカウントのロググループ `aws/spans` は使わない。そのため、スパンは文脈のログと一緒に期限を迎え、タスクロールが書けるのはこのストリームだけになる。また、CloudWatch Logs Insights は、1 つのロググループの中でトレースの行とスパンを一緒に見つけられる。
+- プロセスは、コレクターの起動を待つ（`dependsOn` の `START`）。そのため、ECS はコレクターを先に起動し、最後に止める。コレクターが止まるのは、プロセスが手元のデータを送ったあとになる。コレクターにはヘルスチェックがない。そのイメージには、コレクターに問い合わせるプログラムがないからである。
+- コレクターは、プロセスと同じく必須のコンテナである。コレクターが止まるとタスクも止まり、コレクターが起動できないデプロイはサーキットブレーカーで止まる。コレクターのないプロセスは動き続け、テレメトリーを人知れず失うことになる。その代わり、コレクターが落ちると、隣のプロセスも止まる。
+- コレクターはイメージのユーザーで動き、ルートファイルシステムは読み取り専用で、Linux ケーパビリティは 1 つも持たない。正常なコレクターは、ログを 1 行も書かない。自分のテレメトリーは、どこにも送らない。
+- コレクターは、メモリを `collector.memory_reservation` MiB（既定は 64）予約し、`collector.memory` MiB（既定は 128）まで使える。メモリリミッターは、上限の 60 % を超えるとデータを拒む。`GOMEMLIMIT` によって、Go は 80 % へ届く前にガベージコレクションをする。そのため、コレクターは、ECS が止める上限より下にとどまる。CPU は、コレクター用には予約しない。タスクの大きさは変えない。コレクターは、タスクの CPU とメモリを、プロセスや Service Connect のプロキシと分け合う。Docker の中でイメージを測ると、待機中はネイティブで約 40 MiB、amd64 のエミュレーションで約 60 MiB だった。毎秒約 1,900 スパンを送っても、128 MiB を下回った。
+
+AWS にはまだ適用していない。AWS Emulator は、モジュール network、registry、platform と組み合わせた 3 つの文脈分のこのモジュールを受け付けたが、タスクを 1 つも起動しない。リハーサルは、どのサービスのタスク定義もコレクターを動かし、プロセスがそこへ送ることを確かめる（`tools/scripts/infra-collector.sh`）。タスクがイメージをプルできること、シークレットを読めること、別の文脈に名前で届くこと、スパンとメトリクスが X-Ray と CloudWatch に届くことは、初めて AWS で動かすときに確かめる。
 
 `tests/` のテストは、AWS provider のモックに対してモジュールを plan する。そのため、`make check-all` は AWS のアカウントなしでテストを実行する（`validate-terraform`）。
 
 入力、出力、リソースの一覧は、terraform-docs がコードから[英語版](README.md)に書き出す。コードの中の説明は英語なので、一覧は英語版だけにある。
 
-<!-- i18n-source: README.md sha256:4e05a68221ab35dbc5f2222e5ef021f5faacd347894ed0999efbf120397726ed -->
+<!-- i18n-source: README.md sha256:2545b99fa8c3a6ac8fcaa7c235125a30310afd7186b1a6c51365600d4aa36531 -->
