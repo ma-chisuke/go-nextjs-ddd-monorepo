@@ -46,4 +46,4 @@ Trivy は、どのアドレスへの送信も許すルールを指摘する（`A
 
 入力、出力、リソースの一覧は、terraform-docs がコードから[英語版](README.md)に書き出す。コードの中の説明は英語なので、一覧は英語版だけにある。
 
-<!-- i18n-source: README.md sha256:b94bd5e429d1f06517ffbfcf910248326a37880c1b6ca4141798f39bbaa76956 -->
+<!-- i18n-source: README.md sha256:6a674c8167d4da2ad4836875ecaea7519a3c5ff7ba6286c367a944270b722ef4 -->

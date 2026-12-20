@@ -77,4 +77,4 @@ AWS についての次の事実は仮定であり、初めて適用するとき�
 
 入力、出力、リソースの一覧は、terraform-docs がコードから[英語版](README.md)に書き出す。コードの中の説明は英語なので、一覧は英語版だけにある。
 
-<!-- i18n-source: README.md sha256:ba666f20853e00fcc412e2fe6401a5bb8c81f425dacf22ce6f7bbd2b9e311af8 -->
+<!-- i18n-source: README.md sha256:ae751bd457b1a40d50632389c08356d9b264eb7c4b8b1a200e8c5b7637335f3e -->

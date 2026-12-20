@@ -161,7 +161,9 @@ The tests in `tests/` plan the module against a mock of the AWS provider, so `ma
 | api\_url | The URL at which the other services call the API of the context, such as `http://reservation:8080`, through ECS Service Connect; null when the context has no API. |
 | events\_queue\_url | The URL of the queue of the events that the context consumes, which its processes get as EVENTS\_QUEUE\_URL; null without a subscription. |
 | log\_group\_name | The name of the CloudWatch log group of every process of the context, such as `/stg/reservation`. |
+| relays | The names of the ECS services that relay the outbox of the context to the bus: the workers whose command is `relay`, when the context publishes events. Each reports the gauge `outbox.oldest_event.age` under the name of its service, `<name>-relay`, as backend/cmd names the process, for the alarms on the outbox (infra/modules/monitoring, TPL-0035). |
 | security\_group\_id | The ID of the security group of the context, which its tasks join besides the group of the services. The unit of each caller of the API of the context passes it in `calls`, so that the group accepts the calls of that caller (TPL-0033). A rule that only this context needs, such as one to a service outside AWS, belongs here. |
 | service\_names | The names of the ECS services of the context: `<name>` for the API, and `<name>-<key>` for each worker. |
+| subscription | What an alarm watches of the subscription of the context (infra/modules/monitoring): the names of its queue, of the dead-letter queue, and of its rule on the bus; null without a subscription. |
 | task\_role\_arn | The ARN of the role with which the processes of the context call AWS. |
 <!-- END_TF_DOCS -->

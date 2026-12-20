@@ -13,4 +13,4 @@
 
 入力、出力、リソースの一覧は、terraform-docs がコードから[英語版](README.md)に書き出す。コードの中の説明は英語なので、一覧は英語版だけにある。
 
-<!-- i18n-source: README.md sha256:b0278345d13fa4ea29db30272d081d87117832ffaf67c02c0952cae315ba9ec7 -->
+<!-- i18n-source: README.md sha256:3524118f5e17819c44d26e05d8d65f9360a9d399294acbcd1edc4b08b5260990 -->

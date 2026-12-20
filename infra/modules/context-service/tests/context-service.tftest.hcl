@@ -156,6 +156,11 @@ run "an_api_and_a_worker_that_publishes" {
     condition     = output.api_url == "http://reservation:8080" && output.events_queue_url == null
     error_message = "The API is reached at http://<name>:8080, and a context without a subscription has no queue."
   }
+
+  assert {
+    condition     = output.relays == tolist(["reservation-relay"]) && output.subscription == null
+    error_message = "The worker that runs relay in a context that publishes is the relay of its outbox, which the alarms watch; a context without a subscription has nothing of one to watch."
+  }
 }
 
 run "the_api_serves_through_service_connect" {
@@ -777,6 +782,16 @@ run "a_worker_alone_that_consumes" {
   assert {
     condition     = output.api_url == null && output.events_queue_url == "https://sqs.ap-northeast-1.amazonaws.com/123456789012/notification-events"
     error_message = "A context without an API has no URL, and a subscriber has a queue."
+  }
+
+  assert {
+    condition = (
+      length(output.relays) == 0
+      && output.subscription.queue_name == "notification-events"
+      && output.subscription.dead_letter_queue_name == "notification-events-dlq"
+      && output.subscription.rule_name == "notification-events"
+    )
+    error_message = "A context that does not publish has no relay, and the alarms watch the queue, the dead-letter queue, and the rule of a subscriber by their names."
   }
 
   assert {
