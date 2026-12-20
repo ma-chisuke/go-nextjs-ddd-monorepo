@@ -45,7 +45,7 @@ CI をどこで動かし、そのワークフローを手元のチェックと�
 - `check` は、依存するジョブが失敗したりスキップされたりしても実行される。そして、依存するジョブの結果に、成功とスキップのどちらでもないものが1つあれば失敗する。こうしておかないと、ジョブが1つ失敗しただけで GitHub は `check` をスキップする。GitHub はスキップされたジョブを、通ったチェックとして扱う。
 - 同じブランチで新しい実行が始まると、そのブランチでまだ進んでいる古い実行を取り消す。
 - 道具と依存はキャッシュし、実行のたびにダウンロードし直さない。
-- `make check` を実行するジョブは、すべてのファイルを検査する。`make check-all` の遅いチェックを加えるジョブは、プルリクエストでは変更のあったファイルに範囲を絞る（`CHECK_SCOPE=changed`）。`main` では、また変更が道具の固定やチェックの定義に及ぶときは、すべてのファイルを検査する（TPL-0023）。
+- `make check` を実行するジョブは、すべてのファイルを検査する。`make check-all` の遅いチェックは、チェックのグループごとに1つのジョブで実行し、ジョブはそれぞれ別のランナーを使う。1つのランナーでは、遅いチェックが互いを遅くするからである。グループは `make check-groups` で一覧できる。どのグループにも入っていないチェックは最後のグループで走るので、新しいチェックが漏れることはない。これらのジョブは、プルリクエストでは変更のあったファイルに範囲を絞る（`CHECK_SCOPE=changed`）。`main` では、また変更が道具の固定やチェックの定義に及ぶときは、すべてのファイルを検査する（TPL-0023）。人とエージェントにとって、`make check-all` はすべてのチェックを走らせる1つのコマンドのままである。
 - どのアクションも、コミット SHA の全桁で固定する。
 - `permissions` は既定で読み取りだけにし、各ジョブは必要な権限だけを求める。
 - どのジョブにも `timeout-minutes` を書く。
@@ -124,4 +124,4 @@ CI をどこで動かし、そのワークフローを手元のチェックと�
 - [actionlint](https://github.com/rhysd/actionlint)・[zizmor](https://github.com/zizmorcore/zizmor)・[ghalint](https://github.com/suzuki-shunsuke/ghalint)・[pinact](https://github.com/suzuki-shunsuke/pinact)
 - [Configuring OpenID Connect in Amazon Web Services](https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-in-aws)
 
-<!-- i18n-source: TPL-0018-github-actions-with-oidc.md sha256:4ee03c77e92e3b7ff59babe06005bd88123fdb31f7642f18483f0238fe163764 -->
+<!-- i18n-source: TPL-0018-github-actions-with-oidc.md sha256:759f703aacf2fe138f9566d6338e77035f66c416660669fa15c4568da009c43d -->

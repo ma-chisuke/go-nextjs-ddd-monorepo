@@ -45,7 +45,7 @@ The rules for workflows are as follows.
 - The job `check` runs even when a job it depends on fails or is skipped, and it fails if any of those jobs neither succeeded nor was skipped. Otherwise a single failed job would make GitHub skip `check`, and GitHub counts a skipped job as a passing check.
 - A new run for a branch cancels the runs still in progress for the same branch.
 - Workflows cache tools and dependencies, so that a run does not download them again.
-- The job that runs `make check` checks every file. The job that adds the slow checks of `make check-all` narrows them to the changed files on a pull request (`CHECK_SCOPE=changed`), and checks every file on `main` and whenever a change touches a tool pin or the definition of a check (TPL-0023).
+- The job that runs `make check` checks every file. The slow checks of `make check-all` run in one job for each group of checks, each on a runner of its own, because on one runner they slow each other down. `make check-groups` lists the groups, and a check that no group names runs in the last one, so a new check cannot be left out. These jobs narrow the checks to the changed files on a pull request (`CHECK_SCOPE=changed`), and check every file on `main` and whenever a change touches a tool pin or the definition of a check (TPL-0023). For people and agents, `make check-all` stays one command that runs every check.
 - Every action is pinned to a full commit SHA.
 - `permissions` are read-only by default, and each job asks for the permissions it needs.
 - Every job sets `timeout-minutes`.

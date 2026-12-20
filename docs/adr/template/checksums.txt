@@ -32,8 +32,8 @@ f5f010de524e74ddd9853d026c8081ebdd5b7ebdffc1181a0f306c3e91ec316e  TPL-0015-terra
 5c6b1b8f66445525a67ea1fdc6ad7721d9eb1e7fa57cdf426de3be1b338631d2  TPL-0016-aurora-serverless-v2-by-default.md
 d0482e24c7e1d1036f8c8878ba6c30f1120e78077cc327fa263da3a6bc17463b  TPL-0017-aws-emulator-for-local-development.ja.md
 022413f24f237aab4fd7547475be792f4a3b32902e59ab576bf45f598c82209e  TPL-0017-aws-emulator-for-local-development.md
-bbd7155eee5f672da08a9fa2589f1ea2ae1cf4846a1da636e9917875db821bdb  TPL-0018-github-actions-with-oidc.ja.md
-4ee03c77e92e3b7ff59babe06005bd88123fdb31f7642f18483f0238fe163764  TPL-0018-github-actions-with-oidc.md
+119fa5f2baeceb8cdaefcb545488326e40fac347d3d7feff2a07b71d5eb1dc19  TPL-0018-github-actions-with-oidc.ja.md
+759f703aacf2fe138f9566d6338e77035f66c416660669fa15c4568da009c43d  TPL-0018-github-actions-with-oidc.md
 43eb0eb050aba6d1771a24ae8cde6faeec2e9f57ed7ab613d400f00a2128ac28  TPL-0019-mit-0-license.ja.md
 7cee9b099324afb799ee4d591811d8056c6d931bff401cdb94e79d8dfd131677  TPL-0019-mit-0-license.md
 ef09d33d2d7f9e0b4e14102909d552b0574c4dc41490b062b3ef601ba0366b9a  TPL-0020-agent-harness-prefers-deterministic-checks.ja.md
@@ -42,8 +42,8 @@ bcc154214126254c16e4b7e234f57e0aa163511795d15f39cfdb0885a4fe3d3c  TPL-0020-agent
 36c6d31c25f8ec46c7cb64a25f201678d68c65980386f28d08e37b833e651cfa  TPL-0021-english-source-japanese-translation.md
 d366946983cbfc41529a5632f0d349a6f61fe3d59c6986cc1bed13319c765fe5  TPL-0022-pin-tool-versions-with-mise.ja.md
 255feea9710b1c5f915166566bae2bf4e0f2e78ad0186b15db502a6e7e9dd244  TPL-0022-pin-tool-versions-with-mise.md
-1638a013df1647a19dbb1690c7adc99eeefe056326aaf15f6e84d12935c6be26  TPL-0023-one-tool-per-concern.ja.md
-3795488f9e2284ec18c0d4a2f88188f17f8184354e4f8a79f5a2635026885ae8  TPL-0023-one-tool-per-concern.md
+8d4495837cd6d8283196e7e83d2d00a3fe72a91a49349dd806c9a17c71373207  TPL-0023-one-tool-per-concern.ja.md
+1714e53a4a4939a357494293a0d5fc555997d3fc2e4c403939f3406b670abdf9  TPL-0023-one-tool-per-concern.md
 682b471b6419f2841a4f4a499e29491b26b58bd324bf971781682f09f943aac3  TPL-0024-supply-chain-defenses.ja.md
 bce2ae397bbc838daea46154d3a33d1c19cf0c04cb03300a8f3d15dfc81c142d  TPL-0024-supply-chain-defenses.md
 ae3e10c9250bc859d341d0c7d541ecbe8098f2d8785d354bfde88bb2cdf79ac6  TPL-0025-dependency-updates-with-renovate.ja.md
