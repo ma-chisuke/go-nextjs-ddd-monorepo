@@ -274,3 +274,8 @@ Use these Japanese terms. The table grows when a new term appears; add the term 
 | trail (of CloudTrail); management event | 証跡。管理イベント |
 | execution role (of a task of ECS) | 実行ロール |
 | telemetry (the traces and the metrics of a process) | テレメトリー |
+| generation (of a key, in `key_generations`) | 世代 |
+| place (of a generation of a key: 1 or 2) | 位置 |
+| signer (of tokens: web, or a context that calls an API) | 署名する側 |
+| key pair, private key, public key | 鍵ペア、秘密鍵、公開鍵 |
+| seal, open (a session) | 暗号化する、復号する |

@@ -12,8 +12,8 @@ For the three contexts of the template:
 
 | Context | `api` | `workers` | `publishes_events` | `subscription` | `calls` |
 |---|---|---|---|---|---|
-| Facility | `{}` | | | | |
-| Reservation | `{}` | `{ relay = { command = ["relay"] } }` | `true` | | `facility` |
+| Facility | `{ secrets = <the public keys of web and of Reservation> }` | | | | |
+| Reservation | `{ secrets = <its private key, and the public keys of web> }` | `{ relay = { command = ["relay"] } }` | `true` | | `facility` |
 | Notification | | `{ worker = { command = [] } }` | | `/contexts/reservation`, the confirmed and the cancelled reservations | |
 
 ## Private by construction
@@ -29,7 +29,7 @@ The tests in `tests/` check it, and review checks that only the module of the we
 
 ## Configuration and secrets
 
-A process reads its configuration from environment variables (TPL-0014), and every process of the context gets the same ones:
+A process reads its configuration from environment variables (TPL-0014), and every process of the context gets these:
 
 - `environment_variables`, such as `FACILITY_API_URL = "http://facility:8080"`.
 - `AWS_REGION`, the Region of the provider.
@@ -38,9 +38,14 @@ A process reads its configuration from environment variables (TPL-0014), and eve
 - `EVENT_BUS_NAME`, when `publishes_events` is true.
 - `EVENTS_QUEUE_URL`, with a `subscription`: the queue that the module creates with the module [event-subscription](../event-subscription/README.md).
 
+Each process also gets the secrets of its own: `api.secrets` for the API, and `secrets` of each worker for that worker, each from the name of a variable to the ARN of a secret of Secrets Manager, or `<ARN>:<key>::` for one key of a JSON secret.
+The unit passes the keys of the tokens there, from the module [keys](../keys/README.md) (TPL-0030): to the API, the public key of each caller that its document names, `API_TOKEN_PUBLIC_KEY_1_<CALLER>` and `API_TOKEN_PUBLIC_KEY_2_<CALLER>`, and the private key of the context, `API_TOKEN_SIGNING_KEY`, when the API calls another; to a worker that calls an API, the private key.
+A process that neither signs nor verifies a token, such as a relay, gets no key.
+The module rejects a secret with the name of a variable that it sets itself or that `environment_variables` holds, and a secret that is not in Secrets Manager.
+
 ## Roles
 
-- The execution role, with which ECS starts a task: it may pull from the repository `repository_arn` alone, write to the log group of the context, and read the secret of the database, with `kms:Decrypt` on `database.kms_key_arn` when a customer managed key encrypts the secret. The processes never get its permissions.
+- The execution role, with which ECS starts a task: it may pull from the repository `repository_arn` alone, write to the log group of the context, and read exactly the secret of the database and the secrets of its processes, with `kms:Decrypt` on `database.kms_key_arn` when a customer managed key encrypts the secret of the database. The secrets of the processes use the key that AWS manages for Secrets Manager, as those of the module keys do. Since one execution role starts every process of the context, it reads the secrets of all of them, and never the private key of another signer. The processes never get its permissions.
 - The task role, with which the processes call AWS. It has only what the context calls: `events:DescribeEventBus` and `events:PutEvents` on the bus when `publishes_events` is true, `sqs:ReceiveMessage` and `sqs:DeleteMessage` on the queue of the context with a subscription, and the statements of `iam_statements`, such as `ses:SendEmail` for a context that sends mail through Amazon SES. Only ECS of the same account and Region may take it on.
 
 The two roles belong to the context, so the API and the workers of one context share them.
@@ -54,7 +59,7 @@ The two roles belong to the context, so the API and the workers of one context s
 - A deployment whose tasks do not become healthy stops and rolls back (the deployment circuit breaker). There is no ECS Exec.
 - The proxy of Service Connect runs in each task, beside the process, and shares its CPU and memory. AWS recommends 256 more CPU units and 64 MiB more memory for it; the defaults, 256 CPU units and 512 MiB, leave it a share of a small task.
 
-Not yet applied to AWS. AWS Emulator accepts the module for the three contexts, wired with the modules network, registry, and platform, but it starts no task. That a task pulls its image, reads its secret, and reaches another context by name is checked when the module is first applied to AWS.
+Not yet applied to AWS. AWS Emulator accepts the module for the three contexts, wired with the modules network, registry, and platform, but it starts no task. That a task pulls its image, reads its secrets, and reaches another context by name is checked when the module is first applied to AWS.
 
 The tests in `tests/` plan the module against a mock of the AWS provider, so `make check-all` runs them without an AWS account (`validate-terraform`).
 
@@ -106,13 +111,13 @@ The tests in `tests/` plan the module against a mock of the AWS provider, so `ma
 
 | Name | Description | Type | Default | Required |
 | ---- | ----------- | ---- | ------- | :------: |
-| api | The API of the context, or null for a context without one, such as Notification. The API runs as the ECS service `<name>`, from the image with no command, and the other services call it at `http://<name>:8080`. `cpu` and `memory` are those of one task, in CPU units and MiB, as Fargate allows them; the proxy of ECS Service Connect runs in the task too. | ```object({ desired_count = optional(number, 1) cpu = optional(number, 256) memory = optional(number, 512) })``` | `null` | no |
+| api | The API of the context, or null for a context without one, such as Notification. The API runs as the ECS service `<name>`, from the image with no command, and the other services call it at `http://<name>:8080`. `cpu` and `memory` are those of one task, in CPU units and MiB, as Fargate allows them; the proxy of ECS Service Connect runs in the task too. `secrets` are the secrets of the API beyond that of the database, from the name of a variable to what ECS reads into it when a task starts (`valueFrom`): the ARN of a secret of Secrets Manager, or `<ARN>:<key>::` for one key of a JSON secret. The unit passes the public keys of the callers of the API, with which it verifies their tokens, and the private key of the context when the API calls another, from the module keys (TPL-0030). | ```object({ desired_count = optional(number, 1) cpu = optional(number, 256) memory = optional(number, 512) secrets = optional(map(string), {}) })``` | `null` | no |
 | calls | The APIs of other contexts that the processes of this context may call, by the name of their context, each with the ID of the security group of that context: `security_group_id` of its unit, such as `{ facility = "sg-0123456789abcdef0" }`. The unit passes the APIs that `infra/callers/<name>.gen.json` lists: `make gen` writes it from `x-callers` of the API documents, and an API is there when its document names this context (TPL-0033). For each, the module lets the group of this context send to port 8080 of the group of that API, and the group of that API accept port 8080 from the group of this context. No other rule lets a task of this context reach an API, or a task of another context reach the API of this one. | `map(string)` | `{}` | no |
 | cluster\_arn | The ARN of the ECS cluster: `cluster_arn` of the module platform. | `string` | n/a | yes |
 | cpu\_architecture | The CPU architecture of the image: `X86_64` or `ARM64`. Fargate on ARM64 (Graviton) costs less for the same size of task. | `string` | `"X86_64"` | no |
 | database | The database of the context. `security_group_id` is the security group of the database: the module allows PostgreSQL (5432) from the tasks of the context into it. `secret_arn` is the ARN of a secret of Secrets Manager whose value is JSON with the key `url`, the URL of the runtime role of the context, which the processes get as DATABASE\_URL. `kms_key_arn` is the ARN of the customer managed key of AWS KMS that encrypts the secret, if one does; null for the key that AWS manages for Secrets Manager. `has_reader` says whether the database has a reader: `has_reader` of the module database. Then the processes also get the key `read_url` of the secret, the URL of the reader endpoint, as DATABASE\_READ\_URL, for the reads that a use case lets go stale (TPL-0032). False by default: without a reader, the processes read from the writer through DATABASE\_URL alone. | ```object({ security_group_id = string secret_arn = string kms_key_arn = optional(string) has_reader = optional(bool, false) })``` | n/a | yes |
 | environment | The name of the environment, such as `stg`. The task definitions, the roles, the log group, and the security group of the context are named after it. | `string` | n/a | yes |
-| environment\_variables | Environment variables of every process of the context, such as `{ FACILITY_API_URL = "http://facility:8080" }`. The module sets AWS\_REGION, DATABASE\_URL and DATABASE\_READ\_URL (from the secret), EVENT\_BUS\_NAME (when the context publishes events), and EVENTS\_QUEUE\_URL (with a subscription) itself. A secret belongs in Secrets Manager, not here: the values are plain in the task definition. | `map(string)` | `{}` | no |
+| environment\_variables | Environment variables of every process of the context, such as `{ FACILITY_API_URL = "http://facility:8080" }`. The module sets AWS\_REGION, DATABASE\_URL and DATABASE\_READ\_URL (from the secret), EVENT\_BUS\_NAME (when the context publishes events), and EVENTS\_QUEUE\_URL (with a subscription) itself. A secret belongs in Secrets Manager and in the `secrets` of its process, not here: the values are plain in the task definition. | `map(string)` | `{}` | no |
 | event\_bus | The event bus of the environment: `event_bus` of the module platform. | ```object({ name = string arn = string })``` | n/a | yes |
 | iam\_statements | More permissions of the role of the tasks, beyond the events and the queue, such as `[{ actions = ["ses:SendEmail"], resources = ["<ARN of the identity>"] }]` for a context that sends mail through Amazon SES. | ```list(object({ actions = list(string) resources = list(string) }))``` | `[]` | no |
 | image | The image that every process of the context runs, with a tag or a digest, such as `<account>.dkr.ecr.<region>.amazonaws.com/reservation:<tag>`: built from `backend/Dockerfile` with the build argument CONTEXT, and pushed to a repository of the module registry. | `string` | n/a | yes |
@@ -125,7 +130,7 @@ The tests in `tests/` plan the module against a mock of the AWS provider, so `ma
 | subnet\_ids | The IDs of the private subnets in which the tasks run: `private_subnet_ids` of the module network. | `list(string)` | n/a | yes |
 | subscription | The events that the context consumes, or null for a context that consumes none (TPL-0013). `sources` are the CloudEvents `source` of each publishing context, such as `/contexts/reservation`, and `event_types` the CloudEvents `type` of each event, such as `reservation.ReservationConfirmed.v1`. `retention_days` is for how many days the context keeps what it receives, which its queues follow; without it, they keep a message for 14 days. `make gen` writes all three from the AsyncAPI document of the context (TPL-0031). The module creates the queue of the context with the module event-subscription, gives the processes its URL as EVENTS\_QUEUE\_URL, and lets the role of the tasks receive and delete its messages. | ```object({ sources = list(string) event_types = list(string) retention_days = optional(number) })``` | `null` | no |
 | vpc\_id | The ID of the VPC: `vpc_id` of the module network. | `string` | n/a | yes |
-| workers | The workers of the context, by name, such as `relay`: processes that serve no requests (TPL-0014). Each runs as the ECS service `<name>-<key>`, from the image of the context. `command` is the arguments of the image, such as `["relay"]`; an empty list runs the image as it is, as the worker of Notification does. `cpu` and `memory` are those of one task, in CPU units and MiB, as Fargate allows them; the proxy of ECS Service Connect runs in the task too. | ```map(object({ command = list(string) desired_count = optional(number, 1) cpu = optional(number, 256) memory = optional(number, 512) }))``` | `{}` | no |
+| workers | The workers of the context, by name, such as `relay`: processes that serve no requests (TPL-0014). Each runs as the ECS service `<name>-<key>`, from the image of the context. `command` is the arguments of the image, such as `["relay"]`; an empty list runs the image as it is, as the worker of Notification does. `cpu` and `memory` are those of one task, in CPU units and MiB, as Fargate allows them; the proxy of ECS Service Connect runs in the task too. `secrets` are the secrets of the worker beyond that of the database, as for the API: the private key of the context, from the module keys, for a worker that calls an API (TPL-0030). A worker that calls none, such as a relay, gets none. | ```map(object({ command = list(string) desired_count = optional(number, 1) cpu = optional(number, 256) memory = optional(number, 512) secrets = optional(map(string), {}) }))``` | `{}` | no |
 
 ## Outputs
 

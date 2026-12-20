@@ -39,6 +39,13 @@ dependency "platform" {
   mock_outputs                            = local.mocks.platform
   mock_outputs_allowed_terraform_commands = ["init", "validate", "plan"]
 }
+
+dependency "keys" {
+  config_path = "../keys"
+
+  mock_outputs                            = local.mocks.keys
+  mock_outputs_allowed_terraform_commands = ["init", "validate", "plan"]
+}
 # init:remove:begin
 
 # The APIs that the server calls, for their addresses and their groups.
@@ -83,6 +90,10 @@ inputs = merge(
     hosted_zone_id      = local.env.hosted_zone_id
     desired_count       = local.env.desired_count
     deletion_protection = local.env.deletion_protection
+
+    # The secrets of the sessions, and the private key with which the server
+    # signs a token for each call of an API, when it calls one (TPL-0030).
+    secrets = merge(dependency.keys.outputs.session_secrets, dependency.keys.outputs.signing_secrets["web"])
 
     # The variables of the service `web` in compose.yaml.
     environment_variables = {

@@ -274,5 +274,10 @@
 | trail（CloudTrail の）。management event | 証跡。管理イベント |
 | execution role（ECS のタスクの） | 実行ロール |
 | telemetry（プロセスのトレースとメトリクス） | テレメトリー |
+| generation（鍵の。`key_generations` の） | 世代 |
+| place（鍵の世代の。1か2） | 位置 |
+| signer（トークンの。web か、API を呼ぶ文脈） | 署名する側 |
+| key pair、private key、public key | 鍵ペア、秘密鍵、公開鍵 |
+| seal、open（セッションを） | 暗号化する、復号する |
 
-<!-- i18n-source: translation.md sha256:9c2c55ec8c3140c1b5a6fdea57ced3fd6ceb93d36687ebf8770909e0bd74301c -->
+<!-- i18n-source: translation.md sha256:5e2b7d081aa89101f2f863a1ae84dc3e47fb6e0c0bed35327ada1b31ed2c06ee -->

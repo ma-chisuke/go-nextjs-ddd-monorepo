@@ -75,9 +75,34 @@ variable "certificate_arn" {
 }
 
 variable "environment_variables" {
-  description = "The environment variables of the server, such as `FACILITY_API_URL = \"http://facility:8080\"`. They are not secret: the server of Next.js holds no secret."
+  description = "The environment variables of the server, such as `FACILITY_API_URL = \"http://facility:8080\"`. Their values are plain in the task definition, so a secret belongs in `secrets`, not here."
   type        = map(string)
   default     = {}
+}
+
+variable "secrets" {
+  description = <<-EOT
+    The secrets of the server, from the name of a variable to what ECS reads into it when a task starts (`valueFrom`): the ARN of a secret of Secrets Manager, or `<ARN>:<key>::` for one key of a JSON secret, such as `{ SESSION_KEY_1 = "arn:aws:secretsmanager:ap-northeast-1:111111111111:secret:stg/keys/session/1-AbCdEf" }`.
+    The unit passes the secrets of the sessions and the private key with which the server signs its tokens, from the module keys (TPL-0030).
+    The execution role may read exactly these secrets, and the task definition holds their ARNs, never their values. A secret must use the key that AWS manages for Secrets Manager: the role has no permission of AWS KMS.
+  EOT
+  type        = map(string)
+  default     = {}
+
+  validation {
+    condition     = alltrue([for name in keys(var.secrets) : can(regex("^[A-Z_][A-Z0-9_]*$", name))])
+    error_message = "Name each secret as the variable that the server reads, in uppercase letters, digits, and underscores, such as SESSION_KEY_1."
+  }
+
+  validation {
+    condition     = alltrue([for value_from in values(var.secrets) : can(regex("^arn:[a-z-]+:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[^:]+(:[^:]*:[^:]*:[^:]*)?$", value_from))])
+    error_message = "Each secret is the ARN of a secret of Secrets Manager, or <ARN>:<key>:: for one key of a JSON secret: the execution role may read nothing else."
+  }
+
+  validation {
+    condition     = length(setintersection(keys(var.secrets), keys(var.environment_variables))) == 0
+    error_message = "A variable is either a secret or a plain environment variable: ${join(", ", sort(setintersection(keys(var.secrets), keys(var.environment_variables))))} is both."
+  }
 }
 
 variable "desired_count" {

@@ -9,6 +9,14 @@ locals {
 
   images = concat(local.system.contexts, ["web", "db"])
 
+  # The APIs that each caller may call (infra/callers/), for the keys.
+  callers_dir = "${get_repo_root()}/infra/callers"
+  callers = {
+    for file in fileset(local.callers_dir, "*.gen.json") :
+    trimsuffix(file, ".gen.json") => jsondecode(file("${local.callers_dir}/${file}")).apis
+  }
+  secret_arn = "arn:aws:secretsmanager:ap-northeast-1:000000000000:secret:mock/keys"
+
   network = {
     vpc_id                      = "vpc-00000000000000000"
     availability_zones          = ["ap-northeast-1a", "ap-northeast-1c"]
@@ -41,6 +49,28 @@ locals {
     event_bus = {
       name = local.system.event_bus_name
       arn  = "arn:aws:events:ap-northeast-1:000000000000:event-bus/${local.system.event_bus_name}"
+    }
+  }
+
+  # The keys, as the module keys hands them on, with one generation of each:
+  # the private key of each caller of an API, and the public keys of its
+  # callers for each API.
+  keys = {
+    session_secrets = {
+      SESSION_KEY_1 = "${local.secret_arn}/session/1-000000"
+    }
+    signing_secrets = {
+      for caller, apis in local.callers : caller => {
+        for name in ["API_TOKEN_SIGNING_KEY"] : name => "${local.secret_arn}/api-token/${caller}/1/private-000000"
+        if length(apis) > 0
+      }
+    }
+    verifying_secrets = {
+      for api in keys(local.callers) : api => {
+        for caller, apis in local.callers :
+        "API_TOKEN_PUBLIC_KEY_1_${upper(replace(caller, "-", "_"))}" => "${local.secret_arn}/api-token/${caller}/1/public-000000"
+        if contains(apis, api)
+      }
     }
   }
 

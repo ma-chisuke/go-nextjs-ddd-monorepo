@@ -7,7 +7,8 @@ The web front end of one environment: the server of Next.js as an ECS service on
 - The server calls the APIs of the contexts by name, such as `http://facility:8080`, as a client of Service Connect. The addresses arrive in `environment_variables`, so one image runs in every environment.
 - The server reaches the APIs of `calls` alone (TPL-0033). For each, the module lets the group of the tasks send to port 8080 of the group of that API, and adds the rule to the group of that API that accepts it. The unit passes the APIs that `infra/callers/web.gen.json` lists, which `make gen` writes from `x-callers` of the API documents: an API is there when its document names `web`. The tasks also join the group of the services, from the module [platform](../platform/README.md), through which they reach AWS.
 - The module requests a certificate for `domain_name` and validates it through the hosted zone, unless `certificate_arn` names one that exists. It points the domain name at the load balancer.
-- The role of the task has no policy: the server calls no AWS service and holds no secret.
+- The server holds secrets: the secrets of the sessions, and the private key with which it signs a token for each call of an API (TPL-0030). The unit passes them in `secrets`, from the module [keys](../keys/README.md), and ECS reads them from Secrets Manager into the environment of a task when it starts. The execution role may read exactly those secrets; the task definition holds their ARNs, never their values.
+- The role of the task has no policy: the server calls no AWS service.
 - The health check of the load balancer and of the container, `/healthz`, calls no API, so a context that is down does not take the site down.
 
 ## The one public entry
@@ -83,7 +84,7 @@ No modules.
 | desired\_count | How many tasks run. | `number` | `1` | no |
 | domain\_name | The domain name of the site, such as `stg.example.com`. The module requests a certificate for it and points the name at the load balancer. | `string` | n/a | yes |
 | environment | The name of the environment, such as `stg`. Every resource is named after it. | `string` | n/a | yes |
-| environment\_variables | The environment variables of the server, such as `FACILITY_API_URL = "http://facility:8080"`. They are not secret: the server of Next.js holds no secret. | `map(string)` | `{}` | no |
+| environment\_variables | The environment variables of the server, such as `FACILITY_API_URL = "http://facility:8080"`. Their values are plain in the task definition, so a secret belongs in `secrets`, not here. | `map(string)` | `{}` | no |
 | hosted\_zone\_id | The ID of the public hosted zone in Amazon Route 53 that holds `domain_name`. The records of the name and of the validation of the certificate go there. | `string` | n/a | yes |
 | image | The image of the frontend, with its tag, such as `111111111111.dkr.ecr.ap-northeast-1.amazonaws.com/web:0123456789abcdef`. | `string` | n/a | yes |
 | log\_retention\_days | How many days CloudWatch Logs keeps the logs of the server. | `number` | `30` | no |
@@ -91,6 +92,7 @@ No modules.
 | namespace\_arn | The ARN of the Service Connect namespace of the cluster. Through it the server of Next.js calls the APIs of the contexts by name, such as `http://facility:8080`. | `string` | n/a | yes |
 | public\_subnet\_ids | The IDs of the public subnets, for the load balancer. | `list(string)` | n/a | yes |
 | repository\_arn | The ARN of the Amazon ECR repository of the image. The task may pull from this repository and from no other. | `string` | n/a | yes |
+| secrets | The secrets of the server, from the name of a variable to what ECS reads into it when a task starts (`valueFrom`): the ARN of a secret of Secrets Manager, or `<ARN>:<key>::` for one key of a JSON secret, such as `{ SESSION_KEY_1 = "arn:aws:secretsmanager:ap-northeast-1:111111111111:secret:stg/keys/session/1-AbCdEf" }`. The unit passes the secrets of the sessions and the private key with which the server signs its tokens, from the module keys (TPL-0030). The execution role may read exactly these secrets, and the task definition holds their ARNs, never their values. A secret must use the key that AWS manages for Secrets Manager: the role has no permission of AWS KMS. | `map(string)` | `{}` | no |
 | services\_security\_group\_id | The ID of the security group that every task of the environment joins. It lets the task reach the AWS services through the endpoints of the VPC, and call no API. | `string` | n/a | yes |
 | subnet\_ids | The IDs of the private subnets, for the tasks. | `list(string)` | n/a | yes |
 | vpc\_id | The ID of the VPC. | `string` | n/a | yes |

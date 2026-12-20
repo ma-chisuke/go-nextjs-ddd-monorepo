@@ -89,7 +89,7 @@ Two parts of this decision differ from the first plan.
 - Bad, because the interface endpoints are charged by the hour for each zone, and for a small environment they cost more than one NAT gateway. stg keeps one network interface for each endpoint (`interface_endpoints_in_every_zone = false`), which costs less and fails with its zone; prd keeps one in every zone.
 - Bad, because a task reaches only the AWS services that have an endpoint. A new service that the tasks call needs one more entry in `interface_endpoints`, and a service outside AWS needs a NAT gateway and a rule in the security group of the context.
 - Bad, because a call between contexts crosses the network, with latency and failures that a call inside one process does not have.
-- Bad, because nothing has run on AWS yet. That a task pulls its image through the endpoints, reads its secret, and reaches another context by name is checked when an environment is first deployed ([Deploy to AWS](../../guides/deploy.md#what-the-first-apply-must-confirm)).
+- Bad, because nothing has run on AWS yet. That a task pulls its image through the endpoints, reads its secrets, and reaches another context by name is checked when an environment is first deployed ([Deploy to AWS](../../guides/deploy.md#what-the-first-apply-must-confirm)).
 
 ### Confirmation
 

@@ -446,6 +446,7 @@ The diagram leaves out the task that prepares the database before each deploymen
 - The private subnets have no route to the internet. The tasks reach the AWS services through VPC endpoints, and no security group names an address range outside the VPC (TPL-0014).
   The policy of each endpoint lets through a principal of the account calling on a resource of the account, and the gateway endpoint of Amazon S3 also the reading of the layers of the images that Amazon ECR keeps in a bucket of AWS, so a task can reach no resource and use no credentials of another account (TPL-0033, [README of the module](infra/modules/network/README.md)).
 - Each service gets `DATABASE_URL` from the secret of its runtime role in Secrets Manager, and `DATABASE_READ_URL`, the reader endpoint, while the cluster has a reader (TPL-0032). The cluster is Aurora Serverless v2 from 0 ACU in stg, and two provisioned instances in prd (TPL-0016).
+- The web server gets the secrets of its sessions and its private key, and the API of each context the public keys of the callers that its document names, from the unit `keys`, each as a secret of Secrets Manager. The execution role of each service reads the secrets of its tasks alone, so no task reads the private key of another caller (TPL-0030, [Replace a key](docs/guides/replace-a-key.md)).
 - The unit `platform` creates the event bus, and the unit of each consuming context its queue, its dead-letter queue, and its rule, with the modules that the local environment applies too (TPL-0013).
 
 ### The units
@@ -459,6 +460,7 @@ The diagram leaves out the task that prepares the database before each deploymen
 | `registry` | `registry` | A repository in Amazon ECR for each image: one for each context, `web`, and `db` |
 | `database` | `database` | The Aurora cluster, the secrets of the roles of each context, and the task that prepares the database |
 | `platform` | `platform` | The ECS cluster, the namespace of Service Connect, the event bus (`event-bus`), and the security group of the services |
+| `keys` | `keys` | The secrets of the sessions of the web server, and the key pair of each caller of an API: a secret for each generation in `key_generations` of `env.hcl`, and for each half of a pair (TPL-0030) |
 | `contexts/<context>` | `context-service` | The services, the roles, the logs, the security group, and the subscription (`event-subscription`) of one context, and the rules that let it call the APIs that it may call |
 | `web` | `web` | The service of Next.js, the public load balancer, its certificate, its DNS record, and the rules that let the server call the APIs that it may call |
 
@@ -568,6 +570,9 @@ Each rule below holds because a check fails when a change breaks it.
 | No task sends to an address range outside the VPC (TPL-0014) | Trivy, check AWS-0104 (`scan-config`); the tests of the modules | `make check`, `make check-all` |
 | The API of a context accepts port 8080 from the security groups of the callers that its document names, and from no other, and no rule of the group that every task joins names that port (TPL-0033) | The lists in `infra/callers/`, which `gen-check-api` holds to `x-callers`; the tests of `infra/modules/context-service`, `web`, and `platform` (`validate-terraform`); `rehearse-infra`, which compares every rule on 8080 of the groups of the tasks, as the units of stg applied them, with those lists | `make check`, `make check-all` |
 | Each VPC endpoint lets through a principal of the account calling on a resource of the account, and the gateway endpoint of Amazon S3 beyond that the reading of the bucket of the layers of Amazon ECR alone (TPL-0033) | The tests of `infra/modules/network` (`validate-terraform`) | `make check-all` |
+| No task gets the private key of another caller, an API gets the public keys of the callers that its document names alone, and a process that neither signs nor verifies gets no key (TPL-0030) | The tests of `infra/modules/keys`, `web`, and `context-service` (`validate-terraform`) | `make check-all` |
+| The entries of `key_generations.api_token` are the callers that `infra/callers/` lists with an API, and each list of generations holds one or two, never one twice (TPL-0030) | The validation of `generations` in `infra/modules/keys`, at the plan of the unit `keys` (`rehearse-infra`, `make infra-plan`), and its tests (`validate-terraform`) | `make check-all` |
+| No key is in the plan or the state of Terraform (TPL-0030) | Ephemeral resources and write-only arguments in `infra/modules/keys`, and its tests (`validate-terraform`) | `make check-all` |
 | A deployment restarts only the contexts that changed (TPL-0014) | The tag of each image, a hash of its sources (`tools/scripts/images.sh`); `lint-arch` rule `arch/context-import`, which keeps the sources of a context complete | `make check` |
 | stg and prd have the same units, every `terragrunt.hcl` is the same file, every `env.hcl` sets the same keys, and every context has a unit (TPL-0015) | `lint-infra-live` | `make check` |
 | Every unit builds and validates, with the outputs of the other units mocked (TPL-0015) | `validate-live` | `make check-all` |
