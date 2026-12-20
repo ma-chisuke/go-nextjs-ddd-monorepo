@@ -47,6 +47,7 @@ import { ATTR_SERVICE_NAME } from "@opentelemetry/semantic-conventions";
 
 import type { Environment } from "../session/settings.ts";
 import { scope, service } from "./context.ts";
+import { withoutHealthCheck } from "./health.ts";
 import { spanProcessors } from "./queryless.ts";
 import { ServerDuration } from "./server.ts";
 import {
@@ -97,8 +98,10 @@ export function startTelemetry(env: Environment): void {
       resource,
       // The metric of the requests comes from their spans, so every span
       // records while metrics go out; the exporter sends the sampled ones
-      // alone.
-      sampler: sendsMetrics ? createAlwaysRecordSampler(sampler(env)) : sampler(env),
+      // alone. A request of the health check is neither recorded nor sent.
+      sampler: withoutHealthCheck(
+        sendsMetrics ? createAlwaysRecordSampler(sampler(env)) : sampler(env),
+      ),
       spanProcessors: spanProcessors(exporting),
     }),
   );
