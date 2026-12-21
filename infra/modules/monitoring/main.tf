@@ -255,19 +255,31 @@ locals {
         # 5xx of the load balancer itself, such as 503 without a healthy
         # target, are not in RequestCount, which counts the requests that
         # reached a target: the share counts them on both sides.
-        expression = "100 * (FILL(elb, 0) + FILL(target, 0)) / (FILL(requests, 0) + FILL(elb, 0))"
+        #
+        # Outside the working hours of an environment that has them
+        # (TPL-0034), the service of the web tasks wants no task, and the
+        # load balancer answers every request with 503, as it does for a
+        # target group without a registered target (Elastic Load Balancing,
+        # "Troubleshoot your Application Load Balancers", read on
+        # 2026-12-21). Those 503 are the schedule, not a fault: while the
+        # service wants no task, the share is 0. A minute without the count
+        # of Container Insights counts as one that wants tasks, so that the
+        # alarm stays on when Container Insights reports nothing.
+        expression = "IF(FILL(wanted, 1) > 0, 100 * (FILL(elb, 0) + FILL(target, 0)) / (FILL(requests, 0) + FILL(elb, 0)), 0)"
         label      = "Requests answered with a 5xx, in percent"
         metrics = tomap({
           requests = { namespace = "AWS/ApplicationELB", metric = "RequestCount", stat = "Sum", dimensions = tomap({ LoadBalancer = var.load_balancer.arn_suffix }) }
           target   = { namespace = "AWS/ApplicationELB", metric = "HTTPCode_Target_5XX_Count", stat = "Sum", dimensions = tomap({ LoadBalancer = var.load_balancer.arn_suffix }) }
           elb      = { namespace = "AWS/ApplicationELB", metric = "HTTPCode_ELB_5XX_Count", stat = "Sum", dimensions = tomap({ LoadBalancer = var.load_balancer.arn_suffix }) }
+          wanted   = { namespace = "ECS/ContainerInsights", metric = "DesiredTaskCount", stat = "Maximum", dimensions = tomap({ ClusterName = var.cluster_name, ServiceName = var.load_balancer.service_name }) }
         })
         period     = 60
         periods    = 5
         threshold  = local.t.server_errors_percent
         comparison = "GreaterThanThreshold"
         # Elastic Load Balancing reports nothing while no request flows: no
-        # request is no error.
+        # request is no error. The IF gives 0 for such a minute already, when
+        # Container Insights reports one.
         missing = "notBreaching"
       }
     },

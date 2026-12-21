@@ -73,6 +73,7 @@ inputs = {
   load_balancer = {
     arn_suffix              = dependency.web.outputs.load_balancer_arn_suffix
     target_group_arn_suffix = dependency.web.outputs.target_group_arn_suffix
+    service_name            = dependency.web.outputs.service_name
   }
 
   # Terraform leaves an output whose value is null out of the outputs of a
