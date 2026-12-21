@@ -41,7 +41,7 @@ Chosen option: "Aurora with a variable that selects Serverless v2 or provisioned
 The rules are as follows.
 
 - The `database` module takes a variable, `capacity`, that selects exactly one kind: Serverless v2, with a minimum and a maximum capacity and the time until it pauses, or provisioned instances of one class. `instance_count` adds readers to the writer, and one of them takes over when the writer fails. The readers also carry the reads that a use case lets go stale (TPL-0032).
-- stg uses Serverless v2 from 0 to 2 ACU with one instance, so it pauses when idle.
+- stg uses Serverless v2 from 0 to 2 ACU with one instance, so it pauses when no connection is open. The relay of an outbox holds one while it runs, so that is outside the working hours of stg, when no task runs (TPL-0034).
 - prd chooses by its needs. The template gives it two provisioned instances of the class `db.r8g.large`, a writer and a reader, for a steady load.
 - One open connection keeps the cluster awake. The connection pool of every service therefore keeps a minimum of zero connections, and closes a connection that has been idle for three minutes (`platform/postgres`).
 - The health check of a service does not query the database. A health check that connects every few seconds would never let the cluster pause.
@@ -59,7 +59,7 @@ The module `infra/modules/database` builds the cluster under these rules as well
 
 ### Consequences
 
-- Good, because an idle stg pays for storage only. Compute is charged only while the cluster runs.
+- Good, because the database of stg pays for storage only outside its working hours. Compute is charged only while the cluster runs.
 - Good, because stg and prd use the same module and the same engine. Only the kind and amount of capacity differ.
 - Good, because Serverless v2 also scales up within its range under load, without a change of instance class.
 - Bad, because the first request after a pause waits about 15 seconds or longer, which people and tests in stg notice.
@@ -82,7 +82,7 @@ The module `infra/modules/database` builds the cluster under these rules as well
 
 ### Aurora with a variable that selects Serverless v2 or provisioned instances, with Serverless v2 as the default
 
-- Good, because stg costs almost nothing while idle, prd is free to choose, and one module serves both.
+- Good, because the database of stg costs almost nothing outside its working hours, prd is free to choose, and one module serves both.
 - Bad, because of the delay to resume, and of the rules that the code must follow so that the cluster can pause.
 
 ### Provisioned Aurora instances in every environment
@@ -108,3 +108,4 @@ The module `infra/modules/database` builds the cluster under these rules as well
 - Verified in the documentation of AWS on November 19, 2026: Aurora PostgreSQL 18 exists as 18.3, released on June 11, 2026, 18.4, and 18.6. Serverless v2 with a minimum of 0 ACU is supported from 18.3, in the Asia Pacific (Tokyo) Region too. The time until a pause is 300 to 86400 seconds. Resuming takes about 15 seconds, and 30 seconds or more after a pause of over 24 hours. The module defaults to 18.6.
 - Not yet verified on AWS, because nothing has been applied: the engine version, the pause at 0 ACU, how long the task that prepares the database waits while the cluster resumes, and what the master user of Aurora PostgreSQL 18 may do ([Deploy to AWS](../../guides/deploy.md#what-the-first-apply-must-confirm), and the README of the module).
 - [Scaling to zero ACUs with automatic pause and resume](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora-serverless-v2-auto-pause.html) in the Aurora documentation
+- On 2026-12-22 three sentences were corrected with TPL-0034: an idle stg does not pause by itself, because the relay of an outbox reads its table every second and so holds a connection. stg pauses outside its working hours, when no task runs. The sentences spoke of stg where only its database was meant: the NAT gateway, the load balancer, and the endpoints of the VPC are charged in every hour.
