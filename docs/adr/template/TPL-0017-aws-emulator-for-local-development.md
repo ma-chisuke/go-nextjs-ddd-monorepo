@@ -74,7 +74,7 @@ Three parts of this decision differ from the first plan.
 - Bad, because the image is built locally from the Dockerfile, which adds a step and some build time to the first start on every machine.
 - Bad, because no Renovate rule updates the version of the emulator yet. An update changes the version and the two checksums in the Dockerfile by hand (TPL-0025).
 - Bad, because an emulator is not AWS. Permissions, quotas, and latency can differ, so stg remains the first place where the real services run.
-- Bad, because the emulator keeps what Terraform creates and starts nothing: no task and no database. The rehearsal therefore proves the shape of an environment, and neither that the images start, nor that the task that prepares the database succeeds, nor that the services find each other by name.
+- Bad, because the emulator keeps what Terraform creates and runs nothing: no container and no database. The rehearsal therefore proves the shape of an environment, and neither that the images start, nor that the task that prepares the database succeeds, nor that the services find each other by name.
 
 ### Confirmation
 
@@ -152,6 +152,6 @@ Facts verified with version 1.0.498 during the infrastructure milestone, in Nove
 - It names an ECR repository `localhost:<port>/<name>`, which the module `database` refuses as the address of an image. The rehearsal writes the address as AWS would.
 - It answers with a port of its own for an RDS cluster, so a second plan shows a change of the port.
 - With `skip_requesting_account_id`, which the rehearsal sets, the provider reads a referenced security group back as `<account>/<group>`, so a second plan shows changes.
-- It starts no task and runs no database.
+- It runs no container and no database. It starts a task of a service in name alone, and only when its own registry holds the image: without it the task stops with `CannotPullContainerError` and the deployment fails, as every deployment of the rehearsal does (seen on 2026-12-21).
 - It answers `CreateGateway` of ECS with "scaffolded but not implemented" (TPL-0014).
 - `SendEmail` of SES v2 sends from an address that a verified identity covers, and refuses any other sender with `MessageRejected`.

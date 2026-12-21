@@ -491,12 +491,13 @@ The diagram leaves out the task that prepares the database before each deploymen
 
 ### A deployment
 
-The workflow `Deploy` runs `make deploy ENV=stg` after each merge into `main`, then `make deploy ENV=prd` after a reviewer approved the job (TPL-0018). A deployment does four things, in this order (`tools/scripts/infra.sh`):
+The workflow `Deploy` runs `make deploy ENV=stg` after each merge into `main`, then `make deploy ENV=prd` after a reviewer approved the job (TPL-0018). A deployment does five things, in this order (`tools/scripts/infra.sh`):
 
 1. It applies the unit `registry`, then builds and pushes each image whose tag the registry does not hold. The tag is a hash of the files that the image is built from (`tools/scripts/images.sh`).
 2. It applies the units `network`, `database`, and `platform`.
 3. It runs the task that prepares the database, and waits for it: `db/bootstrap.sql` as the master user, the passwords of the roles, and the `schema.sql` of every context with pgschema (TPL-0010). The schema changes while the old code still runs.
 4. It applies every unit. Only the services whose image changed get a new task definition and restart, and ECS rolls back a deployment whose tasks do not become healthy.
+5. It waits until every service of the cluster is steady on the deployment that step 4 started, for 15 minutes at most, and fails otherwise: also when ECS rolled a service back, which leaves the service quiet on its old tasks (`tools/scripts/infra-steady.sh`, TPL-0035).
 
 On a pull request, the workflow `Plan` runs `make infra-plan` for stg and for prd, as a role that can read and cannot change.
 

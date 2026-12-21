@@ -66,7 +66,7 @@ validate-terraform:
 # each, for stg and prd (TPL-0015). The steps are in tools/scripts/infra.sh.
 
 CHECK_TARGETS += lint-infra-live test-infra-findings test-infra-callers test-infra-egress test-infra-collector \
-	test-infra-alarms
+	test-infra-alarms test-infra-steady
 CHECK_ALL_TARGETS += validate-live rehearse-infra test-collector-image
 
 # The checks that run Terraform share a runner in CI (Makefile).
@@ -132,6 +132,17 @@ test-infra-collector:
 test-infra-alarms:
 	@$(TASK) $@ 'if [ -n "$$($(FILES) "tools/scripts/infra-alarms.sh" "tools/tests/infra_alarms_test.sh")" ]; then tools/tests/infra_alarms_test.sh; fi'
 
+# The verdict of the last step of a deployment, whether each service of the
+# cluster is steady on the deployment that the apply started (TPL-0035),
+# tried on answers of ECS in the form of its API Reference: a deployment
+# that completed, one in progress, one that was rolled back, one that failed
+# without a rollback, a service that wants no task, a service with two
+# deployments, a service that the apply left alone, the times of the AWS
+# CLI, a cluster without services, and the lines that a person reads. The
+# rehearsal does not run the step (tools/scripts/infra.sh).
+test-infra-steady:
+	@$(TASK) $@ 'if [ -n "$$($(FILES) "tools/scripts/infra-steady.sh" "tools/scripts/infra-steady.jq" "tools/tests/infra_steady_test.sh")" ]; then tools/tests/infra_steady_test.sh; fi'
+
 # The image of the collector of OpenTelemetry (infra/collector, TPL-0035):
 # built as images.sh builds it, which checks that the collector accepts its
 # configuration, then run as a task runs it, with one span and one metric
@@ -179,5 +190,5 @@ infra-bootstrap: ## Once per account, as an administrator: the state bucket and 
 infra-plan: ## Plan every unit of an environment (ENV=stg)
 	@$(INFRA) plan "$(ENV)"
 
-deploy: ## Push the images, prepare the database, and apply every unit of an environment (ENV=stg)
+deploy: ## Push the images, prepare the database, apply every unit, and wait until every service is steady (ENV=stg)
 	@$(INFRA) deploy "$(ENV)"

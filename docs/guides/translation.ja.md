@@ -207,6 +207,8 @@
 | task、task definition（ECS の） | タスク、タスク定義 |
 | task execution role、task role（ECS の） | タスク実行ロール、タスクロール |
 | deployment circuit breaker（ECS の） | デプロイのサーキットブレーカー |
+| service deployment（ECS の） | サービスデプロイ |
+| steady（ECS のサービスが） | 安定した |
 | namespace（Service Connect の） | 名前空間 |
 | endpoint（VPC の）。gateway endpoint、interface endpoint | エンドポイント。ゲートウェイエンドポイント、インターフェイスエンドポイント |
 | public subnet、private subnet | 公開サブネット、非公開サブネット |
@@ -289,4 +291,4 @@
 | pending period（PromQL のアラームの） | 保留期間 |
 | missing data（アラームの） | 欠損データ |
 
-<!-- i18n-source: translation.md sha256:b7c12e9b964b50ac5394ae18c3a1e5ec1a440f5e567ecf5cc3b56b7036821a86 -->
+<!-- i18n-source: translation.md sha256:69f4bbe0283f850d3cd1ed20c5aabbcf629b5ec66166bcf888982f6165d8048a -->

@@ -60,7 +60,7 @@ The steps below replace the secret of the sessions, `session = ["1"]`. For the k
    A deployment applies the unit `keys` before the units that read it, so the secrets of generation 1 are deleted before ECS replaces the tasks that name them.
    A task that keeps running is not affected: ECS read its secrets when it started.
    But a task that ECS starts from the task definition of step 2 meanwhile, to replace one that stopped or to roll back the deployment, cannot read its secrets and does not start.
-   Watch the deployment of step 3, and if a service does not become stable, deploy again: the task definitions of step 3 no longer name generation 1.
+   If the deployment of step 3 fails because a service is not steady, deploy again: the task definitions of step 3 no longer name generation 1.
 
 ## When a key leaked
 
