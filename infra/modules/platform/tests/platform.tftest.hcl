@@ -8,6 +8,8 @@ variables {
   vpc_id                      = "vpc-0123456789abcdef0"
   endpoints_security_group_id = "sg-0endpoints"
   s3_prefix_list_id           = "pl-61a54008"
+
+  event_archive_retention_days = 7
 }
 
 run "a_cluster_a_namespace_and_a_bus_for_the_environment" {
@@ -26,6 +28,11 @@ run "a_cluster_a_namespace_and_a_bus_for_the_environment" {
   assert {
     condition     = module.event_bus.name == "contexts"
     error_message = "By default, the event bus has the name that the local environment uses."
+  }
+
+  assert {
+    condition     = module.event_bus.archive_name == "contexts"
+    error_message = "The bus of an environment has its archive, for a replay (TPL-0035)."
   }
 }
 

@@ -45,6 +45,13 @@ locals {
   # follows its caller for the others, so a trace is whole or absent.
   trace_sampling_ratio = 1
 
+  # For how many days the archive of the event bus keeps each event, for a
+  # replay (docs/guides/redeliver-events.md): three, so that an event that a
+  # rule lost on a Friday can still be replayed on the Monday after. The
+  # events of stg are those of tests, and the first apply replays one at
+  # once (docs/guides/deploy.md).
+  event_archive_retention_days = 3
+
   # Who receives the notifications of the alarms of the environment: a
   # protocol of Amazon SNS and an endpoint each (infra/modules/monitoring).
   # Without any, the topic and the alarms exist, and nobody is told. A

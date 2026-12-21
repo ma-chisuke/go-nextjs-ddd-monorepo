@@ -486,8 +486,10 @@ verify_alarms() {
       done
     aws events list-event-buses --region "$region" --output json | jq -r '.EventBuses[].Name | select(. != "default")' \
       | while IFS= read -r bus; do
+        # A rule that AWS manages, such as the one of the archive of the bus,
+        # is not ours to watch.
         aws events list-rules --region "$region" --event-bus-name "$bus" --output json \
-          | jq -r --arg bus "$bus" '.Rules[] | "rule\t" + $bus + "\t" + .Name'
+          | jq -r --arg bus "$bus" '.Rules[] | select(.ManagedBy == null) | "rule\t" + $bus + "\t" + .Name'
       done
     topic=$(aws sns list-topics --region "$region" --output json \
       | jq -r --arg name "$cluster-alarms" '[.Topics[].TopicArn | select(endswith(":" + $name))] | first // empty')

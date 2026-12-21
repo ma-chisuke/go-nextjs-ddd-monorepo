@@ -56,6 +56,17 @@ locals {
   # others, so a trace is whole or absent.
   trace_sampling_ratio = 0.1
 
+  # For how many days the archive of the event bus keeps each event, for a
+  # replay (docs/guides/redeliver-events.md): seven. EventBridge tries to
+  # deliver an event for a day before a rule loses it, and the alarm on a
+  # lost event fires within minutes; a week leaves the rest of the week to
+  # replay it. It stays below the 14 days for which Notification keeps the
+  # address of an organizer and the record of each event that it handled
+  # (contracts/events/notification.asyncapi.yaml), for two reasons: the
+  # events carry that address, and an event older than the record of it
+  # would send its mail again when replayed.
+  event_archive_retention_days = 7
+
   # Who receives the notifications of the alarms of the environment: a
   # protocol of Amazon SNS and an endpoint each (infra/modules/monitoring).
   # Without any, the topic and the alarms exist, and nobody is told. A

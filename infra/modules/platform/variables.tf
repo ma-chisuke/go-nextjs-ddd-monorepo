@@ -29,6 +29,17 @@ variable "event_bus_name" {
   default     = "contexts"
 }
 
+variable "event_archive_retention_days" {
+  description = "For how many days the archive of the event bus keeps each event, for a replay (infra/modules/event-bus): `event_archive_retention_days` of the env.hcl of the environment, which says why."
+  type        = number
+  nullable    = false
+
+  validation {
+    condition     = var.event_archive_retention_days >= 1 && floor(var.event_archive_retention_days) == var.event_archive_retention_days
+    error_message = "The archive keeps an event for a whole number of days, at least 1."
+  }
+}
+
 variable "container_insights" {
   description = "CloudWatch Container Insights for the cluster: `enabled`, `enhanced` (with the metrics of each container too), or `disabled`. Container Insights is charged for the metrics and the logs that it writes; an environment such as stg can turn it off."
   type        = string
