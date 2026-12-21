@@ -11,7 +11,7 @@ The repository has had the means of a release since its first milestone: commit 
 No record says what a release of the template is, what must be true before one, or when one happens, and the template has no release yet.
 
 A release of a template is not a release of a library.
-Nothing updates a project from the template (TPL-0027): a project is the template at one commit, and takes a later fix by hand.
+A project is the template at one commit (TPL-0027), and takes a later version with `make template-update`, which applies the diff between the two versions (TPL-0029).
 A version therefore tells a project two things, where it started and what has changed since, and it tells a reader who is about to start how much of the template has been proven.
 
 What does a version of the template mean, what must hold before a release, when does one happen, and who makes it?
@@ -42,7 +42,7 @@ The rules are as follows.
 - The type of a change says what the change is to a project that was made from an earlier version:
   - `fix` raises the patch: a guide, a skill, a check, a starter file, or a script did not do what the template says, and now does.
   - `feat` raises the minor: the template can do or check something that it could not.
-  - A breaking change, marked with `!` or with `BREAKING CHANGE:`, raises the major: a decision record was superseded or reversed, or a project cannot take the change over without changing code that it wrote by the earlier guides. Before version 1.0.0 it raises the minor.
+  - A breaking change, marked with `!` or with `BREAKING CHANGE:`, raises the major: a decision record was superseded or reversed, or `make check` fails in a project after `make template-update` until the project changes a file that it owns (TPL-0029). A change that the command applies and that needs no such work is no breaking change, however many files of the template it touches. Before version 1.0.0 it raises the minor.
   - `perf`, `revert`, `build`, `ci`, and `docs` raise the patch as `fix` does, and appear in the notes. `refactor`, `test`, `style`, and `chore` appear in no notes, and changes of these types alone make no release.
 - A release needs two things. The last run of CI on `main` passed, and so did the checks of the release pull request: the ruleset of `main` requires the checks of each pull request, and not of what the pull requests make together. And no report of feedback waits: every open issue with the label `feedback` has a result of the check (TPL-0027), and none has the label `confirmed`.
 - A release has no date. A maintainer makes one when a round of feedback has closed, which means that the reports of a trial or of a project are all checked and the confirmed ones fixed; or when a decision record was added, superseded, or reversed. Between such moments the release pull request stays open and collects changes.
@@ -55,7 +55,7 @@ The rules are as follows.
 ### Consequences
 
 - Good, because a release costs one merge: the version, the tag, and the notes follow from commits that are already written.
-- Good, because a project reads in the release notes what changed since the version in its `.template-origin.toml`, and decides what to take over by hand.
+- Good, because a project reads in the release notes what changed since the version in its `.template-origin.toml`, and takes the release with `make template-update` (TPL-0029).
 - Good, because a released version names a state without a known defect: every confirmed report is fixed before it.
 - Good, because 0.x says plainly that the infrastructure has not run on AWS.
 - Bad, because the type of a commit decides the version, and the type is chosen when the pull request is written, mostly by an agent. A `fix` that a project cannot take over without work goes out as a patch unless a reviewer notices.
@@ -105,3 +105,4 @@ The rules are as follows.
 - [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/).
 - [release-please](https://github.com/googleapis/release-please): the manifest and the release pull request.
 - Until 2026-12-19 `lint-pr-title` read the title from the event of the run, the title of the time when the commits of the pull request last changed, so a corrected title passed only after the pull request was closed and opened again. It now asks GitHub for the title.
+- On 2026-12-22 three sentences got the wording that TPL-0029 names, in the change that adds `make template-update`: how a project takes a later version, and what a breaking change is.
