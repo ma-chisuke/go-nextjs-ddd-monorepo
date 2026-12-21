@@ -10,7 +10,7 @@
     "node": ">=26"
   },
   "devDependencies": {
-    "@redocly/cli": "2.95.1",
+    "@redocly/cli": "2.96.0",
     "@textlint-ja/textlint-rule-preset-ai-writing": "1.7.2",
     "markdownlint-cli2": "0.25.0",
     "prettier": "3.10.3",
