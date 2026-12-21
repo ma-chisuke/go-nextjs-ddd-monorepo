@@ -619,7 +619,7 @@ flowchart LR
 | stg のユニットはデプロイと同じ順序で AWS Emulator に適用でき、prd のユニットはそれに対して plan できる（TPL-0015、TPL-0017） | `rehearse-infra` | `make check-all` |
 | どのタスクも OpenTelemetry のコレクターを必須のコンテナとして動かし、どのプロセスもその起動を待ってループバックアドレスで送る。タスクロールが X-Ray と CloudWatch について許すのは、スパンとメトリクスの送信だけである（TPL-0035） | `infra/modules/context-service` と `web` のテスト（`validate-terraform`）。`rehearse-infra` は、stg のユニットが登録したとおりに各サービスのタスク定義を読む（`rehearse/collector`） | `make check-all` |
 | コレクターは設定を受け付け、プロセスから OTLP を受け取る。スパンを X-Ray に、メトリクスを CloudWatch に、各サービス向けに署名して、各エンドポイントが受け取る形で送る（TPL-0035） | `images.sh` は、ビルドしたコレクターのイメージごとに `otelcol-contrib validate` を実行する。`test-collector-image` は、イメージを通してスパンとメトリクスをエンドポイントの代役（`tools/tests/otlp-standin`）に送る。代役は、各要求のパス、ヘッダー、署名を確かめる | `make check-all`、デプロイのたび |
-| 各サービス、デッドレターキュー、イベントのルールにアラームがある。どのアラームも、デプロイの失敗のルールも、暗号化されたアラームのトピックに送る。トピックのポリシーは、CloudWatch と EventBridge に発行を許す（TPL-0035） | `infra/modules/monitoring` のテスト（`validate-terraform`）。`rehearse-infra` は、ユニットが適用したとおりの stg のアラーム、トピック、ポリシーを読む（`rehearse/alarms`） | `make check-all` |
+| 各サービス、デッドレターキュー、イベントのルールにアラームがある。どのアラームも、デプロイの失敗のルールも、暗号化されたアラームのトピックに送る。トピックとそのキーのポリシーは、CloudWatch と EventBridge に発行を許す（TPL-0035） | `infra/modules/monitoring` のテスト（`validate-terraform`）。`rehearse-infra` は、ユニットが適用したとおりの stg のアラーム、トピック、ポリシーを読む（`rehearse/alarms`） | `make check-all` |
 | どのユニットも、`infra/live/providers.lock.hcl` にある provider だけを入れる（TPL-0024） | `infra/live/root.hcl` の `-lockfile=readonly` | Terragrunt の実行のたび |
 | データベースを準備するイメージは、スーパーユーザーではないマスターユーザーとして動き、もう一度動かしても何も変えず、各実行時のロールには自分のスキーマだけを読ませる（TPL-0009、TPL-0016） | 手元の PostgreSQL に対する `test-db-image` | `make check-all` |
 | prd が変わるのは、レビュー担当者がジョブを承認したあとのワークフローを通したときだけである（TPL-0018） | GitHub Actions の外では prd を拒む `tools/scripts/infra.sh`。GitHub の環境 `prd` | 実行時 |

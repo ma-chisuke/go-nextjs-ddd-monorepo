@@ -216,9 +216,11 @@ locals {
         periods    = local.t.missing_tasks_minutes / 5
         threshold  = 0
         comparison = "GreaterThanThreshold"
-        # Container Insights reports both counts, zero included, while the
-        # service exists. No data means that nothing reports on the
-        # service: it is not known to be healthy.
+        # No data means that nothing reports on the service: it is not
+        # known to be healthy. This counts on Container Insights to report
+        # both counts, zero included, while the service exists, which its
+        # documentation does not say: the first apply of stg shows it
+        # (docs/guides/deploy.md).
         missing = "breaching"
       }
     },

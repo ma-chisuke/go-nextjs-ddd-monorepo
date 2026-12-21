@@ -71,7 +71,7 @@ The metric exists only while targets are registered, so a web service without a 
 ### Fewer tasks than wanted
 
 A service ran fewer tasks than it wants (`DesiredTaskCount - RunningTaskCount` of Container Insights) for `missing_tasks_minutes`, ten by default, read in periods of five minutes.
-A period without data counts as breaching: Container Insights reports both counts, zero included, for every service of the cluster, so no data means that nothing reports on the service.
+A period without data counts as breaching: no data means that nothing reports on the service. This counts on Container Insights to report both counts, zero included, for every service of the cluster, which its documentation does not say; the first apply of stg shows it ([Deploy](deploy.md#what-the-first-apply-must-confirm)).
 
 - **Look first** at the events of the service and at the reasons of its stopped tasks, as for [a failed deployment](#a-deployment-failed).
 - **Usual causes:** a process that stops soon after its start, which ECS starts again and again; `OutOfMemoryError` in the reason of a container; a task that cannot pull its image or read its secrets.
