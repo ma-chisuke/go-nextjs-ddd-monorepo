@@ -183,7 +183,7 @@ settings:
 
 overrides:
   glob: 14.0.9
-  minimatch@10: 11.0.16
+  minimatch@10: 11.0.18
   qs: 6.17.2
 
 importers:
@@ -197,8 +197,8 @@ importers:
         specifier: 1.7.2
         version: 1.7.2
       markdownlint-cli2:
-        specifier: 0.24.2
-        version: 0.24.2(supports-color@7.2.0)
+        specifier: 0.25.0
+        version: 0.25.0(supports-color@7.2.0)
       prettier:
         specifier: 3.10.3
         version: 3.10.3
@@ -2940,6 +2940,10 @@ packages:
     resolution: {integrity: sha512-paNr4LFIFPjeeSmwNYdrb8FafLLG/Cr2Af3GjbsHJ5CxIjH4r0c2emlmRdAtpPAieP1gRVzk6buBbVP5gBMGAg==}
     hasBin: true
 
+  js-yaml@5.5.1:
+    resolution: {integrity: sha512-yGfcrUmqLe9gF2XWYmoS05HHltnn8w+OW/F7EYBUXXTnqTRjOcliEcSQ/K4joI5ioKhwkAemxHAnxMNuwT5JLg==}
+    hasBin: true
+
   jsesc@3.1.0:
     resolution: {integrity: sha512-/sM3dO2FOzXjKQhJuo0Q173wf2KOo8t4I8vHy6lF9poUp7bKT0/NHE8fPX23PwfhnykfqnC2xRxOnVw5XuGIaA==}
     engines: {node: '>=6'}
@@ -3063,8 +3067,8 @@ packages:
     peerDependencies:
       markdownlint-cli2: '>=0.0.4'
 
-  markdownlint-cli2@0.24.2:
-    resolution: {integrity: sha512-bgxzhJkgR7t2puRgePHZYVqKzC90etPzxOC+9ZNATjAVJB2zs7EAolfF1inVsrkgYN+ykVIHIxk0WypG2VVLZA==}
+  markdownlint-cli2@0.25.0:
+    resolution: {integrity: sha512-+Gka+mNxfqZGTimFEfV+dhMUMwVS8yiDJvA7AvKuwt9Y1CIpKSlhb16Kh2JjnZ7LHuddgf0bqv5m9Af3knahRA==}
     engines: {node: '>=22'}
     hasBin: true
 
@@ -3244,6 +3248,10 @@ packages:
 
   minimatch@11.0.16:
     resolution: {integrity: sha512-8mra0RF0RolUErI0gAw3jCydt8vszn922oL522fUyAf07tfrrDQmxff1SdRR67hlwDTEWOhNGjvJnZlbfZY3lw==}
+    engines: {node: 20 || >=22}
+
+  minimatch@11.0.18:
+    resolution: {integrity: sha512-sL8R+gWZvASkF/qbV/71se5RXpyx5SkNvOZbJUVQX5fHHVnuMKJ5nm3l+pAyr+nlaYuKdRJLikWQDD4w324DvA==}
     engines: {node: 20 || >=22}
 
   minimatch@3.1.5:
@@ -5361,7 +5369,7 @@ snapshots:
       execa: 9.6.1
       json-rpc-2.0: 1.8.1
       lodash.groupby: 4.6.0
-      minimatch: 11.0.16
+      minimatch: 11.0.18
       mutation-server-protocol: 0.4.1
       mutation-testing-elements: 3.8.4
       mutation-testing-metrics: 3.8.4
@@ -7101,6 +7109,10 @@ snapshots:
     dependencies:
       argparse: 3.0.4
 
+  js-yaml@5.5.1:
+    dependencies:
+      argparse: 3.0.4
+
   jsesc@3.1.0: {}
 
   json-rpc-2.0@1.8.1: {}
@@ -7224,19 +7236,19 @@ snapshots:
     dependencies:
       repeat-string: 1.6.1
 
-  markdownlint-cli2-formatter-default@0.0.6(markdownlint-cli2@0.24.2(supports-color@7.2.0)):
+  markdownlint-cli2-formatter-default@0.0.6(markdownlint-cli2@0.25.0(supports-color@7.2.0)):
     dependencies:
-      markdownlint-cli2: 0.24.2(supports-color@7.2.0)
+      markdownlint-cli2: 0.25.0(supports-color@7.2.0)
 
-  markdownlint-cli2@0.24.2(supports-color@7.2.0):
+  markdownlint-cli2@0.25.0(supports-color@7.2.0):
     dependencies:
       globby: 16.2.4
-      js-yaml: 5.5.0
+      js-yaml: 5.5.1
       jsonc-parser: 3.3.1
       jsonpointer: 5.0.1
       markdown-it: 15.0.3
       markdownlint: 0.42.2(supports-color@7.2.0)
-      markdownlint-cli2-formatter-default: 0.0.6(markdownlint-cli2@0.24.2(supports-color@7.2.0))
+      markdownlint-cli2-formatter-default: 0.0.6(markdownlint-cli2@0.25.0(supports-color@7.2.0))
       micromatch: 4.0.8
       smol-toml: 1.9.1
     transitivePeerDependencies:
@@ -7592,6 +7604,11 @@ snapshots:
       brace-expansion: 5.0.13
 
   minimatch@11.0.16:
+    dependencies:
+      '@isaacs/nonrecursive-glob-match': 1.1.8
+      brace-expansion: 5.0.13
+
+  minimatch@11.0.18:
     dependencies:
       '@isaacs/nonrecursive-glob-match': 1.1.8
       brace-expansion: 5.0.13

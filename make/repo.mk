@@ -54,7 +54,7 @@ lint-schema:
 SCHEMA_REMOTE := tools/scripts/schema-remote.sh
 lint-schema-remote:
 	@$(TASK) $@ '\
-		$(FILES) "lefthook.yml" | $(SCHEMA_REMOTE) https://raw.githubusercontent.com/evilmartians/lefthook/v2.2.4/schema.json; \
+		$(FILES) "lefthook.yml" | $(SCHEMA_REMOTE) https://raw.githubusercontent.com/evilmartians/lefthook/v2.3.3/schema.json; \
 		$(FILES) "mise.toml" | $(SCHEMA_REMOTE) https://mise.jdx.dev/schema/mise.json; \
 		$(FILES) ".devcontainer/devcontainer.json" | $(SCHEMA_REMOTE) https://raw.githubusercontent.com/devcontainers/spec/c95ffeed1d059abfe9ffbe79762dc2fa4e7c2421/schemas/devContainer.schema.json; \
 		$(FILES) ".claude/settings.json" | $(SCHEMA_REMOTE) https://json.schemastore.org/claude-code-settings.json'
