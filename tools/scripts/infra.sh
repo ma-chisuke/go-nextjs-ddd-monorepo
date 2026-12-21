@@ -18,14 +18,20 @@
 #        infra.sh deploy <env>         push the images, prepare the database,
 #                                      apply every unit, and wait until every
 #                                      service is steady
+#        infra.sh start <env>          outside the working hours, start every
+#                                      service as the start of the hours
+#                                      does, and wait until each is steady
+#        infra.sh stop <env>           stop every service as the end of the
+#                                      working hours does, and wait until
+#                                      each is steady
 #
 # Run from the root of the repository. Terragrunt copies each unit into
 # .cache/terragrunt/ and runs Terraform there, so the tree in infra/live/
 # holds no working data. The providers come from the cache that every
 # Terraform run of the repository shares (.cache/terraform/plugins).
 #
-# `bootstrap`, `plan`, and `deploy` reach AWS with the credentials of the
-# environment: in a workflow, those of the role that the job assumed
+# `bootstrap`, `plan`, `deploy`, `start`, and `stop` reach AWS with the
+# credentials of the environment: in a workflow, those of the role that the job assumed
 # (TPL-0018). The provider of each unit refuses every account but the one in
 # env.hcl. `deploy` refuses prd outside GitHub Actions: prd changes through
 # the workflow, after a person approved the job.
@@ -408,6 +414,33 @@ domain_of() {
   sed -n -E 's/^  domain_name += "(.*)"$/\1/p' "$live/$1/env.hcl"
 }
 
+# Whether the env.hcl of an environment names working hours (TPL-0034): an
+# object, where an environment without them has null.
+has_working_hours() {
+  grep -Eq '^  working_hours += \{' "$live/$1/env.hcl"
+}
+
+# hours start|stop <environment>: what the start or the end of the working
+# hours does to the services, at another time (tools/scripts/infra-hours.sh),
+# then the wait of step 5 of a deployment. The next scheduled action changes
+# the services again. An environment without working hours has no count to
+# go back to, and its services never stop.
+hours() {
+  local action="$1" environment="$2" cluster since
+  require_environment "$environment"
+  if ! has_working_hours "$environment"; then
+    echo "infra: $environment names no working hours in env.hcl: its services run all the time, and no schedule says how many tasks to $action (TPL-0034)" >&2
+    exit 1
+  fi
+  AWS_REGION=$(region_of "$environment")
+  export AWS_REGION
+  fill_provider_cache
+  cluster=$(run_unit aws "$environment" platform output -raw cluster_arn)
+  since=$(($(date +%s) - 60))
+  tools/scripts/infra-hours.sh "$action" "$cluster"
+  tools/scripts/infra-steady.sh wait "$cluster" "$since" "$steady_seconds"
+}
+
 # What an account holds before its first deployment exists in the emulator
 # only if the rehearsal puts it there. The hosted zone of the domain name of
 # stg, once for the life of the emulator; the unit `web` takes its ID in
@@ -659,8 +692,11 @@ case "${1:-}" in
   deploy)
     deploy "${2:-}"
     ;;
+  start | stop)
+    hours "$1" "${2:-}"
+    ;;
   *)
-    echo "usage: infra.sh lint|validate|rehearse|lock|bootstrap <env>|plan <env>|deploy <env>" >&2
+    echo "usage: infra.sh lint|validate|rehearse|lock|bootstrap <env>|plan <env>|deploy <env>|start <env>|stop <env>" >&2
     exit 2
     ;;
 esac

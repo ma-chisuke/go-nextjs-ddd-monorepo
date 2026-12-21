@@ -78,7 +78,7 @@ With working hours, every service that the module creates, the API and each work
 | `<service>-start` | At `start`, on each of `days` | Both to the desired count of the service: it runs its tasks again |
 
 - Terraform still owns the desired count: the target has it as its minimum and its maximum. Outside the hours, a plan shows each service and its target going from 0 back to the count, and an apply sets both, so a deployment outside the hours starts the tasks. They stop again at the next end of the hours.
-- The end recurs every day, so tasks that a deployment started outside the hours run until the next end at most.
+- The end recurs every day, so tasks that a deployment or `make infra-start` started outside the hours run until the next end at most. `make infra-stop` stops them sooner.
 - The first target of an ECS service in the account creates the service-linked role `AWSServiceRoleForApplicationAutoScaling_ECSService`, which needs `iam:CreateServiceLinkedRole`: the role that deploys has it.
 - In a time zone with daylight saving time, AWS moves the actions with the clock; what an action does at a time that the change skips or repeats is not documented.
 

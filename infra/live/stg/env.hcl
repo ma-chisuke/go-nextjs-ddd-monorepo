@@ -47,10 +47,10 @@ locals {
   # Twelve hours on the five working days, from before a team in Japan starts
   # to after it stops, are 60 of the 168 hours of a week, so the tasks and the
   # capacity of the database are charged for about a third of the week. The
-  # end stops the services every day, also tasks that a deployment started
-  # outside the hours. Tokyo has no daylight saving time; in a zone that has
-  # it, keep the start and the end out of the hours that the change skips or
-  # repeats (docs/guides/deploy.md).
+  # end stops the services every day, also tasks that a deployment or
+  # `make infra-start ENV=stg` started outside the hours. Tokyo has no daylight
+  # saving time; in a zone that has it, keep the start and the end out of the
+  # hours that the change skips or repeats (docs/guides/deploy.md).
   working_hours = {
     days      = ["MON", "TUE", "WED", "THU", "FRI"]
     start     = "08:00"
