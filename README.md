@@ -79,7 +79,7 @@ make check   # fast checks; takes a few seconds
 | `make up` | Start the local system in Docker: PostgreSQL with every schema, AWS Emulator with the event bus and the queues, Mailpit, every process of every context, and the frontend at <http://127.0.0.1:13000>. `make down` stops it. |
 | `make db-up` | Start the local PostgreSQL in Docker, and apply the schema of every context. |
 | `make infra-plan ENV=stg` | Plan every unit of an environment in AWS, with the credentials of its account. |
-| `make deploy ENV=stg` | Push the images that changed, prepare the database, and apply every unit of an environment. prd deploys only from the workflow `Deploy`. |
+| `make deploy ENV=stg` | Push the images that changed, prepare the database, apply every unit of an environment, and wait until every service is steady. prd deploys only from the workflow `Deploy`. |
 | `make infra-bootstrap ENV=stg` | Once for each AWS account, as an administrator: create the bucket of the Terraform state and the roles of GitHub Actions. |
 | `make infra-lock` | Write the checksums of the providers after a change to `infra/live/providers.hcl`. |
 | `make help` | List the main targets. |

@@ -88,7 +88,7 @@ The apply of a unit ends when ECS has taken the new task definition of its servi
 Every 15 seconds, it reads every service that ECS lists in the cluster of the environment, so a service of a new unit needs no edit.
 A service is steady when it has one deployment, completed, with as many tasks running as it wants, none for a service that wants none, and no service deployment since the apply began has been rolled back or stopped.
 A service that ECS rolled back runs its old task definition with one completed deployment, as a steady service does; only its service deployment tells that the new one failed, and the step fails the service on it.
-A service whose task definition did not change gets no deployment, and is steady at once.
+A service whose task definition did not change gets no deployment, and is steady at once when it runs the tasks that it wants. One that lacks a task for another reason holds the step until it has them, and fails it at the limit: a deployment that changes nothing fails too while a service is not steady.
 
 The step waits 15 minutes at most: longer than the slowest deployment of the modules that can still succeed, with the circuit breaker allowing two failed tasks before a healthy one.
 The comment above `steady_seconds` in `tools/scripts/infra.sh` gives the arithmetic, and the values that call for a longer wait.

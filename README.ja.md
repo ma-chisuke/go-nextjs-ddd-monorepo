@@ -79,7 +79,7 @@ make check   # 速いチェック。数秒で終わる
 | `make up` | 手元のシステムを Docker で起動する。すべてのスキーマを適用した PostgreSQL、イベントバスとキューを作った AWS Emulator、Mailpit、すべての文脈のすべてのプロセス、<http://127.0.0.1:13000> のフロントエンドである。`make down` で止める。 |
 | `make db-up` | 手元の PostgreSQL を Docker で起動し、すべての文脈のスキーマを適用する。 |
 | `make infra-plan ENV=stg` | AWS の環境のすべてのユニットを、そのアカウントの認証情報で plan する。 |
-| `make deploy ENV=stg` | 変わったイメージをプッシュし、データベースを準備し、環境のすべてのユニットを適用する。prd へのデプロイは、ワークフロー `Deploy` からしかできない。 |
+| `make deploy ENV=stg` | 変わったイメージをプッシュし、データベースを準備し、環境のすべてのユニットを適用する。そのあと、すべてのサービスが安定するまで待つ。prd へのデプロイは、ワークフロー `Deploy` からしかできない。 |
 | `make infra-bootstrap ENV=stg` | AWS アカウントごとに1回、管理者として実行する。Terraform の state のバケットと、GitHub Actions のロールを作る。 |
 | `make infra-lock` | `infra/live/providers.hcl` を変えたあとに、provider のチェックサムを書く。 |
 | `make help` | 主なターゲットの一覧を出す。 |
@@ -147,4 +147,4 @@ make check   # 速いチェック。数秒で終わる
 
 [MIT No Attribution](LICENSE)。表示を残さずに、テンプレートをコピーして自分のものにできる。
 
-<!-- i18n-source: README.md sha256:b0bfe54f2d6654fab4e05f160bf3641b86258ab8252aea07d86c9dac628d137c -->
+<!-- i18n-source: README.md sha256:37f3a28fadd772e186be24b40cbb7633a35e74b1ac1e8842a6afddc1d0c8df09 -->

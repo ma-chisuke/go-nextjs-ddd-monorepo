@@ -506,12 +506,13 @@ flowchart LR
 
 ### デプロイ
 
-ワークフロー `Deploy` は、`main` へのマージのたびに `make deploy ENV=stg` を実行し、レビュー担当者がジョブを承認したあとに `make deploy ENV=prd` を実行する（TPL-0018）。デプロイは、次の4つをこの順に行う（`tools/scripts/infra.sh`）。
+ワークフロー `Deploy` は、`main` へのマージのたびに `make deploy ENV=stg` を実行し、レビュー担当者がジョブを承認したあとに `make deploy ENV=prd` を実行する（TPL-0018）。デプロイは、次の5つをこの順に行う（`tools/scripts/infra.sh`）。
 
 1. ユニット `registry` を適用する。続けて、レジストリにまだないタグのイメージをビルドしてプッシュする。タグは、そのイメージの元になるファイルのハッシュである（`tools/scripts/images.sh`）。
 2. ユニット `network`、`database`、`platform` を適用する。
 3. データベースを準備するタスクを実行し、その終了を待つ。タスクは、マスターユーザーとして `db/bootstrap.sql` を実行し、ロールのパスワードを設定し、各文脈の `schema.sql` を pgschema で適用する（TPL-0010）。スキーマは、古いコードが動いているうちに変わる。
 4. すべてのユニットを適用する。新しいタスク定義を得て再起動するのは、イメージの変わったサービスだけである。タスクが正常にならないデプロイは、ECS が元に戻す。
+5. クラスターのすべてのサービスが、手順4の始めたデプロイで安定するまで待つ。待つのは最長15分で、安定しなければ失敗する。ECS がサービスを元に戻した場合も失敗する。そのサービスは、古いタスクのままで落ち着いているからである（`tools/scripts/infra-steady.sh`、TPL-0035）。
 
 プルリクエストでは、ワークフロー `Plan` が、読めるが変えられないロールとして、stg と prd の `make infra-plan` を実行する。
 
@@ -650,4 +651,4 @@ flowchart LR
 - `.trivyignore.yaml` の項目を人が承認していること（TPL-0024）
 - `equivalent-mutants.allow` の行が示す証明を、人が認めていること（TPL-0023）
 
-<!-- i18n-source: ARCHITECTURE.md sha256:8baf51ffdd6cf8477e1cd82c3b3e0650ffaeaf0f2395b978f5a6a5c048c581a3 -->
+<!-- i18n-source: ARCHITECTURE.md sha256:c760770438026a72991b8ef1585f3faa70011b48c8709d20591472f8c1709f0c -->
