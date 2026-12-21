@@ -639,7 +639,7 @@ func TestInitRecordsTheVersionOfTheTemplate(t *testing.T) {
 				"# was made from, and the arguments of init. `make template-update` writes it\n" +
 				"# again when the repository takes a later version\n" +
 				"# (docs/guides/template-update.md). Feedback on the template names the\n" +
-				"# version, and leaves out the table [init], which names the project\n" +
+				"# version, and leaves out the tables, which name the project\n" +
 				"# (docs/guides/template-feedback.md).\n" +
 				"url = \"https://github.com/ma-chisuke/go-nextjs-ddd-monorepo\"\n" +
 				"version = \"1.2.3\"\n" +
@@ -652,6 +652,13 @@ func TestInitRecordsTheVersionOfTheTemplate(t *testing.T) {
 				"module = \"" + module + "\"\n" +
 				"name = \"go-nextjs-ddd-monorepo-fork\"\n" +
 				"keep-samples = " + strconv.FormatBool(args != nil) + "\n"
+			if args == nil {
+				// The run that removes the samples writes the starter files,
+				// which name the commit that it runs on.
+				want += "\n# The commit that the starter files name, which holds the samples.\n" +
+					"[starter]\n" +
+					"commit = \"" + commit + "\"\n"
+			}
 			if got := read(t, dir, originPath); got != want {
 				t.Errorf("%s:\n got %q\nwant %q", originPath, got, want)
 			}
@@ -852,8 +859,9 @@ func TestInitRemovesTheSamplesLaterAndKeepsTheUnitsOfTheProject(t *testing.T) {
 }
 
 // flagsOf reads the table [init] of a record as `make template-update` does
-// (tools/scripts/template-update.sh): each line is a flag of init,
-// -<name>=<value>, without the quotes of a string.
+// (tools/scripts/template-update.sh): each line <name> = <value> up to the
+// next table is a flag of init, -<name>=<value>, without the quotes of a
+// string.
 func flagsOf(t *testing.T, record string) []string {
 	t.Helper()
 	_, table, found := strings.Cut(record, "\n"+originTable+"\n")
@@ -862,7 +870,14 @@ func flagsOf(t *testing.T, record string) []string {
 	}
 	var flags []string
 	for line := range strings.Lines(table) {
-		name, value, ok := strings.Cut(strings.TrimSpace(line), " = ")
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "[") {
+			break // the next table
+		}
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		name, value, ok := strings.Cut(line, " = ")
 		if !ok {
 			t.Fatalf("a line of the table %s is no argument: %q", originTable, line)
 		}
@@ -974,8 +989,14 @@ func TestInitRecordsThatTheSamplesAreRemovedLater(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("second run: exit %d: %s", code, stderr)
 	}
-	// The version stays: the files of the template are those of the first run.
-	if got, want := read(t, dir, originPath), strings.TrimSuffix(kept, "true\n")+"false\n"; got != want {
+	// The version stays: the files of the template are those of the first
+	// run. The starter files name the commit of the second.
+	head, err := git(t.Context(), dir, "rev-parse", "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := strings.TrimSuffix(kept, "true\n") + "false\n\n" + starter(strings.TrimSpace(head))
+	if got := read(t, dir, originPath); got != want {
 		t.Errorf("%s after the samples were removed:\n got %q\nwant %q", originPath, got, want)
 	}
 	if !strings.Contains(out, "keep-samples = false: the samples are removed") {
@@ -988,20 +1009,36 @@ func TestInitRecordsThatTheSamplesAreRemovedLater(t *testing.T) {
 }
 
 func TestSamplesRemoved(t *testing.T) {
-	for _, record := range []string{
-		// An init that recorded no arguments.
-		"url = \"u\"\ncommit = \"c\"\n",
-		// A line of that name outside the table.
-		"keep-samples = true\n\n[other]\nkeep-samples = true\n",
-		"[init]\nkeep-samples = false\n",
-	} {
-		if got := samplesRemoved(record); got != record {
-			t.Errorf("samplesRemoved(%q) = %q, want it unchanged", record, got)
-		}
+	tests := []struct {
+		name, record, want string
+	}{
+		{
+			name:   "a record with the arguments",
+			record: "url = \"u\"\n\n[init]\nmodule = \"m\"\nkeep-samples = true\n",
+			want:   "url = \"u\"\n\n[init]\nmodule = \"m\"\nkeep-samples = false\n\n" + starter("c"),
+		},
+		{
+			name:   "a record of an init that recorded no arguments",
+			record: "url = \"u\"\ncommit = \"c0\"\n",
+			want:   "url = \"u\"\ncommit = \"c0\"\n\n" + starter("c"),
+		},
+		{
+			name:   "a line of that name outside the table",
+			record: "keep-samples = true\n\n[other]\nkeep-samples = true\n",
+			want:   "keep-samples = true\n\n[other]\nkeep-samples = true\n\n" + starter("c"),
+		},
+		{
+			name:   "a record with the table already",
+			record: "[init]\nkeep-samples = false\n\n[starter]\ncommit = \"c0\"\n",
+			want:   "[init]\nkeep-samples = false\n\n[starter]\ncommit = \"c0\"\n",
+		},
 	}
-	record := "url = \"u\"\n\n[init]\nmodule = \"m\"\nkeep-samples = true\n"
-	if got, want := samplesRemoved(record), "url = \"u\"\n\n[init]\nmodule = \"m\"\nkeep-samples = false\n"; got != want {
-		t.Errorf("samplesRemoved(%q) = %q, want %q", record, got, want)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := samplesRemoved(tt.record, "c"); got != tt.want {
+				t.Errorf("samplesRemoved(%q) = %q, want %q", tt.record, got, tt.want)
+			}
+		})
 	}
 }
 

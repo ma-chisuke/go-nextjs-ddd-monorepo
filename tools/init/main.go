@@ -48,6 +48,8 @@
 // to take the diff between them (TPL-0029). A run that changes nothing else
 // writes no record: the repository was initialized before, on another
 // commit. A later run that removes the samples says so in the record.
+// The record holds the commit that the starter files name too, so that the
+// update can give the starter files of the template that commit.
 //
 // The update compares what init leaves of two versions, so init gives the
 // same files for the same input: the tracked files, the commit, and the
@@ -273,46 +275,66 @@ const (
 // in double quotes, or true or false. A later version of init that adds a
 // flag records it here, and gives it a default that does what the version
 // before did, so that the init of an earlier version needs no new flag.
+//
+// The table [starter] holds the commit that init wrote into the starter
+// files, the one that still holds the samples: the commit that the run which
+// removed the samples ran on. The update runs init on commits of the
+// template, and puts this commit in the place of theirs, so that the starter
+// files of the repository stay as they are. A run that keeps the samples
+// writes no starter file, and no table.
 const originPath = ".template-origin.toml"
 
-// originTable starts the arguments of init in originPath, and
-// keepSamplesLine is the line of the table that says whether the samples
-// stay.
+// The tables of originPath, and the line of [init] that says whether the
+// samples stay.
 const (
 	originTable     = "[init]"
+	starterTable    = "[starter]"
 	keepSamplesLine = "keep-samples = "
 )
 
 // origin is the text of originPath. The line of the release is left out
-// where the template had none.
-func origin(release, commit, tree, date string, o options) string {
+// where the template had none, and the table [starter] where the run writes
+// no starter file.
+func origin(release string, o options, starters bool) string {
 	version := ""
 	if release != "" {
 		version = "version = \"" + release + "\"\n"
 	}
-	return "# Written by `make init`: the version of the template that this repository\n" +
+	text := "# Written by `make init`: the version of the template that this repository\n" +
 		"# was made from, and the arguments of init. `make template-update` writes it\n" +
 		"# again when the repository takes a later version\n" +
 		"# (docs/guides/template-update.md). Feedback on the template names the\n" +
-		"# version, and leaves out the table [init], which names the project\n" +
+		"# version, and leaves out the tables, which name the project\n" +
 		"# (docs/guides/template-feedback.md).\n" +
 		"url = \"" + templateURL + "\"\n" +
 		version +
-		"commit = \"" + commit + "\"\n" +
-		"tree = \"" + tree + "\"\n" +
-		"date = \"" + date + "\"\n" +
+		"commit = \"" + o.commit + "\"\n" +
+		"tree = \"" + o.tree + "\"\n" +
+		"date = \"" + o.date + "\"\n" +
 		"\n" +
 		"# The arguments of init, which the update passes to the init of each version.\n" +
 		originTable + "\n" +
 		"module = \"" + o.module + "\"\n" +
 		"name = \"" + o.name + "\"\n" +
 		keepSamplesLine + strconv.FormatBool(o.keepSamples) + "\n"
+	if starters {
+		text += "\n" + starter(o.commit)
+	}
+	return text
 }
 
-// samplesRemoved returns the record with the samples removed: the line
-// keep-samples of its table [init] set to false. A record without that line,
-// as one of an init that recorded no arguments, stays as it is.
-func samplesRemoved(record string) string {
+// starter is the table [starter] of originPath.
+func starter(commit string) string {
+	return "# The commit that the starter files name, which holds the samples.\n" +
+		starterTable + "\n" +
+		"commit = \"" + commit + "\"\n"
+}
+
+// samplesRemoved returns the record of a run that removes the samples, which
+// an earlier run kept: the line keep-samples of its table [init] set to
+// false, and the table [starter] with the commit of this run. A record of an
+// init that recorded no arguments has no such line, and gets the table alone.
+func samplesRemoved(record, commit string) string {
 	lines := strings.SplitAfter(record, "\n")
 	table := ""
 	for i, line := range lines {
@@ -325,7 +347,11 @@ func samplesRemoved(record string) string {
 			lines[i] = keepSamplesLine + "false\n"
 		}
 	}
-	return strings.Join(lines, "")
+	after := strings.Join(lines, "")
+	if !slices.Contains(strings.Split(after, "\n"), starterTable) {
+		after += "\n" + starter(commit)
+	}
+	return after
 }
 
 // releasePattern is a version as release-please writes it into its manifest.
@@ -627,10 +653,11 @@ func plan(root *os.Root, o options, tracked []string) (*work, error) {
 		return nil, err
 	}
 	// A run that removes the samples of a repository that kept them says so in
-	// the record, whose version stays: the update then initializes both
-	// versions of the template without the samples, as the repository is now.
+	// the record, whose version stays, and records the commit that the starter
+	// files now name: the update then initializes both versions of the
+	// template without the samples, as the repository is now.
 	if e, ok := texts[originPath]; ok && !o.keepSamples && samples {
-		if after := samplesRemoved(e.after); after != e.after {
+		if after := samplesRemoved(e.after, o.commit); after != e.after {
 			e.after = after
 			e.details = append(e.details, "keep-samples = false: the samples are removed")
 		}
@@ -649,7 +676,7 @@ func plan(root *os.Root, o options, tracked []string) (*work, error) {
 	}
 	if _, err := root.Lstat(originPath); errors.Is(err, fs.ErrNotExist) {
 		w.edits[originPath] = &edit{
-			after:   origin(release, o.commit, o.tree, o.date, o),
+			after:   origin(release, o, !o.keepSamples && samples),
 			mode:    0o644,
 			details: []string{"written: the version of the template"},
 		}
