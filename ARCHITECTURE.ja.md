@@ -476,7 +476,8 @@ flowchart LR
 - 各文脈は自分のセキュリティグループを持ち、文脈の API とワーカーがそれを共有する。web のタスクも自分のグループを持つ。文脈の API が 8080 で受け入れるのは、文書の `x-callers` が名指す呼び出し元のグループだけである。そのため、web や文脈のタスク（リレーとワーカーを含む）が届くのは、web やその文脈を名指す文書を持つ API だけである（TPL-0033）。すべてのタスクが加わるユニット `platform` のグループは、VPC のエンドポイントにしか届かない。
 - タスクは、VPC エンドポイントを通して AWS のサービスに届く。非公開サブネットには、1 つの NAT ゲートウェイを通るインターネットへの経路がある。これは Web のタスクだけのためのものである。Web のタスクは Amazon Cognito で人をサインインさせるが、そのドメインに届く VPC エンドポイントはない（TPL-0030）。Web のタスクのグループはどのアドレスへの HTTPS も許可し、ほかのセキュリティグループは VPC の外のアドレス範囲を名指ししない（TPL-0014）。
   各エンドポイントのポリシーが通すのは、自分のアカウントのプリンシパルが自分のアカウントのリソースを呼ぶ要求である。Amazon S3 のゲートウェイエンドポイントは、それに加えて、Amazon ECR が AWS のバケットに置くイメージのレイヤーの読み取りを通す。そのため、タスクは別のアカウントのリソースに届かず、別のアカウントの認証情報も使えない（TPL-0033、[モジュールの README](infra/modules/network/README.ja.md)）。
-- 各サービスは、Secrets Manager にある実行時のロールのシークレットから `DATABASE_URL` を受け取る。クラスターにリーダーがある間は、リーダーエンドポイントの `DATABASE_READ_URL` も受け取る（TPL-0032）。クラスターは、stg では 0 ACU からの Aurora Serverless v2、prd では provisioned のインスタンス2つである（TPL-0016）。
+- 各サービスは、Secrets Manager にある実行時のロールのシークレットから `DATABASE_URL` を受け取る。クラスターにリーダーがある間は、リーダーエンドポイントの `DATABASE_READ_URL` も受け取る（TPL-0032）。クラスターは、stg では 0 ACU からの Aurora Serverless v2、prd では provisioned のインスタンス2つである（TPL-0016）。stg のクラスターは、タスクが動いていないあいだ一時停止する。
+- 稼働時間のある環境では、どのサービスも Application Auto Scaling のスケーラブルターゲットを1つと、スケジュールされたアクションを2つ持つ。稼働時間は `env.hcl` の `working_hours` である。一方のアクションは、毎日の稼働時間の終わりにタスクを止める。もう一方は、始まりの時刻にタスクを起動する。stg は、稼働日の東京の 08:00–20:00 に動き、prd には稼働時間がない（TPL-0034、[AWS にデプロイする](docs/guides/deploy.ja.md#稼働時間)）。
 - Web サーバーはセッションのシークレットと自身の秘密鍵を、各文脈の API は文書が名指す呼び出し元の公開鍵を、ユニット `keys` から受け取る。どれも Secrets Manager のシークレットである。各サービスの実行ロールが読むのは、そのタスクのシークレットだけなので、ほかの呼び出し元の秘密鍵を読むタスクはない（TPL-0030、[鍵を入れ替える](docs/guides/replace-a-key.ja.md)）。
 - ユニット `identity` は、OpenID Connect のプロバイダーを作る。Amazon Cognito のプレフィックスドメインにマネージドログインを置いたユーザープール、Web サーバーの公開クライアント、役割ごとのグループである。Amazon Cognito は、人のグループをクレーム `cognito:groups` に並べる。web のユニットは、発行者、クライアント、このクレーム、サイトのオリジン、サインアウトのアドレスを `identity` の出力から読み、タスクに渡す（TPL-0030、[モジュールの README](infra/modules/identity/README.ja.md)）。人に役割を与えるのは、運用者の手作業である（[AWS にデプロイする](docs/guides/deploy.ja.md#最初の適用のあと)）。
 - イベントバスとそのアーカイブはユニット `platform` が作る。受け取る文脈のキュー、デッドレターキュー、ルール、ルールのターゲットのデッドレターキューは、その文脈のユニットが作る。どちらも、手元の環境が適用するのと同じモジュールを使う（TPL-0013、TPL-0035）。手元の環境にアーカイブはない。
@@ -513,6 +514,8 @@ flowchart LR
 3. データベースを準備するタスクを実行し、その終了を待つ。タスクは、マスターユーザーとして `db/bootstrap.sql` を実行し、ロールのパスワードを設定し、各文脈の `schema.sql` を pgschema で適用する（TPL-0010）。スキーマは、古いコードが動いているうちに変わる。
 4. すべてのユニットを適用する。新しいタスク定義を得て再起動するのは、イメージの変わったサービスだけである。タスクが正常にならないデプロイは、ECS が元に戻す。
 5. クラスターのすべてのサービスが、手順4の始めたデプロイで安定するまで待つ。待つのは最長15分で、安定しなければ失敗する。ECS がサービスを元に戻した場合も失敗する。そのサービスは、古いタスクのままで落ち着いているが、失敗とみなす（`tools/scripts/infra-steady.sh`、TPL-0035）。
+
+stg の稼働時間の外では、手順4が各サービスを元の数へ戻す。そのため、デプロイはタスクを起動し、手順5はそれを待つ。タスクは、次の稼働時間の終わりまで動く（TPL-0034）。
 
 プルリクエストでは、ワークフロー `Plan` が、読めるが変えられないロールとして、stg と prd の `make infra-plan` を実行する。
 
@@ -622,6 +625,7 @@ flowchart LR
 | どのタスクも OpenTelemetry のコレクターを必須のコンテナとして動かし、どのプロセスもその起動を待ってループバックアドレスで送る。タスクロールが X-Ray と CloudWatch について許すのは、スパンとメトリクスの送信だけである（TPL-0035） | `infra/modules/context-service` と `web` のテスト（`validate-terraform`）。`rehearse-infra` は、stg のユニットが登録したとおりに各サービスのタスク定義を読む（`rehearse/collector`） | `make check-all` |
 | コレクターは設定を受け付け、プロセスから OTLP を受け取る。スパンを X-Ray に、メトリクスを CloudWatch に、各サービス向けに署名して、各エンドポイントが受け取る形で送る（TPL-0035） | `images.sh` は、ビルドしたコレクターのイメージごとに `otelcol-contrib validate` を実行する。`test-collector-image` は、イメージを通してスパンとメトリクスをエンドポイントの代役（`tools/tests/otlp-standin`）に送る。代役は、各要求のパス、ヘッダー、署名を確かめる | `make check-all`、デプロイのたび |
 | 各サービス、デッドレターキュー、イベントのルールにアラームがある。どのアラームも、デプロイの失敗のルールも、暗号化されたアラームのトピックに送る。トピックとそのキーのポリシーは、CloudWatch と EventBridge に発行を許す（TPL-0035） | `infra/modules/monitoring` のテスト（`validate-terraform`）。`rehearse-infra` は、ユニットが適用したとおりの stg のアラーム、トピック、ポリシーを読む（`rehearse/alarms`） | `make check-all` |
+| 稼働時間のある環境では、どのサービスもその終わりに止まり、始まりに起動する。稼働時間のない環境では、どのサービスも止まらない（TPL-0034） | `infra/modules/context-service` と `web` のテスト（`validate-terraform`）。`rehearse-infra` は、stg のスケジュールされたアクションを、ユニットが適用したとおりに読む（`rehearse/hours`）。`test-infra-hours` は、API リファレンスの形の答えに対して、このルールと `make infra-start`、`make infra-stop` を試す | `make check`、`make check-all` |
 | どのユニットも、`infra/live/providers.lock.hcl` にある provider だけを入れる（TPL-0024） | `infra/live/root.hcl` の `-lockfile=readonly` | Terragrunt の実行のたび |
 | データベースを準備するイメージは、スーパーユーザーではないマスターユーザーとして動き、もう一度動かしても何も変えず、各実行時のロールには自分のスキーマだけを読ませる（TPL-0009、TPL-0016） | 手元の PostgreSQL に対する `test-db-image` | `make check-all` |
 | prd が変わるのは、レビュー担当者がジョブを承認したあとのワークフローを通したときだけである（TPL-0018） | GitHub Actions の外では prd を拒む `tools/scripts/infra.sh`。GitHub の環境 `prd` | 実行時 |
@@ -651,4 +655,4 @@ flowchart LR
 - `.trivyignore.yaml` の項目を人が承認していること（TPL-0024）
 - `equivalent-mutants.allow` の行が示す証明を、人が認めていること（TPL-0023）
 
-<!-- i18n-source: ARCHITECTURE.md sha256:c760770438026a72991b8ef1585f3faa70011b48c8709d20591472f8c1709f0c -->
+<!-- i18n-source: ARCHITECTURE.md sha256:d3817b8932c901accd782b2dfc7cd77c38a33009c9fc6ed6a33ab31e3be77300 -->

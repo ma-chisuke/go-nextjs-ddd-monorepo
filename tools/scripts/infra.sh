@@ -18,14 +18,20 @@
 #        infra.sh deploy <env>         push the images, prepare the database,
 #                                      apply every unit, and wait until every
 #                                      service is steady
+#        infra.sh start <env>          outside the working hours, start every
+#                                      service as the start of the hours
+#                                      does, and wait until each is steady
+#        infra.sh stop <env>           stop every service as the end of the
+#                                      working hours does, and wait until
+#                                      each is steady
 #
 # Run from the root of the repository. Terragrunt copies each unit into
 # .cache/terragrunt/ and runs Terraform there, so the tree in infra/live/
 # holds no working data. The providers come from the cache that every
 # Terraform run of the repository shares (.cache/terraform/plugins).
 #
-# `bootstrap`, `plan`, and `deploy` reach AWS with the credentials of the
-# environment: in a workflow, those of the role that the job assumed
+# `bootstrap`, `plan`, `deploy`, `start`, and `stop` reach AWS with the
+# credentials of the environment: in a workflow, those of the role that the job assumed
 # (TPL-0018). The provider of each unit refuses every account but the one in
 # env.hcl. `deploy` refuses prd outside GitHub Actions: prd changes through
 # the workflow, after a person approved the job.
@@ -57,8 +63,10 @@
 # OpenTelemetry beside its process, which sends to it (TPL-0035). It checks
 # that every service, dead-letter queue, and rule of the events has an alarm,
 # and that every alarm and the rule of a failed deployment may notify the
-# encrypted topic of the alarms (TPL-0035). It then plans prd there, which
-# checks the values of prd/env.hcl against the validations of the modules.
+# encrypted topic of the alarms (TPL-0035), and that every service has the
+# two scheduled actions of the working hours of stg (TPL-0034). It then plans
+# prd there, which checks the values of prd/env.hcl against the validations
+# of the modules.
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
@@ -408,6 +416,33 @@ domain_of() {
   sed -n -E 's/^  domain_name += "(.*)"$/\1/p' "$live/$1/env.hcl"
 }
 
+# Whether the env.hcl of an environment names working hours (TPL-0034): an
+# object, where an environment without them has null.
+has_working_hours() {
+  grep -Eq '^  working_hours += \{' "$live/$1/env.hcl"
+}
+
+# hours start|stop <environment>: what the start or the end of the working
+# hours does to the services, at another time (tools/scripts/infra-hours.sh),
+# then the wait of step 5 of a deployment. The next scheduled action changes
+# the services again. An environment without working hours has no count to
+# go back to, and its services never stop.
+hours() {
+  local action="$1" environment="$2" cluster since
+  require_environment "$environment"
+  if ! has_working_hours "$environment"; then
+    echo "infra: $environment names no working hours in env.hcl: its services run all the time, and no schedule says how many tasks to $action (TPL-0034)" >&2
+    exit 1
+  fi
+  AWS_REGION=$(region_of "$environment")
+  export AWS_REGION
+  fill_provider_cache
+  cluster=$(run_unit aws "$environment" platform output -raw cluster_arn)
+  since=$(($(date +%s) - 60))
+  tools/scripts/infra-hours.sh "$action" "$cluster"
+  tools/scripts/infra-steady.sh wait "$cluster" "$since" "$steady_seconds"
+}
+
 # What an account holds before its first deployment exists in the emulator
 # only if the rehearsal puts it there. The hosted zone of the domain name of
 # stg, once for the life of the emulator; the unit `web` takes its ID in
@@ -580,6 +615,21 @@ verify_alarms() {
   tools/scripts/infra-alarms.sh "$live/stg" "$1/facts"
 }
 
+# verify_hours <directory for its files>: the scheduled actions of the
+# working hours of stg (TPL-0034), as the units applied them, beside the
+# services of the cluster, for tools/scripts/infra-hours.sh. The emulator
+# keeps the actions: this proves what the units create, not that an action
+# runs at its time.
+verify_hours() {
+  local region cluster=stg
+  region=$(region_of stg)
+  aws ecs list-services --region "$region" --cluster "$cluster" --output json \
+    | jq -r '.serviceArns[] | split("/") | last' > "$1/services"
+  aws application-autoscaling describe-scheduled-actions --region "$region" --service-namespace ecs \
+    --output json > "$1/actions"
+  tools/scripts/infra-hours.sh verify "$live/stg" "$1/services" "$1/actions"
+}
+
 rehearse() {
   local log environment work
   # The endpoint of every AWS service, the CA of the emulator, and
@@ -624,6 +674,11 @@ rehearse() {
     echo "infra: a service, a dead-letter queue, or a rule of stg has no alarm, the target of a rule keeps nothing that it cannot deliver, or an alarm or a failed deployment cannot reach the topic of the alarms (TPL-0035)" >&2
     exit 1
   fi
+  if ! verify_hours "$work"; then
+    rm -rf "$log" "$work"
+    echo "infra: a service of stg does not stop at the end of its working hours or start at their start (TPL-0034)" >&2
+    exit 1
+  fi
   rm -rf "$work"
   for environment in $(environments); do
     [ "$environment" != stg ] || continue
@@ -659,8 +714,11 @@ case "${1:-}" in
   deploy)
     deploy "${2:-}"
     ;;
+  start | stop)
+    hours "$1" "${2:-}"
+    ;;
   *)
-    echo "usage: infra.sh lint|validate|rehearse|lock|bootstrap <env>|plan <env>|deploy <env>" >&2
+    echo "usage: infra.sh lint|validate|rehearse|lock|bootstrap <env>|plan <env>|deploy <env>|start <env>|stop <env>" >&2
     exit 2
     ;;
 esac

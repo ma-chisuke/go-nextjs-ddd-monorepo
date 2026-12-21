@@ -28,8 +28,8 @@ e609495c6a2a50a3ce11d2d0dca9827f898360b80d22e1660ef4802eb16e18aa  TPL-0013-event
 eb857c936bac41441113b49fdca63260a26b0a7f1b8df9db5596230616a7af02  TPL-0014-deploy-each-context-to-ecs.md
 a94f5a031ebd0998695f7f910af22d1c1885899e0f281e8a644426c4e78c3720  TPL-0015-terraform-and-terragrunt.ja.md
 7b1704546a9a52994149809963ae4532d6dfcd66bb54f4195a3feaa604ffe36b  TPL-0015-terraform-and-terragrunt.md
-3d8bed2fcc1c57224ea099dbac8d1fc77e1ac65942c232b5dc243cea88e3b459  TPL-0016-aurora-serverless-v2-by-default.ja.md
-5c6b1b8f66445525a67ea1fdc6ad7721d9eb1e7fa57cdf426de3be1b338631d2  TPL-0016-aurora-serverless-v2-by-default.md
+710d79b1966c0dc0d210b7093c2fc97572e1557e31982db183aa0da6e77e5336  TPL-0016-aurora-serverless-v2-by-default.ja.md
+9cc8de07aa2a9bdeca1595c5b706dcef819b256fdcb3a802a4983dd8e6317b64  TPL-0016-aurora-serverless-v2-by-default.md
 ac5791f50d271059d2ceda7d4c454a5299ea14a0f7f5d219932fb06820908f4b  TPL-0017-aws-emulator-for-local-development.ja.md
 0c92249ef83aac8b7e6c1b01362dbc6fe4ea40e16a5b3858a740958a81a91750  TPL-0017-aws-emulator-for-local-development.md
 da48bddf4ca87b4973938b7b5462abe05def0ec04465d997b4ce4717069e173b  TPL-0018-github-actions-with-oidc.ja.md
@@ -64,7 +64,7 @@ e15c61c7c471948d11c3031de7980a4eb8adf4dc5bde0602443b41a5672db789  TPL-0030-who-a
 195c825762b1afde499e5956fbc71bf5b93c8ec8816490967d303a0fc3a7e94b  TPL-0032-a-use-case-runs-a-function-in-one-transaction.md
 61b59ee0e92599a6973c60bd991f2eb07ca386dacd701dac843df2691362ecd9  TPL-0033-an-api-names-its-callers.ja.md
 da0ade8ebe7a3f6118ef8529bb7cebfc3a24fbc5dbf0a9f96f686bd0fce915c1  TPL-0033-an-api-names-its-callers.md
-c6c421336214c4cd739d817e439c2b9b2af1c3cb67c7bd0093518051f060e8e3  TPL-0034-stg-stops-its-tasks-outside-working-hours.ja.md
-9c2ca690e9b8db94428553898b329e836fe5bee6a58398e3e20e4cf67c84c591  TPL-0034-stg-stops-its-tasks-outside-working-hours.md
+87ba5d1df86fdc6d11e2769612eb3a0009172c16d093ff519024c15fbddda41c  TPL-0034-stg-stops-its-tasks-outside-working-hours.ja.md
+d6eb741f70e84cc3e9c8a445a8da0c1214362a1844400728e005dd9895de2c2e  TPL-0034-stg-stops-its-tasks-outside-working-hours.md
 fab9bf6d62a70abd9746de8841a30ed071688c316c8f61fd4c4257845060b491  TPL-0035-processes-speak-opentelemetry.ja.md
 1b39bb4f44244d2b85c82c477782f7d8913e8305db0112c075a803576e6ee7ee  TPL-0035-processes-speak-opentelemetry.md

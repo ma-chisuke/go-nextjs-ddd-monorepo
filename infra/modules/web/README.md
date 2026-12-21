@@ -38,6 +38,13 @@ The task runs the collector of OpenTelemetry (`infra/collector`, TPL-0035) as a 
 - The server waits for the collector to start, and the collector is essential: when it stops, the task stops. The cost: a collector that crashes stops the server beside it, and a request that the load balancer still sends to the task until it deregisters it can fail.
 - The collector runs as the user of its image, with a read-only root file system and no Linux capability, and its logs go to the log group of the server, in streams that start with `web-collector/`. It reserves `collector.memory_reservation` MiB (64 by default) of the memory of the task and may use `collector.memory` MiB (128); the task keeps its size.
 
+## Working hours
+
+With `working_hours`, which the unit passes from `env.hcl` (TPL-0034), the service `web` gets a scalable target of Application Auto Scaling and two scheduled actions, as each service of a context does ([context-service](../context-service/README.md#working-hours)): `web-stop` sets it to no task at `end`, every day, and `web-start` sets it back to `desired_count` at `start`, on each of `days`.
+Outside the hours the target group has no target, and the load balancer answers every request with 503; the alarm on the 5xx of the site counts none of them while the service wants no task ([monitoring](../monitoring/README.md#working-hours)).
+`desired_count` may be 0 for the same reason.
+Terraform still owns the desired count, so a deployment outside the hours starts the task, which stops again at the next end of the hours.
+
 ## Not yet applied to AWS
 
 `make check-all` applies this module to AWS Emulator with a certificate that the rehearsal requests itself, because the emulator never issues one. The default path, a certificate that ACM issues after the DNS validation, runs only in the tests of `tests/`, against a mock of the AWS provider.
@@ -79,6 +86,9 @@ No modules.
 | ---- | ---- |
 | [aws_acm_certificate.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/acm_certificate) | resource |
 | [aws_acm_certificate_validation.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/acm_certificate_validation) | resource |
+| [aws_appautoscaling_scheduled_action.start](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/appautoscaling_scheduled_action) | resource |
+| [aws_appautoscaling_scheduled_action.stop](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/appautoscaling_scheduled_action) | resource |
+| [aws_appautoscaling_target.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/appautoscaling_target) | resource |
 | [aws_cloudwatch_log_delivery.access_log](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_log_delivery) | resource |
 | [aws_cloudwatch_log_delivery_destination.access_log](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_log_delivery_destination) | resource |
 | [aws_cloudwatch_log_delivery_source.access_log](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_log_delivery_source) | resource |
@@ -135,7 +145,7 @@ No modules.
 | cpu | The CPU units of a task; 1024 is one vCPU. Fargate accepts certain pairs of CPU and memory. | `number` | `256` | no |
 | cpu\_architecture | The CPU architecture that the image is built for: `X86_64` or `ARM64`. | `string` | `"X86_64"` | no |
 | deletion\_protection | Whether the load balancer refuses to be deleted. Without it, the bucket of the access log goes with its objects when the environment is destroyed; with it, the bucket refuses while it holds one. | `bool` | `true` | no |
-| desired\_count | How many tasks run. | `number` | `1` | no |
+| desired\_count | How many tasks run. With 0, the load balancer has no target and answers every request with 503, as it does outside the working hours of an environment that has them (TPL-0034). | `number` | `1` | no |
 | domain\_name | The domain name of the site, such as `stg.example.com`. The module requests a certificate for it and points the name at the load balancer. | `string` | n/a | yes |
 | environment | The name of the environment, such as `stg`. Every resource is named after it. | `string` | n/a | yes |
 | environment\_variables | The environment variables of the server, such as `FACILITY_API_URL = "http://facility:8080"`. Their values are plain in the task definition, so a secret belongs in `secrets`, not here. The module sets those of OpenTelemetry itself: OTEL\_EXPORTER\_OTLP\_ENDPOINT, OTEL\_TRACES\_SAMPLER, and OTEL\_TRACES\_SAMPLER\_ARG. The unit passes those of the provider of OpenID Connect from the module identity, `WEB_ORIGIN` among them, which must be `https://<domain_name>`: the server builds the addresses of sign-in and sign-out from it, and the client at the provider allows those built from the same origin. | `map(string)` | n/a | yes |
@@ -151,6 +161,7 @@ No modules.
 | subnet\_ids | The IDs of the private subnets, for the tasks. | `list(string)` | n/a | yes |
 | trace\_sampling\_ratio | The share of the traces that the server keeps, from 0 to 1, such as `1` for all of them: `trace_sampling_ratio` of `env.hcl`. The server keeps a trace that starts in it at this ratio, and follows the decision of its caller for a trace that comes with a parent (the sampler `parentbased_traceidratio` of OpenTelemetry), so that a trace is kept whole or not at all. | `number` | n/a | yes |
 | vpc\_id | The ID of the VPC. | `string` | n/a | yes |
+| working\_hours | The working hours of the environment (TPL-0034), or null for an environment whose services run all the time. The unit passes `working_hours` of env.hcl, and the variable has no default, so that no unit leaves it out. `days` are the days of the week on which the hours start, from `MON` to `SUN`; `start` and `end` are times of the same day, `HH:MM`; `time_zone` is the name of a time zone of the IANA database, such as `Asia/Tokyo`: Application Auto Scaling takes the canonical names that Joda-Time knows. The service `web` then gets a scalable target of Application Auto Scaling and two scheduled actions: `web-stop` sets it to no task at the end of the hours, every day, and `web-start` sets it back to `desired_count` at the start, on the days. In a time zone with daylight saving time, AWS moves the actions with the clock; the documentation does not say what an action does at a time that the change skips or repeats, so keep both times out of those hours. | ```object({ days = list(string) start = string end = string time_zone = string })``` | n/a | yes |
 
 ## Outputs
 

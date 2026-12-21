@@ -21,7 +21,7 @@ SNS は、キーのポリシーの中で、EventBridge の送り元を条件と�
 | アラーム | 見るもの | 鳴るとき | データがないとき |
 |---|---|---|---|
 | `<env>-deployment-failed`。EventBridge のルール | クラスターのサービスについての、ECS のイベント `SERVICE_DEPLOYMENT_FAILED` | サービスのサーキットブレーカーがデプロイを止め、ロールバックしたとき | 該当しない |
-| `<env>-web-server-errors` | ロードバランサーの `HTTPCode_Target_5XX_Count`、`HTTPCode_ELB_5XX_Count`、`RequestCount` のメトリクス計算 | 5 分続けて、毎分、要求の `server_errors_percent` を超える割合が 5xx を受けたとき | 違反でない。要求がなければエラーもない |
+| `<env>-web-server-errors` | ロードバランサーの `HTTPCode_Target_5XX_Count`、`HTTPCode_ELB_5XX_Count`、`RequestCount` と、Web のタスクのサービスの `DesiredTaskCount` のメトリクス計算 | サービスがタスクを求めている間に、5 分続けて、毎分、要求の `server_errors_percent` を超える割合が 5xx を受けたとき | 違反でない。要求がなければエラーもない |
 | `<env>-web-unhealthy-targets` | ターゲットグループの `UnHealthyHostCount`。ノードの最小値 | ターゲットが 5 分続けて正常でないとき | 違反でない。ターゲットが登録されている間だけ報告される |
 | `<env>-service-<service>-tasks` | Container Insights の `DesiredTaskCount - RunningTaskCount` | サービスが `missing_tasks_minutes` の間、求める数より少ないタスクしか動かさないとき | 違反。サービスがある間、Container Insights は両方の数を報告する |
 | `<env>-queue-<queue>-age` | 受け取る側のキューの `ApproximateAgeOfOldestMessage` | 最も古いメッセージが、5 分続けて `queue_age_seconds` より古いとき | 違反でない。キューにメッセージがある間だけ報告される |
@@ -53,8 +53,10 @@ PromQL のアラームは、しきい値をクエリの中に持ち、クエリ�
 TPL-0034 は、環境が稼働時間の外でタスクを動かさないことを認める。
 サービスのタスクのアラームは、それだけで稼働時間に従う。タスクを求めないサービスは、求める数だけタスクを動かしているからである。
 正常でないターゲットのアラームも同じである。タスクのないターゲットグループは、それを報告しない。送信箱の経過時間も同じで、動いていない中継はそれを報告しない。
+サイトの 5xx の割合は、そのままでは従わない。ターゲットがなければ、ロードバランサーはすべての要求に 503 を返すからである。
+そこで、Web のタスクのサービスがタスクを求めない間、この割合は何も数えない。求める数は Container Insights の `DesiredTaskCount` で読む。Container Insights がその数を報告しない分は、これまでどおり数える。
 中継の不在からは、スケジュールが止めた中継と、報告をやめた中継を見分けられない。`tasks_stop_outside_working_hours = true` なら、モジュールはそのアラームを作らない。
-この入力は、稼働時間を作る作業が設定する。それまではどの環境も常にタスクを動かすので、入力は false である。
+この入力は、ユニットが `env.hcl` の `working_hours` から設定する。stg では true、prd では false になる。
 
 ## ダッシュボード
 
@@ -69,4 +71,4 @@ TPL-0034 は、環境が稼働時間の外でタスクを動かさないこと�
 
 入力、出力、リソースの一覧は、terraform-docs がコードから[英語版](README.md)に書き出す。コードの中の説明は英語なので、一覧は英語版だけにある。
 
-<!-- i18n-source: README.md sha256:f83c1eab2bd5bd07e36624621e50b650d20e335a0be9e2ddf640a1a2763fb969 -->
+<!-- i18n-source: README.md sha256:5e569f5f594f747725277ec3e23945da23cab9fbfafb1655e4f96d5a35bc4833 -->

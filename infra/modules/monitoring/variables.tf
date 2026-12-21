@@ -19,10 +19,11 @@ variable "services" {
 }
 
 variable "load_balancer" {
-  description = "The load balancer of the site and the target group of the web tasks (infra/modules/web), by the last part of each ARN, which CloudWatch uses as the dimensions `LoadBalancer` and `TargetGroup`."
+  description = "The load balancer of the site and the target group of the web tasks (infra/modules/web), by the last part of each ARN, which CloudWatch uses as the dimensions `LoadBalancer` and `TargetGroup`, and the ECS service of the web tasks by its name: the alarm on the 5xx of the site counts none while that service wants no task."
   type = object({
     arn_suffix              = string
     target_group_arn_suffix = string
+    service_name            = string
   })
 }
 
@@ -79,7 +80,7 @@ variable "subscribers" {
 }
 
 variable "tasks_stop_outside_working_hours" {
-  description = "Whether the services of the environment run no task outside its working hours (TPL-0034). The piece that builds the working hours sets it; until then every environment runs its tasks all the time. When true, the module leaves out the alarms on a relay that reports nothing, which cannot tell a relay that the schedule stopped from one that stopped reporting. The other alarms follow the hours by themselves: a service that wants no task runs as many as it wants, a target group without a task reports no unhealthy target, and a relay that does not run reports no age."
+  description = "Whether the services of the environment run no task outside its working hours (TPL-0034): the unit sets it from `working_hours` of env.hcl. When true, the module leaves out the alarms on a relay that reports nothing, which cannot tell a relay that the schedule stopped from one that stopped reporting. The other alarms follow the hours by themselves: a service that wants no task runs as many as it wants, the 5xx of the site count for nothing while the service of the web tasks wants none, a target group without a task reports no unhealthy target, and a relay that does not run reports no age."
   type        = bool
   default     = false
 }

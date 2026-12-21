@@ -66,7 +66,7 @@ validate-terraform:
 # each, for stg and prd (TPL-0015). The steps are in tools/scripts/infra.sh.
 
 CHECK_TARGETS += lint-infra-live test-infra-findings test-infra-callers test-infra-egress test-infra-collector \
-	test-infra-alarms test-infra-steady
+	test-infra-alarms test-infra-steady test-infra-hours
 CHECK_ALL_TARGETS += validate-live rehearse-infra test-collector-image
 
 # The checks that run Terraform share a runner in CI (Makefile).
@@ -82,9 +82,10 @@ INFRA := tools/scripts/infra.sh
 # of the web server from its code.
 LIVE_SOURCES := "infra/live/*" "infra/modules/*" "contracts/events/*" "contracts/http/*" "tools/scripts/infra.sh" \
 	"tools/scripts/infra-findings.sh" "tools/scripts/infra-callers.sh" "tools/scripts/infra-egress.sh" \
-	"tools/scripts/infra-collector.sh" "tools/scripts/infra-alarms.sh" "frontend/src/lib/session/cookies.ts"
+	"tools/scripts/infra-collector.sh" "tools/scripts/infra-alarms.sh" "tools/scripts/infra-hours.sh" \
+	"tools/scripts/infra-hours.jq" "frontend/src/lib/session/cookies.ts"
 
-.PHONY: infra-lock infra-bootstrap infra-plan deploy
+.PHONY: infra-lock infra-bootstrap infra-plan deploy infra-start infra-stop
 
 # The shape of the tree: every environment has the same units, every unit has
 # a definition, and every bounded context has a unit.
@@ -143,6 +144,16 @@ test-infra-alarms:
 test-infra-steady:
 	@$(TASK) $@ 'if [ -n "$$($(FILES) "tools/scripts/infra-steady.sh" "tools/scripts/infra-steady.jq" "tools/tests/infra_steady_test.sh")" ]; then tools/tests/infra_steady_test.sh; fi'
 
+# What `make infra-start` and `make infra-stop` do to the services of a
+# cluster outside its working hours (TPL-0034), tried with a stand-in for the
+# AWS CLI on the scheduled actions in the form of the API Reference: each
+# service goes to the count of its action, a service without its action
+# stops the script before it changes anything, the action of another cluster
+# does not count, and an environment without working hours is refused. Also
+# the rule rehearse/hours of the rehearsal, on the same actions as facts.
+test-infra-hours:
+	@$(TASK) $@ 'if [ -n "$$($(FILES) "tools/scripts/infra-hours.sh" "tools/scripts/infra-hours.jq" "tools/scripts/infra.sh" "tools/tests/infra_hours_test.sh")" ]; then tools/tests/infra_hours_test.sh; fi'
+
 # The image of the collector of OpenTelemetry (infra/collector, TPL-0035):
 # built as images.sh builds it, which checks that the collector accepts its
 # configuration, then run as a task runs it, with one span and one metric
@@ -192,3 +203,13 @@ infra-plan: ## Plan every unit of an environment (ENV=stg)
 
 deploy: ## Push the images, prepare the database, apply every unit, and wait until every service is steady (ENV=stg)
 	@$(INFRA) deploy "$(ENV)"
+
+# Outside the working hours of an environment (TPL-0034), its services run no
+# task. These two do what the start and the end of the hours do, at another
+# time, and refuse an environment without working hours.
+
+infra-start: ## Start every service outside the working hours, until their next end, and wait until each is steady (ENV=stg)
+	@$(INFRA) start "$(ENV)"
+
+infra-stop: ## Stop every service until the next start of the working hours, and wait until each is steady (ENV=stg)
+	@$(INFRA) stop "$(ENV)"

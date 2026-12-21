@@ -70,6 +70,7 @@ variables {
   load_balancer = {
     arn_suffix              = "app/test-web/0123456789abcdef"
     target_group_arn_suffix = "targetgroup/test-web/0123456789abcdef"
+    service_name            = "web"
   }
   event_bus_name = "contexts"
   subscriptions = {
@@ -408,6 +409,35 @@ run "each_service_queue_and_rule_has_its_alarm" {
       && aws_cloudwatch_metric_alarm.math["test-web-server-errors"].treat_missing_data == "notBreaching"
     )
     error_message = "The site has an alarm on unhealthy targets, seen by every node of the load balancer, and one on the share of its requests answered with a 5xx."
+  }
+}
+
+# Outside the working hours (TPL-0034), the load balancer answers every
+# request with 503, because the service of the web tasks wants no task: the
+# share of 5xx is 0 while it wants none, and is counted when Container
+# Insights reports nothing.
+run "the_share_of_5xx_counts_nothing_while_the_site_wants_no_task" {
+  command = plan
+
+  assert {
+    condition = (
+      one([for query in aws_cloudwatch_metric_alarm.math["test-web-server-errors"].metric_query : query.expression if query.id == "alarm"])
+      == "IF(FILL(wanted, 1) > 0, 100 * (FILL(elb, 0) + FILL(target, 0)) / (FILL(requests, 0) + FILL(elb, 0)), 0)"
+    )
+    error_message = "The share of 5xx is 0 while the service of the web tasks wants no task, and counts as usual when nothing says how many it wants."
+  }
+
+  assert {
+    condition = one([
+      for query in aws_cloudwatch_metric_alarm.math["test-web-server-errors"].metric_query : (
+        one(query.metric).namespace == "ECS/ContainerInsights"
+        && one(query.metric).metric_name == "DesiredTaskCount"
+        && one(query.metric).stat == "Maximum"
+        && one(query.metric).period == 60
+        && one(query.metric).dimensions == tomap({ ClusterName = "test", ServiceName = "web" })
+      ) if query.id == "wanted"
+    ])
+    error_message = "The alarm reads how many tasks the service of the web tasks wants, from Container Insights, a minute at a time."
   }
 }
 

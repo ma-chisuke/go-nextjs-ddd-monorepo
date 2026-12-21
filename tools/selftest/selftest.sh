@@ -1036,6 +1036,16 @@ case_test_infra_steady() {
   passes
 }
 
+case_test_infra_hours() {
+  # A script that takes the start of a service of any cluster must fail its
+  # tests: a service of stg without its action would start with the count
+  # of a service of the same name in prd.
+  put tools/scripts/infra-hours.jq '.ScheduledActions[] | select(.ScheduledActionName | endswith("-start")) | [(.ResourceId | split("/") | last), .ScalableTargetAction.MinCapacity, .ScalableTargetAction.MaxCapacity] | @tsv'
+  fails 'FAIL missing'
+  run git checkout -q -- tools/scripts/infra-hours.jq
+  passes
+}
+
 case_lint_check_groups() {
   # A group that no job of CI runs: its checks would never run there.
   run sed -i.orig -e '/^          - evals$/d' .github/workflows/ci.yml

@@ -51,6 +51,7 @@ The notification is not an alarm, so it has no state; the next run of the workfl
 ### Server errors of the site
 
 More than `server_errors_percent` of the requests to the load balancer got a 5xx, in each of five minutes in a row: from the web server (`HTTPCode_Target_5XX_Count`), or from the load balancer itself (`HTTPCode_ELB_5XX_Count`), such as a 503 with no healthy target.
+The share counts nothing while the service of the web tasks wants no task (`DesiredTaskCount` of Container Insights), as outside the working hours, when the load balancer answers every request with 503 ([Outside the working hours](#outside-the-working-hours)).
 
 - **Look first** at the widget of the requests on the dashboard, which tells the two apart. For the web server, find the lines of level `error` in `/<environment>/web`, and follow the trace of one request ([Find the trace of an id](observe.md#find-the-trace-of-an-id)). For the load balancer, look at the alarms on the tasks and the targets of web.
 - **Usual causes:** an API of a context that answers with errors, which the page shows as a 5xx; a database that resumes from a pause, 15 to 30 seconds; no healthy web task.
@@ -81,7 +82,7 @@ A period without data counts as breaching: no data means that nothing reports on
 - **Usual causes:** a process that stops soon after its start, which ECS starts again and again; `OutOfMemoryError` in the reason of a container; a task that cannot pull its image or read its secrets.
 - **Also fires** when Container Insights is off. The module `platform` turns it on by default, and the alarms need it (`container_insights` of the module).
 
-A service that wants no task runs as many as it wants, so the alarm stays quiet when the schedule of an environment stops the tasks (TPL-0034).
+A service that wants no task runs as many as it wants, so the alarm stays quiet when the working hours of an environment stop the tasks (TPL-0034), as long as Container Insights reports both counts as 0.
 
 ### Old messages in a queue
 
@@ -90,6 +91,8 @@ A message that fails comes back five times, a visibility timeout apart, and then
 
 - **Look first** at the tasks of the service that consumes, such as `notification-worker`, and at its log.
 - **Usual causes:** the worker runs no task; the worker cannot reach SQS; more events than the worker handles.
+
+Outside the working hours, an event that the relay published after the end stopped the worker waits until the start, and may fire the alarm in the evening ([Outside the working hours](#outside-the-working-hours)).
 
 ### A message in a dead-letter queue
 
@@ -168,6 +171,26 @@ An instance of Aurora Serverless v2 ran above `database_capacity_percent` of the
 
 - **Look first** at the CPU and the capacity on the dashboard, and at the duration of the requests.
 - **Then** raise `max_acu` of `database_capacity` in the `env.hcl` of the environment, or find the load that needs it, as for [the CPU](#database-cpu).
+
+## Outside the working hours
+
+In an environment with working hours, every service runs no task outside them, and the database pauses ([Deploy](deploy.md#working-hours), TPL-0034).
+The unit `monitoring` then sets `tasks_stop_outside_working_hours` of the module, which leaves out the alarms that cannot tell a stopped service from a broken one.
+stg has working hours, and prd has none. On an evening of stg, a person sees this of each alarm:
+
+| Alarm | Outside the working hours |
+|---|---|
+| [A deployment failed](#a-deployment-failed) | As by day. A deployment outside the hours starts every service, which then runs until the next end ([Deploy](deploy.md#a-deployment-outside-the-hours)). |
+| [Server errors of the site](#server-errors-of-the-site) | Quiet. The load balancer answers 503, and the share counts nothing while the service of the web tasks wants no task. A minute for which Container Insights reports no count counts as by day: if it reported none all evening, a person who reloads the site for five minutes would set the alarm off. |
+| [Unhealthy targets](#unhealthy-targets) | Quiet. The load balancer reports `UnHealthyHostCount` only while targets are registered, and a period without data counts as below the threshold. |
+| [Fewer tasks than wanted](#fewer-tasks-than-wanted) | Quiet while Container Insights reports 0 tasks wanted and 0 running. If it reports nothing for a service without a task, which its documentation does not say, a period without data counts as breaching: the alarm of every service then fires each evening, and goes back to `OK` at the start. The first apply of stg shows which ([Deploy](deploy.md#what-the-first-apply-must-confirm)). |
+| [Old messages in a queue](#old-messages-in-a-queue) | Quiet on most evenings. The actions at the end keep no order between services, so the worker may stop before the relay publishes its last events. Such an event waits in the queue until the start, and fires the alarm after `queue_age_seconds`; the worker takes it at the start, and the alarm goes back to `OK`. |
+| [A message in a dead-letter queue](#a-message-in-a-dead-letter-queue), [A message in the queue of the undelivered events](#a-message-in-the-queue-of-the-undelivered-events), [Events that a rule lost](#events-that-a-rule-lost) | As by day. EventBridge delivers to the queue of a consumer whether its worker runs or not, and no worker moves a message to its dead-letter queue while it runs no task. |
+| [Old events in an outbox](#old-events-in-an-outbox) | Quiet. A relay without a task reports no age, and a series that stops does not breach. An event that waits in the outbox is published at the start. |
+| [A silent relay](#a-silent-relay) | Left out. By day, the alarm on the tasks of the relay tells a relay without a task, and nothing tells a relay that runs and reports no age. |
+| [Database CPU](#database-cpu), [Database connections](#database-connections), [Database capacity](#database-capacity) | Quiet. A paused instance reports 0 for `CPUUtilization` and `ACUUtilization`, and no connections; a period without data counts as below the threshold. |
+
+An alarm that is in `ALARM` when the hours end, and whose metric then stops, goes back to `OK` at its next evaluation where a period without data counts as below the threshold; the alarm on the tasks, where it counts as breaching, stays in `ALARM` until the start.
 
 ## Tune a threshold
 

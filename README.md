@@ -80,6 +80,7 @@ make check   # fast checks; takes a few seconds
 | `make db-up` | Start the local PostgreSQL in Docker, and apply the schema of every context. |
 | `make infra-plan ENV=stg` | Plan every unit of an environment in AWS, with the credentials of its account. |
 | `make deploy ENV=stg` | Push the images that changed, prepare the database, apply every unit of an environment, and wait until every service is steady. prd deploys only from the workflow `Deploy`. |
+| `make infra-start ENV=stg` | Outside the working hours of an environment, start every service, and wait until each is steady. The tasks stop at the next end of the hours; `make infra-stop ENV=stg` stops them until the next start. |
 | `make infra-bootstrap ENV=stg` | Once for each AWS account, as an administrator: create the bucket of the Terraform state and the roles of GitHub Actions. |
 | `make infra-lock` | Write the checksums of the providers after a change to `infra/live/providers.hcl`. |
 | `make help` | List the main targets. |

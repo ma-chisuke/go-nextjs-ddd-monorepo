@@ -627,3 +627,84 @@ resource "aws_ecs_service" "this" {
   # (docs/guides/replace-a-key.md).
   depends_on = [aws_lb_listener.https, aws_iam_role_policy.execution]
 }
+
+# Working hours --------------------------------------------------------------
+#
+# In an environment with working hours (TPL-0034), Application Auto Scaling
+# stops the service at the end of the hours and starts it again at their
+# start, as the module context-service does for every service of a context,
+# where the comment gives the sources. A scheduled action sets the minimum
+# and the maximum capacity of a scalable target, and Application Auto Scaling
+# moves the desired count inside them. Outside the hours the load balancer
+# has no target and answers 503; the alarm on the 5xx of the site does not
+# count them while the service wants no task (infra/modules/monitoring).
+#
+# Terraform still owns the desired count: the target has it as its minimum
+# and its maximum, and no lifecycle block ignores a change of either. Outside
+# the hours, a plan shows the service and its target going from 0 back to
+# `desired_count`, and an apply sets both, so a deployment outside the hours
+# starts the tasks. The end recurs every day, the start on the days of the
+# hours.
+
+locals {
+  # The schedules of the actions, as cron expressions of Application Auto
+  # Scaling: minutes, hours, day of the month, month, day of the week, and
+  # year, in the time zone of the hours.
+  hours_schedules = var.working_hours == null ? null : {
+    start = format(
+      "cron(%d %d ? * %s *)",
+      tonumber(split(":", var.working_hours.start)[1]), tonumber(split(":", var.working_hours.start)[0]),
+      join(",", var.working_hours.days),
+    )
+    stop = format(
+      "cron(%d %d * * ? *)",
+      tonumber(split(":", var.working_hours.end)[1]), tonumber(split(":", var.working_hours.end)[0]),
+    )
+  }
+
+  # The name of the cluster, the last part of its ARN, by which Application
+  # Auto Scaling names a service: service/<cluster>/<service>.
+  cluster_name = reverse(split("/", var.cluster_arn))[0]
+}
+
+resource "aws_appautoscaling_target" "this" {
+  count = var.working_hours == null ? 0 : 1
+
+  service_namespace  = "ecs"
+  scalable_dimension = "ecs:service:DesiredCount"
+  resource_id        = "service/${local.cluster_name}/${aws_ecs_service.this.name}"
+  min_capacity       = var.desired_count
+  max_capacity       = var.desired_count
+}
+
+resource "aws_appautoscaling_scheduled_action" "stop" {
+  count = length(aws_appautoscaling_target.this)
+
+  name               = "${aws_ecs_service.this.name}-stop"
+  service_namespace  = aws_appautoscaling_target.this[0].service_namespace
+  resource_id        = aws_appautoscaling_target.this[0].resource_id
+  scalable_dimension = aws_appautoscaling_target.this[0].scalable_dimension
+  schedule           = local.hours_schedules.stop
+  timezone           = var.working_hours.time_zone
+
+  scalable_target_action {
+    min_capacity = 0
+    max_capacity = 0
+  }
+}
+
+resource "aws_appautoscaling_scheduled_action" "start" {
+  count = length(aws_appautoscaling_target.this)
+
+  name               = "${aws_ecs_service.this.name}-start"
+  service_namespace  = aws_appautoscaling_target.this[0].service_namespace
+  resource_id        = aws_appautoscaling_target.this[0].resource_id
+  scalable_dimension = aws_appautoscaling_target.this[0].scalable_dimension
+  schedule           = local.hours_schedules.start
+  timezone           = var.working_hours.time_zone
+
+  scalable_target_action {
+    min_capacity = aws_appautoscaling_target.this[0].min_capacity
+    max_capacity = aws_appautoscaling_target.this[0].max_capacity
+  }
+}

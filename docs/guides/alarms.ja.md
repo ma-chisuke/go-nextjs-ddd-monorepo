@@ -51,6 +51,7 @@ SNS の通知を受け取れるチャットのサービス（Amazon Q Developer 
 ### Server errors of the site
 
 ロードバランサーへの要求の `server_errors_percent` を超える割合が、5 分続けて毎分 5xx を受けた。5xx を返したのは、Web サーバー（`HTTPCode_Target_5XX_Count`）か、ロードバランサー自身（`HTTPCode_ELB_5XX_Count`）である。後者には、正常なターゲットがないときの 503 などがある。
+Web のタスクのサービスがタスクを求めないあいだ、この割合は何も数えない（Container Insights の `DesiredTaskCount`）。稼働時間の外がそうで、ロードバランサーはすべての要求へ 503 を返す（[稼働時間の外](#稼働時間の外)）。
 
 - **最初に見る**のは、ダッシュボードの要求のウィジェットである。これで両者を見分けられる。Web サーバーなら、`/<environment>/web` のレベル `error` の行を探し、1 つの要求のトレースをたどる（[ID からトレースを探す](observe.ja.md#id-からトレースを探す)）。ロードバランサーなら、Web のタスクとターゲットのアラームを見る。
 - **よくある原因：** 文脈の API がエラーで答え、ページがそれを 5xx として示す。データベースが一時停止から再開している（15〜30 秒）。正常な Web のタスクがない。
@@ -81,7 +82,7 @@ Web のタスクが、ロードバランサーのヘルスチェック（`/healt
 - **よくある原因：** プロセスが起動してすぐに止まり、ECS が何度も起動し直す。コンテナの理由に `OutOfMemoryError` がある。タスクが、イメージを取得できないか、シークレットを読めない。
 - **ほかに鳴るとき：** Container Insights が無効なとき。モジュール `platform` は既定でこれを有効にし、アラームはこれを必要とする（モジュールの `container_insights`）。
 
-タスクを求めないサービスは、求める数だけタスクを動かしている。そのため、環境のスケジュールがタスクを止めても、このアラームは鳴らない（TPL-0034）。
+タスクを求めないサービスは、求める数だけタスクを動かしている。そのため、環境の稼働時間がタスクを止めても、このアラームは鳴らない（TPL-0034）。ただし、Container Insights が両方の数を 0 として報告する場合に限る。
 
 ### Old messages in a queue
 
@@ -90,6 +91,8 @@ Web のタスクが、ロードバランサーのヘルスチェック（`/healt
 
 - **最初に見る**のは、受け取る側のサービス（`notification-worker` など）のタスクと、そのログである。
 - **よくある原因：** ワーカーのタスクが動いていない。ワーカーが SQS に届かない。ワーカーが処理できるより多くのイベントが来ている。
+
+稼働時間の外では、終わりの時刻がワーカーを止めたあとに、中継がイベントを発行することがある。そのイベントは始まりの時刻まで待ち、夜のうちにこのアラームを鳴らしうる（[稼働時間の外](#稼働時間の外)）。
 
 ### A message in a dead-letter queue
 
@@ -169,6 +172,26 @@ Aurora Serverless v2 のインスタンスが、15 分続けて、クラスタ�
 - **最初に見る**のは、ダッシュボードの CPU とキャパシティ、要求の所要時間である。
 - **そのあと**環境の `env.hcl` の `database_capacity` の `max_acu` を上げる。または、それを必要とする負荷を探す。探し方は [CPU](#database-cpu) と同じである。
 
+## 稼働時間の外
+
+稼働時間のある環境では、その外でどのサービスもタスクを動かさず、データベースは一時停止する（[AWS にデプロイする](deploy.ja.md#稼働時間)、TPL-0034）。
+このときユニット `monitoring` は、モジュールの `tasks_stop_outside_working_hours` を設定する。モジュールは、止めたサービスと壊れたサービスを区別できないアラームを作らない。
+stg には稼働時間があり、prd にはない。stg の夜に、各アラームは次のように見える。
+
+| アラーム | 稼働時間の外 |
+|---|---|
+| [A deployment failed](#a-deployment-failed) | 昼と同じ。稼働時間の外のデプロイはすべてのサービスを起動し、サービスは次の終わりまで動く（[AWS にデプロイする](deploy.ja.md#稼働時間の外のデプロイ)）。 |
+| [Server errors of the site](#server-errors-of-the-site) | 鳴らない。ロードバランサーは 503 を返すが、Web のタスクのサービスがタスクを求めないあいだ、割合は何も数えない。Container Insights が数を報告しない分は、昼と同じに数える。報告が一晩なければ、サイトを 5 分再読み込みした人がアラームを鳴らす。 |
+| [Unhealthy targets](#unhealthy-targets) | 鳴らない。ロードバランサーは、ターゲットが登録されているときだけ `UnHealthyHostCount` を報告する。データのない期間は、しきい値より下として数える。 |
+| [Fewer tasks than wanted](#fewer-tasks-than-wanted) | Container Insights が、求めるタスクと動くタスクを 0 として報告すれば鳴らない。タスクのないサービスについて何も報告しない場合、データのない期間は違反として数える。Container Insights の文書は、どちらなのかを書いていない。報告しない場合は、各サービスのアラームが毎晩鳴り、始まりの時刻に `OK` へ戻る。どちらかは、stg の最初の適用で分かる（[AWS にデプロイする](deploy.ja.md#最初の適用で確かめること)）。 |
+| [Old messages in a queue](#old-messages-in-a-queue) | たいていの夜は鳴らない。終わりのアクションは、サービスのあいだで順序を保たない。そのため、中継が最後のイベントを発行する前に、ワーカーが止まることがある。そのイベントは始まりの時刻までキューで待ち、`queue_age_seconds` のあとでアラームを鳴らす。始まりの時刻にワーカーがそれを受け取ると、アラームは `OK` へ戻る。 |
+| [A message in a dead-letter queue](#a-message-in-a-dead-letter-queue)、[A message in the queue of the undelivered events](#a-message-in-the-queue-of-the-undelivered-events)、[Events that a rule lost](#events-that-a-rule-lost) | 昼と同じ。EventBridge は、ワーカーの有無によらず受け取る側のキューへ届ける。タスクのないワーカーは、メッセージをデッドレターキューへ移さない。 |
+| [Old events in an outbox](#old-events-in-an-outbox) | 鳴らない。タスクのない中継は経過時間を報告せず、止まった系列は違反にならない。送信箱で待つイベントは、始まりの時刻に発行される。 |
+| [A silent relay](#a-silent-relay) | 作られない。昼のあいだ、タスクのない中継は、中継のタスクのアラームが知らせる。動いているのに経過時間を報告しない中継を知らせるものは、何もない。 |
+| [Database CPU](#database-cpu)、[Database connections](#database-connections)、[Database capacity](#database-capacity) | 鳴らない。一時停止したインスタンスは、`CPUUtilization` と `ACUUtilization` を 0 として報告し、接続を報告しない。データのない期間は、しきい値より下として数える。 |
+
+稼働時間の終わりに `ALARM` だったアラームのメトリクスが止まることもある。データのない期間をしきい値より下として数えるアラームは、次の評価で `OK` へ戻る。タスクのアラームは、データのない期間を違反として数えるので、始まりの時刻まで `ALARM` のままである。
+
 ## しきい値を調整する
 
 しきい値は、モジュールの 1 つの入力 `thresholds` にまとまっている。各既定値の理由は、[モジュールの README](../../infra/modules/monitoring/README.md) にあるその入力の説明が示す。
@@ -204,4 +227,4 @@ Aurora Serverless v2 のインスタンスが、15 分続けて、クラスタ�
 
 アラームが見るものを名指す、ほかのモジュールの出力は残る。新しいモジュールもそれを読める。
 
-<!-- i18n-source: alarms.md sha256:6c1823a1449c7b1595d6b732100ee0e196f00bda5ffdc713e3c7c441936d288a -->
+<!-- i18n-source: alarms.md sha256:5616094c100a832b0d0dccd4ceac568e6622e3340caa1147daf1a3d2d2c33c91 -->

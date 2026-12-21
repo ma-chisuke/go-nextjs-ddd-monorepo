@@ -233,6 +233,48 @@ variable "workers" {
   }
 }
 
+variable "working_hours" {
+  description = <<-EOT
+    The working hours of the environment (TPL-0034), or null for an environment whose services run all the time. The unit passes `working_hours` of env.hcl, and the variable has no default, so that no unit leaves it out.
+    `days` are the days of the week on which the hours start, from `MON` to `SUN`; `start` and `end` are times of the same day, `HH:MM`; `time_zone` is the name of a time zone of the IANA database, such as `Asia/Tokyo`: Application Auto Scaling takes the canonical names that Joda-Time knows.
+    Every service of the context then gets a scalable target of Application Auto Scaling and two scheduled actions: `<service>-stop` sets it to no task at the end of the hours, every day, and `<service>-start` sets it back to its desired count at the start, on the days. In a time zone with daylight saving time, AWS moves the actions with the clock; the documentation does not say what an action does at a time that the change skips or repeats, so keep both times out of those hours.
+  EOT
+  type = object({
+    days      = list(string)
+    start     = string
+    end       = string
+    time_zone = string
+  })
+
+  validation {
+    condition = var.working_hours == null ? true : (
+      length(var.working_hours.days) > 0
+      && length(distinct(var.working_hours.days)) == length(var.working_hours.days)
+      && alltrue([for day in var.working_hours.days : contains(["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"], day)])
+    )
+    error_message = "Name the days of the working hours as MON, TUE, WED, THU, FRI, SAT, or SUN, at least one, and each once."
+  }
+
+  validation {
+    condition     = var.working_hours == null ? true : alltrue([for time in [var.working_hours.start, var.working_hours.end] : can(regex("^([01][0-9]|2[0-3]):[0-5][0-9]$", time))])
+    error_message = "Give the start and the end of the working hours as HH:MM, from 00:00 to 23:59, such as 08:00."
+  }
+
+  validation {
+    condition     = var.working_hours == null ? true : try(tonumber(replace(var.working_hours.start, ":", "")) < tonumber(replace(var.working_hours.end, ":", "")), false)
+    error_message = "The working hours end after they start, on the same day."
+  }
+
+  # The shape of a name of the IANA database: an area and a location, such as
+  # Asia/Tokyo or America/Argentina/Buenos_Aires, or UTC. Whether the zone
+  # exists is left to Application Auto Scaling, which takes the canonical
+  # names of the zones that Joda-Time knows.
+  validation {
+    condition     = var.working_hours == null ? true : can(regex("^(UTC|[A-Z][A-Za-z]+(/[A-Za-z0-9_+-]+){1,2})$", var.working_hours.time_zone))
+    error_message = "Give the time zone of the working hours as a name of the IANA database, such as Asia/Tokyo or UTC."
+  }
+}
+
 variable "environment_variables" {
   description = "Environment variables of every process of the context, such as `{ FACILITY_API_URL = \"http://facility:8080\" }`. The module sets AWS_REGION, DATABASE_URL and DATABASE_READ_URL (from the secret), EVENT_BUS_NAME (when the context publishes events), EVENTS_QUEUE_URL (with a subscription), and OTEL_EXPORTER_OTLP_ENDPOINT, OTEL_TRACES_SAMPLER, and OTEL_TRACES_SAMPLER_ARG (for the collector and `trace_sampling_ratio`) itself. A secret belongs in Secrets Manager and in the `secrets` of its process, not here: the values are plain in the task definition."
   type        = map(string)

@@ -41,6 +41,9 @@ locals {
   # How many tasks each service runs.
   desired_count = 2
 
+  # No working hours: the services run all the time (TPL-0034).
+  working_hours = null
+
   # The share of the traces that the processes keep, from 0 to 1 (TPL-0035):
   # a tenth. X-Ray stores the spans as log events in the log group of each
   # service, charged as logs by the GB (0.76 USD in Asia Pacific (Tokyo) in
