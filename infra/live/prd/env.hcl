@@ -67,6 +67,13 @@ locals {
   # would send its mail again when replayed.
   event_archive_retention_days = 7
 
+  # For how many days the bucket keeps the access log of the load balancer
+  # (docs/guides/observe.md): 30, as long as CloudWatch Logs keeps the log of
+  # the web server, so that a request in the one is in the other. The log
+  # holds the address of every client, and the code of each sign-in in the
+  # URL of /auth/callback, so it is kept no longer than it is used.
+  access_log_retention_days = 30
+
   # Who receives the notifications of the alarms of the environment: a
   # protocol of Amazon SNS and an endpoint each (infra/modules/monitoring).
   # Without any, the topic and the alarms exist, and nobody is told. A

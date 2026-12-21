@@ -8,6 +8,18 @@ mock_provider "aws" {
     }
   }
 
+  mock_data "aws_caller_identity" {
+    defaults = {
+      account_id = "111111111111"
+    }
+  }
+
+  mock_data "aws_partition" {
+    defaults = {
+      partition = "aws"
+    }
+  }
+
   mock_data "aws_iam_policy_document" {
     defaults = {
       json = "{}"
@@ -30,6 +42,42 @@ override_resource {
   override_during = plan
   values = {
     arn = "arn:aws:logs:ap-northeast-1:111111111111:log-group:/test/web"
+  }
+}
+
+# The load balancer, the bucket and the key of the access log, and the
+# destination of its delivery, which AWS would name during the apply.
+override_resource {
+  target          = aws_lb.this
+  override_during = plan
+  values = {
+    arn = "arn:aws:elasticloadbalancing:ap-northeast-1:111111111111:loadbalancer/app/test-web/0123456789abcdef"
+  }
+}
+
+override_resource {
+  target          = aws_s3_bucket.access_log
+  override_during = plan
+  values = {
+    arn = "arn:aws:s3:::test-web-access-logs-111111111111"
+    id  = "test-web-access-logs-111111111111"
+  }
+}
+
+override_resource {
+  target          = aws_kms_key.access_log
+  override_during = plan
+  values = {
+    arn    = "arn:aws:kms:ap-northeast-1:111111111111:key/00000000-0000-0000-0000-000000000000"
+    key_id = "00000000-0000-0000-0000-000000000000"
+  }
+}
+
+override_resource {
+  target          = aws_cloudwatch_log_delivery_destination.access_log
+  override_during = plan
+  values = {
+    arn = "arn:aws:logs:ap-northeast-1:111111111111:delivery-destination:test-web-access-log"
   }
 }
 
@@ -73,6 +121,8 @@ variables {
     repository_arn = "arn:aws:ecr:ap-northeast-1:111111111111:repository/collector"
   }
   trace_sampling_ratio = 0.25
+
+  access_log_retention_days = 30
 }
 
 run "the_load_balancer_serves_https_and_redirects_http" {
@@ -535,4 +585,218 @@ run "a_given_certificate_is_used" {
     condition     = aws_lb_listener.https.certificate_arn == "arn:aws:acm:ap-northeast-1:111111111111:certificate/00000000-0000-0000-0000-000000000000"
     error_message = "The listener serves the certificate that was given."
   }
+}
+
+# The access log of the load balancer goes to a bucket that only the account
+# reads, encrypted with a key of the account, which keeps it from a role that
+# reads every bucket but decrypts nothing (TPL-0035).
+run "the_access_log_goes_to_a_private_bucket" {
+  command = plan
+
+  assert {
+    condition     = aws_s3_bucket.access_log.bucket == "test-web-access-logs-111111111111"
+    error_message = "The bucket is named after the load balancer and the account."
+  }
+
+  assert {
+    condition = (
+      aws_s3_bucket_public_access_block.access_log.bucket == aws_s3_bucket.access_log.id
+      && aws_s3_bucket_public_access_block.access_log.block_public_acls
+      && aws_s3_bucket_public_access_block.access_log.block_public_policy
+      && aws_s3_bucket_public_access_block.access_log.ignore_public_acls
+      && aws_s3_bucket_public_access_block.access_log.restrict_public_buckets
+    )
+    error_message = "The bucket blocks every kind of public access."
+  }
+
+  assert {
+    condition     = aws_s3_bucket_ownership_controls.access_log.rule[0].object_ownership == "BucketOwnerEnforced"
+    error_message = "The bucket has no ACL: its policies alone decide."
+  }
+
+  assert {
+    condition = (
+      aws_s3_bucket_server_side_encryption_configuration.access_log.bucket == aws_s3_bucket.access_log.id
+      && one([for rule in aws_s3_bucket_server_side_encryption_configuration.access_log.rule : one(rule.apply_server_side_encryption_by_default).sse_algorithm]) == "aws:kms"
+      && one([for rule in aws_s3_bucket_server_side_encryption_configuration.access_log.rule : one(rule.apply_server_side_encryption_by_default).kms_master_key_id]) == aws_kms_key.access_log.arn
+      && one([for rule in aws_s3_bucket_server_side_encryption_configuration.access_log.rule : rule.bucket_key_enabled])
+      && aws_kms_key.access_log.enable_key_rotation
+    )
+    error_message = "The bucket is encrypted with the key of the module, which rotates, through a bucket key."
+  }
+
+  assert {
+    condition     = aws_s3_bucket_versioning.access_log.versioning_configuration[0].status == "Enabled"
+    error_message = "The bucket keeps a version of an object that somebody deletes or overwrites."
+  }
+
+  assert {
+    condition     = aws_s3_bucket.access_log.force_destroy == false
+    error_message = "With deletion_protection, the bucket refuses to be deleted while it holds the log."
+  }
+}
+
+# The policy of the bucket lets the log delivery of CloudWatch Logs write the
+# log of a delivery source of the account and the Region, and nothing else,
+# over TLS alone; the policy of the key lets it encrypt.
+run "the_log_delivery_alone_may_write" {
+  command = plan
+
+  assert {
+    condition = toset([
+      for statement in data.aws_iam_policy_document.access_log_bucket.statement : {
+        effect     = statement.effect == null ? "Allow" : statement.effect
+        actions    = statement.actions
+        resources  = statement.resources
+        principals = toset([for principal in statement.principals : "${principal.type} ${join(",", sort(principal.identifiers))}"])
+        conditions = toset([for condition in statement.condition : "${condition.test} ${condition.variable} ${join(",", condition.values)}"])
+      }
+      ]) == toset([
+      {
+        effect     = "Allow"
+        actions    = toset(["s3:PutObject"])
+        resources  = toset(["arn:aws:s3:::test-web-access-logs-111111111111/AWSLogs/111111111111/*"])
+        principals = toset(["Service delivery.logs.amazonaws.com"])
+        conditions = toset([
+          "StringEquals s3:x-amz-acl bucket-owner-full-control",
+          "StringEquals aws:SourceAccount 111111111111",
+          "ArnLike aws:SourceArn arn:aws:logs:ap-northeast-1:111111111111:delivery-source:*",
+        ])
+      },
+      {
+        effect     = "Deny"
+        actions    = toset(["s3:*"])
+        resources  = toset(["arn:aws:s3:::test-web-access-logs-111111111111", "arn:aws:s3:::test-web-access-logs-111111111111/*"])
+        principals = toset(["* *"])
+        conditions = toset(["Bool aws:SecureTransport false"])
+      },
+    ])
+    error_message = "The policy of the bucket lets the log delivery of the account and the Region write the log, and refuses every request without TLS."
+  }
+
+  assert {
+    condition     = aws_s3_bucket_policy.access_log.bucket == aws_s3_bucket.access_log.id
+    error_message = "The policy is that of the bucket of the access log."
+  }
+
+  assert {
+    condition = contains([
+      for statement in data.aws_iam_policy_document.access_log_key.statement : {
+        actions    = statement.actions
+        principals = toset([for principal in statement.principals : "${principal.type} ${join(",", sort(principal.identifiers))}"])
+        conditions = toset([for condition in statement.condition : "${condition.test} ${condition.variable} ${join(",", condition.values)}"])
+      }
+      ], {
+      actions    = toset(["kms:Encrypt", "kms:Decrypt", "kms:ReEncrypt*", "kms:GenerateDataKey*", "kms:DescribeKey"])
+      principals = toset(["Service delivery.logs.amazonaws.com"])
+      conditions = toset([
+        "StringEquals aws:SourceAccount 111111111111",
+        "ArnLike aws:SourceArn arn:aws:logs:ap-northeast-1:111111111111:delivery-source:*",
+      ])
+    })
+    error_message = "The policy of the key lets the log delivery of the account and the Region encrypt the log: it writes nothing to the bucket otherwise."
+  }
+
+  assert {
+    condition = anytrue([
+      for statement in data.aws_iam_policy_document.access_log_key.statement :
+      statement.actions == toset(["kms:*"])
+      && anytrue([for principal in statement.principals : principal.type == "AWS" && contains(principal.identifiers, "arn:aws:iam::111111111111:root")])
+    ])
+    error_message = "The account manages the key, so that no policy locks it out."
+  }
+}
+
+run "the_bucket_keeps_the_log_for_the_retention" {
+  command = plan
+
+  variables {
+    access_log_retention_days = 7
+  }
+
+  assert {
+    condition = one([
+      for rule in aws_s3_bucket_lifecycle_configuration.access_log.rule : {
+        days              = one(rule.expiration).days
+        noncurrent_days   = one(rule.noncurrent_version_expiration).noncurrent_days
+        incomplete_upload = one(rule.abort_incomplete_multipart_upload).days_after_initiation
+      } if rule.id == "expire-the-log" && rule.status == "Enabled"
+      ]) == {
+      days              = 7
+      noncurrent_days   = 1
+      incomplete_upload = 1
+    }
+    error_message = "An object of the log expires after the retention, and its version a day later."
+  }
+
+  assert {
+    condition = one([
+      for rule in aws_s3_bucket_lifecycle_configuration.access_log.rule : one(rule.expiration).expired_object_delete_marker
+      if rule.id == "remove-the-delete-markers" && rule.status == "Enabled"
+    ])
+    error_message = "The delete markers that the expiration leaves are removed."
+  }
+
+  assert {
+    condition     = aws_s3_bucket_lifecycle_configuration.access_log.bucket == aws_s3_bucket.access_log.id
+    error_message = "The lifecycle is that of the bucket of the access log."
+  }
+}
+
+# CloudWatch Logs delivers the log of the load balancer to the bucket, a JSON
+# object a line; the load balancer writes none itself (TPL-0035).
+run "the_load_balancer_is_the_source_of_the_log" {
+  command = plan
+
+  assert {
+    condition = (
+      aws_cloudwatch_log_delivery_source.access_log.log_type == "ALB_ACCESS_LOGS"
+      && aws_cloudwatch_log_delivery_source.access_log.resource_arn == aws_lb.this.arn
+    )
+    error_message = "The source of the access log is the load balancer of the site."
+  }
+
+  assert {
+    condition = (
+      one(aws_cloudwatch_log_delivery_destination.access_log.delivery_destination_configuration).destination_resource_arn == aws_s3_bucket.access_log.arn
+      && aws_cloudwatch_log_delivery_destination.access_log.output_format == "json"
+    )
+    error_message = "The destination of the access log is the bucket, in JSON."
+  }
+
+  assert {
+    condition = (
+      aws_cloudwatch_log_delivery.access_log.delivery_source_name == aws_cloudwatch_log_delivery_source.access_log.name
+      && aws_cloudwatch_log_delivery.access_log.delivery_destination_arn == aws_cloudwatch_log_delivery_destination.access_log.arn
+    )
+    error_message = "The delivery joins the load balancer to the bucket."
+  }
+
+  assert {
+    condition     = length(aws_lb.this.access_logs) == 0 || !one(aws_lb.this.access_logs).enabled
+    error_message = "The load balancer writes no access log of its own, which only a bucket encrypted by S3 could take."
+  }
+}
+
+run "a_bucket_of_stg_goes_with_its_objects" {
+  command = plan
+
+  variables {
+    deletion_protection = false
+  }
+
+  assert {
+    condition     = aws_s3_bucket.access_log.force_destroy
+    error_message = "Without deletion_protection, the bucket goes with its objects when the environment is destroyed."
+  }
+}
+
+run "a_retention_of_the_access_log_of_no_day_is_rejected" {
+  command = plan
+
+  variables {
+    access_log_retention_days = 0
+  }
+
+  expect_failures = [var.access_log_retention_days]
 }

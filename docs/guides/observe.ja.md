@@ -318,6 +318,39 @@ X-Ray のコンソールのトレースマップとトレースの検索は、�
 X-Ray が自分のロググループのスパンからトレースの要約を作るのは、次のどちらかがあるときだけである。1 つは Transaction Search である。もう 1 つは、CloudWatch Logs にスパンの索引付けを許す X-Ray のリソースポリシーである（[Sending spans to your own log group](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/CloudWatch-Transaction-Search-custom-log-group.html)、2026-12-20 に読んだ）。
 テンプレートはどちらも作らないので、確実に使えるのは Logs Insights である。これらがなくてもコンソールが ID からトレースのタイムラインを開けるかは、最初の適用で確かめる。
 
+### ロードバランサーのアクセスログ
+
+サイトのロードバランサーは、届いたリクエストごとに 1 行を書く。この行の中身を全部見ているプロセスはない（TPL-0035）。
+行は、クライアントのアドレス、クエリ付きの URL、ロードバランサーとターゲットのステータス、時間、TLS、ユーザーエージェント、エラーの理由を含む。
+CloudWatch Logs は、この行を、ロードバランサーの提供ログ（vended log）`ALB_ACCESS_LOGS` として、モジュール `web` のバケットへ届ける（[モジュールの README](../../infra/modules/web/README.ja.md)）。
+
+| 何か | どこか |
+|---|---|
+| バケット | `<environment>-web-access-logs-<account>`。ユニット `web` の出力 `access_log_bucket_name` |
+| 1 日分のオブジェクト | `AWSLogs/<account>/elasticloadbalancing/<region>/<yyyy>/<mm>/<dd>/`。それぞれ gzip で圧縮され、1 行が 1 つの JSON オブジェクトである |
+| 保持期間 | `infra/live/<environment>/env.hcl` の `access_log_retention_days`。stg では 7 日、prd では 30 日である。誰かが削除または上書きした版は、その 1 日後に消える |
+
+どのフィールドも省けないので、行はリクエストの URL を全部含む。`/auth/callback` のクエリと、そこにあるサインインのコードも含む。
+そのコードだけでは誰もサインインできない。Web サーバーはコードをすぐに 1 回だけ交換し、その交換にはサーバーの外に出ない PKCE の検証子が要るからである（TPL-0030）。
+ログはすべてのクライアントのアドレスも含み、これは個人データである。そのため、バケットは、最近の障害や攻撃を調べるのに要るあいだだけログを持つ。prd では、CloudWatch Logs が Web サーバーのログを持つ期間と同じにして、一方にあるリクエストが他方にもあるようにしている。
+
+**誰が読めるか。** バケットはアカウントのキー `alias/<environment>-web-access-logs` で暗号化される。ロールがログを読めるのは、そのポリシーがバケットの `s3:GetObject` とキーの `kms:Decrypt` の両方を許すときだけである。
+デプロイするロールは、`AdministratorAccess` によって両方を持つ。プルリクエストを plan するロールは `ReadOnlyAccess` を持ち、オブジェクトの一覧も取得もできるが、何も復号できない。そのため、プルリクエストのジョブはログを読めない。
+両方を持つロールを人に与えるのは、障害を調べるときに限る。ダウンロードした写しは、調べ終えたら消す。
+
+**問い合わせる。** Amazon S3 Select は新しい顧客に開かれていない（Amazon S3、"Querying data in place with Amazon S3 Select"、2026-12-21 に読んだ）。テンプレートは Amazon Athena を用意しない。そのため、1 日分のオブジェクトをダウンロードし、`jq` で読む。
+
+```sh
+bucket=<environment>-web-access-logs-<account>
+prefix=AWSLogs/<account>/elasticloadbalancing/ap-northeast-1/2026/12/21/
+aws s3 cp --recursive "s3://$bucket/$prefix" access-log/
+gzip -dc access-log/*.gz | jq -c 'select(.elb_status_code | tostring | startswith("5"))
+  | {time, client_ip, request_verb, request_url, elb_status_code, target_status_code, error_reason}'
+```
+
+AWS が書くフィールドの名前と型は、stg の最初の適用で確かめる（[AWS にデプロイする](deploy.ja.md#最初の適用で確かめること)）。AWS Emulator はログを届けないので、まだどのチェックもログを読んでいない。
+アジアパシフィック（東京）では、届けることに料金はかからない（[Amazon CloudWatch Logs now supports Application Load Balancer logs](https://aws.amazon.com/about-aws/whats-new/2026/07/amazon-cloudwatch-logs/)、2026-07-23）。バケットには、保存する量と、書き込みと読み出しのリクエストに料金がかかる。キーは月に 1 USD である。
+
 ### データをほかへ送る
 
 スパンとメトリクスの送り先を決めるのは、`infra/collector/config.yaml` だけである。
@@ -334,4 +367,4 @@ X-Ray が自分のロググループのスパンからトレースの要約を�
    - コレクターの変数 `SPANS_LOG_GROUP` と `SPANS_LOG_STREAM`。
 5. メトリクスをほかへ送ると、モジュール `monitoring` の PromQL のアラームと種類 `chart` のウィジェットは、データを見られなくなる。モジュールを新しいバックエンドのアラームで置き換えるか、メトリクスのパイプラインに CloudWatch へのエクスポーターを 2 つ目として残す（[アラームをほかへ送る](alarms.ja.md#アラームをほかへ送る)）。
 
-<!-- i18n-source: observe.md sha256:b60e89938d18c9fabdb1ae3f4ef5aada3399904ede8fe9bc3dd7848f30207845 -->
+<!-- i18n-source: observe.md sha256:1ae707d5d41117d7cab80ee5f1e634838f48d4ffe692716bdbce43de1576c57e -->
