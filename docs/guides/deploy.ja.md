@@ -18,11 +18,11 @@ stg と prd は、同じユニットを持つ 2 つの AWS アカウントであ
 | `network` | `network` | VPC とそのサブネット、AWS のサービスのエンドポイント、Web のタスクのための NAT ゲートウェイ |
 | `registry` | `registry` | イメージのリポジトリ |
 | `database` | `database` | Aurora のクラスター、各文脈のロールのシークレット、データベースを準備するタスク |
-| `platform` | `platform` | ECS のクラスター、Service Connect の名前空間、イベントバス、サービスのセキュリティグループ |
+| `platform` | `platform` | ECS のクラスター、Service Connect の名前空間、イベントバスとそのアーカイブ、サービスのセキュリティグループ |
 | `keys` | `keys` | Web サーバーのセッションのシークレットと、API の各呼び出し元がトークンに署名する鍵ペア |
-| `contexts/<context>` | `context-service` | 1 つの文脈のサービス、ロール、ログ、セキュリティグループ、イベントの購読。その文脈が行ってよい呼び出しのルール |
+| `contexts/<context>` | `context-service` | 1 つの文脈のサービス、ロール、ログ、セキュリティグループ、イベントの購読とそのデッドレターキュー。その文脈が行ってよい呼び出しのルール |
 | `identity` | `identity` | Amazon Cognito のユーザープール（ドメインにマネージドログインを置く）、Web サーバーのクライアント、役割ごとのグループ |
-| `web` | `web` | Next.js のサーバーと、公開のロードバランサー。サーバーが行ってよい呼び出しのルール |
+| `web` | `web` | Next.js のサーバーと、公開のロードバランサーとそのアクセスログのバケット。サーバーが行ってよい呼び出しのルール |
 | `monitoring` | `monitoring` | アラーム、ダッシュボード、アラームが通知するトピック（[アラーム](alarms.ja.md)） |
 
 - 環境ごとの違いは `infra/live/<environment>/env.hcl` にあり、ほかにはない。`terragrunt.hcl` はどれも同じファイルである。2 つのツリーが食い違うと、`make check` が失敗する（`lint-infra-live`）。
@@ -35,9 +35,10 @@ stg と prd は、同じユニットを持つ 2 つの AWS アカウントであ
 - インターフェイスエンドポイントの料金は、ネットワークインターフェイスを置いたゾーンごとの時間と、通ったデータのギガバイト数で決まる。時間の料金は、タスクが動いていないあいだもかかる。アジアパシフィック（東京）では、2026 年 12 月に 1 時間 0.014 USD、1 GB 0.01 USD だった（[AWS PrivateLink の料金](https://aws.amazon.com/privatelink/pricing/)）。エンドポイント 1 つ、ゾーン 1 つあたり月 10 USD ほどになる。すべてのタスクのコレクターは、エンドポイント `xray` と `monitoring` を通してスパンとメトリクスを送る（TPL-0035）。この 2 つで、インターフェイスが 1 つずつの stg では月 20 USD ほど、3 つのゾーンに 1 つずつの prd では月 61 USD ほどが増える。
 - スパンの料金はログとしてかかり、X-Ray が各サービスのロググループに書くギガバイト数で決まる（0.76 USD）。メトリクスの料金は、CloudWatch が OTLP によって受け取るギガバイト数で決まる（0.50 USD）。どちらもアジアパシフィック（東京）の 2026 年 12 月の料金である（[Amazon CloudWatch の料金](https://aws.amazon.com/cloudwatch/pricing/)）。使われていない環境でも、各プロセスは 1 分ごとにメトリクスを送る。また、Web サーバーは、ロードバランサーと ECS のヘルスチェックのたびにスパンを作る。`env.hcl` の `trace_sampling_ratio` により、stg はトレースをすべて残し、prd は 10 分の 1 を残す（[バックエンドと Web サーバーを観測する](observe.ja.md#aws-の中)）。
 - アラームの料金は、従来のアラームが読むメトリクス 1 つにつき月 0.10 USD である。読むメトリクスは、5xx の割合のアラームで 3 つ、各サービスのタスクのアラームで 2 つ、ほかのアラームで 1 つである。PromQL のアラームは、1 つにつき月 0.10 USD と、読んだサンプル 100 万あたり 0.01 USD である。アカウントのアラームのメトリクスのうち、最初の 10 個は無料である。ダッシュボードは、アカウントの最初の 3 つを超えると月 3 USD で、トピックのキーは月 1 USD である。どれもアジアパシフィック（東京）の 2026 年 12 月の料金である（[Amazon CloudWatch の料金](https://aws.amazon.com/cloudwatch/pricing/)、[AWS KMS の料金](https://aws.amazon.com/kms/pricing/)）。タスクのアラームは Container Insights を読む。モジュール `platform` がこれを有効にし、その料金はそれ自身のメトリクスの分だけかかる（[アラーム](alarms.ja.md#fewer-tasks-than-wanted)）。
+- バスのアーカイブの料金は、入ったイベントのギガバイト数（0.13 USD）と、月ごとに保存するギガバイト数（0.025 USD）で決まる。再生したイベントには、バスの新しいイベントと同じ料金がかかる（100 万あたり 1 USD）。アクセスログは、届けることに料金がかからない。そのバケットには、保存する量（1 GB あたり月 0.025 USD）と、リクエスト（書き込み 1,000 回あたり 0.0047 USD）の料金がかかり、キーは月 1 USD である。どれもアジアパシフィック（東京）の 2026 年 12 月の料金である（[Amazon EventBridge の料金](https://aws.amazon.com/eventbridge/pricing/)、[Amazon S3 の料金](https://aws.amazon.com/s3/pricing/)、[AWS KMS の料金](https://aws.amazon.com/kms/pricing/)）。サンプルのイベントは 1 つ 1 KB ほどなので、100 万イベントはアーカイブで 0.14 USD ほどになる。アクセスログの 1 行は gzip の前で 1 KB ほどなので、100 万リクエストの行を 30 日保存しても 1 セントかそれ以下である。ターゲットのデッドレターキューは、空のあいだ料金がかからない。SQS の料金はリクエストにかかり、アラームはそのメトリクスを無料で読むからである。
 
 <!-- init:remove:begin -->
-サンプルでは、stg のアラームは 21 個のメトリクスを、prd のアラームは 22 個のメトリクスを読み、どちらにも PromQL のアラームが 2 つある。キーと合わせて、stg で月 3.30 USD ほど、prd で月 3.40 USD ほどになる。無料のメトリクスの分の 1 USD は、ここから引かれる。ダッシュボードは、アカウントの最初の 3 つに入るものとした。
+サンプルでは、stg のアラームは 26 個のメトリクスを、prd のアラームは 27 個のメトリクスを読み、どちらにも PromQL のアラームが 2 つある。キーと合わせて、stg で月 3.80 USD ほど、prd で月 3.90 USD ほどになる。無料のメトリクスの分の 1 USD は、ここから引かれる。ダッシュボードは、アカウントの最初の 3 つに入るものとした。
 
 <!-- init:remove:end -->
 ## アカウントを準備する
@@ -138,6 +139,7 @@ AWS の文書は「For typical production environments, the default email limit 
 | 鍵 | `infra/live/<environment>/env.hcl` の `key_generations` | [鍵を入れ替える](replace-a-key.ja.md)。プルリクエストを 3 つ使う |
 | アラームを受け取る者 | `infra/live/<environment>/env.hcl` の `alarm_subscribers` | メールの購読者は、SNS のメールから購読を確認する（[アラーム](alarms.ja.md#通知を受け取る)） |
 | アラームやしきい値 | `infra/modules/monitoring`、または `infra/live/_units/monitoring.hcl` の `thresholds` | [アラーム](alarms.ja.md#しきい値を調整する) |
+| アーカイブがイベントを持つ期間、またはバケットがアクセスログを持つ期間 | `infra/live/<environment>/env.hcl` の `event_archive_retention_days` か `access_log_retention_days` | アーカイブの期間は、受け取る側の最も短い保持期間以下にする（[イベントを変える](event-changes.ja.md#個人データを保存する期間を決める)）。アクセスログの期間は、障害を調べるのに要る長さを超えないようにする（[バックエンドと Web サーバーを観測する](observe.ja.md#ロードバランサーのアクセスログ)） |
 
 ## AWS アカウントなしで確かめる
 
@@ -145,13 +147,14 @@ AWS の文書は「For typical production environments, the default email limit 
 
 - `make validate-terraform` は、各モジュールを検証し、そのテスト（`tests/*.tftest.hcl`）を実行する。テストは、AWS provider のモックに対して plan する。
 - `make validate-live` は、Terragrunt が組み立てたとおりの各ユニットで `terraform validate` を実行する。ほかのユニットの出力は、モックで置き換える（`infra/live/mocks.hcl`）。1 つの環境で、すべての環境を代表させる。どの環境も同じユニットを持つからである。Docker は要らない。
-- `make rehearse-infra` は、stg のユニットを、デプロイと同じ順序で AWS Emulator へ適用する。続けて、prd のユニットをそれに対して plan する。適用できないモジュール、ほかのユニットにない出力を読むユニット、モジュールが拒む `env.hcl` の値は、ここで失敗する。そのあと、stg のタスクのセキュリティグループについて、8080 のルールをすべて `infra/callers/` と比べる。一覧が挙げるのに通すルールがない呼び出しと、どの一覧も挙げないルールがあれば、失敗する（`rehearse/callers`）。また、それらのグループのルールが VPC の外のアドレスを示していれば、失敗する。例外は、Web のタスクからプロバイダーへの HTTPS だけである（`rehearse/egress`）。さらに、stg のサービスのタスク定義が次のどれかに当たれば、失敗する（`rehearse/collector`）。OpenTelemetry のコレクターがない。コレクターが必須のコンテナでない。プロセスがコレクターの起動を待たないか、`http://127.0.0.1:4318` のコレクターに送らない。最後に、次のどれかに当たれば失敗する（`rehearse/alarms`）。stg のサービス、デッドレターキュー、イベントのルールにアラームがない。アラームが `ALARM` と `OK` でアラームのトピックに通知しない。トピックが暗号化されていない。トピックかそのキーのポリシーが、CloudWatch と EventBridge を通さない。失敗したデプロイをトピックに送るルールがない。
+- `make rehearse-infra` は、stg のユニットを、デプロイと同じ順序で AWS Emulator へ適用する。続けて、prd のユニットをそれに対して plan する。適用できないモジュール、ほかのユニットにない出力を読むユニット、モジュールが拒む `env.hcl` の値は、ここで失敗する。そのあと、stg のタスクのセキュリティグループについて、8080 のルールをすべて `infra/callers/` と比べる。一覧が挙げるのに通すルールがない呼び出しと、どの一覧も挙げないルールがあれば、失敗する（`rehearse/callers`）。また、それらのグループのルールが VPC の外のアドレスを示していれば、失敗する。例外は、Web のタスクからプロバイダーへの HTTPS だけである（`rehearse/egress`）。さらに、stg のサービスのタスク定義が次のどれかに当たれば、失敗する（`rehearse/collector`）。OpenTelemetry のコレクターがない。コレクターが必須のコンテナでない。プロセスがコレクターの起動を待たないか、`http://127.0.0.1:4318` のコレクターに送らない。最後に、次のどれかに当たれば失敗する（`rehearse/alarms`）。stg のサービス、デッドレターキュー、ルールにアラームがない。ルールのターゲットに、デッドレターキューか再試行のポリシーがない。ターゲットのデッドレターキューに、アラームがないか、EventBridge に送信を許さないポリシーがある。アラームが `ALARM` と `OK` でアラームのトピックに通知しない。トピックが暗号化されていない。トピックかそのキーのポリシーが、CloudWatch と EventBridge を通さない。失敗したデプロイをトピックに送るルールがない。
 
 リハーサルはデプロイではない。エミュレーターは、Terraform が作ったものを覚えるだけで、タスクを起動しない。そのため、リハーサルはイメージをプッシュせず、データベースも準備しない。また、3 つの入力が AWS と違う。エミュレーターは Aurora PostgreSQL をバージョン 17 までしか知らず、Amazon SES の API のエンドポイントを持たず、証明書を発行しない。証明書は、リハーサルが自分でリクエストして、ユニット `web` に渡す。
 エミュレーターはセキュリティグループのルールを覚えるが、どれも強制しない。そのため、リハーサルが示すのは、ユニットがどのルールを作るかである。タスクが API に届くことや、拒まれることは示さない。
 同じように、エミュレーターは各 VPC エンドポイントのポリシーを覚える。条件のアカウントはエミュレーターのアカウントになり、エンドポイントを通る要求はない。そのため、リハーサルが示すのはポリシーを適用できることであり、ポリシーが何を通すかは示さない。
 エミュレーターは、ユーザープールとそのクライアントを覚えるが、ユーザープールのドメインの画面とエンドポイントを提供しない。そのため、リハーサルが示すのはユニット `identity` を適用できることであり、Amazon Cognito で人をサインインさせるチェックはない。ブラウザーのシナリオは、手元のシステムのプロバイダーで人をサインインさせる（[サービスを手元で動かす](run-locally.ja.md)）。
-エミュレーターは、アラームを覚えてもどれも評価しない。トピックも覚えるが、メールは送らない。そのため、リハーサルが示すのは、各アラームがあってトピックを名指すことと、ポリシーを適用できることである。アラームが鳴ることや、通知が届くことは示さない。エミュレーターは、種類 `chart` のウィジェットを含むダッシュボードを保存し、その種類を知らないと答える。AWS provider は、この答えをエラーとみなさない。
+エミュレーターは、アラームを覚えてもどれも評価しない。トピックも覚えるが、メールは送らない。そのため、リハーサルが示すのは、各アラームがあってトピックを名指すことと、ポリシーを適用できることである。アラームが鳴ることや、通知が届くことは示さない。
+エミュレーターは、各ターゲットの再試行のポリシーとデッドレターキューを覚える。バスのアーカイブと、そのために EventBridge が足すルールも覚える。アクセスログのバケットと、そのキー、ポリシー、ライフサイクル、CloudWatch Logs の配信も覚える。ロードバランサーにリクエストは届かないので、エミュレーターはアクセスログを届けない。リハーサルは、ルールが届けられないイベントを送らず、何も再生しない。エミュレーターは、種類 `chart` のウィジェットを含むダッシュボードを保存し、その種類を知らないと答える。AWS provider は、この答えをエラーとみなさない。
 データベースを準備するタスクは、`make test-db-image` が確かめる。イメージをビルドし、手元の PostgreSQL に対して実行する。
 エミュレーターは、X-Ray と CloudWatch の OTLP のエンドポイントを提供しない。そこで `make test-collector-image` は、コレクターのイメージをビルドし、タスクと同じように動かして、スパンとメトリクスを 1 つずつ送る。2 つのエンドポイントの代役は、次のことを確かめる。コレクターがそれぞれを決まったパスへ、gzip で圧縮した protobuf で送ること。署名がそのサービスとリージョンに対して正しいこと。スパンの要求が、ロググループとストリームを示すヘッダーを持つこと。これが示すのはコレクターが何を送るかであり、AWS がそれを受け取ることではない。
 
@@ -185,6 +188,13 @@ AWS の文書は「For typical production environments, the default email limit 
 - **Aurora。** エンジンのバージョン、0 ACU での一時停止、クラスターの再開のあいだにデータベースを準備するタスクが待つ時間。
 - **リーダーとフェイルオーバー。** prd のサービスが `DATABASE_READ_URL` を持って起動すること、サービスが起動し直さずにフェイルオーバーを乗り越えること。クラスターをフェイルオーバーさせるテストはない（TPL-0032）。そこで、最初のフェイルオーバーは stg で手で行う。`infra/live/stg/env.hcl` の `database_instance_count` を 2 にして、デプロイする。API にリクエストが届いているあいだに、`aws rds failover-db-cluster --db-cluster-identifier stg` を実行する。サービスが起動し直さずにまた応答すること、書き込みが新しいライターに届くことを確かめる。そのあと 1 に戻して、もう一度デプロイする。
 - **証明書。** ホストゾーンを通した検証。これを実行するチェックはない。
+- **ルールが届けられないイベント（TPL-0035）。** まだどの環境もそれを残したことがない。AWS Emulator は、そのイベントをすぐに届かなかったイベントのキューへ送り、本文は封筒である。AWS は本文が何かを文書に書いていない（[イベントを送り直す](redeliver-events.ja.md#メッセージがそこにある理由を読む)）。
+  1. Notification のキューに、しばらくそのルールを拒ませる。コマンドは `aws sqs set-queue-attributes --queue-url <url of notification-events> --attributes Policy=''` である。
+  2. stg のサイトで部屋を予約する。中継は `ReservationConfirmed` を発行するが、ルールはそれを届けられない。`NO_PERMISSIONS` は再試行されない。
+  3. 数分のうちに、`stg-queue-notification-events-undelivered-messages` が `ALARM` になり、`notification-events-undelivered` がメッセージを 1 つ持つ。それを[イベントを送り直す](redeliver-events.ja.md#メッセージがそこにある理由を読む)のとおりに読み、本文が封筒か EventBridge のイベント全体かを書き留める。イベント全体なら、ガイドとモジュールにそう書けるよう、テンプレートに報告する。
+  4. stg をもう一度デプロイしてポリシーを戻す。そして、イベントをアーカイブからルール `notification-events` へ送り直す。主催者はメールを 1 通受け取る。
+- **アクセスログの最初のオブジェクト。** stg のサイトのページを開く。数分のうちに、`aws s3 ls --recursive s3://stg-web-access-logs-<account>/AWSLogs/` がオブジェクトを示す。それを[バックエンドと Web サーバーを観測する](observe.ja.md#ロードバランサーのアクセスログ)のとおりに読み、フィールドとその型、オブジェクトキー、gzip を確かめる。`aws s3api get-bucket-policy` はモジュールのポリシーだけを示し、ユニット `web` の次の plan は変更を示してはならない。CloudWatch Logs は、自分のステートメントがないバケットのポリシーにそれを足し、Terraform はそれをまた取り除くからである。
+- **1 つのイベントの再生。** Notification が処理したイベントの前後 1 分の時間帯を、ルール `notification-events` へ再生する（[イベントを送り直す](redeliver-events.ja.md#アーカイブから再生する)）。`describe-replay` は `COMPLETED` を示す。ワーカーはそのイベントの `fact_id` について、行 `an event was handled` をもう一度書き、主催者は 2 通目のメールを受け取らない。
 - **アラームとそのトピック（TPL-0035）。** まだどのアラームも誰にも通知したことがない（[アラーム](alarms.ja.md)）。
   - `alarm_subscribers` の購読者が SNS のメールを受け取り、そのリンクから手で購読を確認すること。確認のあと、`aws sns list-subscriptions-by-topic --topic-arn <arn of stg-alarms>` は、`PendingConfirmation` の代わりに購読の ARN を示す。
   - アラームが、暗号化されたトピックを通して購読者に届くこと。アラームを 1 つ、手で `ALARM` にする。CloudWatch はトピックに通知し、次の評価でアラームを戻して `OK` を通知する。両方のメールが届かなければならない。
@@ -201,4 +211,4 @@ AWS の文書は「For typical production environments, the default email limit 
   - ECS が元に戻したデプロイの通知が、トピックへ届くこと。`aws events test-event-pattern` は、`stg-deployment-failed` のパターンがイベントに合うかを確かめる。メールは、stg で ECS が初めてデプロイを戻したとき確かめる。
   - ダッシュボード `stg` の種類 `chart` のウィジェット（各送信箱の経過時間と、要求の所要時間）が、PromQL の系列を示すこと。
 
-<!-- i18n-source: deploy.md sha256:b855c6a75e2ca5bae02321847705794e99228cd45d5f64fef1676859a1e01c11 -->
+<!-- i18n-source: deploy.md sha256:d9aa1025350bfd92fd001272f6fd59f188f78b2a7efa3f26c0ecd0bbf89d18a9 -->
