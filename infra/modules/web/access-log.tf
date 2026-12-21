@@ -13,8 +13,9 @@
 # every bucket but decrypt nothing, such as the role that plans the pull
 # requests (ReadOnlyAccess, the module github-oidc).
 #
-# Every field of the log is required, so the URL of each request is in it
+# The delivery leaves no field out, so the URL of each request is in the log
 # with its query, also the code of a sign-in that /auth/callback receives.
+# The documentation of AWS does not say whether a field can be left out.
 # The code alone signs nobody in: the server exchanges it at once, once, and
 # with the verifier of PKCE, which never leaves the server (TPL-0030). The
 # log also holds the address of every client, so its retention is short

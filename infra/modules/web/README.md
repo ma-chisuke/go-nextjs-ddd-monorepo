@@ -52,7 +52,7 @@ The load balancer writes a line for every request to the bucket `<environment>-w
 - The bucket blocks every public access, has no ACL (`BucketOwnerEnforced`), keeps versions, and is encrypted with the key `alias/<environment>-web-access-logs`, which rotates, through a bucket key.
 - The policy of the bucket lets the log delivery of CloudWatch Logs write under `AWSLogs/<account>/`, for a delivery source of the account and the Region, and nothing else, and refuses every request without TLS. It is the statement that CloudWatch Logs would add to the bucket itself, so that it adds none. The policy of the key lets the log delivery encrypt, on the same conditions.
 - An object expires after `access_log_retention_days`, and a version that somebody deleted or overwrote a day later. Without `deletion_protection`, the bucket goes with its objects when the environment is destroyed.
-- Every field of the log is required: the URL of each request is there with its query, also the code of a sign-in at `/auth/callback`, which signs nobody in without the verifier of PKCE that the server keeps (TPL-0030).
+- The delivery leaves no field out, and the documentation of AWS does not say whether one can be left out: the URL of each request is there with its query, also the code of a sign-in at `/auth/callback`, which signs nobody in without the verifier of PKCE that the server keeps (TPL-0030).
 - A role reads the log only with `s3:GetObject` on the bucket and `kms:Decrypt` on the key: the role that plans the pull requests, with `ReadOnlyAccess`, cannot decrypt it.
 
 <!-- BEGIN_TF_DOCS -->

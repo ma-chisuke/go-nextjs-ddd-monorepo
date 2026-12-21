@@ -330,7 +330,7 @@ CloudWatch Logs は、この行を、ロードバランサーの提供ログ（v
 | 1 日分のオブジェクト | `AWSLogs/<account>/elasticloadbalancing/<region>/<yyyy>/<mm>/<dd>/`。それぞれ gzip で圧縮され、1 行が 1 つの JSON オブジェクトである |
 | 保持期間 | `infra/live/<environment>/env.hcl` の `access_log_retention_days`。stg では 7 日、prd では 30 日である。誰かが削除または上書きした版は、その 1 日後に消える |
 
-どのフィールドも省けないので、行はリクエストの URL を全部含む。`/auth/callback` のクエリと、そこにあるサインインのコードも含む。
+配信はどのフィールドも省かないので、行はリクエストの URL を全部含む。`/auth/callback` のクエリと、そこにあるサインインのコードも含む。フィールドを省けるかどうかを、AWS の文書は示していない。
 そのコードだけでは誰もサインインできない。Web サーバーはコードをすぐに 1 回だけ交換し、その交換にはサーバーの外に出ない PKCE の検証子が要るからである（TPL-0030）。
 ログはすべてのクライアントのアドレスも含み、これは個人データである。そのため、バケットは、最近の障害や攻撃を調べるのに要るあいだだけログを持つ。prd では、CloudWatch Logs が Web サーバーのログを持つ期間と同じにして、一方にあるリクエストが他方にもあるようにしている。
 
@@ -348,8 +348,8 @@ gzip -dc access-log/*.gz | jq -c 'select(.elb_status_code | tostring | startswit
   | {time, client_ip, request_verb, request_url, elb_status_code, target_status_code, error_reason}'
 ```
 
-AWS が書くフィールドの名前と型は、stg の最初の適用で確かめる（[AWS にデプロイする](deploy.ja.md#最初の適用で確かめること)）。AWS Emulator はログを届けないので、まだどのチェックもログを読んでいない。
-アジアパシフィック（東京）では、届けることに料金はかからない（[Amazon CloudWatch Logs now supports Application Load Balancer logs](https://aws.amazon.com/about-aws/whats-new/2026/07/amazon-cloudwatch-logs/)、2026-07-23）。バケットには、保存する量と、書き込みと読み出しのリクエストに料金がかかる。キーは月に 1 USD である。
+AWS が書くフィールドの名前と型は、stg の最初の適用で確かめる（[AWS にデプロイする](deploy.ja.md#最初の適用で確かめること)）。AWS Emulator はログを届けないので、まだどのチェックもログを読んでいない。上のクエリの名前は、AWS Emulator がこのログについて示すものである。AWS の外のページは、メソッドと URL を持つ `request_line` のように、別の名前を挙げている。そのため、クエリは最初のオブジェクトが示す名前に合わせて直す。
+届けることの料金は、まだ確かめられていない。2026-12-17 に公開された、アジアパシフィック（東京）の Amazon CloudWatch の料金表では、AWS のサービスが S3 に届けるログは 1 GB あたり 0.38 USD である。ロードバランサーの例外は、料金表にない。一方、この機能の発表は、S3 に届けることは無料だと述べている（[Amazon CloudWatch Logs now supports Application Load Balancer logs](https://aws.amazon.com/about-aws/whats-new/2026/07/amazon-cloudwatch-logs/)、2026-07-23）。発表は、リージョンを示していない。stg の最初の請求でどちらが正しいか分かるまでは、料金表のほうで見積もる。使用タイプは `APN1-S3-Egress-Bytes` である。バケットには、保存する量と、書き込みと読み出しのリクエストに料金がかかる。キーは月に 1 USD である。
 
 ### データをほかへ送る
 
@@ -367,4 +367,4 @@ AWS が書くフィールドの名前と型は、stg の最初の適用で確か
    - コレクターの変数 `SPANS_LOG_GROUP` と `SPANS_LOG_STREAM`。
 5. メトリクスをほかへ送ると、モジュール `monitoring` の PromQL のアラームと種類 `chart` のウィジェットは、データを見られなくなる。モジュールを新しいバックエンドのアラームで置き換えるか、メトリクスのパイプラインに CloudWatch へのエクスポーターを 2 つ目として残す（[アラームをほかへ送る](alarms.ja.md#アラームをほかへ送る)）。
 
-<!-- i18n-source: observe.md sha256:1ae707d5d41117d7cab80ee5f1e634838f48d4ffe692716bdbce43de1576c57e -->
+<!-- i18n-source: observe.md sha256:fbf9cc78206f29627c698b64ef6f0084b3c81e864637740ac18c3c49880004f6 -->

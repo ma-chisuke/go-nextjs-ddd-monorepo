@@ -259,7 +259,7 @@ CloudWatch Logs delivers the lines to a bucket of the module `web`, as the vende
 | The objects of a day | `AWSLogs/<account>/elasticloadbalancing/<region>/<yyyy>/<mm>/<dd>/`, each compressed with gzip, a JSON object a line |
 | For how long | `access_log_retention_days` of `infra/live/<environment>/env.hcl`: 7 days in stg, 30 in prd. A version that somebody deleted or overwrote goes a day later |
 
-Every field is required, so a line holds the full URL of the request: also the query of `/auth/callback`, with the code of a sign-in.
+The delivery leaves no field out, so a line holds the full URL of the request: also the query of `/auth/callback`, with the code of a sign-in. The documentation of AWS does not say whether a field can be left out.
 That code alone signs nobody in, because the web server exchanges it at once, once, and with the verifier of PKCE that never leaves the server (TPL-0030).
 The address of every client is in the log too, which is personal data, so the bucket keeps the log only for as long as a look into a recent fault or attack needs it: in prd, as long as CloudWatch Logs keeps the log of the web server, so that a request of the one is in the other.
 
@@ -277,8 +277,8 @@ gzip -dc access-log/*.gz | jq -c 'select(.elb_status_code | tostring | startswit
   | {time, client_ip, request_verb, request_url, elb_status_code, target_status_code, error_reason}'
 ```
 
-The first apply of stg shows the names and the types of the fields as AWS writes them ([Deploy](deploy.md#what-the-first-apply-must-confirm)); AWS Emulator delivers no log, so no check has read one.
-The delivery costs nothing in Asia Pacific (Tokyo) ([Amazon CloudWatch Logs now supports Application Load Balancer logs](https://aws.amazon.com/about-aws/whats-new/2026/07/amazon-cloudwatch-logs/), 2026-07-23); the bucket is charged for what it stores and for the requests that write and read it, and the key 1 USD a month.
+The first apply of stg shows the names and the types of the fields as AWS writes them ([Deploy](deploy.md#what-the-first-apply-must-confirm)); AWS Emulator delivers no log, so no check has read one. The names in the query above are those that AWS Emulator lists for this log; a page outside AWS gives others, such as `request_line` for the method and the URL, so change the query to what the first object shows.
+What the delivery costs is not settled. The price list of Amazon CloudWatch for Asia Pacific (Tokyo), as published on 2026-12-17, charges 0.38 USD for each gigabyte of logs that an AWS service delivers to S3, and names no exception for a load balancer; the announcement of the feature says that the delivery to S3 is free, and names no Region ([Amazon CloudWatch Logs now supports Application Load Balancer logs](https://aws.amazon.com/about-aws/whats-new/2026/07/amazon-cloudwatch-logs/), 2026-07-23). Count on the price list until the first bill of stg shows which holds: the usage type is `APN1-S3-Egress-Bytes`. The bucket is charged for what it stores and for the requests that write and read it, and the key 1 USD a month.
 
 ### Send the data elsewhere
 
