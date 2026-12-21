@@ -44,6 +44,7 @@
 - **文書。** `foo.md` は英語で、これを正とする。`foo.ja.md` はその日本語の対訳である。2つを同じコミットで変え、`make i18n-stamp` を実行する。コード・コメント・コミットメッセージは英語だけで書く。（TPL-0021、[ガイド](docs/guides/translation.ja.md)）
 - **決定の記録。** `docs/adr/template/` を書き換えない。新しい決定や決定の変更は `docs/adr/ADR-NNNN-<slug>.md` に書く。（TPL-0001）
 - **生成物とロックファイル。** 手で書き換えない。元を直して `make gen` を実行するか、パッケージマネージャーを使う。`schema.sql` を変えたときは、`make gen-db-docs` も実行する（Docker が要る）。
+- **テンプレートの更新。** テンプレートの新しいバージョンは、ファイルを写さずに `make template-update VERSION=<tag>` で取り込む。コマンドはコミットをしない。示された衝突を解決するが、ロックファイルと生成物の衝突は手で解決しない。（TPL-0029、[ガイド](docs/guides/template-update.ja.md)、スキル `template-update`）
 - **スキーマ。** 変えるのは文脈の `schema.sql` だけであり、マイグレーションのファイルはない。`schema-changes.allow` に自分の判断で行を足さない。危険な SQL 文を通すかどうかは、レビューで決めることである。（TPL-0010）
 - **スキャナーの例外。** `.trivyignore.yaml` に自分の判断で項目を足さない。Trivy の指摘を認めるかどうかは、レビューで決めることである。指摘がなくなるようにコードを変えるか、作業を止めて報告する。（TPL-0024）
 - **無視のコメント。** `//nolint` や `# shellcheck disable=` のような、チェックを止めるコメントを足さない。`ignore-comments.allow` にも、自分の判断で行を足さない。無視のコメントを認めるかどうかは、レビューで決めることである。チェックが通るようにコードを変えるか、作業を止めて報告する。（TPL-0020）
@@ -53,4 +54,4 @@
 - **環境。** `infra/live/stg/` と `infra/live/prd/` の違いは `env.hcl` だけである。ユニットは `infra/live/_units/` で、両方の環境について変える。（TPL-0015）
 - **禁止。** `.env` を読まない。force push をしない。`main` に push しない。prd にインフラを適用しない。
 
-<!-- i18n-source: AGENTS.md sha256:75a02a67f370a6a767fcc728315e65a77763f794c629d40488e7e4694ebce106 -->
+<!-- i18n-source: AGENTS.md sha256:ece6023e2345e0fd9b4a801245492375b06116cc708a227049169d0abbf33788 -->

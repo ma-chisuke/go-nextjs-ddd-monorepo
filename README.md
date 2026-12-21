@@ -12,6 +12,7 @@ The versions of the template are 0.x until the infrastructure has run in AWS and
 |---|---|
 | The sample contexts, the frontend, and the checks | On every commit. CI runs `make check-all`: the integration tests, the end-to-end test in a browser, requests generated from the API documents, and the self-test, which makes every check fail on a bad input. |
 | `make init` | On every commit. CI initializes two copies of the repository, one without the samples and one with them, and runs the checks in both. |
+| `make template-update` | On every commit. CI initializes a copy of the last release as a project, takes the commit into it, and runs `make check` there. The cases of the merge are proven on a small template of two versions. No project has taken a release with it yet. |
 | Building a project by the guides | In one trial. A coding agent added a first bounded context to an initialized copy, and its thirteen reports were checked: nine led to a fix ([TPL-0027](docs/adr/template/TPL-0027-feedback-from-projects.md)). No project outside the maintainers has reported yet. |
 | The infrastructure in AWS | Not applied to AWS yet. The modules are tested against a mock of the AWS provider, every unit is validated, and stg is rehearsed on AWS Emulator. |
 | The agent harness | A first look, not a measurement. The evaluation has twenty runs, one or two for each arm of six tasks. |
@@ -105,6 +106,7 @@ The local system and `make check-all` need Docker. After `make up`, open <http:/
 5. To deploy, prepare an AWS account for stg and one for prd with [Deploy to AWS](docs/guides/deploy.md). Until then, the workflows that reach AWS are skipped.
 6. Record your own decisions in `docs/adr/`. Leave `docs/adr/template/` as it is, so that you can compare your copy with later versions of the template.
 7. When a guide, a skill, a check, or a starter file of the template fails you, report it to the template, as an issue in its repository, with [Send feedback to the template](docs/guides/template-feedback.md). `make init` records the version of the template in `.template-origin.toml`, which a report names.
+8. Take each release of the template with `make template-update VERSION=<tag>`, which merges its changes into your repository and leaves conflicts where you changed the same lines: [Take a later version of the template](docs/guides/template-update.md).
 
 ## What `make check` covers
 

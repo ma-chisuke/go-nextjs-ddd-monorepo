@@ -290,5 +290,12 @@
 | threshold、breach（しきい値を越える値が） | しきい値。違反する |
 | pending period（PromQL のアラームの） | 保留期間 |
 | missing data（アラームの） | 欠損データ |
+| update（プロジェクトを、テンプレートの新しいバージョンに） | 更新 |
+| start（更新の。プロジェクトが今いるバージョン） | 出発点 |
+| owner（パスの） | 持ち主 |
+| three-way merge | 3方向マージ |
+| conflict（マージの）、conflict marker | 衝突。衝突の印 |
+| working tree、index（Git の） | 作業ツリー、インデックス |
+| dry run | ドライラン |
 
-<!-- i18n-source: translation.md sha256:69f4bbe0283f850d3cd1ed20c5aabbcf629b5ec66166bcf888982f6165d8048a -->
+<!-- i18n-source: translation.md sha256:03c9d41e7bfe1bcf0db8c064f5507584ff92659d592939d33e624240c0b00a94 -->

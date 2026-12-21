@@ -3,9 +3,12 @@ package main
 import (
 	"bytes"
 	"errors"
+	"go/parser"
+	"go/token"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -632,14 +635,30 @@ func TestInitRecordsTheVersionOfTheTemplate(t *testing.T) {
 			if code != 0 {
 				t.Fatalf("exit %d: %s", code, stderr)
 			}
-			want := "# Written by `make init`, once: the version of the template that this\n" +
-				"# repository was made from. Feedback on the template names it\n" +
+			want := "# Written by `make init`: the version of the template that this repository\n" +
+				"# was made from, and the arguments of init. `make template-update` writes it\n" +
+				"# again when the repository takes a later version\n" +
+				"# (docs/guides/template-update.md). Feedback on the template names the\n" +
+				"# version, and leaves out the tables, which name the project\n" +
 				"# (docs/guides/template-feedback.md).\n" +
 				"url = \"https://github.com/ma-chisuke/go-nextjs-ddd-monorepo\"\n" +
 				"version = \"1.2.3\"\n" +
 				"commit = \"" + commit + "\"\n" +
 				"tree = \"" + tree + "\"\n" +
-				"date = \"" + strings.TrimSpace(date) + "\"\n"
+				"date = \"" + strings.TrimSpace(date) + "\"\n" +
+				"\n" +
+				"# The arguments of init, which the update passes to the init of each version.\n" +
+				"[init]\n" +
+				"module = \"" + module + "\"\n" +
+				"name = \"go-nextjs-ddd-monorepo-fork\"\n" +
+				"keep-samples = " + strconv.FormatBool(args != nil) + "\n"
+			if args == nil {
+				// The run that removes the samples writes the starter files,
+				// which name the commit that it runs on.
+				want += "\n# The commit that the starter files name, which holds the samples.\n" +
+					"[starter]\n" +
+					"commit = \"" + commit + "\"\n"
+			}
 			if got := read(t, dir, originPath); got != want {
 				t.Errorf("%s:\n got %q\nwant %q", originPath, got, want)
 			}
@@ -835,6 +854,218 @@ func TestInitRemovesTheSamplesLaterAndKeepsTheUnitsOfTheProject(t *testing.T) {
 	for name := range units {
 		if !exists(t, dir, name) {
 			t.Errorf("%s of the project is gone", name)
+		}
+	}
+}
+
+// flagsOf reads the table [init] of a record as `make template-update` does
+// (tools/scripts/template-update.sh): each line <name> = <value> up to the
+// next table is a flag of init, -<name>=<value>, without the quotes of a
+// string.
+func flagsOf(t *testing.T, record string) []string {
+	t.Helper()
+	_, table, found := strings.Cut(record, "\n"+originTable+"\n")
+	if !found {
+		t.Fatalf("%s has no table %s:\n%s", originPath, originTable, record)
+	}
+	var flags []string
+	for line := range strings.Lines(table) {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "[") {
+			break // the next table
+		}
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		name, value, ok := strings.Cut(line, " = ")
+		if !ok {
+			t.Fatalf("a line of the table %s is no argument: %q", originTable, line)
+		}
+		flags = append(flags, "-"+name+"="+strings.Trim(value, `"`))
+	}
+	return flags
+}
+
+func TestInitRecordsItsArguments(t *testing.T) {
+	cases := []struct {
+		args []string
+		want []string
+	}{
+		{nil, []string{"-module=github.com/acme/shop", "-name=shop", "-keep-samples=false"}},
+		{[]string{"-name", "store"}, []string{"-module=github.com/acme/shop", "-name=store", "-keep-samples=false"}},
+		{[]string{"-keep-samples"}, []string{"-module=github.com/acme/shop", "-name=shop", "-keep-samples=true"}},
+	}
+	for _, c := range cases {
+		t.Run(strings.Join(append([]string{"init"}, c.args...), " "), func(t *testing.T) {
+			dir := newRepository(t, repositoryFiles())
+			if _, code, stderr := initialized(t, append([]string{"-C", dir, "-module", "github.com/acme/shop"}, c.args...)...); code != 0 {
+				t.Fatalf("exit %d: %s", code, stderr)
+			}
+			record := read(t, dir, originPath)
+			if got := flagsOf(t, record); strings.Join(got, " ") != strings.Join(c.want, " ") {
+				t.Errorf("the arguments in %s:\n got %q\nwant %q\n%s", originPath, got, c.want, record)
+			}
+		})
+	}
+}
+
+// clone makes a second repository with the commit of dir.
+func clone(t *testing.T, dir string) string {
+	t.Helper()
+	other := filepath.Join(t.TempDir(), "clone")
+	if _, err := git(t.Context(), dir, "clone", "--quiet", dir, other); err != nil {
+		t.Fatal(err)
+	}
+	return other
+}
+
+// treeOf is the tree that a commit of what init left in dir would hold.
+func treeOf(t *testing.T, dir string) string {
+	t.Helper()
+	if _, err := git(t.Context(), dir, "add", "--all"); err != nil {
+		t.Fatal(err)
+	}
+	tree, err := git(t.Context(), dir, "write-tree")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSpace(tree)
+}
+
+// The update runs init on two versions of the template and takes the diff
+// between the results, which must hold only what changed between the
+// versions: init gives the same tree for the same files, commit, and
+// arguments, run after run, and the arguments that it records give that tree
+// again.
+func TestInitGivesTheSameTreeForTheSameInput(t *testing.T) {
+	for _, args := range [][]string{
+		{"-module", "github.com/acme/shop"},
+		{"-module", "github.com/acme/shop", "-name", "store", "-keep-samples"},
+	} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			files := repositoryFiles()
+			for name, content := range placeholderFiles() {
+				files[name] = content
+			}
+			dir := newRepository(t, files)
+			clones := []string{clone(t, dir), clone(t, dir), clone(t, dir)}
+			if _, code, stderr := initialized(t, append([]string{"-C", dir}, args...)...); code != 0 {
+				t.Fatalf("exit %d: %s", code, stderr)
+			}
+			want := treeOf(t, dir)
+			recorded := flagsOf(t, read(t, dir, originPath))
+			for i, other := range clones {
+				run := args
+				if i > 0 {
+					run = recorded
+				}
+				if _, code, stderr := initialized(t, append([]string{"-C", other}, run...)...); code != 0 {
+					t.Fatalf("init %v: exit %d: %s", run, code, stderr)
+				}
+				if got := treeOf(t, other); got != want {
+					diff, _ := git(t.Context(), other, "diff", "--cached", "--stat", want)
+					t.Errorf("init %v gives the tree %s, and the first run %s:\n%s", run, got, want, diff)
+				}
+			}
+		})
+	}
+}
+
+// A project that kept the samples and removes them later with a second run of
+// init is a project without the samples: the update must initialize the
+// template without them.
+func TestInitRecordsThatTheSamplesAreRemovedLater(t *testing.T) {
+	dir := newRepository(t, repositoryFiles())
+	run := []string{"-C", dir, "-module", "github.com/acme/shop"}
+	if _, code, stderr := initialized(t, append(run, "-keep-samples")...); code != 0 {
+		t.Fatalf("first run: exit %d: %s", code, stderr)
+	}
+	commitAll(t, dir)
+	kept := read(t, dir, originPath)
+	if !strings.HasSuffix(kept, "\nkeep-samples = true\n") {
+		t.Fatalf("%s after init -keep-samples:\n%s", originPath, kept)
+	}
+	out, code, stderr := initialized(t, run...)
+	if code != 0 {
+		t.Fatalf("second run: exit %d: %s", code, stderr)
+	}
+	// The version stays: the files of the template are those of the first
+	// run. The starter files name the commit of the second.
+	head, err := git(t.Context(), dir, "rev-parse", "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := strings.TrimSuffix(kept, "true\n") + "false\n\n" + starter(strings.TrimSpace(head))
+	if got := read(t, dir, originPath); got != want {
+		t.Errorf("%s after the samples were removed:\n got %q\nwant %q", originPath, got, want)
+	}
+	if !strings.Contains(out, "keep-samples = false: the samples are removed") {
+		t.Errorf("the report lacks the record:\n%s", out)
+	}
+	commitAll(t, dir)
+	if out, code, stderr := initialized(t, run...); code != 0 || !strings.HasPrefix(out, "Nothing to change") {
+		t.Errorf("third run: exit %d, %s%s", code, out, stderr)
+	}
+}
+
+func TestSamplesRemoved(t *testing.T) {
+	tests := []struct {
+		name, record, want string
+	}{
+		{
+			name:   "a record with the arguments",
+			record: "url = \"u\"\n\n[init]\nmodule = \"m\"\nkeep-samples = true\n",
+			want:   "url = \"u\"\n\n[init]\nmodule = \"m\"\nkeep-samples = false\n\n" + starter("c"),
+		},
+		{
+			name:   "a record of an init that recorded no arguments",
+			record: "url = \"u\"\ncommit = \"c0\"\n",
+			want:   "url = \"u\"\ncommit = \"c0\"\n\n" + starter("c"),
+		},
+		{
+			name:   "a line of that name outside the table",
+			record: "keep-samples = true\n\n[other]\nkeep-samples = true\n",
+			want:   "keep-samples = true\n\n[other]\nkeep-samples = true\n\n" + starter("c"),
+		},
+		{
+			name:   "a record with the table already",
+			record: "[init]\nkeep-samples = false\n\n[starter]\ncommit = \"c0\"\n",
+			want:   "[init]\nkeep-samples = false\n\n[starter]\ncommit = \"c0\"\n",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := samplesRemoved(tt.record, "c"); got != tt.want {
+				t.Errorf("samplesRemoved(%q) = %q, want %q", tt.record, got, tt.want)
+			}
+		})
+	}
+}
+
+// `make template-update` builds the init of two versions of the template
+// without the network (GOPROXY=off), so init imports the standard library
+// alone: the first element of a path of the standard library has no dot.
+func TestInitImportsTheStandardLibraryAlone(t *testing.T) {
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), name, nil, parser.ImportsOnly)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, spec := range file.Imports {
+			path, err := strconv.Unquote(spec.Path.Value)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if first, _, _ := strings.Cut(path, "/"); strings.Contains(first, ".") {
+				t.Errorf("%s imports %s, which is not in the standard library", name, path)
+			}
 		}
 	}
 }

@@ -290,3 +290,10 @@ Use these Japanese terms. The table grows when a new term appears; add the term 
 | threshold; breach (a value that crosses the threshold) | しきい値。違反する |
 | pending period (of a PromQL alarm) | 保留期間 |
 | missing data (of an alarm) | 欠損データ |
+| update (of a project to a later version of the template) | 更新 |
+| start (of an update: the version that a project is on) | 出発点 |
+| owner (of a path) | 持ち主 |
+| three-way merge | 3方向マージ |
+| conflict (of a merge); conflict marker | 衝突。衝突の印 |
+| working tree, index (Git) | 作業ツリー、インデックス |
+| dry run | ドライラン |

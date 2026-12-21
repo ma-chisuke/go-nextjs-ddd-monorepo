@@ -25,7 +25,7 @@ When you are not sure, report. A report says what you saw, and the template chec
 
 | Part | Content |
 |---|---|
-| Version of the template | The lines of `.template-origin.toml`: `url`, `commit`, `tree`, and `date`, and `version` where the file has it |
+| Version of the template | The lines of `.template-origin.toml` before its tables: `url`, `commit`, `tree`, and `date`, and `version` where the file has it |
 | The sample contexts | Whether `make init` removed them, kept them, or has not run |
 | Kind of finding | One of the four kinds above, or something else |
 | What you were doing | The guide, the skill, or the command that you followed, with its step |
@@ -38,10 +38,11 @@ When you are not sure, report. A report says what you saw, and the template chec
 
 One report holds one finding.
 
-`make init` writes `.template-origin.toml` at the root of the repository, once.
-The file names the repository of the template, the commit that `make init` ran on, the tree of that commit, and its day.
+`make init` writes `.template-origin.toml` at the root of the repository, and `make template-update` writes it again with each version that the repository takes ([guide](template-update.md)).
+The file names the repository of the template, the commit that `make init` or the last update took, the tree of that commit, and its day.
+Its tables hold the arguments of `make init`, which name your project: a report leaves them out.
 Once the template has a release, the file also names the last one at that commit, as `version` (TPL-0028). The commit stays the exact version, because the template changes between releases.
-A repository that GitHub creates from a template starts with a commit of its own, which the template has never seen, and with the files of one commit of the template.
+A repository that GitHub creates from a template starts with a commit of its own, which the template has never seen, and with the files of one commit of the template; until its first update, the file names that commit of its own.
 The tree is the hash of those files, so the template finds its own commit by it.
 Where the files changed before `make init` ran, the tree matches no commit, and the template goes by the day.
 Without the file, a report names the commit on which `make init` ran: `git show --no-patch --format='commit = "%H"%ntree = "%T"%ndate = "%cs"' <commit>` prints its three lines.
@@ -78,5 +79,4 @@ The check ends in one of five results, written on the issue with the commands an
 A confirmed report is fixed in a pull request that closes the issue.
 Where a check can hold the fix, the pull request adds the check, so that the template notices the same defect by itself the next time.
 
-Nothing updates a project from the template.
-To take a fix, read its pull request and apply what fits your repository.
+A project takes a fix with the next release, through `make template-update` ([guide](template-update.md)).
