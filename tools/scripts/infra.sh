@@ -63,8 +63,10 @@
 # OpenTelemetry beside its process, which sends to it (TPL-0035). It checks
 # that every service, dead-letter queue, and rule of the events has an alarm,
 # and that every alarm and the rule of a failed deployment may notify the
-# encrypted topic of the alarms (TPL-0035). It then plans prd there, which
-# checks the values of prd/env.hcl against the validations of the modules.
+# encrypted topic of the alarms (TPL-0035), and that every service has the
+# two scheduled actions of the working hours of stg (TPL-0034). It then plans
+# prd there, which checks the values of prd/env.hcl against the validations
+# of the modules.
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
@@ -613,6 +615,21 @@ verify_alarms() {
   tools/scripts/infra-alarms.sh "$live/stg" "$1/facts"
 }
 
+# verify_hours <directory for its files>: the scheduled actions of the
+# working hours of stg (TPL-0034), as the units applied them, beside the
+# services of the cluster, for tools/scripts/infra-hours.sh. The emulator
+# keeps the actions: this proves what the units create, not that an action
+# runs at its time.
+verify_hours() {
+  local region cluster=stg
+  region=$(region_of stg)
+  aws ecs list-services --region "$region" --cluster "$cluster" --output json \
+    | jq -r '.serviceArns[] | split("/") | last' > "$1/services"
+  aws application-autoscaling describe-scheduled-actions --region "$region" --service-namespace ecs \
+    --output json > "$1/actions"
+  tools/scripts/infra-hours.sh verify "$live/stg" "$1/services" "$1/actions"
+}
+
 rehearse() {
   local log environment work
   # The endpoint of every AWS service, the CA of the emulator, and
@@ -655,6 +672,11 @@ rehearse() {
   if ! verify_alarms "$work"; then
     rm -rf "$log" "$work"
     echo "infra: a service, a dead-letter queue, or a rule of stg has no alarm, the target of a rule keeps nothing that it cannot deliver, or an alarm or a failed deployment cannot reach the topic of the alarms (TPL-0035)" >&2
+    exit 1
+  fi
+  if ! verify_hours "$work"; then
+    rm -rf "$log" "$work"
+    echo "infra: a service of stg does not stop at the end of its working hours or start at their start (TPL-0034)" >&2
     exit 1
   fi
   rm -rf "$work"

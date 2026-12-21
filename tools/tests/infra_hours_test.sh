@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Tests for tools/scripts/infra-hours.sh: what `make infra-start` and
 # `make infra-stop` do to the services of a cluster outside its working hours
-# (TPL-0034), and the refusal of `infra.sh start|stop` for an environment
-# without working hours.
+# (TPL-0034), the refusal of `infra.sh start|stop` for an environment without
+# working hours, and the rule rehearse/hours of the rehearsal.
 #
 # The scheduled actions are those of DescribeScheduledActions, in the fields
 # that the API Reference of Application Auto Scaling gives for the object
@@ -168,8 +168,53 @@ expect empty "" "$actions" 0 "infra: the cluster stg has no service to start" \
 calls empty-changes-nothing ""
 
 # Neither start nor stop.
-expect usage "$services" "$actions" 2 "usage: infra-hours.sh start|stop <cluster>" \
+expect usage "$services" "$actions" 2 "usage: infra-hours.sh start|stop <cluster> | verify <directory of the environment> <services> <actions>" \
   "$root/tools/scripts/infra-hours.sh" restart "$cluster"
+
+# The rule rehearse/hours, on the facts that verify_hours of
+# tools/scripts/infra.sh reads from the emulator: an environment with
+# working hours and one without, each with its env.hcl.
+mkdir -p "$tmp/live/stg" "$tmp/live/prd"
+printf '%s\n' 'locals {' '  desired_count = 1' '  working_hours = {' '    days = ["MON"]' '  }' '}' > "$tmp/live/stg/env.hcl"
+printf '%s\n' 'locals {' '  desired_count = 1' '' '  working_hours = null' '}' > "$tmp/live/prd/env.hcl"
+place="$tmp/live/stg/env.hcl:3"
+
+# verify <case> <environment> <services> <actions> <expected status> <expected output>
+verify() {
+  local name="$1" got status
+  cases=$((cases + 1))
+  printf '%s' "$3" > "$tmp/services"
+  printf '%s' "$4" | jq -s '{ScheduledActions: .}' > "$tmp/actions.json"
+  got=$("$root/tools/scripts/infra-hours.sh" verify "$tmp/live/$2" "$tmp/services" "$tmp/actions.json" 2>&1)
+  status=$?
+  if [ "$got" != "$6" ] || [ "$status" -ne "$5" ]; then
+    printf 'FAIL %s (status %s, want %s)\n--- got\n%s\n--- want\n%s\n' "$name" "$status" "$5" "$got" "$6"
+    failures=$((failures + 1))
+  fi
+}
+
+# Every service of stg has both actions.
+verify verify-hours stg "$services" "$actions" 0 ""
+
+# A service without its action to stop would run all night, and one without
+# its action to start would not come back; the action of a service of the
+# same name in another cluster does not count.
+verify verify-missing stg "$services
+billing
+search" "$actions$(action stg billing start 1)
+$(action prd billing stop 0)
+$(action stg search stop 0)" 1 "$place: [rehearse/hours] the service search of stg has no scheduled action search-start: it would not run its tasks again at the start of the working hours (TPL-0034). The modules web and context-service give it to every service that they create
+$place: [rehearse/hours] the service billing of stg has no scheduled action billing-stop: it would run its tasks outside the working hours (TPL-0034). The modules web and context-service give it to every service that they create"
+
+# Without services, the rule would prove nothing.
+verify verify-empty stg "" "" 1 "$place: [rehearse/hours] the cluster stg has no service: the rule would prove nothing"
+
+# prd names no working hours: a service of prd with an action would stop.
+verify verify-without-hours prd "web
+facility" "$(action prd web stop 0)
+$(action stg facility stop 0)" 1 "$tmp/live/prd/env.hcl:4: [rehearse/hours] the service web of prd has the scheduled action web-stop, but env.hcl names no working hours, so the service must run all the time (TPL-0034)"
+verify verify-without-hours-none prd "web
+facility" "" 0 ""
 
 # prd names no working hours (infra/live/prd/env.hcl): `infra.sh start` and
 # `infra.sh stop` refuse it before they reach AWS.

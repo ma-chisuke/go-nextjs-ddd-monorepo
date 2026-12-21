@@ -82,7 +82,8 @@ INFRA := tools/scripts/infra.sh
 # of the web server from its code.
 LIVE_SOURCES := "infra/live/*" "infra/modules/*" "contracts/events/*" "contracts/http/*" "tools/scripts/infra.sh" \
 	"tools/scripts/infra-findings.sh" "tools/scripts/infra-callers.sh" "tools/scripts/infra-egress.sh" \
-	"tools/scripts/infra-collector.sh" "tools/scripts/infra-alarms.sh" "frontend/src/lib/session/cookies.ts"
+	"tools/scripts/infra-collector.sh" "tools/scripts/infra-alarms.sh" "tools/scripts/infra-hours.sh" \
+	"tools/scripts/infra-hours.jq" "frontend/src/lib/session/cookies.ts"
 
 .PHONY: infra-lock infra-bootstrap infra-plan deploy infra-start infra-stop
 
@@ -148,7 +149,8 @@ test-infra-steady:
 # AWS CLI on the scheduled actions in the form of the API Reference: each
 # service goes to the count of its action, a service without its action
 # stops the script before it changes anything, the action of another cluster
-# does not count, and an environment without working hours is refused.
+# does not count, and an environment without working hours is refused. Also
+# the rule rehearse/hours of the rehearsal, on the same actions as facts.
 test-infra-hours:
 	@$(TASK) $@ 'if [ -n "$$($(FILES) "tools/scripts/infra-hours.sh" "tools/scripts/infra-hours.jq" "tools/scripts/infra.sh" "tools/tests/infra_hours_test.sh")" ]; then tools/tests/infra_hours_test.sh; fi'
 
