@@ -82,9 +82,11 @@ samples=(backend/internal/facility backend/internal/notification backend/interna
 # Paths that serve the repository of the template alone (TPL-0027): init
 # removes them, with the samples and without them.
 repository=(.claude/skills/triage-feedback .github/ISSUE_TEMPLATE/template-feedback.yml)
-# What a project needs to send its feedback on the template: init keeps the
-# guide and the skill, and writes the version of the template.
-feedback=(.claude/skills/template-feedback/SKILL.md docs/guides/template-feedback.md .template-origin.toml)
+# What a project needs to send its feedback on the template, and to take its
+# later versions: init keeps the guides, the skills, and the command, and
+# writes the version of the template.
+feedback=(.claude/skills/template-feedback/SKILL.md docs/guides/template-feedback.md .template-origin.toml
+  .claude/skills/template-update/SKILL.md docs/guides/template-update.md tools/scripts/template-update.sh)
 
 # The ports of the local system of the copy for `make check-all`, next to the
 # defaults of compose.yaml, which a local system of this checkout may hold.
@@ -271,19 +273,20 @@ samples_gone() {
 # feedback_kept <dir>: init removed what serves the repository of the
 # template alone, kept what a project sends its feedback with, and recorded
 # the commit of the copy that it ran on, with its tree. A project that kept
-# the samples holds the record of its own first run, which init leaves as it
-# is.
+# the samples holds the record of its own first run, whose version init
+# leaves as it is: a run that removes the samples changes the tables alone.
 feedback_kept() {
-  local path commit tree
+  local path commit tree version
   for path in "${repository[@]}"; do
     [ ! -e "$1/$path" ] || finding "$path" 1 feedback "init left $path, which serves the repository of the template alone"
   done
   for path in "${feedback[@]}"; do
-    [ -e "$1/$path" ] || finding "$path" 1 feedback "init left no $path, which a project needs to send its feedback"
+    [ -e "$1/$path" ] || finding "$path" 1 feedback "init left no $path, which a project needs to send its feedback or to take a later version"
   done
   if git -C "$1" cat-file -e 'HEAD~1:.template-origin.toml' 2> /dev/null; then
-    git -C "$1" diff --quiet HEAD~1 HEAD -- .template-origin.toml \
-      || finding .template-origin.toml 1 feedback "init changed the record of an earlier run"
+    version='/^\[/ { table = 1 } !table { print }'
+    [ "$(git -C "$1" show 'HEAD~1:.template-origin.toml' | awk "$version")" = "$(awk "$version" "$1/.template-origin.toml")" ] \
+      || finding .template-origin.toml 1 feedback "init changed the version in the record of an earlier run"
     return
   fi
   commit=$(git -C "$1" rev-parse --verify --quiet 'HEAD~1^{commit}') || commit=none
