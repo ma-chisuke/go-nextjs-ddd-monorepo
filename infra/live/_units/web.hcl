@@ -98,6 +98,10 @@ inputs = merge(
     }
     trace_sampling_ratio = local.env.trace_sampling_ratio
 
+    # The working hours of the environment, or null (TPL-0034): outside them,
+    # the server runs no task.
+    working_hours = local.env.working_hours
+
     cluster_arn                = dependency.platform.outputs.cluster_arn
     namespace_arn              = dependency.platform.outputs.namespace_arn
     services_security_group_id = dependency.platform.outputs.services_security_group_id

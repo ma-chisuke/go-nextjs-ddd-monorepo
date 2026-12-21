@@ -1,6 +1,9 @@
-# What stg is: an AWS account of its own, small, and cheap while idle: the
-# database pauses, and each endpoint has one network interface (TPL-0015,
-# TPL-0016). prd/env.hcl has the same keys with other values.
+# What stg is: an AWS account of its own, small, and cheap while idle: no
+# task runs outside its working hours, so the database pauses then, and each
+# endpoint has one network interface (TPL-0015, TPL-0016, TPL-0034). The NAT
+# gateway, the load balancer, and the endpoints are charged by the hour all
+# the same (docs/guides/deploy.md). prd/env.hcl has the same keys with other
+# values.
 
 locals {
   name = "stg"
@@ -38,6 +41,22 @@ locals {
 
   # How many tasks each service runs.
   desired_count = 1
+
+  # The working hours (TPL-0034): outside them every service runs no task,
+  # and the database pauses five minutes after the last connection closed.
+  # Twelve hours on the five working days, from before a team in Japan starts
+  # to after it stops, are 60 of the 168 hours of a week, so the tasks and the
+  # capacity of the database are charged for about a third of the week. The
+  # end stops the services every day, also tasks that a deployment started
+  # outside the hours. Tokyo has no daylight saving time; in a zone that has
+  # it, keep the start and the end out of the hours that the change skips or
+  # repeats (docs/guides/deploy.md).
+  working_hours = {
+    days      = ["MON", "TUE", "WED", "THU", "FRI"]
+    start     = "08:00"
+    end       = "20:00"
+    time_zone = "Asia/Tokyo"
+  }
 
   # The share of the traces that the processes keep, from 0 to 1: all of
   # them, so that the trace of every id that a test quotes is there

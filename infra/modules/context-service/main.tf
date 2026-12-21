@@ -653,3 +653,99 @@ resource "aws_ecs_service" "this" {
   # (docs/guides/replace-a-key.md).
   depends_on = [aws_iam_role_policy.execution]
 }
+
+# Working hours --------------------------------------------------------------
+#
+# In an environment with working hours (TPL-0034), Application Auto Scaling
+# stops every service of the context at the end of the hours and starts it
+# again at their start. A scheduled action sets the minimum and the maximum
+# capacity of a scalable target, and Application Auto Scaling then moves the
+# desired count of the service inside them: down to the maximum, 0, at the
+# end, and up to the minimum, the desired count of the service, at the start
+# ("Scheduled scaling for Application Auto Scaling", read on 2026-12-21). An
+# ECS service may have a minimum of 0 (RegisterScalableTarget, read on
+# 2026-12-21).
+#
+# Terraform still owns the desired count: the target has the desired count of
+# the service as its minimum and its maximum, and no lifecycle block ignores a
+# change of either.
+# Outside the hours, a plan therefore shows each service and its target going
+# from 0 back to their count, and an apply sets both, so a deployment outside
+# the hours starts the tasks, and its last step waits for them
+# (tools/scripts/infra.sh). The provider sends the desired count of a service
+# and the range of a target whenever they differ from what AWS holds
+# (hashicorp/aws 6.74.0), and RegisterScalableTarget moves the capacity into
+# a new range by itself. The tasks stop again at the next end of the hours.
+#
+# The end recurs every day, also on a day without hours: tasks that a
+# deployment or `make infra-start` started outside the hours run until the
+# next end of the hours at most. The start recurs on the days of the hours.
+#
+# The first scalable target of an ECS service in the account creates the
+# service-linked role AWSServiceRoleForApplicationAutoScaling_ECSService,
+# which takes iam:CreateServiceLinkedRole: the role that deploys has it
+# (infra/modules/github-oidc).
+
+locals {
+  # The schedules of the actions, as cron expressions of Application Auto
+  # Scaling: minutes, hours, day of the month, month, day of the week, and
+  # year, in the time zone of the hours.
+  hours_schedules = var.working_hours == null ? null : {
+    start = format(
+      "cron(%d %d ? * %s *)",
+      tonumber(split(":", var.working_hours.start)[1]), tonumber(split(":", var.working_hours.start)[0]),
+      join(",", var.working_hours.days),
+    )
+    stop = format(
+      "cron(%d %d * * ? *)",
+      tonumber(split(":", var.working_hours.end)[1]), tonumber(split(":", var.working_hours.end)[0]),
+    )
+  }
+
+  # The name of the cluster, the last part of its ARN, by which Application
+  # Auto Scaling names a service: service/<cluster>/<service>.
+  cluster_name = reverse(split("/", var.cluster_arn))[0]
+}
+
+resource "aws_appautoscaling_target" "this" {
+  # The desired count of each service, by its name.
+  for_each = { for service, process in local.processes : service => process.desired_count if var.working_hours != null }
+
+  service_namespace  = "ecs"
+  scalable_dimension = "ecs:service:DesiredCount"
+  resource_id        = "service/${local.cluster_name}/${aws_ecs_service.this[each.key].name}"
+  min_capacity       = each.value
+  max_capacity       = each.value
+}
+
+resource "aws_appautoscaling_scheduled_action" "stop" {
+  for_each = aws_appautoscaling_target.this
+
+  name               = "${each.key}-stop"
+  service_namespace  = each.value.service_namespace
+  resource_id        = each.value.resource_id
+  scalable_dimension = each.value.scalable_dimension
+  schedule           = local.hours_schedules.stop
+  timezone           = var.working_hours.time_zone
+
+  scalable_target_action {
+    min_capacity = 0
+    max_capacity = 0
+  }
+}
+
+resource "aws_appautoscaling_scheduled_action" "start" {
+  for_each = aws_appautoscaling_target.this
+
+  name               = "${each.key}-start"
+  service_namespace  = each.value.service_namespace
+  resource_id        = each.value.resource_id
+  scalable_dimension = each.value.scalable_dimension
+  schedule           = local.hours_schedules.start
+  timezone           = var.working_hours.time_zone
+
+  scalable_target_action {
+    min_capacity = each.value.min_capacity
+    max_capacity = each.value.max_capacity
+  }
+}

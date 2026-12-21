@@ -123,6 +123,9 @@ variables {
   trace_sampling_ratio = 0.25
 
   access_log_retention_days = 30
+
+  # An environment whose services run all the time, as prd (TPL-0034).
+  working_hours = null
 }
 
 run "the_load_balancer_serves_https_and_redirects_http" {
@@ -540,11 +543,36 @@ run "a_server_without_its_origin_is_rejected" {
   expect_failures = [var.environment_variables]
 }
 
-run "no_task_is_rejected" {
+# No task, as outside the working hours of an environment that has them
+# (TPL-0034): the load balancer then answers 503.
+run "no_task_is_accepted" {
   command = plan
 
   variables {
     desired_count = 0
+  }
+
+  assert {
+    condition     = aws_ecs_service.this.desired_count == 0
+    error_message = "The site may run no task."
+  }
+}
+
+run "fewer_than_no_task_are_rejected" {
+  command = plan
+
+  variables {
+    desired_count = -1
+  }
+
+  expect_failures = [var.desired_count]
+}
+
+run "part_of_a_task_is_rejected" {
+  command = plan
+
+  variables {
+    desired_count = 1.5
   }
 
   expect_failures = [var.desired_count]
@@ -799,4 +827,134 @@ run "a_retention_of_the_access_log_of_no_day_is_rejected" {
   }
 
   expect_failures = [var.access_log_retention_days]
+}
+
+# The working hours of an environment (TPL-0034): the service web gets a
+# scalable target and two scheduled actions, at the times and in the time
+# zone of the hours.
+run "working_hours_stop_and_start_the_site" {
+  command = plan
+
+  variables {
+    desired_count = 2
+    working_hours = {
+      days      = ["MON", "WED", "FRI"]
+      start     = "09:30"
+      end       = "18:00"
+      time_zone = "Europe/Berlin"
+    }
+  }
+
+  assert {
+    condition = (
+      length(aws_appautoscaling_target.this) == 1
+      && aws_appautoscaling_target.this[0].service_namespace == "ecs"
+      && aws_appautoscaling_target.this[0].scalable_dimension == "ecs:service:DesiredCount"
+      && aws_appautoscaling_target.this[0].resource_id == "service/test/web"
+      && aws_appautoscaling_target.this[0].min_capacity == 2
+      && aws_appautoscaling_target.this[0].max_capacity == 2
+    )
+    error_message = "The service web has a scalable target with its desired count as its minimum and its maximum, so that an apply sets the count back outside the hours."
+  }
+
+  assert {
+    condition = (
+      length(aws_appautoscaling_scheduled_action.stop) == 1
+      && aws_appautoscaling_scheduled_action.stop[0].name == "web-stop"
+      && aws_appautoscaling_scheduled_action.stop[0].resource_id == "service/test/web"
+      && aws_appautoscaling_scheduled_action.stop[0].schedule == "cron(0 18 * * ? *)"
+      && aws_appautoscaling_scheduled_action.stop[0].timezone == "Europe/Berlin"
+      && aws_appautoscaling_scheduled_action.stop[0].scalable_target_action[0].min_capacity == "0"
+      && aws_appautoscaling_scheduled_action.stop[0].scalable_target_action[0].max_capacity == "0"
+    )
+    error_message = "At the end of the hours, 18:00 in Berlin, every day, the site goes to no task."
+  }
+
+  assert {
+    condition = (
+      length(aws_appautoscaling_scheduled_action.start) == 1
+      && aws_appautoscaling_scheduled_action.start[0].name == "web-start"
+      && aws_appautoscaling_scheduled_action.start[0].resource_id == "service/test/web"
+      && aws_appautoscaling_scheduled_action.start[0].schedule == "cron(30 9 ? * MON,WED,FRI *)"
+      && aws_appautoscaling_scheduled_action.start[0].timezone == "Europe/Berlin"
+      && aws_appautoscaling_scheduled_action.start[0].scalable_target_action[0].min_capacity == "2"
+      && aws_appautoscaling_scheduled_action.start[0].scalable_target_action[0].max_capacity == "2"
+    )
+    error_message = "At the start of the hours, 09:30 in Berlin, on the days of the hours, the site goes back to its desired count."
+  }
+}
+
+# Without working hours, as in prd, the site has no target and no action,
+# and runs all the time.
+run "without_working_hours_the_site_runs_all_the_time" {
+  command = plan
+
+  assert {
+    condition = (
+      length(aws_appautoscaling_target.this) == 0
+      && length(aws_appautoscaling_scheduled_action.stop) == 0
+      && length(aws_appautoscaling_scheduled_action.start) == 0
+    )
+    error_message = "An environment without working hours has no scalable target and no scheduled action."
+  }
+}
+
+run "working_hours_on_a_day_that_does_not_exist_are_rejected" {
+  command = plan
+
+  variables {
+    working_hours = {
+      days      = ["MON", "HOLIDAY"]
+      start     = "08:00"
+      end       = "20:00"
+      time_zone = "Asia/Tokyo"
+    }
+  }
+
+  expect_failures = [var.working_hours]
+}
+
+run "working_hours_that_end_when_they_start_are_rejected" {
+  command = plan
+
+  variables {
+    working_hours = {
+      days      = ["MON"]
+      start     = "08:00"
+      end       = "08:00"
+      time_zone = "Asia/Tokyo"
+    }
+  }
+
+  expect_failures = [var.working_hours]
+}
+
+run "a_time_without_two_digits_of_hours_is_rejected" {
+  command = plan
+
+  variables {
+    working_hours = {
+      days      = ["MON"]
+      start     = "8:00"
+      end       = "20:00"
+      time_zone = "Asia/Tokyo"
+    }
+  }
+
+  expect_failures = [var.working_hours]
+}
+
+run "an_offset_in_place_of_a_time_zone_is_rejected" {
+  command = plan
+
+  variables {
+    working_hours = {
+      days      = ["MON"]
+      start     = "08:00"
+      end       = "20:00"
+      time_zone = "+09:00"
+    }
+  }
+
+  expect_failures = [var.working_hours]
 }

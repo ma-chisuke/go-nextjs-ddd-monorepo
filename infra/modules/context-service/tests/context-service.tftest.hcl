@@ -103,6 +103,9 @@ variables {
     repository_arn = "arn:aws:ecr:ap-northeast-1:123456789012:repository/collector"
   }
   trace_sampling_ratio = 1
+
+  # An environment whose services run all the time, as prd (TPL-0034).
+  working_hours = null
 }
 
 run "an_api_and_a_worker_that_publishes" {
@@ -1017,4 +1020,176 @@ run "a_collector_that_reserves_its_limit_is_rejected" {
   }
 
   expect_failures = [var.collector]
+}
+
+# The working hours of an environment (TPL-0034): every service of the
+# context, the API and each worker, gets a scalable target and two
+# scheduled actions, at the times and in the time zone of the hours.
+run "working_hours_stop_and_start_every_service" {
+  command = plan
+
+  variables {
+    workers = {
+      relay  = { command = ["relay"] }
+      mailer = { command = ["mailer"], desired_count = 2 }
+    }
+    working_hours = {
+      days      = ["MON", "TUE", "WED", "THU", "FRI"]
+      start     = "08:00"
+      end       = "20:30"
+      time_zone = "Asia/Tokyo"
+    }
+  }
+
+  assert {
+    condition = (
+      keys(aws_ecs_service.this) == ["reservation", "reservation-mailer", "reservation-relay"]
+      && keys(aws_appautoscaling_target.this) == keys(aws_ecs_service.this)
+      && keys(aws_appautoscaling_scheduled_action.stop) == keys(aws_ecs_service.this)
+      && keys(aws_appautoscaling_scheduled_action.start) == keys(aws_ecs_service.this)
+    )
+    error_message = "Every service of the context has a scalable target, an action that stops it, and one that starts it."
+  }
+
+  assert {
+    condition = alltrue([
+      for service, target in aws_appautoscaling_target.this :
+      target.service_namespace == "ecs" && target.scalable_dimension == "ecs:service:DesiredCount"
+      && target.resource_id == "service/test/${service}"
+      && target.min_capacity == aws_ecs_service.this[service].desired_count
+      && target.max_capacity == aws_ecs_service.this[service].desired_count
+    ])
+    error_message = "The target of each service has its desired count as its minimum and its maximum, so that an apply sets the count back outside the hours."
+  }
+
+  assert {
+    condition = alltrue([
+      for service, action in aws_appautoscaling_scheduled_action.stop :
+      action.name == "${service}-stop" && action.resource_id == "service/test/${service}"
+      && action.schedule == "cron(30 20 * * ? *)" && action.timezone == "Asia/Tokyo"
+      && action.scalable_target_action[0].min_capacity == "0" && action.scalable_target_action[0].max_capacity == "0"
+    ])
+    error_message = "At the end of the hours, 20:30 in Tokyo, every day, each service goes to no task."
+  }
+
+  assert {
+    condition = alltrue([
+      for service, action in aws_appautoscaling_scheduled_action.start :
+      action.name == "${service}-start" && action.resource_id == "service/test/${service}"
+      && action.schedule == "cron(0 8 ? * MON,TUE,WED,THU,FRI *)" && action.timezone == "Asia/Tokyo"
+      && action.scalable_target_action[0].min_capacity == tostring(aws_ecs_service.this[service].desired_count)
+      && action.scalable_target_action[0].max_capacity == tostring(aws_ecs_service.this[service].desired_count)
+    ])
+    error_message = "At the start of the hours, 08:00 in Tokyo, on the days of the hours, each service goes back to its desired count."
+  }
+
+  assert {
+    condition     = aws_appautoscaling_scheduled_action.start["reservation-mailer"].scalable_target_action[0].min_capacity == "2"
+    error_message = "A worker that runs two tasks starts two again."
+  }
+}
+
+# Without working hours, as in prd, the services have no target and no
+# action, and run all the time.
+run "without_working_hours_nothing_stops" {
+  command = plan
+
+  assert {
+    condition = (
+      length(aws_appautoscaling_target.this) == 0
+      && length(aws_appautoscaling_scheduled_action.stop) == 0
+      && length(aws_appautoscaling_scheduled_action.start) == 0
+    )
+    error_message = "An environment without working hours has no scalable target and no scheduled action."
+  }
+}
+
+run "a_day_that_does_not_exist_is_rejected" {
+  command = plan
+
+  variables {
+    working_hours = {
+      days      = ["MON", "FRIDAY"]
+      start     = "08:00"
+      end       = "20:00"
+      time_zone = "Asia/Tokyo"
+    }
+  }
+
+  expect_failures = [var.working_hours]
+}
+
+run "a_day_named_twice_is_rejected" {
+  command = plan
+
+  variables {
+    working_hours = {
+      days      = ["MON", "MON"]
+      start     = "08:00"
+      end       = "20:00"
+      time_zone = "Asia/Tokyo"
+    }
+  }
+
+  expect_failures = [var.working_hours]
+}
+
+run "working_hours_on_no_day_are_rejected" {
+  command = plan
+
+  variables {
+    working_hours = {
+      days      = []
+      start     = "08:00"
+      end       = "20:00"
+      time_zone = "Asia/Tokyo"
+    }
+  }
+
+  expect_failures = [var.working_hours]
+}
+
+run "a_time_outside_the_day_is_rejected" {
+  command = plan
+
+  variables {
+    working_hours = {
+      days      = ["MON"]
+      start     = "08:00"
+      end       = "24:00"
+      time_zone = "Asia/Tokyo"
+    }
+  }
+
+  expect_failures = [var.working_hours]
+}
+
+run "working_hours_that_end_before_they_start_are_rejected" {
+  command = plan
+
+  variables {
+    working_hours = {
+      days      = ["MON"]
+      start     = "20:00"
+      end       = "08:00"
+      time_zone = "Asia/Tokyo"
+    }
+  }
+
+  expect_failures = [var.working_hours]
+}
+
+run "a_time_zone_that_is_not_a_name_is_rejected" {
+  command = plan
+
+  variables {
+    working_hours = {
+      days      = ["MON"]
+      start     = "08:00"
+      end       = "20:00"
+      time_zone = "JST"
+    }
+  }
+
+  expect_failures = [var.working_hours]
 }

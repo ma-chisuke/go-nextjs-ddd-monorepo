@@ -67,6 +67,23 @@ The two roles belong to the context, so the API and the workers of one context s
 - A deployment whose tasks do not become healthy stops and rolls back (the deployment circuit breaker). There is no ECS Exec.
 - The proxy of Service Connect runs in each task, beside the process, and shares its CPU and memory. AWS recommends 256 more CPU units and 64 MiB more memory for it; the defaults, 256 CPU units and 512 MiB, leave it a share of a small task.
 
+## Working hours
+
+An environment may name working hours in `env.hcl` (TPL-0034); the unit passes them as `working_hours`, and `null` runs the services all the time.
+With working hours, every service that the module creates, the API and each worker, gets a scalable target of Application Auto Scaling and two scheduled actions, so a new context needs no edit for them:
+
+| Scheduled action | When, in `time_zone` | What it sets |
+|---|---|---|
+| `<service>-stop` | At `end`, every day | The minimum and the maximum capacity to 0: the service runs no task |
+| `<service>-start` | At `start`, on each of `days` | Both to the desired count of the service: it runs its tasks again |
+
+- Terraform still owns the desired count: the target has it as its minimum and its maximum. Outside the hours, a plan shows each service and its target going from 0 back to the count, and an apply sets both, so a deployment outside the hours starts the tasks. They stop again at the next end of the hours.
+- The end recurs every day, so tasks that a deployment started outside the hours run until the next end at most.
+- The first target of an ECS service in the account creates the service-linked role `AWSServiceRoleForApplicationAutoScaling_ECSService`, which needs `iam:CreateServiceLinkedRole`: the role that deploys has it.
+- In a time zone with daylight saving time, AWS moves the actions with the clock; what an action does at a time that the change skips or repeats is not documented.
+
+[Deploy to AWS](../../../docs/guides/deploy.md) says what a person sees outside the hours.
+
 ## The collector
 
 Every task runs the collector of OpenTelemetry (`infra/collector`, TPL-0035) as a second container, `collector`, from the image `collector.image`, which the unit takes from the repository `collector` of the module [registry](../registry/README.md).
@@ -80,7 +97,7 @@ Every task runs the collector of OpenTelemetry (`infra/collector`, TPL-0035) as 
 
 Not yet applied to AWS. AWS Emulator accepts the module for the three contexts, wired with the modules network, registry, and platform, but it starts no task; the rehearsal checks that the task definition of every service runs a collector and a process that sends to it (`tools/scripts/infra-collector.sh`). That a task pulls its images, reads its secrets, reaches another context by name, and gets its spans and metrics into X-Ray and CloudWatch is checked when the module is first applied to AWS.
 
-The tests in `tests/` plan the module against a mock of the AWS provider, so `make check-all` runs them without an AWS account (`validate-terraform`).
+The tests in `tests/` plan the module against a mock of the AWS provider, so `make check-all` runs them without an AWS account (`validate-terraform`). They also check that with working hours every service has its target and its two actions, at the times and in the time zone of the hours, and that without them no service has any.
 
 <!-- BEGIN_TF_DOCS -->
 ## Requirements
@@ -106,6 +123,9 @@ The tests in `tests/` plan the module against a mock of the AWS provider, so `ma
 
 | Name | Type |
 | ---- | ---- |
+| [aws_appautoscaling_scheduled_action.start](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/appautoscaling_scheduled_action) | resource |
+| [aws_appautoscaling_scheduled_action.stop](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/appautoscaling_scheduled_action) | resource |
+| [aws_appautoscaling_target.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/appautoscaling_target) | resource |
 | [aws_cloudwatch_log_group.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_log_group) | resource |
 | [aws_cloudwatch_log_stream.spans](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_log_stream) | resource |
 | [aws_ecs_service.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/ecs_service) | resource |
@@ -153,6 +173,7 @@ The tests in `tests/` plan the module against a mock of the AWS provider, so `ma
 | trace\_sampling\_ratio | The share of the traces that the processes keep, from 0 to 1, such as `1` for all of them: `trace_sampling_ratio` of `env.hcl`. A process keeps a trace that starts in it at this ratio, and follows the decision of its caller for a trace that comes with a parent (the sampler `parentbased_traceidratio` of OpenTelemetry), so that a trace is kept whole or not at all. The web front end, where most traces start, keeps the same share. | `number` | n/a | yes |
 | vpc\_id | The ID of the VPC: `vpc_id` of the module network. | `string` | n/a | yes |
 | workers | The workers of the context, by name, such as `relay`: processes that serve no requests (TPL-0014). Each runs as the ECS service `<name>-<key>`, from the image of the context. `command` is the arguments of the image, such as `["relay"]`; an empty list runs the image as it is, as the worker of Notification does. `cpu` and `memory` are those of one task, in CPU units and MiB, as Fargate allows them; the proxy of ECS Service Connect runs in the task too. `secrets` are the secrets of the worker beyond that of the database, as for the API: the private key of the context, from the module keys, for a worker that calls an API (TPL-0030). A worker that calls none, such as a relay, gets none. | ```map(object({ command = list(string) desired_count = optional(number, 1) cpu = optional(number, 256) memory = optional(number, 512) secrets = optional(map(string), {}) }))``` | `{}` | no |
+| working\_hours | The working hours of the environment (TPL-0034), or null for an environment whose services run all the time. The unit passes `working_hours` of env.hcl, and the variable has no default, so that no unit leaves it out. `days` are the days of the week on which the hours start, from `MON` to `SUN`; `start` and `end` are times of the same day, `HH:MM`; `time_zone` is the name of a time zone of the IANA database, such as `Asia/Tokyo`: Application Auto Scaling takes the canonical names that Joda-Time knows. Every service of the context then gets a scalable target of Application Auto Scaling and two scheduled actions: `<service>-stop` sets it to no task at the end of the hours, every day, and `<service>-start` sets it back to its desired count at the start, on the days. In a time zone with daylight saving time, AWS moves the actions with the clock; the documentation does not say what an action does at a time that the change skips or repeats, so keep both times out of those hours. | ```object({ days = list(string) start = string end = string time_zone = string })``` | n/a | yes |
 
 ## Outputs
 

@@ -76,6 +76,10 @@ inputs = {
     service_name            = dependency.web.outputs.service_name
   }
 
+  # Whether the services stop outside the working hours of the environment
+  # (TPL-0034), which leaves out the alarms that cannot tell (env.hcl).
+  tasks_stop_outside_working_hours = local.env.working_hours != null
+
   # Terraform leaves an output whose value is null out of the outputs of a
   # unit, so a context without a subscription has no key `subscription`.
   event_bus_name = dependency.platform.outputs.event_bus.name
