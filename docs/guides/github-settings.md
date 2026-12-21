@@ -39,17 +39,23 @@ A team that copies the template changes three values at the top of the script be
 | Squash commit message | the title of the pull request, then the messages of its commits | release-please reads the title on `main`, so CI checks that the title is a Conventional Commit (`make lint-pr-title`). |
 | Delete head branches | on | A merged branch has no further use. |
 | Automatic merges | allowed | Renovate merges patch, digest, and pin updates, and minor updates of tools, once the required check passes. |
+| Wiki | off | The documents are files of the repository, and a pull request changes them. A wiki would be a second place for them, without a review. |
+| Projects | off | Nothing in the repository uses a project. |
 
 ### Ruleset of the default branch
 
 The ruleset `main` applies to the default branch and has no bypass, not even for administrators:
 
 - Every change arrives through a pull request. No approving review is required, because a single maintainer cannot approve their own pull request; a team raises the count.
-- The check `check` must pass, and it must come from GitHub Actions. `check` is the last job of `.github/workflows/ci.yml` and fails when any other job of CI fails, so adding a job to CI never changes the ruleset.
+- The check `check` must pass on a branch that is up to date with `main`, and it must come from GitHub Actions. `check` is the last job of `.github/workflows/ci.yml` and fails when any other job of CI fails, so adding a job to CI never changes the ruleset.
 - The history is linear, and pull requests merge only by squashing.
 - Nobody can force-push to the branch or delete it.
 
-The ruleset does not require a branch to be up to date with `main` before it merges. That would make every open pull request, including the ones from Renovate, wait for a rebase after each merge.
+The ruleset requires a branch to be up to date with `main` before it merges, so `check` ran on what `main` becomes.
+Without that, two pull requests that each pass can break `main` together. On 2026-12-21 two updates of Renovate did: one added a line to `pnpm-lock.yaml` that names a version, the other removed that version, Git merged both without a conflict, and no job of CI could install the dependencies.
+The price: after each merge, every open pull request must take in `main` again, and its checks run again.
+For a pull request of your own, press "Update branch", or merge `main` into the branch and push.
+Renovate rebases a branch that merges by itself when it is behind `main` (`rebaseWhen` at its default), at its next run, so its updates merge one after the other and more slowly than before.
 
 ### Security
 
@@ -134,7 +140,7 @@ Renovate reads `renovate.json` and opens one pull request per update, or per gro
 
 - It waits three days after a release, as pnpm and uv do.
 - A new digest of a base image under the same tag comes at once, on any day: `scan-images` fails until the pin moves.
-- Patch, digest, and pin updates merge by themselves once `check` passes, and so do minor updates of the tools of development. People review a minor update of what runs in the product, such as a module of `backend/go.mod` or a dependency of the frontend.
+- Patch, digest, and pin updates merge by themselves once `check` passes on a branch that is up to date with `main`, and so do minor updates of the tools of development. People review a minor update of what runs in the product, such as a module of `backend/go.mod` or a dependency of the frontend.
 - A major update waits on the Dependency Dashboard. Tick its checkbox there to get its pull request.
 - Security fixes arrive at once, outside the schedule.
 - The lockfiles are refreshed on the first day of each month.
