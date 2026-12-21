@@ -37,7 +37,7 @@ make template-update VERSION=<tag>             # 作業ツリーとインデッ�
 4. 2つの結果の差分を、`git merge-tree` で `HEAD` のツリーにマージする。
 5. 結果を作業ツリーとインデックスに書く。衝突は、`git merge` と同じようにインデックスに残す。`.template-origin.toml` には新しいバージョンを書く。コミットはしない。
 
-待つのは、テンプレートの取得（今は約 10 MB）である。バージョンが固定した Go を mise がまだインストールしていなければ、その Go のダウンロード（数十 MB）も待つ。
+待つのは、テンプレートの取得（2026年12月には約 6 MB）である。バージョンが固定した Go を mise がまだインストールしていなければ、その Go のダウンロード（数十 MB）も待つ。
 init のビルドにネットワークは要らない。init は標準ライブラリしか使わない。
 Go がそろい、テンプレートが手元のクローンにあるとき、v0.2.0 から後のコミットへのプロジェクトの更新は、ノートパソコンで約5秒かかった。
 
@@ -190,4 +190,4 @@ git show --no-patch --format='url = "https://github.com/ma-chisuke/go-nextjs-ddd
 
 テンプレートへのフィードバックには、表より前の行を書き、表は書かない。表はプロジェクトの名前を含むからである。
 
-<!-- i18n-source: template-update.md sha256:b6d0211c12b66260de0e8bc64fbff0b1c65d9f908b7238b71d12ac6935626e78 -->
+<!-- i18n-source: template-update.md sha256:d3119bb151c034b0c29ce43ceee8eb677e4e4533c614e1d3991f7d8701b45353 -->

@@ -37,7 +37,7 @@ The command takes these steps.
 4. It merges the change between the two results into the tree of `HEAD`, with `git merge-tree`.
 5. It writes the result into the working tree and the index, leaves each conflict in the index as `git merge` does, and writes the new version into `.template-origin.toml`. It commits nothing.
 
-What you wait for: the fetch of the template (about 10 MB today), and where a version pins a Go that mise has not installed yet, the download of that Go, tens of megabytes.
+What you wait for: the fetch of the template (about 6 MB in December 2026), and where a version pins a Go that mise has not installed yet, the download of that Go, tens of megabytes.
 Init is built without the network: it uses the standard library alone.
 With the Go in place and the template in a local clone, the update of a project from v0.2.0 to a later commit took about five seconds on a laptop.
 
