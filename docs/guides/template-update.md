@@ -90,7 +90,7 @@ Init writes into them the commit that holds the samples; the record keeps that c
 ## Resolve the conflicts
 
 `git status` lists the conflicts as unmerged paths, and `git commit` refuses until each is resolved.
-In a file with markers, the lines between `<<<<<<< project` and `|||||||` are those of the repository, the lines after `|||||||` are those of the template at the old version, and the lines between `=======` and `>>>>>>> template-<version>` are those of the template at the new version.
+In a file with markers, the lines between `<<<<<<< project` and `|||||||` are those of the repository, the lines between `|||||||` and `=======` are those of the template at the old version, and the lines between `=======` and `>>>>>>> template-<version>` are those of the template at the new version.
 Edit the file into what the project needs, remove the markers, and run `git add <file>`.
 
 - `git checkout --theirs <file>` takes the file of the template at the new version, and `git checkout --ours <file>` that of the repository; `git add <file>` then marks it resolved.
