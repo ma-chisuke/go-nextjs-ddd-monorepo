@@ -61,7 +61,8 @@ git worktree add ../samples init:template:commit
 Without that commit, as in a history that was squashed or started anew, read the samples in the template.
 In both places, the files carry the names of the template, its module path among them, where this repository has its own.
 
-`.template-origin.toml` records the version of the template that this repository was made from.
+`.template-origin.toml` records the version of the template that this repository was made from, and the arguments of `make init`.
+Take each later release of the template with `make template-update VERSION=<tag>`: [Take a later version of the template](docs/guides/template-update.md) says what it does, and how to resolve what it leaves.
 When a guide, a skill, a check, or a starter file of the template fails you, tell the template: [Send feedback to the template](docs/guides/template-feedback.md) says what a report holds and how to send it.
 
 ## Documents
