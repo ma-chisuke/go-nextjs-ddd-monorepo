@@ -45,9 +45,11 @@
 # (TPL-0033), checks that no rule of those groups names an address outside
 # the VPC but the HTTPS of the web tasks and of Amazon S3 (TPL-0030), and
 # checks that the task definition of every service runs the collector of
-# OpenTelemetry beside its process, which sends to it (TPL-0035). It then
-# plans prd there, which checks the values of prd/env.hcl against the
-# validations of the modules.
+# OpenTelemetry beside its process, which sends to it (TPL-0035). It checks
+# that every service, dead-letter queue, and rule of the events has an alarm,
+# and that every alarm and the rule of a failed deployment may notify the
+# encrypted topic of the alarms (TPL-0035). It then plans prd there, which
+# checks the values of prd/env.hcl against the validations of the modules.
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
@@ -454,6 +456,67 @@ verify_tasks() {
   tools/scripts/infra-collector.sh "$live/stg" "$1/containers"
 }
 
+# verify_alarms <directory for its files>: the alarms of stg, as the unit
+# monitoring applied them, beside what they watch, as facts for
+# tools/scripts/infra-alarms.sh: the services of the cluster, the dead-letter
+# queues, the rules of the buses of the events, the topic of the alarms with
+# the statements of its policy and of that of its key, and the rules of the
+# default bus that send a failed deployment. The emulator keeps the alarms
+# and evaluates none: this proves what the units create, not that an alarm
+# fires or that a mail arrives.
+# policy_allows <topic|key>: the statements of the policy on stdin that allow
+# a service of AWS, one action a line, as facts for infra-alarms.sh.
+policy_allows() {
+  jq -r --arg policy "$1" '[.Statement] | flatten | .[] | select(.Effect == "Allow")
+    | ([.Principal | objects | .Service // empty] | flatten | .[]) as $principal
+    | ([.Action] | flatten | .[]) as $action
+    | [$policy, $principal, $action] | "allow\t" + join("\t")'
+}
+
+verify_alarms() {
+  local region cluster=stg url bus rule topic key
+  region=$(region_of stg)
+  {
+    aws ecs list-services --region "$region" --cluster "$cluster" --output json \
+      | jq -r '.serviceArns[] | "service\t" + (split("/") | last)'
+    aws sqs list-queues --region "$region" --output json | jq -r '.QueueUrls // [] | .[]' \
+      | while IFS= read -r url; do
+        aws sqs get-queue-attributes --region "$region" --queue-url "$url" --attribute-names RedrivePolicy --output json \
+          | jq -r '.Attributes.RedrivePolicy // empty | fromjson | "dead-letter\t" + (.deadLetterTargetArn | split(":") | last)'
+      done
+    aws events list-event-buses --region "$region" --output json | jq -r '.EventBuses[].Name | select(. != "default")' \
+      | while IFS= read -r bus; do
+        aws events list-rules --region "$region" --event-bus-name "$bus" --output json \
+          | jq -r --arg bus "$bus" '.Rules[] | "rule\t" + $bus + "\t" + .Name'
+      done
+    topic=$(aws sns list-topics --region "$region" --output json \
+      | jq -r --arg name "$cluster-alarms" '[.Topics[].TopicArn | select(endswith(":" + $name))] | first // empty')
+    if [ -n "$topic" ]; then
+      aws sns get-topic-attributes --region "$region" --topic-arn "$topic" --output json > "$1/topic"
+      key=$(jq -r '.Attributes.KmsMasterKeyId // empty' "$1/topic")
+      printf 'topic\t%s\t%s\n' "$topic" "${key:--}"
+      jq -r '.Attributes.Policy // "{\"Statement\": []}" | fromjson' "$1/topic" | policy_allows topic
+      if [ -n "$key" ]; then
+        aws kms get-key-policy --region "$region" --key-id "$key" --policy-name default --query Policy --output text \
+          | policy_allows key
+      fi
+    fi
+    aws cloudwatch describe-alarms --region "$region" --alarm-name-prefix "$cluster-" --output json \
+      | jq -r '.MetricAlarms[] | .AlarmName as $name
+        | ("alarm\t" + $name + "\t" + ((.AlarmActions // []) | join(",") | if . == "" then "-" else . end)
+          + "\t" + ((.OKActions // []) | join(",") | if . == "" then "-" else . end)),
+          ((.Dimensions // []) + [(.Metrics // [])[] | .MetricStat.Metric.Dimensions // [] | .[]]
+            | .[] | "watches\t" + $name + "\t" + .Name + "=" + .Value)'
+    aws events list-rules --region "$region" --event-bus-name default --output json \
+      | jq -r '.Rules[] | select((.EventPattern // "") | contains("SERVICE_DEPLOYMENT_FAILED")) | .Name' \
+      | while IFS= read -r rule; do
+        aws events list-targets-by-rule --region "$region" --event-bus-name default --rule "$rule" --output json \
+          | jq -r --arg rule "$rule" '.Targets[] | "deployment\t" + $rule + "\t" + .Arn'
+      done
+  } > "$1/facts"
+  tools/scripts/infra-alarms.sh "$live/stg" "$1/facts"
+}
+
 rehearse() {
   local log environment work
   # The endpoint of every AWS service, the CA of the emulator, and
@@ -491,6 +554,11 @@ rehearse() {
   if ! verify_tasks "$work"; then
     rm -rf "$log" "$work"
     echo "infra: a task definition of stg runs no collector of OpenTelemetry, or a process that does not send to it (TPL-0035)" >&2
+    exit 1
+  fi
+  if ! verify_alarms "$work"; then
+    rm -rf "$log" "$work"
+    echo "infra: a service, a dead-letter queue, or a rule of stg has no alarm, or an alarm or a failed deployment cannot reach the topic of the alarms (TPL-0035)" >&2
     exit 1
   fi
   rm -rf "$work"

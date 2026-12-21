@@ -45,6 +45,14 @@ locals {
   # follows its caller for the others, so a trace is whole or absent.
   trace_sampling_ratio = 1
 
+  # Who receives the notifications of the alarms of the environment: a
+  # protocol of Amazon SNS and an endpoint each (infra/modules/monitoring).
+  # Without any, the topic and the alarms exist, and nobody is told. A
+  # subscription by email waits until its address confirms it, from the mail
+  # that SNS sends (docs/guides/alarms.md). For example:
+  #   alarm_subscribers = [{ protocol = "email", endpoint = "team@example.com" }]
+  alarm_subscribers = []
+
   # The generations of each key, the first in use (docs/guides/replace-a-key.md).
   key_generations = {
     session = ["1"]

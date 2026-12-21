@@ -1,0 +1,192 @@
+# Alarms
+
+The module [monitoring](../../infra/modules/monitoring/README.md) creates the alarms of an environment, one dashboard, and the topic that the alarms notify (TPL-0035).
+The description of each alarm says what a person does next, and ends with a heading of this guide: under it, what the alarm means, where to look first, and what usually causes it.
+Every threshold is a guess until an environment has run under its load: [Tune a threshold](#tune-a-threshold) changes one.
+
+## Receive the notifications
+
+Every alarm notifies the topic `<environment>-alarms` when it goes to `ALARM` and when it goes back to `OK`, and so does the rule of a failed deployment.
+`alarm_subscribers` of `infra/live/<environment>/env.hcl` names who receives them: a protocol of Amazon SNS and an endpoint each.
+Both environments start with an empty list, so the alarms and the dashboard exist and nobody is told.
+
+```hcl
+alarm_subscribers = [{ protocol = "email", endpoint = "team@example.com" }]
+```
+
+1. Add a subscriber to the `env.hcl` of the environment, and deploy.
+2. SNS sends a mail to the address, and the subscription waits until someone opens its link. Until then, SNS sends that address nothing else; `aws sns list-subscriptions-by-topic` shows it as `PendingConfirmation`.
+3. Fire one alarm on purpose to see a notification arrive ([Deploy](deploy.md#what-the-first-apply-must-confirm) shows how).
+
+Name an address that a team reads, not that of one person: the list is part of the repository.
+A notification of an alarm is the JSON of the alarm, with its name, its description, and the reason of the change. A PromQL alarm notifies for each series that breaches and gives no reason. The rule of a failed deployment sends its own JSON: the service, the reason that ECS gave, the time, and what to do next.
+
+The template has one topic, and no severity, paging, or chat.
+To page someone for some alarms, add a second topic to the module, with its own subscribers in `env.hcl`, and give those alarms both topics in `alarm_actions`; the policies of the topic and of its key must let CloudWatch publish to the new topic too, as those of the first one do.
+A chat service that takes the notifications of SNS, such as Amazon Q Developer in chat applications, subscribes to the same topic.
+
+## The alarms
+
+The names start with the environment, such as `stg-service-web-tasks`. Each heading below is the one that the description of the alarm names.
+
+### A deployment failed
+
+The rule `<environment>-deployment-failed` of the default bus sends the event `SERVICE_DEPLOYMENT_FAILED` of ECS to the topic: the circuit breaker of a service stopped a deployment, and ECS rolled the service back to the task definition that ran before.
+The old version runs, and the new one does not. It is not an alarm, so it has no state, and nothing tells when the next deployment succeeds.
+
+- **Look first** at the events of the service and at the reasons of its stopped tasks, then at its log group, `/<environment>/<context>` or `/<environment>/web`:
+
+  ```sh
+  aws ecs describe-services --cluster stg --services web --query 'services[0].events[:10]'
+  aws ecs list-tasks --cluster stg --service-name web --desired-status STOPPED
+  aws ecs describe-tasks --cluster stg --tasks <arn> --query 'tasks[].[stoppedReason,containers[].reason]'
+  ```
+
+- **Usual causes:** the new process stops at its start, for a variable or a secret that it reads and does not get; a web task that does not pass the health check of the load balancer; a task that cannot pull its image or read its secrets, which [Deploy](deploy.md#what-the-first-apply-must-confirm) describes under "What a refused call looks like".
+
+### Server errors of the site
+
+More than `server_errors_percent` of the requests to the load balancer got a 5xx, in each of five minutes in a row: from the web server (`HTTPCode_Target_5XX_Count`), or from the load balancer itself (`HTTPCode_ELB_5XX_Count`), such as a 503 with no healthy target.
+
+- **Look first** at the widget of the requests on the dashboard, which tells the two apart. For the web server, find the lines of level `error` in `/<environment>/web`, and follow the trace of one request ([Find the trace of an id](observe.md#find-the-trace-of-an-id)). For the load balancer, look at the alarms on the tasks and the targets of web.
+- **Usual causes:** an API of a context that answers with errors, which the page shows as a 5xx; a database that resumes from a pause, 15 to 30 seconds; no healthy web task.
+
+With few visits, one error is a large share, and a minute without requests counts as below: the alarm needs errors in five minutes in a row.
+
+### Unhealthy targets
+
+A web task failed the health check of the load balancer (`/healthz`) for five minutes in a row, seen from every node of the load balancer.
+
+- **Look first** at the reason that the target group gives, then at the log of web:
+
+  ```sh
+  aws elbv2 describe-target-health --target-group-arn <arn> \
+    --query 'TargetHealthDescriptions[].[Target.Id,TargetHealth.State,TargetHealth.Reason,TargetHealth.Description]'
+  ```
+
+- **Usual causes:** a process that started and does not answer, or answers slowly; a task that runs out of memory or CPU.
+
+The metric exists only while targets are registered, so a web service without a task leaves this alarm in `OK`; the alarm on its tasks watches that.
+
+### Fewer tasks than wanted
+
+A service ran fewer tasks than it wants (`DesiredTaskCount - RunningTaskCount` of Container Insights) for `missing_tasks_minutes`, ten by default, read in periods of five minutes.
+A period without data counts as breaching: no data means that nothing reports on the service. This counts on Container Insights to report both counts, zero included, for every service of the cluster, which its documentation does not say; the first apply of stg shows it ([Deploy](deploy.md#what-the-first-apply-must-confirm)).
+
+- **Look first** at the events of the service and at the reasons of its stopped tasks, as for [a failed deployment](#a-deployment-failed).
+- **Usual causes:** a process that stops soon after its start, which ECS starts again and again; `OutOfMemoryError` in the reason of a container; a task that cannot pull its image or read its secrets.
+- **Also fires** when Container Insights is off. The module `platform` turns it on by default, and the alarms need it (`container_insights` of the module).
+
+A service that wants no task runs as many as it wants, so the alarm stays quiet when the schedule of an environment stops the tasks (TPL-0034).
+
+### Old messages in a queue
+
+The oldest message in the queue of a consumer, `<context>-events`, was older than `queue_age_seconds`, 15 minutes by default, for five minutes in a row.
+A message that fails comes back five times, a visibility timeout apart, and then moves to the dead-letter queue, and SQS leaves out of this metric a message that was received three times. So an old message here is one that nobody receives, not one that fails.
+
+- **Look first** at the tasks of the service that consumes, such as `notification-worker`, and at its log.
+- **Usual causes:** the worker runs no task; the worker cannot reach SQS; more events than the worker handles.
+
+### A message in a dead-letter queue
+
+Two alarms watch the dead-letter queue of a consumer, `<context>-events-dlq`. `<environment>-queue-<context>-events-dlq-messages` fires on the first message there. `<environment>-queue-<context>-events-dlq-age` fires again when a message has waited there for `dead_letter_age_seconds`, a day by default, counted from when it moved there.
+The message is an event that the worker failed to handle five times. SQS deletes it when the retention of the subscription runs out, counted from when the event was first sent: `retention_days` of `infra/subscriptions/<context>.gen.json`.
+
+- **Look first** at the log of the worker, which names the error of each attempt. Read the message without hiding it from the next reader:
+
+  ```sh
+  aws sqs receive-message --queue-url <url of the dead-letter queue> \
+    --visibility-timeout 0 --attribute-names All --max-number-of-messages 10
+  ```
+
+- **Usual causes:** an event of a type that the code of the consumer does not handle, because its rule and its code disagree ([Change an event](event-changes.md)); data that breaks its contract; a refusal of a service that the worker calls, such as a mail server.
+- **Then** fix the cause, and move the messages back to the queue, where the worker handles them again; or delete them, if the event is no longer to take effect:
+
+  ```sh
+  aws sqs start-message-move-task --source-arn <arn of the dead-letter queue>
+  ```
+
+### Failed invocations of a rule
+
+The rule of the subscription of a consumer, on the bus of the events, failed to deliver events to its queue for good, in a period of five minutes.
+The queue never receives those events, and the bus has no archive yet to send them again from.
+
+- **Look first** at the policy of the queue, which lets the rule send to it (`infra/modules/event-subscription`), and at what changed it: `aws sqs get-queue-attributes --queue-url <url> --attribute-names Policy`.
+- **Usual causes:** a policy or a queue that someone changed or created again outside Terraform; a deleted queue.
+
+### Old events in an outbox
+
+The oldest event that waits in the outbox of a context was older than `outbox_age_seconds`, five minutes by default, for five minutes: the relay reports the age as the gauge `outbox.oldest_event.age`, and the alarm is a PromQL alarm on the largest value of the tasks of the relay.
+The relay publishes the events of one aggregate in order, so an event that the bus refuses holds up the later ones of the same aggregate (TPL-0031).
+
+- **Look first** at the errors in the log of the relay, in the log group of its context, and at the age on the dashboard. The query of [The names to look for](observe.md#the-names-to-look-for) shows the series in Query Studio.
+- **Usual causes:** the relay cannot reach the bus; the bus refuses an event, for its size or its form.
+
+### A silent relay
+
+No series of `outbox.oldest_event.age` arrived from a relay for `outbox_silent_seconds`, ten minutes by default, beyond the time for which PromQL still sees the last sample.
+The alarm on the age cannot see this, because a series that stops does not breach.
+
+- **Look first** at the tasks of the relay, at its log, and at the stream `relay-collector/` of the log group of its context, where the collector writes a request that CloudWatch refused.
+- **Usual causes:** the relay runs no task; the collector cannot send the metrics ([What the first apply must confirm](deploy.md#what-the-first-apply-must-confirm)); the relay cannot query its outbox, such as while the database is away, and reports no value.
+
+With `tasks_stop_outside_working_hours = true`, the module leaves these alarms out, because they cannot tell a relay that the schedule stopped from one that stopped reporting.
+
+### Database CPU
+
+An instance of the database used more than `database_cpu_percent` of its CPU, 90 by default, on average for five minutes in a row.
+
+- **Look first** at the CPU and the capacity of the instance on the dashboard, at the duration of the requests of each service there, and at the traces of slow requests.
+- **Usual causes:** a query without an index, after a change of a schema or of a use case; more requests than the capacity serves.
+
+The template exports no log of the database and turns on no Performance Insights, so the traces are the place that names the slow use case.
+
+### Database connections
+
+An instance of the database held more than `database_connections` connections, 350 by default, on average for five minutes in a row.
+A process opens four connections at most to each of its pools, so the default is far above what the tasks of the template open.
+
+- **Look first** at the running tasks of each service on the dashboard: the connections follow the number of tasks.
+- **Usual causes:** many more tasks than planned; a process that opens connections outside its pool.
+
+### Database capacity
+
+An instance of Aurora Serverless v2 ran above `database_capacity_percent` of the maximum capacity of the cluster, 90 by default, for fifteen minutes in a row (`ACUUtilization`). Provisioned instances have no such alarm.
+
+- **Look first** at the CPU and the capacity on the dashboard, and at the duration of the requests.
+- **Then** raise `max_acu` of `database_capacity` in the `env.hcl` of the environment, or find the load that needs it, as for [the CPU](#database-cpu).
+
+## Tune a threshold
+
+The thresholds are one input of the module, `thresholds`, and the description of the input, in the [README of the module](../../infra/modules/monitoring/README.md), gives the reason of each default.
+
+- For every environment, set the input in `infra/live/_units/monitoring.hcl`:
+
+  ```hcl
+  thresholds = { queue_age_seconds = 1800 }
+  ```
+
+- For one environment, add a key to every `env.hcl`, as `lint-infra-live` asks, and give it to the input in the unit.
+
+A key that the input leaves out keeps its default.
+
+## Add an alarm for a new metric
+
+1. In `infra/modules/monitoring/main.tf`, add the alarm to one of the maps: `metric_alarms` for one metric of AWS, `math_alarms` for an expression, `promql_alarms` for a metric that the processes send over OTLP. Start its name with the environment, give it a description that says what to do next and ends with a heading of this guide, choose what a period without data counts as and say why in a comment, and put the threshold in `thresholds` with the reason of its default.
+2. A PromQL alarm holds its threshold in its query, and a series that stops does not breach: take `max(...)` of the series, and add a second alarm on `absent(...)` if a missing series is a fault.
+3. Add the heading to this guide, and the name to the list of alarms in `tests/monitoring.tftest.hcl`. If the alarm watches each of a kind of resource, such as a queue or a service, let the rehearsal check it too (`tools/scripts/infra-alarms.sh`).
+4. Run `make gen` and `make validate-terraform`.
+
+The module reads what it watches from the outputs of the other units, and creates nothing of another module. A new kind of resource to watch needs an output of its module, which `infra/live/_units/monitoring.hcl` passes on, and a mock of it in `infra/live/mocks.hcl`.
+
+## Send the alarms elsewhere
+
+The module `monitoring` is the part that depends on where the data goes (TPL-0035).
+A project that sends its metrics to another backend ([Send the data elsewhere](observe.md#send-the-data-elsewhere)) replaces these:
+
+- the module `infra/modules/monitoring`, with alarms, a dashboard, and a way to notify in the new backend, or keeps the alarms on the metrics of AWS here and moves only the PromQL alarms;
+- the unit `infra/live/_units/monitoring.hcl` and `alarm_subscribers` of each `env.hcl`, if the new module needs other inputs;
+- the rehearsal of the alarms, `tools/scripts/infra-alarms.sh` and its call in `tools/scripts/infra.sh`, which reads the alarms of CloudWatch;
+- this guide.
+
+The outputs of the other modules that name what an alarm watches stay: a new module can read them too.

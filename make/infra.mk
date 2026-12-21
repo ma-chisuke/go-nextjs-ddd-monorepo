@@ -65,7 +65,8 @@ validate-terraform:
 # The environments (infra/live/): the units that Terragrunt runs, one state
 # each, for stg and prd (TPL-0015). The steps are in tools/scripts/infra.sh.
 
-CHECK_TARGETS += lint-infra-live test-infra-findings test-infra-callers test-infra-egress test-infra-collector
+CHECK_TARGETS += lint-infra-live test-infra-findings test-infra-callers test-infra-egress test-infra-collector \
+	test-infra-alarms
 CHECK_ALL_TARGETS += validate-live rehearse-infra test-collector-image
 
 # The checks that run Terraform share a runner in CI (Makefile).
@@ -81,7 +82,7 @@ INFRA := tools/scripts/infra.sh
 # of the web server from its code.
 LIVE_SOURCES := "infra/live/*" "infra/modules/*" "contracts/events/*" "contracts/http/*" "tools/scripts/infra.sh" \
 	"tools/scripts/infra-findings.sh" "tools/scripts/infra-callers.sh" "tools/scripts/infra-egress.sh" \
-	"tools/scripts/infra-collector.sh" "frontend/src/lib/session/cookies.ts"
+	"tools/scripts/infra-collector.sh" "tools/scripts/infra-alarms.sh" "frontend/src/lib/session/cookies.ts"
 
 .PHONY: infra-lock infra-bootstrap infra-plan deploy
 
@@ -119,6 +120,15 @@ test-infra-egress:
 test-infra-collector:
 	@$(TASK) $@ 'if [ -n "$$($(FILES) "tools/scripts/infra-collector.sh" "tools/tests/infra_collector_test.sh")" ]; then tools/tests/infra_collector_test.sh; fi'
 
+# The script that checks the alarms of an environment (infra/modules/monitoring,
+# TPL-0035), tried on the facts that the rehearsal of the samples read: a
+# service, a dead-letter queue, or a rule without its alarm, an alarm that
+# does not notify the topic on ALARM or on OK, policies of the topic or of its
+# key that do not let CloudWatch and EventBridge publish, a topic that is not
+# encrypted, no rule of a failed deployment, and nothing read.
+test-infra-alarms:
+	@$(TASK) $@ 'if [ -n "$$($(FILES) "tools/scripts/infra-alarms.sh" "tools/tests/infra_alarms_test.sh")" ]; then tools/tests/infra_alarms_test.sh; fi'
+
 # The image of the collector of OpenTelemetry (infra/collector, TPL-0035):
 # built as images.sh builds it, which checks that the collector accepts its
 # configuration, then run as a task runs it, with one span and one metric
@@ -147,8 +157,10 @@ validate-live:
 # that names an address outside the VPC, but the HTTPS of the web tasks to any
 # address and that of every task to Amazon S3 (TPL-0030). So does a task
 # definition of a service of stg without the collector of OpenTelemetry, or
-# with a process that does not send to it (TPL-0035). make/aws.mk starts the
-# emulator first.
+# with a process that does not send to it (TPL-0035), and a service, a
+# dead-letter queue, or a rule of the events of stg without its alarm, or an
+# alarm or a failed deployment that cannot reach the topic of the alarms
+# (TPL-0035). make/aws.mk starts the emulator first.
 rehearse-infra:
 	@$(TASK) $@ 'if [ -n "$$($(FILES) $(LIVE_SOURCES))" ]; then $(INFRA) rehearse; fi'
 

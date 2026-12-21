@@ -27,3 +27,20 @@ output "events_queue_url" {
   description = "The URL of the queue of the events that the context consumes, which its processes get as EVENTS_QUEUE_URL; null without a subscription."
   value       = one(module.subscription[*].queue_url)
 }
+
+output "subscription" {
+  description = "What an alarm watches of the subscription of the context (infra/modules/monitoring): the names of its queue, of the dead-letter queue, and of its rule on the bus; null without a subscription."
+  value = var.subscription == null ? null : {
+    queue_name             = module.subscription[0].queue_name
+    dead_letter_queue_name = module.subscription[0].dead_letter_queue_name
+    rule_name              = module.subscription[0].rule_name
+  }
+}
+
+output "relays" {
+  description = "The names of the ECS services that relay the outbox of the context to the bus: the workers whose command is `relay`, when the context publishes events. Each reports the gauge `outbox.oldest_event.age` under the name of its service, `<name>-relay`, as backend/cmd names the process, for the alarms on the outbox (infra/modules/monitoring, TPL-0035)."
+  value = sort([
+    for service, process in local.processes : service
+    if var.publishes_events && try(join(" ", process.command), "") == "relay"
+  ])
+}

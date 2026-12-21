@@ -26,12 +26,12 @@ a8e6ddef8a354fb8e55d539572c27a4f36d3e7e8ac2f5b02e094ebeb3cf2f13c  TPL-0013-event
 e609495c6a2a50a3ce11d2d0dca9827f898360b80d22e1660ef4802eb16e18aa  TPL-0013-events-with-outbox-cloudevents-eventbridge-sqs.md
 89b961a263d55413e764554148251a157aa7ffaa8ee2b966753153c86e6b0dea  TPL-0014-deploy-each-context-to-ecs.ja.md
 eb857c936bac41441113b49fdca63260a26b0a7f1b8df9db5596230616a7af02  TPL-0014-deploy-each-context-to-ecs.md
-9be51db7e119c2c88e12b85bb98856928237a285c8d99be8a57f67860e68e8c6  TPL-0015-terraform-and-terragrunt.ja.md
-f5f010de524e74ddd9853d026c8081ebdd5b7ebdffc1181a0f306c3e91ec316e  TPL-0015-terraform-and-terragrunt.md
+a94f5a031ebd0998695f7f910af22d1c1885899e0f281e8a644426c4e78c3720  TPL-0015-terraform-and-terragrunt.ja.md
+7b1704546a9a52994149809963ae4532d6dfcd66bb54f4195a3feaa604ffe36b  TPL-0015-terraform-and-terragrunt.md
 3d8bed2fcc1c57224ea099dbac8d1fc77e1ac65942c232b5dc243cea88e3b459  TPL-0016-aurora-serverless-v2-by-default.ja.md
 5c6b1b8f66445525a67ea1fdc6ad7721d9eb1e7fa57cdf426de3be1b338631d2  TPL-0016-aurora-serverless-v2-by-default.md
-9f242ebd82eaa9e4b4c000a50c648778e4c143b3d92cf0d43ae09e5394ca073a  TPL-0017-aws-emulator-for-local-development.ja.md
-037d4338aeb6614903f1a526e3d6b3462354e068074f0817ad1c4362e60f591e  TPL-0017-aws-emulator-for-local-development.md
+43289c0207a40eac1677eab668ecee24da257a6437dc9288fb99da37dd6a2f2b  TPL-0017-aws-emulator-for-local-development.ja.md
+2041c1f949ef3cb9ffeb96122ef7469e8bb7c3fddc3e8f6bdeaffce0542d055f  TPL-0017-aws-emulator-for-local-development.md
 da48bddf4ca87b4973938b7b5462abe05def0ec04465d997b4ce4717069e173b  TPL-0018-github-actions-with-oidc.ja.md
 1fd879ebb909d5b69e3ded6c4e2111336b8d7cd3784e3d47bf82fa61dfac6dbf  TPL-0018-github-actions-with-oidc.md
 43eb0eb050aba6d1771a24ae8cde6faeec2e9f57ed7ab613d400f00a2128ac28  TPL-0019-mit-0-license.ja.md
@@ -66,5 +66,5 @@ e15c61c7c471948d11c3031de7980a4eb8adf4dc5bde0602443b41a5672db789  TPL-0030-who-a
 da0ade8ebe7a3f6118ef8529bb7cebfc3a24fbc5dbf0a9f96f686bd0fce915c1  TPL-0033-an-api-names-its-callers.md
 c6c421336214c4cd739d817e439c2b9b2af1c3cb67c7bd0093518051f060e8e3  TPL-0034-stg-stops-its-tasks-outside-working-hours.ja.md
 9c2ca690e9b8db94428553898b329e836fe5bee6a58398e3e20e4cf67c84c591  TPL-0034-stg-stops-its-tasks-outside-working-hours.md
-24e2a57a7b4c974051ff9ab425771466ff7a70c5e2c4109798f289dbe15dea67  TPL-0035-processes-speak-opentelemetry.ja.md
-e433fe30cbabb31f75cc1eb813f97ac6779f106e585fa16697438fff3b03237e  TPL-0035-processes-speak-opentelemetry.md
+3bb6f5b6cab38eba4ef6d503c225715f08694a2f78b262dbbbb863b2916e2c58  TPL-0035-processes-speak-opentelemetry.ja.md
+801d51699f96a6aa3cb6a26519408fef348ea7e75d79495d929d40db10d59555  TPL-0035-processes-speak-opentelemetry.md

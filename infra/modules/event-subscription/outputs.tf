@@ -17,3 +17,18 @@ output "dead_letter_queue_arn" {
   description = "The ARN of the dead-letter queue, for an alarm on messages that arrive there."
   value       = aws_sqs_queue.dead_letter.arn
 }
+
+output "queue_name" {
+  description = "The name of the queue, `<name>-events`, for an alarm on the age of its oldest message (infra/modules/monitoring)."
+  value       = aws_sqs_queue.this.name
+}
+
+output "dead_letter_queue_name" {
+  description = "The name of the dead-letter queue, `<name>-events-dlq`, for an alarm on a message that arrives there (infra/modules/monitoring)."
+  value       = aws_sqs_queue.dead_letter.name
+}
+
+output "rule_name" {
+  description = "The name of the rule on the bus that selects the events into the queue, for an alarm on its failed invocations (infra/modules/monitoring)."
+  value       = aws_cloudwatch_event_rule.this.name
+}

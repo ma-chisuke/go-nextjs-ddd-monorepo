@@ -1,0 +1,168 @@
+#!/usr/bin/env bash
+# The alarms of an environment, as its unit monitoring applied them
+# (infra/modules/monitoring, TPL-0035): what can fail has an alarm, and every
+# alarm reaches the topic of the alarms.
+#
+# It is a finding when
+#   - a service of the cluster has no alarm that watches its dimension
+#     ServiceName,
+#   - a dead-letter queue, the target of the redrive policy of a queue, has
+#     no alarm that watches its dimension QueueName,
+#   - a rule of a bus of the events has no alarm that watches its dimension
+#     RuleName,
+#   - there is no topic <environment>-alarms, or it is not encrypted,
+#   - an alarm does not notify the topic when it goes to ALARM, or when it
+#     goes back to OK,
+#   - the policy of the topic does not let CloudWatch and EventBridge publish
+#     (sns:Publish), or the policy of its key does not let them encrypt for it
+#     (kms:GenerateDataKey* and kms:Decrypt), so that the alarms or the rule
+#     of a failed deployment could not reach it, or
+#   - no rule of the default bus sends SERVICE_DEPLOYMENT_FAILED to the topic.
+# No alarm at all is a finding too: the rehearsal would prove nothing. The
+# conditions of the policies are left to the tests of the module.
+#
+# The rehearsal reads the facts from AWS Emulator, which keeps the alarms and
+# evaluates none (tools/scripts/infra.sh). A finding is at the unit
+# monitoring, where the alarms are made, or at env.hcl without it.
+#
+# Usage: infra-alarms.sh <directory of the environment> <facts>
+#   <facts>  one fact a line, separated by tabs, its kind first:
+#            service <name>
+#            dead-letter <queue name>
+#            rule <bus> <rule name>
+#            topic <ARN> <key, or "-">
+#            allow topic|key <service principal> <action>
+#            alarm <name> <ARNs of its alarm actions> <ARNs of its OK
+#                  actions>, each list joined with commas, "-" for none
+#            watches <alarm name> <dimension>=<value>
+#            deployment <rule name> <ARN of a target>
+#
+# Run from the root of the repository. Prints the findings, and fails if there
+# is one.
+set -euo pipefail
+
+environment="${1%/}"
+facts="$2"
+
+awk -F '\t' -v environment="$environment" '
+  function finding(message) {
+    printf "%s:1: [rehearse/alarms] %s\n", place, message
+    found = 1
+  }
+  # Whether an action of a policy covers the one wanted: the same, "*", or
+  # the wildcard of its service.
+  function covers(action, wanted, prefix) {
+    prefix = wanted
+    sub(/:.*/, "", prefix)
+    return action == wanted || action == "*" || action == prefix ":*"
+  }
+  function allowed(policy, principal, wanted, i) {
+    for (i = 1; i <= allows; i++) {
+      if (allow_policy[i] == policy && allow_principal[i] == principal && covers(allow_action[i], wanted)) {
+        return 1
+      }
+    }
+    return 0
+  }
+  function listed(list, arn, n, items, i) {
+    n = split(list, items, ",")
+    for (i = 1; i <= n; i++) {
+      if (items[i] == arn) {
+        return 1
+      }
+    }
+    return 0
+  }
+  BEGIN {
+    name = environment
+    sub(/.*\//, "", name)
+    place = environment "/monitoring/terragrunt.hcl"
+    if ((getline line < place) < 0) {
+      place = environment "/env.hcl"
+    }
+    close(place)
+    wanted_topic = name "-alarms"
+  }
+  $1 == "service" {
+    services[++service_count] = $2
+  }
+  $1 == "dead-letter" {
+    dead_letters[++dead_letter_count] = $2
+  }
+  $1 == "rule" {
+    rules[++rule_count] = $3
+    rule_bus[rule_count] = $2
+  }
+  $1 == "topic" {
+    topic = $2
+    topic_key = $3
+  }
+  $1 == "allow" {
+    allows++
+    allow_policy[allows] = $2
+    allow_principal[allows] = $3
+    allow_action[allows] = $4
+  }
+  $1 == "alarm" {
+    alarms[++alarm_count] = $2
+    alarm_actions[$2] = $3
+    ok_actions[$2] = $4
+  }
+  $1 == "watches" {
+    watched[$3] = watched[$3] " " $2
+  }
+  $1 == "deployment" {
+    deployment_target[$3] = deployment_target[$3] " " $2
+  }
+  END {
+    if (alarm_count == 0) {
+      finding("no alarm of " name " in CloudWatch: the rehearsal read none, so it proves nothing about the alarms (infra/modules/monitoring)")
+    }
+    for (i = 1; i <= service_count; i++) {
+      if (!(("ServiceName=" services[i]) in watched)) {
+        finding("the service " services[i] " has no alarm on its tasks: every service of the cluster has one (infra/modules/monitoring, TPL-0035)")
+      }
+    }
+    for (i = 1; i <= dead_letter_count; i++) {
+      if (!(("QueueName=" dead_letters[i]) in watched)) {
+        finding("the dead-letter queue " dead_letters[i] " has no alarm: a message there is an event that its consumer gave up on (infra/modules/monitoring, TPL-0035)")
+      }
+    }
+    for (i = 1; i <= rule_count; i++) {
+      if (!(("RuleName=" rules[i]) in watched)) {
+        finding("the rule " rules[i] " of the bus " rule_bus[i] " has no alarm on its failed invocations (infra/modules/monitoring, TPL-0035)")
+      }
+    }
+    if (topic == "") {
+      finding("there is no topic " wanted_topic ": the alarms notify nobody (infra/modules/monitoring)")
+      exit found
+    }
+    if (topic_key == "-" || topic_key == "") {
+      finding("the topic " wanted_topic " is not encrypted with a key of the account (infra/modules/monitoring)")
+    }
+    for (i = 1; i <= alarm_count; i++) {
+      a = alarms[i]
+      if (!listed(alarm_actions[a], topic)) {
+        finding("the alarm " a " does not notify the topic " wanted_topic " when it goes to ALARM")
+      }
+      if (!listed(ok_actions[a], topic)) {
+        finding("the alarm " a " does not notify the topic " wanted_topic " when it goes back to OK")
+      }
+    }
+    split("cloudwatch.amazonaws.com events.amazonaws.com", principals, " ")
+    for (i = 1; i <= 2; i++) {
+      if (!allowed("topic", principals[i], "sns:Publish")) {
+        finding("the policy of the topic " wanted_topic " does not let " principals[i] " publish (sns:Publish): what it sends would not arrive")
+      }
+      if (topic_key != "-" && topic_key != "") {
+        if (!allowed("key", principals[i], "kms:GenerateDataKey*") || !allowed("key", principals[i], "kms:Decrypt")) {
+          finding("the policy of the key of the topic " wanted_topic " does not let " principals[i] " use it (kms:GenerateDataKey* and kms:Decrypt): SNS refuses what it publishes to the encrypted topic")
+        }
+      }
+    }
+    if (!(topic in deployment_target)) {
+      finding("no rule of the default bus sends SERVICE_DEPLOYMENT_FAILED of ECS to the topic " wanted_topic ": a failed deployment goes unseen (infra/modules/monitoring)")
+    }
+    exit found
+  }
+' "$facts"

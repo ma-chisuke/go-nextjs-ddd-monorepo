@@ -61,7 +61,10 @@ No modules.
 | Name | Description |
 | ---- | ----------- |
 | dead\_letter\_queue\_arn | The ARN of the dead-letter queue, for an alarm on messages that arrive there. |
+| dead\_letter\_queue\_name | The name of the dead-letter queue, `<name>-events-dlq`, for an alarm on a message that arrives there (infra/modules/monitoring). |
 | dead\_letter\_queue\_url | The URL of the dead-letter queue. |
 | queue\_arn | The ARN of the queue, for the policy of the role that reads it. |
+| queue\_name | The name of the queue, `<name>-events`, for an alarm on the age of its oldest message (infra/modules/monitoring). |
 | queue\_url | The URL of the queue. The worker of the consuming context gets it as EVENTS\_QUEUE\_URL. |
+| rule\_name | The name of the rule on the bus that selects the events into the queue, for an alarm on its failed invocations (infra/modules/monitoring). |
 <!-- END_TF_DOCS -->

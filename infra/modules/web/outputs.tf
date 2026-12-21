@@ -17,3 +17,13 @@ output "service_name" {
   description = "The name of the ECS service."
   value       = aws_ecs_service.this.name
 }
+
+output "load_balancer_arn_suffix" {
+  description = "The last part of the ARN of the load balancer, such as `app/stg-web/0123456789abcdef`: the dimension `LoadBalancer` of its metrics in CloudWatch, for the alarms (infra/modules/monitoring)."
+  value       = aws_lb.this.arn_suffix
+}
+
+output "target_group_arn_suffix" {
+  description = "The last part of the ARN of the target group of the web tasks, such as `targetgroup/stg-web/0123456789abcdef`: the dimension `TargetGroup` of its metrics in CloudWatch, for the alarms (infra/modules/monitoring)."
+  value       = aws_lb_target_group.this.arn_suffix
+}

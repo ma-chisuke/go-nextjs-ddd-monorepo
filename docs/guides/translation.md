@@ -282,3 +282,9 @@ Use these Japanese terms. The table grows when a new term appears; add the term 
 | signer (of tokens: web, or a context that calls an API) | 署名する側 |
 | key pair, private key, public key | 鍵ペア、秘密鍵、公開鍵 |
 | seal, open (a session) | 暗号化する、復号する |
+| alarm (of CloudWatch); dashboard | アラーム。ダッシュボード |
+| topic (of Amazon SNS); subscriber (of a topic) | トピック。購読者 |
+| notify (an alarm notifies a topic) | 通知する |
+| threshold; breach (a value that crosses the threshold) | しきい値。違反する |
+| pending period (of a PromQL alarm) | 保留期間 |
+| missing data (of an alarm) | 欠損データ |

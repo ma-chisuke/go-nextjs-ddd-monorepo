@@ -215,11 +215,11 @@ These PromQL queries, in the Query Studio of the CloudWatch console, show the ag
 histogram_quantile(0.99, sum by ("@resource.service.name") (rate({"http.server.request.duration"}[5m])))
 ```
 
-An alarm on these metrics is a PromQL alarm: the threshold is part of the query, every series that the query returns breaches, and the alarm goes to `ALARM` when one has breached for the pending period ([PromQL alarms](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/alarm-promql.html), [Create an alarm using a PromQL query](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Create_PromQL_Alarm.html), read on 2026-12-20). OTLP metrics, PromQL, and these alarms are available in Asia Pacific (Tokyo), and the AWS provider that `infra/live/providers.hcl` pins, 6.74.0, creates them with `aws_cloudwatch_metric_alarm`. Such an alarm on the outbox of Reservation names the metric and the process, and nothing else:
+An alarm on these metrics is a PromQL alarm: the threshold is part of the query, every series that the query returns breaches, and the alarm goes to `ALARM` when one has breached for the pending period ([PromQL alarms](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/alarm-promql.html), [Create an alarm using a PromQL query](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Create_PromQL_Alarm.html), read on 2026-12-20). OTLP metrics, PromQL, and these alarms are available in Asia Pacific (Tokyo), and the AWS provider that `infra/live/providers.hcl` pins, 6.74.0, creates them with `aws_cloudwatch_metric_alarm`. The module `monitoring` creates such an alarm on the outbox of each relay ([Alarms](alarms.md#old-events-in-an-outbox)). The alarm names the metric and the process, and nothing else:
 
 ```hcl
 resource "aws_cloudwatch_metric_alarm" "outbox" {
-  alarm_name          = "stg-reservation-outbox"
+  alarm_name          = "stg-outbox-reservation-relay-age"
   evaluation_interval = 60
 
   evaluation_criteria {
@@ -232,7 +232,7 @@ resource "aws_cloudwatch_metric_alarm" "outbox" {
 }
 ```
 
-A series that stops arriving does not breach: a relay that reports nothing leaves this alarm in `OK`, and needs an alarm of its own on `absent(...)`. Each PromQL alarm costs 0.10 USD a month in Asia Pacific (Tokyo) in December 2026.
+A series that stops arriving does not breach: a relay that reports nothing leaves this alarm in `OK`, so the module gives each relay a second alarm on `absent(...)` ([Alarms](alarms.md#a-silent-relay)). Each PromQL alarm costs 0.10 USD a month in Asia Pacific (Tokyo) in December 2026.
 
 ### Find the trace of an id
 
@@ -260,4 +260,4 @@ The trace map and the trace search of the X-Ray console read trace summaries, an
    - the statements `SendSpans`, `WriteSpans`, and `SendMetrics` of the task roles;
    - the streams `spans/<process>`;
    - the variables `SPANS_LOG_GROUP` and `SPANS_LOG_STREAM` of the collector.
-5. The alarms on the metrics, which the module `monitoring` is to create with PromQL in CloudWatch, see no data once the metrics go elsewhere. Move them to the new backend, or keep a second exporter to CloudWatch in the pipeline of the metrics.
+5. The PromQL alarms and the widgets of type `chart` of the module `monitoring` see no data once the metrics go elsewhere. Replace the module with the alarms of the new backend, or keep a second exporter to CloudWatch in the pipeline of the metrics ([Send the alarms elsewhere](alarms.md#send-the-alarms-elsewhere)).

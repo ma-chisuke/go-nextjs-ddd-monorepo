@@ -128,8 +128,10 @@ No modules.
 
 | Name | Description |
 | ---- | ----------- |
+| load\_balancer\_arn\_suffix | The last part of the ARN of the load balancer, such as `app/stg-web/0123456789abcdef`: the dimension `LoadBalancer` of its metrics in CloudWatch, for the alarms (infra/modules/monitoring). |
 | load\_balancer\_dns\_name | The DNS name of the load balancer, which the record of the domain name points at. |
 | security\_group\_id | The ID of the security group of the tasks, from which the APIs of `calls` accept port 8080. |
 | service\_name | The name of the ECS service. |
+| target\_group\_arn\_suffix | The last part of the ARN of the target group of the web tasks, such as `targetgroup/stg-web/0123456789abcdef`: the dimension `TargetGroup` of its metrics in CloudWatch, for the alarms (infra/modules/monitoring). |
 | url | The address of the site. |
 <!-- END_TF_DOCS -->

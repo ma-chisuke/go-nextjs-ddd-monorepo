@@ -278,11 +278,11 @@ histogram_quantile(0.99, sum by ("@resource.service.name") (rate({"http.server.r
 
 これらのメトリクスのアラームは、PromQL のアラームである。しきい値はクエリの一部であり、クエリが返す系列はどれも違反とみなされる。どれかの系列が保留期間のあいだ違反を続けると、アラームは `ALARM` になる（[PromQL alarms](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/alarm-promql.html)、[Create an alarm using a PromQL query](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Create_PromQL_Alarm.html)、2026-12-20 に読んだ）。
 OTLP のメトリクス、PromQL、このアラームは、アジアパシフィック（東京）で使える。`infra/live/providers.hcl` が固定する AWS provider 6.74.0 は、`aws_cloudwatch_metric_alarm` でこのアラームを作れる。
-Reservation の outbox のアラームが名指すのは、次のとおりメトリクスとプロセスだけである。
+モジュール `monitoring` は、各中継の送信箱にこのアラームを作る（[アラーム](alarms.ja.md#old-events-in-an-outbox)）。アラームが名指すのは、次のとおりメトリクスとプロセスだけである。
 
 ```hcl
 resource "aws_cloudwatch_metric_alarm" "outbox" {
-  alarm_name          = "stg-reservation-outbox"
+  alarm_name          = "stg-outbox-reservation-relay-age"
   evaluation_interval = 60
 
   evaluation_criteria {
@@ -295,7 +295,7 @@ resource "aws_cloudwatch_metric_alarm" "outbox" {
 }
 ```
 
-届かなくなった系列は、違反とみなされない。何も報告しない中継があっても、このアラームは `OK` のままである。そのため、`absent(...)` を使う別のアラームが要る。
+届かなくなった系列は、違反とみなされない。何も報告しない中継があっても、このアラームは `OK` のままである。そのため、モジュールは各中継に、`absent(...)` を使う 2 つ目のアラームを与える（[アラーム](alarms.ja.md#a-silent-relay)）。
 PromQL のアラームの料金は、アジアパシフィック（東京）の 2026 年 12 月の価格で、1 つあたり月 0.10 USD である。
 
 ### ID からトレースを探す
@@ -332,6 +332,6 @@ X-Ray が自分のロググループのスパンからトレースの要約を�
    - タスクロールのステートメント `SendSpans`、`WriteSpans`、`SendMetrics`。
    - ストリーム `spans/<process>`。
    - コレクターの変数 `SPANS_LOG_GROUP` と `SPANS_LOG_STREAM`。
-5. メトリクスのアラームは、モジュール `monitoring` が CloudWatch の PromQL で作る予定である。メトリクスをほかへ送ると、これらのアラームはデータを見られなくなる。アラームを新しいバックエンドに移すか、メトリクスのパイプラインに CloudWatch へのエクスポーターを 2 つ目として残す。
+5. メトリクスをほかへ送ると、モジュール `monitoring` の PromQL のアラームと種類 `chart` のウィジェットは、データを見られなくなる。モジュールを新しいバックエンドのアラームで置き換えるか、メトリクスのパイプラインに CloudWatch へのエクスポーターを 2 つ目として残す（[アラームをほかへ送る](alarms.ja.md#アラームをほかへ送る)）。
 
-<!-- i18n-source: observe.md sha256:eaf92e3fbbdf1ed1fa6d8b9f2a15933c1005113c97f796752b69a6b02f953593 -->
+<!-- i18n-source: observe.md sha256:b60e89938d18c9fabdb1ae3f4ef5aada3399904ede8fe9bc3dd7848f30207845 -->

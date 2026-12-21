@@ -1,0 +1,67 @@
+# monitoring
+
+1 つの環境のアラームと、CloudWatch のダッシュボード 1 つと、アラームが通知する SNS のトピックを作るモジュールである（TPL-0035）。
+監視のうち、データの送り先に依存する部分がこのモジュールである。メトリクスをほかへ送る利用者は、このモジュールを置き換える。リポジトリのほかの部分は、このモジュールを読まない（[アラーム](../../../docs/guides/alarms.ja.md#アラームをほかへ送る)）。
+このモジュールは、ほかのモジュールのリソースを持たない。各アラームが見るものの名前は、ユニット `monitoring` がほかのユニットの出力から読む。
+
+## トピック
+
+どのアラームも、`ALARM` になったときと `OK` に戻ったときの両方で、トピック `<environment>-alarms` へ通知する。デプロイの失敗のルールも同じトピックに通知する。
+誰が通知を受け取るかは、`env.hcl` のキー `subscribers` が示す。空のリストなら、トピックに購読者はいない。
+
+トピックは、AWS KMS のカスタマーマネージドキーで暗号化する。このキーはローテーションする。
+AWS のサービスは、そのようなキーで暗号化され、キーのポリシーがそのサービスに使用を許すトピックにだけ発行できる。出典は Amazon SNS の「Enable compatibility between event sources from AWS services and encrypted topics」である（2026-12-21 に読んだ）。
+そのため、キーのポリシーは CloudWatch と EventBridge にキーの使用を許し、トピックのポリシーは両者に発行を許す。
+CloudWatch に両方を許すのは、名前が環境で始まる、このアカウントのアラームについてだけである。EventBridge に発行を許すのは、デプロイの失敗のルールについてだけである。
+SNS は、キーのポリシーの中で、EventBridge の送り元を条件とする書き方に対応していない。そのため、EventBridge の文には条件がない。
+
+## アラーム
+
+| アラーム | 見るもの | 鳴るとき | データがないとき |
+|---|---|---|---|
+| `<env>-deployment-failed`。EventBridge のルール | クラスターのサービスについての、ECS のイベント `SERVICE_DEPLOYMENT_FAILED` | サービスのサーキットブレーカーがデプロイを止め、ロールバックしたとき | 該当しない |
+| `<env>-web-server-errors` | ロードバランサーの `HTTPCode_Target_5XX_Count`、`HTTPCode_ELB_5XX_Count`、`RequestCount` のメトリクス計算 | 5 分続けて、毎分、要求の `server_errors_percent` を超える割合が 5xx を受けたとき | 違反でない。要求がなければエラーもない |
+| `<env>-web-unhealthy-targets` | ターゲットグループの `UnHealthyHostCount`。ノードの最小値 | ターゲットが 5 分続けて正常でないとき | 違反でない。ターゲットが登録されている間だけ報告される |
+| `<env>-service-<service>-tasks` | Container Insights の `DesiredTaskCount - RunningTaskCount` | サービスが `missing_tasks_minutes` の間、求める数より少ないタスクしか動かさないとき | 違反。サービスがある間、Container Insights は両方の数を報告する |
+| `<env>-queue-<queue>-age` | 受け取る側のキューの `ApproximateAgeOfOldestMessage` | 最も古いメッセージが、5 分続けて `queue_age_seconds` より古いとき | 違反でない。キューにメッセージがある間だけ報告される |
+| `<env>-queue-<queue>-dlq-messages` | デッドレターキューの `ApproximateNumberOfMessagesVisible` | メッセージが待っているとき | 違反でない。使われていないキューは何も報告しない |
+| `<env>-queue-<queue>-dlq-age` | デッドレターキューの `ApproximateAgeOfOldestMessage`。メッセージが移ってきたときから数える | メッセージが `dead_letter_age_seconds` の間そこで待ったとき | 違反でない。キューにメッセージがある間だけ報告される |
+| `<env>-rule-<rule>-failed-invocations` | バス上の購読のルールの `FailedInvocations` | キューへの配信が、5 分のうちに最終的に失敗したとき | 違反でない。0 でないときだけ送られる |
+| `<env>-outbox-<relay>-age`。PromQL | 中継のゲージ `outbox.oldest_event.age` の `max(...)` | 送信箱の最も古いイベントが、5 分続けて `outbox_age_seconds` より古いとき | 該当しない |
+| `<env>-outbox-<relay>-silent`。PromQL | 同じゲージの `absent(...)` | 中継が `outbox_silent_seconds` の間、何も報告しないとき | 該当しない |
+| `<env>-database-<n>-cpu` | インスタンスの `CPUUtilization` | 5 分続けて `database_cpu_percent` を超えたとき | 違反でない。一時停止したインスタンスは 0 を報告する |
+| `<env>-database-<n>-connections` | インスタンスの `DatabaseConnections` | 5 分続けて `database_connections` を超えたとき | 違反でない。一時停止したインスタンスに接続はない |
+| `<env>-database-<n>-capacity`。Serverless v2 だけ | インスタンスの `ACUUtilization` | 15 分続けて `database_capacity_percent` を超えたとき | 違反でない。一時停止したインスタンスは 0 を報告する |
+
+タスクのアラームは Container Insights を読む。モジュール [platform](../platform/README.ja.md) は、既定で Container Insights を有効にする。`container_insights = "disabled"` なら、このアラームはすべてのサービスについて鳴る。
+
+各アラームの説明は、人が次に何をするかを、そのアラームを説明する[ガイド](../../../docs/guides/alarms.ja.md)の見出しとともに示す。
+しきい値は 1 つの入力 `thresholds` にまとまっており、各既定値の理由はその入力の説明にある。
+どの既定値も、環境をその負荷で動かすまでは推測である。
+
+PromQL のアラームは、しきい値をクエリの中に持ち、クエリが返す系列はどれも違反とみなされる。
+届かなくなった系列は違反とみなされない。そのため、中継ごとに `absent(...)` の 2 つ目のアラームがある。
+欠損データの扱いは、PromQL のアラームには当てはまらない。
+
+## 稼働時間
+
+TPL-0034 は、環境が稼働時間の外でタスクを動かさないことを認める。
+サービスのタスクのアラームは、それだけで稼働時間に従う。タスクを求めないサービスは、求める数だけタスクを動かしているからである。
+正常でないターゲットのアラームも同じである。タスクのないターゲットグループは、それを報告しない。送信箱の経過時間も同じで、動いていない中継はそれを報告しない。
+中継の不在からは、スケジュールが止めた中継と、報告をやめた中継を見分けられない。`tasks_stop_outside_working_hours = true` なら、モジュールはそのアラームを作らない。
+この入力は、稼働時間を作る作業が設定する。それまではどの環境も常にタスクを動かすので、入力は false である。
+
+## ダッシュボード
+
+ダッシュボード `<environment>` は、次のものを示す。すべてのアラームの状態、サイトの要求と 5xx、各サービスの動いているタスクと求めるタスク、キューとそのデッドレターキュー、各送信箱の経過時間、データベースの CPU とキャパシティと接続数、各サービスの要求の所要時間である。
+送信箱と所要時間は、種類 `chart` のウィジェットである。このウィジェットは、OTLP で届くメトリクスに PromQL を実行する。
+
+## テスト
+
+`tests/` のテストは、AWS provider のモックに対してモジュールを plan する。そのため、`make check-all` は AWS アカウントなしでこれを実行する（`validate-terraform`）。
+テストは次のことを確かめる。どのアラームも `ALARM` と `OK` でトピックに通知すること。両方のポリシーが、アラームとルールに発行を許すこと。各サービス、キュー、デッドレターキュー、ルール、中継、インスタンスにアラームがあること。購読者のいない環境も正しい入力であること。
+リハーサルは、stg が AWS Emulator に適用したものを確かめる（`rehearse/alarms`、[AWS にデプロイする](../../../docs/guides/deploy.ja.md#aws-アカウントなしで確かめる)）。確かめるのは次のことである。各サービス、デッドレターキュー、イベントのルールにアラームがあること。どのアラームもトピックに通知すること。トピックが暗号化されていること。両方のポリシーが CloudWatch と EventBridge を通すこと。
+
+入力、出力、リソースの一覧は、terraform-docs がコードから[英語版](README.md)に書き出す。コードの中の説明は英語なので、一覧は英語版だけにある。
+
+<!-- i18n-source: README.md sha256:f4c2a5fc97c25e89a79bd03d01a5bb2fe9a58dbca9bf828283335a863f995c5b -->

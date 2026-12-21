@@ -37,3 +37,13 @@ output "db_task" {
     container_name      = local.container_name
   }
 }
+
+output "instance_identifiers" {
+  description = "The identifiers of the instances of the cluster, `<environment>-1` for the writer and on: the dimension `DBInstanceIdentifier` of their metrics in CloudWatch, for the alarms (infra/modules/monitoring)."
+  value       = aws_rds_cluster_instance.this[*].identifier
+}
+
+output "serverless" {
+  description = "Whether the instances are Aurora Serverless v2, whose metric `ACUUtilization` says how close an instance is to the maximum capacity of the cluster."
+  value       = local.serverless
+}
