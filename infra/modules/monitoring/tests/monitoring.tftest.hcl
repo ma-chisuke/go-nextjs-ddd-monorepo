@@ -48,6 +48,12 @@ mock_provider "aws" {
     }
   }
 
+  mock_resource "aws_sqs_queue" {
+    defaults = {
+      arn = "arn:aws:sqs:ap-northeast-1:123456789012:test-deployment-failed-undelivered"
+    }
+  }
+
   mock_resource "aws_cloudwatch_metric_alarm" {
     defaults = {
       arn = "arn:aws:cloudwatch:ap-northeast-1:123456789012:alarm:test-mock"
@@ -70,6 +76,7 @@ variables {
     notification = {
       queue_name             = "notification-events"
       dead_letter_queue_name = "notification-events-dlq"
+      undelivered_queue_name = "notification-events-undelivered"
       rule_name              = "notification-events"
     }
   }
@@ -116,7 +123,12 @@ run "every_alarm_notifies_the_topic" {
       "test-queue-notification-events-age",
       "test-queue-notification-events-dlq-age",
       "test-queue-notification-events-dlq-messages",
-      "test-rule-notification-events-failed-invocations",
+      "test-queue-notification-events-undelivered-age",
+      "test-queue-notification-events-undelivered-messages",
+      "test-queue-test-deployment-failed-undelivered-age",
+      "test-queue-test-deployment-failed-undelivered-messages",
+      "test-rule-notification-events-lost-events",
+      "test-rule-test-deployment-failed-lost-events",
       "test-service-facility-tasks",
       "test-service-notification-worker-tasks",
       "test-service-reservation-relay-tasks",
@@ -125,7 +137,7 @@ run "every_alarm_notifies_the_topic" {
       "test-web-server-errors",
       "test-web-unhealthy-targets",
     ])
-    error_message = "The sample system has the alarms of TPL-0035: the 5xx and the unhealthy targets of the site, the tasks of each service, the queue of each consumer, and the messages in its dead-letter queue and their age, the rule of each subscription, the outbox of each relay and its absence, and the CPU, the connections, and the capacity of each instance."
+    error_message = "The sample system has the alarms of TPL-0035: the 5xx and the unhealthy targets of the site, the tasks of each service, the queue of each consumer, and the messages in its dead-letter queue and their age, the messages in the dead-letter queue of the target of each rule and their age, the events that each rule lost, the outbox of each relay and its absence, and the CPU, the connections, and the capacity of each instance."
   }
 }
 
@@ -231,6 +243,76 @@ run "a_failed_deployment_goes_to_the_topic" {
   }
 }
 
+# A notification that the topic refuses is kept in a dead-letter queue of
+# the target, after the retries (TPL-0035).
+run "the_target_of_a_failed_deployment_keeps_what_it_cannot_deliver" {
+  command = plan
+
+  assert {
+    condition = (
+      aws_cloudwatch_event_target.deployment_failed.dead_letter_config[0].arn == aws_sqs_queue.deployment_failed_undelivered.arn
+      && aws_sqs_queue.deployment_failed_undelivered.name == "test-deployment-failed-undelivered"
+      && aws_sqs_queue.deployment_failed_undelivered.sqs_managed_sse_enabled
+      && aws_sqs_queue.deployment_failed_undelivered.message_retention_seconds == 1209600
+      && jsondecode(aws_sqs_queue.deployment_failed_undelivered.redrive_allow_policy) == { redrivePermission = "denyAll" }
+    )
+    error_message = "The target of the rule of a failed deployment has the dead-letter queue test-deployment-failed-undelivered, encrypted by SQS, which keeps a message for 14 days."
+  }
+
+  assert {
+    condition = (
+      aws_cloudwatch_event_target.deployment_failed.retry_policy[0].maximum_event_age_in_seconds == 86400
+      && aws_cloudwatch_event_target.deployment_failed.retry_policy[0].maximum_retry_attempts == 185
+    )
+    error_message = "The target tries again for a day, 185 times at most, before it keeps the notification."
+  }
+
+  assert {
+    condition = [
+      for statement in data.aws_iam_policy_document.deployment_failed_undelivered.statement : {
+        actions    = statement.actions
+        resources  = statement.resources
+        principals = toset([for principal in statement.principals : "${principal.type} ${join(",", sort(principal.identifiers))}"])
+        conditions = toset([for condition in statement.condition : "${condition.test} ${condition.variable} ${join(",", condition.values)}"])
+      }
+      ] == [{
+        actions    = toset(["sqs:SendMessage"])
+        resources  = toset(["arn:aws:sqs:ap-northeast-1:123456789012:test-deployment-failed-undelivered"])
+        principals = toset(["Service events.amazonaws.com"])
+        conditions = toset(["ArnEquals aws:SourceArn arn:aws:events:ap-northeast-1:123456789012:rule/test-deployment-failed"])
+    }]
+    error_message = "The policy of the queue lets EventBridge send to it for the rule of a failed deployment alone."
+  }
+}
+
+run "the_retry_policy_of_the_notification_follows_the_inputs" {
+  command = plan
+
+  variables {
+    retry_maximum_event_age_seconds = 3600
+    retry_maximum_attempts          = 20
+  }
+
+  assert {
+    condition = (
+      aws_cloudwatch_event_target.deployment_failed.retry_policy[0].maximum_event_age_in_seconds == 3600
+      && aws_cloudwatch_event_target.deployment_failed.retry_policy[0].maximum_retry_attempts == 20
+    )
+    error_message = "The retry policy of the target takes the inputs."
+  }
+}
+
+run "a_retry_policy_beyond_the_limits_of_eventbridge_is_rejected" {
+  command = plan
+
+  variables {
+    retry_maximum_event_age_seconds = 86401
+    retry_maximum_attempts          = -1
+  }
+
+  expect_failures = [var.retry_maximum_event_age_seconds, var.retry_maximum_attempts]
+}
+
 run "each_service_queue_and_rule_has_its_alarm" {
   command = plan
 
@@ -277,12 +359,42 @@ run "each_service_queue_and_rule_has_its_alarm" {
   }
 
   assert {
+    condition = alltrue([
+      for queue in ["notification-events-undelivered", "test-deployment-failed-undelivered"] :
+      aws_cloudwatch_metric_alarm.metric["test-queue-${queue}-messages"].dimensions == tomap({ QueueName = queue })
+      && aws_cloudwatch_metric_alarm.metric["test-queue-${queue}-messages"].metric_name == "ApproximateNumberOfMessagesVisible"
+      && aws_cloudwatch_metric_alarm.metric["test-queue-${queue}-messages"].threshold == 0
+      && aws_cloudwatch_metric_alarm.metric["test-queue-${queue}-messages"].treat_missing_data == "notBreaching"
+      && strcontains(aws_cloudwatch_metric_alarm.metric["test-queue-${queue}-messages"].alarm_description, "#a-message-in-the-queue-of-the-undelivered-events)")
+      && aws_cloudwatch_metric_alarm.metric["test-queue-${queue}-age"].dimensions == tomap({ QueueName = queue })
+      && aws_cloudwatch_metric_alarm.metric["test-queue-${queue}-age"].threshold == 86400
+    ])
+    error_message = "A message in the dead-letter queue of the target of a rule fires its alarm, and a second one after a day: an event that the bus could not deliver."
+  }
+
+  assert {
     condition = (
-      aws_cloudwatch_metric_alarm.metric["test-rule-notification-events-failed-invocations"].dimensions == tomap({ EventBusName = "contexts", RuleName = "notification-events" })
-      && aws_cloudwatch_metric_alarm.metric["test-rule-notification-events-failed-invocations"].namespace == "AWS/Events"
-      && aws_cloudwatch_metric_alarm.metric["test-rule-notification-events-failed-invocations"].treat_missing_data == "notBreaching"
+      aws_cloudwatch_metric_alarm.metric["test-rule-notification-events-lost-events"].dimensions == tomap({ EventBusName = "contexts", RuleName = "notification-events" })
+      && aws_cloudwatch_metric_alarm.metric["test-rule-notification-events-lost-events"].namespace == "AWS/Events"
+      && aws_cloudwatch_metric_alarm.metric["test-rule-notification-events-lost-events"].metric_name == "InvocationsFailedToBeSentToDlq"
+      && aws_cloudwatch_metric_alarm.metric["test-rule-notification-events-lost-events"].statistic == "Sum"
+      && aws_cloudwatch_metric_alarm.metric["test-rule-notification-events-lost-events"].threshold == 0
+      && aws_cloudwatch_metric_alarm.metric["test-rule-notification-events-lost-events"].treat_missing_data == "notBreaching"
     )
-    error_message = "The rule of each subscription on the bus has an alarm on its failed invocations, which EventBridge reports only when there are some."
+    error_message = "The rule of each subscription on the bus has an alarm on the events that it could neither deliver nor keep, which EventBridge reports only when there are some."
+  }
+
+  assert {
+    condition = (
+      aws_cloudwatch_metric_alarm.metric["test-rule-test-deployment-failed-lost-events"].dimensions == tomap({ RuleName = "test-deployment-failed" })
+      && aws_cloudwatch_metric_alarm.metric["test-rule-test-deployment-failed-lost-events"].metric_name == "InvocationsFailedToBeSentToDlq"
+    )
+    error_message = "The rule of a failed deployment, on the default bus, has the same alarm, with the dimension RuleName alone."
+  }
+
+  assert {
+    condition     = length([for name in keys(aws_cloudwatch_metric_alarm.metric) : name if endswith(name, "-failed-invocations")]) == 0
+    error_message = "No alarm watches FailedInvocations, which also counts the events that the dead-letter queue of the target kept."
   }
 
   assert {
@@ -463,7 +575,7 @@ run "the_dashboard_shows_the_environment" {
   }
 
   assert {
-    condition     = length(jsondecode(aws_cloudwatch_dashboard.this.dashboard_body).widgets[0].properties.alarms) == 16
+    condition     = length(jsondecode(aws_cloudwatch_dashboard.this.dashboard_body).widgets[0].properties.alarms) == 21
     error_message = "The widget of the alarms lists every alarm."
   }
 }
@@ -482,8 +594,9 @@ run "a_system_without_contexts" {
     condition = (
       length(aws_cloudwatch_metric_alarm.promql) == 0
       && keys(aws_cloudwatch_metric_alarm.math) == ["test-service-web-tasks", "test-web-server-errors"]
+      && length([for name in keys(aws_cloudwatch_metric_alarm.metric) : name if strcontains(name, "-queue-") || strcontains(name, "-rule-")]) == 3
       && length(jsondecode(aws_cloudwatch_dashboard.this.dashboard_body).widgets) == 6
     )
-    error_message = "Without a context, the site, its tasks, and the database are watched, and the dashboard leaves out the queues and the outboxes."
+    error_message = "Without a context, the site, its tasks, the database, and the target of the rule of a failed deployment are watched, and the dashboard leaves out the queues and the outboxes."
   }
 }

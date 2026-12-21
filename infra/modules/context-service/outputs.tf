@@ -29,10 +29,11 @@ output "events_queue_url" {
 }
 
 output "subscription" {
-  description = "What an alarm watches of the subscription of the context (infra/modules/monitoring): the names of its queue, of the dead-letter queue, and of its rule on the bus; null without a subscription."
+  description = "What an alarm watches of the subscription of the context (infra/modules/monitoring): the names of its queue, of its dead-letter queue, of the queue of the events that the bus could not deliver, and of its rule on the bus; null without a subscription."
   value = var.subscription == null ? null : {
     queue_name             = module.subscription[0].queue_name
     dead_letter_queue_name = module.subscription[0].dead_letter_queue_name
+    undelivered_queue_name = module.subscription[0].undelivered_queue_name
     rule_name              = module.subscription[0].rule_name
   }
 }

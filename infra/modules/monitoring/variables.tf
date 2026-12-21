@@ -32,10 +32,11 @@ variable "event_bus_name" {
 }
 
 variable "subscriptions" {
-  description = "The subscription of each context that consumes events, by context (output `subscription` of infra/modules/context-service): its queue, its dead-letter queue, and its rule on the bus, by name. Each queue gets an alarm on the age of its oldest message, each dead-letter queue one on a message in it and one on its age, and each rule one on its failed invocations."
+  description = "The subscription of each context that consumes events, by context (output `subscription` of infra/modules/context-service): its queue, its dead-letter queue, the queue of the events that the bus could not deliver, and its rule on the bus, by name. Each queue gets an alarm on the age of its oldest message, both dead-letter queues one on a message in them and one on its age, and each rule one on the events that it could neither deliver nor keep."
   type = map(object({
     queue_name             = string
     dead_letter_queue_name = string
+    undelivered_queue_name = string
     rule_name              = string
   }))
   default = {}
@@ -83,6 +84,30 @@ variable "tasks_stop_outside_working_hours" {
   default     = false
 }
 
+variable "retry_maximum_event_age_seconds" {
+  description = "For how long, in seconds, EventBridge tries again to deliver a notification of a failed deployment to the topic before it keeps the notification in the queue `<environment>-deployment-failed-undelivered`: from 60 to 86400. The default is a day, what EventBridge does for a target without a policy: a notification that arrives late still tells of the failure, while one in the queue reaches a person only through the alarm on the queue, which notifies the same topic."
+  type        = number
+  default     = 86400
+  nullable    = false
+
+  validation {
+    condition     = var.retry_maximum_event_age_seconds >= 60 && var.retry_maximum_event_age_seconds <= 86400 && floor(var.retry_maximum_event_age_seconds) == var.retry_maximum_event_age_seconds
+    error_message = "EventBridge tries again for a whole number of seconds, from 60 to 86400."
+  }
+}
+
+variable "retry_maximum_attempts" {
+  description = "How often, at most, EventBridge tries again to deliver a notification of a failed deployment to the topic, from 0 to 185. The default is the most that EventBridge allows, with an exponential back-off and jitter, so that `retry_maximum_event_age_seconds` ends the tries. An error that no retry cures, such as a policy that refuses EventBridge, skips the retries."
+  type        = number
+  default     = 185
+  nullable    = false
+
+  validation {
+    condition     = var.retry_maximum_attempts >= 0 && var.retry_maximum_attempts <= 185 && floor(var.retry_maximum_attempts) == var.retry_maximum_attempts
+    error_message = "EventBridge tries again a whole number of times, from 0 to 185."
+  }
+}
+
 variable "thresholds" {
   description = <<-EOT
     When each alarm fires. Every default is a guess until an environment has run under its load: change one after the metric has shown what is normal (docs/guides/alarms.md).
@@ -90,9 +115,9 @@ variable "thresholds" {
     - `unhealthy_targets` (0): how many web tasks fail the health check of the load balancer, seen from every node of it, for five minutes in a row. A task that starts passes the check within a minute (two checks ten seconds apart); one that fails it for five minutes does not start, or hangs.
     - `missing_tasks_minutes` (10): for how many minutes a service runs fewer tasks than it wants before the alarm fires, a multiple of 5. A task of Fargate takes one to three minutes to pull its image, start, and pass its check; a deployment or the replacement of a stopped task stays within 10.
     - `queue_age_seconds` (900): the age of the oldest message in the queue of a consumer, for five minutes in a row. The worker handles an event within seconds, and an event that fails comes again up to five times, a visibility timeout (60 seconds by default) apart, before it moves to the dead-letter queue; one that waits 15 minutes is not being received.
-    - `dead_letter_messages` (0): how many messages wait in a dead-letter queue. Any message there is an event that its consumer gave up on, and a person decides what becomes of it.
-    - `dead_letter_age_seconds` (86400): for how long a message waits in a dead-letter queue, counted from when it moved there, before a second notification. The alarm on a message there notifies once; this one notifies again a day later, while the message is still there to read. SQS deletes it when the retention of the subscription, counted from its first send, runs out.
-    - `failed_invocations` (0): how many deliveries of a rule of the bus to its queue failed for good in five minutes. EventBridge retries a delivery for 24 hours; one that fails after that is an event lost to its consumer.
+    - `dead_letter_messages` (0): how many messages wait in a dead-letter queue, that of a consumer or that of the target of a rule. Any message there is an event that its consumer gave up on, or one that the bus could not deliver, and a person decides what becomes of it.
+    - `dead_letter_age_seconds` (86400): for how long a message waits in a dead-letter queue, counted from when it arrived there, before a second notification. The alarm on a message there notifies once; this one notifies again a day later, while the message is still there to read. SQS deletes it when the retention of the queue runs out, which for the dead-letter queue of a consumer counts from the first send.
+    - `lost_events` (0): how many events a rule could neither deliver to its target nor keep in the dead-letter queue of the target, in five minutes (`InvocationsFailedToBeSentToDlq`). Each is lost to its consumer, and the archive of the bus is the one place that still holds it.
     - `outbox_age_seconds` (300): the age of the oldest event that waits in an outbox, for five minutes in a row. The relay publishes an event within seconds of its commit; one that waits five minutes means that the bus refuses the events, or that an event holds up its aggregate (TPL-0031).
     - `outbox_silent_seconds` (600): for how long a relay may report no age before the alarm fires, beyond the time for which PromQL still sees the last sample (five minutes in Prometheus). A deployment or the replacement of the task of a relay takes a few minutes; ten more is a relay that is gone, or one that cannot query its outbox.
     - `database_cpu_percent` (90): the CPU of an instance of the database, for five minutes in a row, which AWS recommends for Aurora (Recommended alarms, read on 2026-12-21). A paused instance reports 0.
@@ -106,7 +131,7 @@ variable "thresholds" {
     queue_age_seconds         = optional(number, 900)
     dead_letter_messages      = optional(number, 0)
     dead_letter_age_seconds   = optional(number, 86400)
-    failed_invocations        = optional(number, 0)
+    lost_events               = optional(number, 0)
     outbox_age_seconds        = optional(number, 300)
     outbox_silent_seconds     = optional(number, 600)
     database_cpu_percent      = optional(number, 90)

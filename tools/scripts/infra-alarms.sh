@@ -1,15 +1,21 @@
 #!/usr/bin/env bash
 # The alarms of an environment, as its unit monitoring applied them
-# (infra/modules/monitoring, TPL-0035): what can fail has an alarm, and every
-# alarm reaches the topic of the alarms.
+# (infra/modules/monitoring, TPL-0035): what can fail has an alarm, every
+# alarm reaches the topic of the alarms, and the target of every rule keeps
+# what it cannot deliver.
 #
 # It is a finding when
 #   - a service of the cluster has no alarm that watches its dimension
 #     ServiceName,
 #   - a dead-letter queue, the target of the redrive policy of a queue, has
 #     no alarm that watches its dimension QueueName,
-#   - a rule of a bus of the events has no alarm that watches its dimension
-#     RuleName,
+#   - the target of a rule, on any bus, has no dead-letter queue, or no retry
+#     policy of its own,
+#   - the dead-letter queue of the target of a rule has no alarm that watches
+#     its dimension QueueName, or a policy that does not let EventBridge send
+#     to it (sqs:SendMessage), so that an event that the rule cannot deliver
+#     would be lost after all,
+#   - a rule with a target has no alarm that watches its dimension RuleName,
 #   - there is no topic <environment>-alarms, or it is not encrypted,
 #   - an alarm does not notify the topic when it goes to ALARM, or when it
 #     goes back to OK,
@@ -19,7 +25,9 @@
 #     of a failed deployment could not reach it, or
 #   - no rule of the default bus sends SERVICE_DEPLOYMENT_FAILED to the topic.
 # No alarm at all is a finding too: the rehearsal would prove nothing. The
-# conditions of the policies are left to the tests of the module.
+# conditions of the policies are left to the tests of the modules. The rules
+# that AWS manages itself, such as the rule of the archive of a bus, are not
+# facts.
 #
 # The rehearsal reads the facts from AWS Emulator, which keeps the alarms and
 # evaluates none (tools/scripts/infra.sh). A finding is at the unit
@@ -29,9 +37,11 @@
 #   <facts>  one fact a line, separated by tabs, its kind first:
 #            service <name>
 #            dead-letter <queue name>
-#            rule <bus> <rule name>
+#            target <bus> <rule name> <ARN of the target> <ARN of its
+#                   dead-letter queue, or "-"> <its retry policy, as
+#                   <maximum age>/<maximum attempts>, or "-">
 #            topic <ARN> <key, or "-">
-#            allow topic|key <service principal> <action>
+#            allow topic|key|queue:<queue name> <service principal> <action>
 #            alarm <name> <ARNs of its alarm actions> <ARNs of its OK
 #                  actions>, each list joined with commas, "-" for none
 #            watches <alarm name> <dimension>=<value>
@@ -89,9 +99,18 @@ awk -F '\t' -v environment="$environment" '
   $1 == "dead-letter" {
     dead_letters[++dead_letter_count] = $2
   }
-  $1 == "rule" {
-    rules[++rule_count] = $3
-    rule_bus[rule_count] = $2
+  $1 == "target" {
+    targets++
+    target_bus[targets] = $2
+    target_rule[targets] = $3
+    target_arn[targets] = $4
+    target_dead_letter[targets] = $5
+    target_retry[targets] = $6
+    if (!(($2 SUBSEP $3) in rule_seen)) {
+      rule_seen[$2, $3] = 1
+      rules[++rule_count] = $3
+      rule_bus[rule_count] = $2
+    }
   }
   $1 == "topic" {
     topic = $2
@@ -128,9 +147,27 @@ awk -F '\t' -v environment="$environment" '
         finding("the dead-letter queue " dead_letters[i] " has no alarm: a message there is an event that its consumer gave up on (infra/modules/monitoring, TPL-0035)")
       }
     }
+    for (i = 1; i <= targets; i++) {
+      where = "the target " target_arn[i] " of the rule " target_rule[i] " of the bus " target_bus[i]
+      queue = target_dead_letter[i]
+      if (queue == "-" || queue == "") {
+        finding(where " has no dead-letter queue: an event that it cannot deliver is lost (TPL-0035)")
+      } else {
+        sub(/.*:/, "", queue)
+        if (!(("QueueName=" queue) in watched)) {
+          finding("the dead-letter queue " queue " of the rule " target_rule[i] " has no alarm: a message there is an event that the bus could not deliver (infra/modules/monitoring, TPL-0035)")
+        }
+        if (!allowed("queue:" queue, "events.amazonaws.com", "sqs:SendMessage")) {
+          finding("the policy of the dead-letter queue " queue " of the rule " target_rule[i] " does not let events.amazonaws.com send to it (sqs:SendMessage): an event that the rule cannot deliver is lost (TPL-0035)")
+        }
+      }
+      if (target_retry[i] == "-" || target_retry[i] == "") {
+        finding(where " has no retry policy of its own: the modules name one, so that a change of the defaults of EventBridge changes nothing (TPL-0035)")
+      }
+    }
     for (i = 1; i <= rule_count; i++) {
       if (!(("RuleName=" rules[i]) in watched)) {
-        finding("the rule " rules[i] " of the bus " rule_bus[i] " has no alarm on its failed invocations (infra/modules/monitoring, TPL-0035)")
+        finding("the rule " rules[i] " of the bus " rule_bus[i] " has no alarm on the events that it could neither deliver nor keep (infra/modules/monitoring, TPL-0035)")
       }
     }
     if (topic == "") {

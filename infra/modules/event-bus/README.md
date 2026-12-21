@@ -4,7 +4,7 @@ The EventBridge event bus that carries the integration events of every bounded c
 A publishing context puts its events on the bus through the relay of its outbox.
 Each consuming context adds a rule of its own with the module [event-subscription](../event-subscription/README.md), so the publisher does not know its consumers.
 
-With `archive_retention_days`, the module also creates the archive of the bus, of the same name, which keeps every event for that many days, so that a person can replay events to a rule (TPL-0035).
+With `archive_retention_days`, the module also creates the archive of the bus, of the same name, which keeps every event for that many days, so that a person can replay events to a rule (TPL-0035, [Send events again](../../../docs/guides/redeliver-events.md)).
 EventBridge adds the rule `Events-Archive-<name>` to the bus for the archive, which leaves out the replayed events, so a replay archives nothing twice; the rehearsal of the alarms leaves that rule alone, because AWS manages it.
 The archive is encrypted with a key that AWS owns, as the bus is. The events carry personal data, so the module refuses 0 days, which EventBridge reads as forever.
 The environments in AWS take the number from `event_archive_retention_days` of their `env.hcl`; the local environment passes none and has no archive.

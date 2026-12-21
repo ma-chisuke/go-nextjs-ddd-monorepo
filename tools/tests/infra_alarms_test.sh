@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Tests for tools/scripts/infra-alarms.sh: every service, dead-letter queue,
-# and rule of the events has an alarm, and every alarm reaches the topic of
-# the alarms. The facts are those of the rehearsal of the sample contexts;
-# nothing here runs Terraform or reaches the emulator.
+# and rule has an alarm, the target of every rule keeps what it cannot
+# deliver, and every alarm reaches the topic of the alarms. The facts are
+# those of the rehearsal of the sample contexts; nothing here runs Terraform
+# or reaches the emulator.
 #
 # Usage: tools/tests/infra_alarms_test.sh   (`make test-infra-alarms` runs it)
 set -uo pipefail
@@ -17,6 +18,7 @@ touch "$tmp/infra/live/stg/env.hcl" "$tmp/infra/live/stg/monitoring/terragrunt.h
 tab=$(printf '\t')
 prefix=arn:aws:sns:ap-northeast-1:000000000000
 topic=$prefix:stg-alarms
+sqs=arn:aws:sqs:ap-northeast-1:000000000000
 key=arn:aws:kms:ap-northeast-1:000000000000:key/662e0da2-321b-43af-8182-e88bcca2d5ed
 # The facts of the samples, as verify_alarms in tools/scripts/infra.sh read
 # them from the emulator: a classic alarm names its dimensions, an alarm of
@@ -29,7 +31,10 @@ service reservation
 service reservation-relay
 service web
 dead-letter notification-events-dlq
-rule contexts notification-events
+target contexts notification-events $sqs:notification-events $sqs:notification-events-undelivered 86400/185
+target default stg-deployment-failed $topic $sqs:stg-deployment-failed-undelivered 86400/185
+allow queue:notification-events-undelivered events.amazonaws.com sqs:SendMessage
+allow queue:stg-deployment-failed-undelivered events.amazonaws.com sqs:SendMessage
 topic $topic $key
 allow topic cloudwatch.amazonaws.com sns:Publish
 allow topic events.amazonaws.com sns:Publish
@@ -51,9 +56,19 @@ alarm stg-queue-notification-events-dlq-age $topic $topic
 watches stg-queue-notification-events-dlq-age QueueName=notification-events-dlq
 alarm stg-queue-notification-events-dlq-messages $topic $topic
 watches stg-queue-notification-events-dlq-messages QueueName=notification-events-dlq
-alarm stg-rule-notification-events-failed-invocations $topic $topic
-watches stg-rule-notification-events-failed-invocations RuleName=notification-events
-watches stg-rule-notification-events-failed-invocations EventBusName=contexts
+alarm stg-queue-notification-events-undelivered-age $topic $topic
+watches stg-queue-notification-events-undelivered-age QueueName=notification-events-undelivered
+alarm stg-queue-notification-events-undelivered-messages $topic $topic
+watches stg-queue-notification-events-undelivered-messages QueueName=notification-events-undelivered
+alarm stg-queue-stg-deployment-failed-undelivered-age $topic $topic
+watches stg-queue-stg-deployment-failed-undelivered-age QueueName=stg-deployment-failed-undelivered
+alarm stg-queue-stg-deployment-failed-undelivered-messages $topic $topic
+watches stg-queue-stg-deployment-failed-undelivered-messages QueueName=stg-deployment-failed-undelivered
+alarm stg-rule-notification-events-lost-events $topic $topic
+watches stg-rule-notification-events-lost-events RuleName=notification-events
+watches stg-rule-notification-events-lost-events EventBusName=contexts
+alarm stg-rule-stg-deployment-failed-lost-events $topic $topic
+watches stg-rule-stg-deployment-failed-lost-events RuleName=stg-deployment-failed
 alarm stg-service-facility-tasks $topic $topic
 watches stg-service-facility-tasks ServiceName=facility
 watches stg-service-facility-tasks ClusterName=stg
@@ -122,10 +137,34 @@ EOF
 
 # A dead-letter queue and a rule without their alarms. The alarm on the age
 # of the queue watches another queue than the dead-letter queue.
-expect queue-and-rule "$(grep -v -e 'QueueName=notification-events-dlq$' -e 'RuleName=' <<< "$facts")" "$(
+expect queue-and-rule "$(grep -v -e 'QueueName=notification-events-dlq$' -e 'RuleName=notification-events$' <<< "$facts")" "$(
   cat << EOF
 $at: [rehearse/alarms] the dead-letter queue notification-events-dlq has no alarm: a message there is an event that its consumer gave up on (infra/modules/monitoring, TPL-0035)
-$at: [rehearse/alarms] the rule notification-events of the bus contexts has no alarm on its failed invocations (infra/modules/monitoring, TPL-0035)
+$at: [rehearse/alarms] the rule notification-events of the bus contexts has no alarm on the events that it could neither deliver nor keep (infra/modules/monitoring, TPL-0035)
+EOF
+)" 1
+
+# A target without a dead-letter queue, and one without a retry policy: a
+# new rule of another bus, and the rule of a failed deployment.
+expect target "$(grep -v '^target default' <<< "$facts")
+target default stg-deployment-failed $topic $sqs:stg-deployment-failed-undelivered -
+target other other-events $sqs:other-events - 3600/10" "$(
+  cat << EOF
+$at: [rehearse/alarms] the target $topic of the rule stg-deployment-failed of the bus default has no retry policy of its own: the modules name one, so that a change of the defaults of EventBridge changes nothing (TPL-0035)
+$at: [rehearse/alarms] the target $sqs:other-events of the rule other-events of the bus other has no dead-letter queue: an event that it cannot deliver is lost (TPL-0035)
+$at: [rehearse/alarms] the rule other-events of the bus other has no alarm on the events that it could neither deliver nor keep (infra/modules/monitoring, TPL-0035)
+EOF
+)" 1
+
+# The dead-letter queue of a target without its alarms, and one whose policy
+# lets EventBridge do anything but send. A wildcard of SQS covers the action.
+expect target-queue "$(grep -v -e 'QueueName=notification-events-undelivered$' -e '^allow queue:' <<< "$facts")
+allow queue:notification-events-undelivered events.amazonaws.com sqs:*
+allow queue:stg-deployment-failed-undelivered events.amazonaws.com sqs:ReceiveMessage
+allow queue:stg-deployment-failed-undelivered cloudwatch.amazonaws.com sqs:SendMessage" "$(
+  cat << EOF
+$at: [rehearse/alarms] the dead-letter queue notification-events-undelivered of the rule notification-events has no alarm: a message there is an event that the bus could not deliver (infra/modules/monitoring, TPL-0035)
+$at: [rehearse/alarms] the policy of the dead-letter queue stg-deployment-failed-undelivered of the rule stg-deployment-failed does not let events.amazonaws.com send to it (sqs:SendMessage): an event that the rule cannot deliver is lost (TPL-0035)
 EOF
 )" 1
 
@@ -167,7 +206,7 @@ EOF
 )" 1
 
 # No topic at all.
-expect no-topic "$(grep -v -e '^topic' -e '^allow' <<< "$facts")" "$at: [rehearse/alarms] there is no topic stg-alarms: the alarms notify nobody (infra/modules/monitoring)" 1
+expect no-topic "$(grep -v -e '^topic' -e '^allow topic' -e '^allow key' <<< "$facts")" "$at: [rehearse/alarms] there is no topic stg-alarms: the alarms notify nobody (infra/modules/monitoring)" 1
 
 # Nothing read: no alarm and no topic, at env.hcl in an environment without
 # the unit monitoring.

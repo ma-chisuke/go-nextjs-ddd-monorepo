@@ -7,6 +7,7 @@ Every threshold is a guess until an environment has run under its load: [Tune a 
 ## Receive the notifications
 
 Every alarm notifies the topic `<environment>-alarms` when it goes to `ALARM` and when it goes back to `OK`, and so does the rule of a failed deployment.
+A notification of that rule that the topic refuses waits in the queue `<environment>-deployment-failed-undelivered`, whose alarms notify the same topic ([A message in the queue of the undelivered events](#a-message-in-the-queue-of-the-undelivered-events)).
 `alarm_subscribers` of `infra/live/<environment>/env.hcl` names who receives them: a protocol of Amazon SNS and an endpoint each.
 Both environments start with an empty list, so the alarms and the dashboard exist and nobody is told.
 
@@ -100,19 +101,27 @@ The message is an event that the worker failed to handle five times. SQS deletes
   ```
 
 - **Usual causes:** an event of a type that the code of the consumer does not handle, because its rule and its code disagree ([Change an event](event-changes.md)); data that breaks its contract; a refusal of a service that the worker calls, such as a mail server.
-- **Then** fix the cause, and move the messages back to the queue, where the worker handles them again; or delete them, if the event is no longer to take effect:
+- **Then** fix the cause, and move the messages back to the queue, where the worker handles them again; or delete them, if the event is no longer to take effect. [Send events again](redeliver-events.md#from-the-dead-letter-queue-of-a-consumer) gives the commands, and what the inbox of the consumer does with an event that it has handled already.
 
-  ```sh
-  aws sqs start-message-move-task --source-arn <arn of the dead-letter queue>
-  ```
+### A message in the queue of the undelivered events
 
-### Failed invocations of a rule
+The target of each rule keeps what it cannot deliver in a dead-letter queue of its own, beside the dead-letter queue of the consumer: `<context>-events-undelivered` for the rule of a subscription, and `<environment>-deployment-failed-undelivered` for the rule of a failed deployment.
+`<environment>-queue-<queue>-messages` fires on the first message there, and `<environment>-queue-<queue>-age` again when a message has waited there for `dead_letter_age_seconds`.
+The message is an event that never reached the queue of the consumer, or a notification that never reached the topic. EventBridge tried again for up to a day (`retry_maximum_event_age_seconds` of the module that created the rule), or not at all, for an error that no retry cures.
 
-The rule of the subscription of a consumer, on the bus of the events, failed to deliver events to its queue for good, in a period of five minutes.
-The queue never receives those events, and the bus has no archive yet to send them again from.
+- **Look first** at the attributes of a message, which name the rule, the target, the error code, and its message ([Send events again](redeliver-events.md#read-why-a-message-is-there)).
+- **Usual causes:** `NO_PERMISSIONS`, a policy of the queue or of the topic, or of the key of the topic, that someone changed outside Terraform; `NO_RESOURCE`, a queue that someone deleted or created again; `THROTTLING` or `INTERNAL_ERROR`, a fault of SQS or of SNS that lasted the whole day of the retries.
+- **Then** fix the cause, and send the events again, from the archive or by hand ([Send events again](redeliver-events.md#from-the-queue-of-the-undelivered-events)). A notification of a failed deployment is not sent again: read it, and purge the queue.
 
-- **Look first** at the policy of the queue, which lets the rule send to it (`infra/modules/event-subscription`), and at what changed it: `aws sqs get-queue-attributes --queue-url <url> --attribute-names Policy`.
-- **Usual causes:** a policy or a queue that someone changed or created again outside Terraform; a deleted queue.
+### Events that a rule lost
+
+`<environment>-rule-<rule>-lost-events` fires when a rule could neither deliver events to its target nor keep them in the dead-letter queue of the target, in a period of five minutes (`InvocationsFailedToBeSentToDlq`).
+Those events are in no queue: the archive of the bus holds them for `event_archive_retention_days`, and nothing else does. A notification of a failed deployment is lost for good, because the archive keeps the events of the bus of the contexts alone.
+The module has no alarm on `FailedInvocations`, which counts an event that the dead-letter queue kept as well, and so tells again what the alarm on a message in that queue tells.
+
+- **Look first** at the policies of the queue of the consumer and of the queue of the undelivered events, which let the rule send to each (`infra/modules/event-subscription`): `aws sqs get-queue-attributes --queue-url <url> --attribute-names Policy`.
+- **Usual causes:** both queues refused the event: a policy that someone changed or a queue that someone deleted outside Terraform, for both at once.
+- **Then** fix the policies, and replay the window of the lost events from the archive to the rule ([Send events again](redeliver-events.md#replay-from-the-archive)).
 
 ### Old events in an outbox
 
