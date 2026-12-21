@@ -789,9 +789,10 @@ run "a_worker_alone_that_consumes" {
       length(output.relays) == 0
       && output.subscription.queue_name == "notification-events"
       && output.subscription.dead_letter_queue_name == "notification-events-dlq"
+      && output.subscription.undelivered_queue_name == "notification-events-undelivered"
       && output.subscription.rule_name == "notification-events"
     )
-    error_message = "A context that does not publish has no relay, and the alarms watch the queue, the dead-letter queue, and the rule of a subscriber by their names."
+    error_message = "A context that does not publish has no relay, and the alarms watch the queue, both dead-letter queues, and the rule of a subscriber by their names."
   }
 
   assert {

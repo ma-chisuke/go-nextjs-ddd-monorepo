@@ -248,6 +248,38 @@ X-Ray writes a trace id either as it came, 32 hexadecimal characters, or in its 
 
 The trace map and the trace search of the X-Ray console read trace summaries, and X-Ray indexes spans from a log group of your own as trace summaries only with Transaction Search or with a resource policy of X-Ray that lets CloudWatch Logs index them ([Sending spans to your own log group](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/CloudWatch-Transaction-Search-custom-log-group.html), read on 2026-12-20). The template creates neither, so Logs Insights is the way that works; whether the console opens the timeline of a trace by its id without them is for the first apply to show.
 
+### The access log of the load balancer
+
+The load balancer of the site writes a line for every request that reaches it, which no process sees whole: the address of the client, the URL with its query, the status of the load balancer and of the target, the times, the TLS, the user agent, and the reason of an error (TPL-0035).
+CloudWatch Logs delivers the lines to a bucket of the module `web`, as the vended log `ALB_ACCESS_LOGS` ([README of the module](../../infra/modules/web/README.md)):
+
+| What | Where |
+|---|---|
+| The bucket | `<environment>-web-access-logs-<account>`, the output `access_log_bucket_name` of the unit `web` |
+| The objects of a day | `AWSLogs/<account>/elasticloadbalancing/<region>/<yyyy>/<mm>/<dd>/`, each compressed with gzip, a JSON object a line |
+| For how long | `access_log_retention_days` of `infra/live/<environment>/env.hcl`: 7 days in stg, 30 in prd. A version that somebody deleted or overwrote goes a day later |
+
+The delivery leaves no field out, so a line holds the full URL of the request: also the query of `/auth/callback`, with the code of a sign-in. The documentation of AWS does not say whether a field can be left out.
+That code alone signs nobody in, because the web server exchanges it at once, once, and with the verifier of PKCE that never leaves the server (TPL-0030).
+The address of every client is in the log too, which is personal data, so the bucket keeps the log only for as long as a look into a recent fault or attack needs it: in prd, as long as CloudWatch Logs keeps the log of the web server, so that a request of the one is in the other.
+
+**Who may read it.** The bucket is encrypted with a key of the account, `alias/<environment>-web-access-logs`, and a role reads the log only when its policies allow `s3:GetObject` on the bucket and `kms:Decrypt` on the key.
+The role that deploys has both, through `AdministratorAccess`. The role that plans the pull requests has `ReadOnlyAccess`, which lists and gets the objects but decrypts nothing, so a job of a pull request cannot read the log.
+Give a person a role with both only to look into a fault, and delete a copy that you downloaded once you are done.
+
+**Query it.** Amazon S3 Select is no longer open to new customers (Amazon S3, "Querying data in place with Amazon S3 Select", read on 2026-12-21), and the template sets up no Amazon Athena, so download the objects of a day and read them with `jq`:
+
+```sh
+bucket=<environment>-web-access-logs-<account>
+prefix=AWSLogs/<account>/elasticloadbalancing/ap-northeast-1/2026/12/21/
+aws s3 cp --recursive "s3://$bucket/$prefix" access-log/
+gzip -dc access-log/*.gz | jq -c 'select(.elb_status_code | tostring | startswith("5"))
+  | {time, client_ip, request_verb, request_url, elb_status_code, target_status_code, error_reason}'
+```
+
+The first apply of stg shows the names and the types of the fields as AWS writes them ([Deploy](deploy.md#what-the-first-apply-must-confirm)); AWS Emulator delivers no log, so no check has read one. The names in the query above are those that AWS Emulator lists for this log; a page outside AWS gives others, such as `request_line` for the method and the URL, so change the query to what the first object shows.
+What the delivery costs is not settled. The price list of Amazon CloudWatch for Asia Pacific (Tokyo), as published on 2026-12-17, charges 0.38 USD for each gigabyte of logs that an AWS service delivers to S3, and names no exception for a load balancer; the announcement of the feature says that the delivery to S3 is free, and names no Region ([Amazon CloudWatch Logs now supports Application Load Balancer logs](https://aws.amazon.com/about-aws/whats-new/2026/07/amazon-cloudwatch-logs/), 2026-07-23). Count on the price list until the first bill of stg shows which holds: the usage type is `APN1-S3-Egress-Bytes`. The bucket is charged for what it stores and for the requests that write and read it, and the key 1 USD a month.
+
 ### Send the data elsewhere
 
 `infra/collector/config.yaml` is the one place that names where the spans and the metrics go. The processes send OTLP to the collector in every case, so nothing in `backend/` or `frontend/` changes. To send the data to another backend:

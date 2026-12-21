@@ -186,9 +186,20 @@ variable "cpu_architecture" {
 }
 
 variable "deletion_protection" {
-  description = "Whether the load balancer refuses to be deleted."
+  description = "Whether the load balancer refuses to be deleted. Without it, the bucket of the access log goes with its objects when the environment is destroyed; with it, the bucket refuses while it holds one."
   type        = bool
   default     = true
+}
+
+variable "access_log_retention_days" {
+  description = "For how many days the bucket keeps each object of the access log of the load balancer: `access_log_retention_days` of the env.hcl of the environment, which says why. A version that somebody deleted or overwrote goes a day later."
+  type        = number
+  nullable    = false
+
+  validation {
+    condition     = var.access_log_retention_days >= 1 && floor(var.access_log_retention_days) == var.access_log_retention_days
+    error_message = "The bucket keeps the access log for a whole number of days, at least 1."
+  }
 }
 
 variable "log_retention_days" {

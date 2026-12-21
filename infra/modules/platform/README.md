@@ -1,12 +1,13 @@
 # platform
 
-What every service of one environment shares (TPL-0014, TPL-0015): the ECS cluster, the namespace in which the services find each other, the event bus of the integration events, and the security group that every task joins.
+What every service of one environment shares (TPL-0014, TPL-0015): the ECS cluster, the namespace in which the services find each other, the event bus of the integration events with its archive, and the security group that every task joins.
 
 | Resource | Name | Use |
 |---|---|---|
 | ECS cluster | `<environment>` | Every service of the environment, on Fargate |
 | HTTP namespace of AWS Cloud Map | `<environment>` | The names under which the services call each other through ECS Service Connect |
 | EventBridge event bus | `event_bus_name`, `contexts` by default | The integration events of every context (TPL-0013), with the module [event-bus](../event-bus/README.md) |
+| EventBridge archive | the name of the bus | Every event of the bus for `event_archive_retention_days`, for a replay (TPL-0035) |
 | Security group | `<environment>-services` | Every task of every service |
 
 ## How a context calls another
@@ -69,6 +70,7 @@ The tests in `tests/` plan the module against a mock of the AWS provider, so `ma
 | container\_insights | CloudWatch Container Insights for the cluster: `enabled`, `enhanced` (with the metrics of each container too), or `disabled`. Container Insights is charged for the metrics and the logs that it writes; an environment such as stg can turn it off. | `string` | `"enabled"` | no |
 | endpoints\_security\_group\_id | The ID of the security group of the interface endpoints: `endpoints_security_group_id` of the module network. The services reach the AWS services through them. | `string` | n/a | yes |
 | environment | The name of the environment, such as `stg`. The cluster and the namespace are named after it, and the security group of the services with the suffix `-services`. | `string` | n/a | yes |
+| event\_archive\_retention\_days | For how many days the archive of the event bus keeps each event, for a replay (infra/modules/event-bus): `event_archive_retention_days` of the env.hcl of the environment, which says why. | `number` | n/a | yes |
 | event\_bus\_name | The name of the event bus that carries the integration events of every context. The default is the name that the local environment uses (`infra/local/`). | `string` | `"contexts"` | no |
 | s3\_prefix\_list\_id | The ID of the prefix list of Amazon S3: `s3_prefix_list_id` of the module network. The services pull the layers of their images from Amazon S3. | `string` | n/a | yes |
 | vpc\_id | The ID of the VPC of the environment: `vpc_id` of the module network. | `string` | n/a | yes |

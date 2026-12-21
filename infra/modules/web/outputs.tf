@@ -27,3 +27,8 @@ output "target_group_arn_suffix" {
   description = "The last part of the ARN of the target group of the web tasks, such as `targetgroup/stg-web/0123456789abcdef`: the dimension `TargetGroup` of its metrics in CloudWatch, for the alarms (infra/modules/monitoring)."
   value       = aws_lb_target_group.this.arn_suffix
 }
+
+output "access_log_bucket_name" {
+  description = "The name of the bucket that holds the access log of the load balancer, under `AWSLogs/<account>/elasticloadbalancing/<region>/<yyyy>/<mm>/<dd>/` (docs/guides/observe.md)."
+  value       = aws_s3_bucket.access_log.bucket
+}

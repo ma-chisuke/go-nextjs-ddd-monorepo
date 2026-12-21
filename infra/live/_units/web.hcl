@@ -117,6 +117,10 @@ inputs = merge(
     desired_count       = local.env.desired_count
     deletion_protection = local.env.deletion_protection
 
+    # How long the bucket keeps the access log of the load balancer
+    # (TPL-0035).
+    access_log_retention_days = local.env.access_log_retention_days
+
     # The secrets of the sessions, and the private key with which the server
     # signs a token for each call of an API, when it calls one (TPL-0030).
     secrets = merge(dependency.keys.outputs.session_secrets, dependency.keys.outputs.signing_secrets["web"])

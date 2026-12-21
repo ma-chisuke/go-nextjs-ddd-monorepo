@@ -369,14 +369,14 @@ Reservation は、`source` を `/contexts/reservation` として、次の3つの
 - `reservation.ReservationCancelled.v1`
 
 Reservation の中継はコマンド `reservation relay` である。
-Notification のルールは3つの型をキュー `notification-events` に送り、そのデッドレターキューは `notification-events-dlq` である。ワーカーはコマンド `notification` である。
+Notification のルールは3つの型をキュー `notification-events` に送り、そのデッドレターキューは `notification-events-dlq` である。ルールが届けられないイベントは `notification-events-undelivered` に残る。ワーカーはコマンド `notification` である。
 そのハンドラーは `adapter/event/` にあり、各イベントのデータを読んで `Notifier` のユースケースを呼ぶ。ユースケースは、イベントの事実の ID を Notification の受信箱 `notifications` に記録し、`Mailer` でメールを送る。`notifications` の一意インデックスは2つ目の記録を拒む。
 
 <!-- init:remove:end -->
 1. 発行側のユースケースは、変更の関数の中で、その変更のドメインイベントを詰め替えに渡す。詰め替えは `app` のポートの裏にあり、`adapter/event/` が実装する（TPL-0031）。詰め替えは、各ドメインイベントの統合イベントを返す。文脈の中にとどまるドメインイベントには、それを示す case があり、統合イベントを返さない。1つのイベントの2つのバージョンのように、複数を返すこともある。統合イベントは CloudEvents 1.0 の封筒（`platform/event`）である。その `type` は `<context>.<Name>.v<N>`、`source` は `/contexts/<context>` である。`data` は、`contracts/events/<context>/` にあるその型の JSON Schema に合う。封筒は、変更の SQL 文が返した、変更のあとの集約のバージョンを `sequence` として持つ。伝える事実の ID は `factid` として持つ。1つのドメインイベントの封筒は、どれも同じ `sequence` と `factid` を持つ。ユースケースは封筒をイベントのストア（`adapter/postgres/events.go`）に渡す。ストアは、変更のトランザクションの中で封筒をテーブル `outbox` に書く。各封筒の `subject` と `sequence` は、それぞれ専用の列にも書く。ストアは、変更のスパンの `traceparent` を各封筒に書き込み、イベントがリクエストのトレースを引き継ぐようにする。詰め替えもユースケースも、これには触れない（TPL-0035）。詰め替えに case のないドメインイベントがあれば、変更は失敗する。
 2. 中継は、発行側のコマンドのモード `<context> relay` である。中継は、文脈の送信箱（`adapter/postgres.Outbox`）の上で `platform/outbox.Relay` を動かす。これを組み立てるのは `module.go` の `NewRelay` である。中継は1秒ごとに、待っているイベントを id の順に最大20件、`FOR UPDATE SKIP LOCKED` で取る。そのため、複数の中継を同時に動かせる。ただし、同じ `subject` のより前のイベントが待っているあいだは、そのイベントを取らない。より前のイベントとは、`sequence` がより低いイベントである。そのため、1つの集約のイベントは順に出ていく。ほかの subject のイベントは止まらずに進む（TPL-0031）。中継は各イベントを、自分のスパン `publish <type>` の中で発行側に渡す。このスパンは、封筒の `traceparent` が示すスパンの子である。発行できたものには、同じトランザクションの中で印を付ける。中継は `traceparent` を変えないので、受け取る側もリクエストのトレースを引き継ぐ（TPL-0035）。1回分のイベントを発行できたあいだは、続けて次の分を取る。ブローカーが拒んだイベントは送信箱に残り、同じ subject のあとのイベントを止め、次に見たときにもう一度試される。発行済みのイベントは、7日後に消す。
 3. `platform/awsevents.Publisher` は、`PutEvents` で各イベントをバス `contexts` に載せる。エントリーの `source` と `detail-type` は封筒の `source` と `type` であり、`detail` は封筒である。中継が動き始める前に、`Publisher.Ready` がバスのあることを確かめる。
-4. 受け取る各文脈のルールは、`infra/modules/event-subscription` が作る。このルールは受け取る型を `source` と `detail-type` で選び、`detail` だけを受け取る側のキュー `<context>-events` に送る。`detail` は封筒である。
+4. 受け取る各文脈のルールは、`infra/modules/event-subscription` が作る。このルールは受け取る型を `source` と `detail-type` で選び、`detail` だけを受け取る側のキュー `<context>-events` に送る。`detail` は封筒である。失敗した配信は、最長で 1 日再試行される。それでもキューが拒むイベントは、ターゲットのデッドレターキュー `<context>-events-undelivered` に入る。ルールを拒むポリシーのように、再試行で直らない拒否なら、すぐに入る（TPL-0035）。AWS では、バスのアーカイブが、すべてのイベントを `env.hcl` が示す日数だけ持つ。人がそれをルールへ再生できるようにするためである（[イベントを送り直す](docs/guides/redeliver-events.ja.md)）。
 5. 受け取る側のワーカーは `platform/awsevents.Consumer` を動かす。これはロングポーリングでメッセージを待ち、各メッセージの本文を封筒として読み、自分の文脈の `event.Handler` をスパン `process <type>` の中で呼ぶ。このスパンは、封筒の `traceparent` が示すスパンの子である。`traceparent` がない封筒や、W3C Trace Context が受け付けない値を持つ封筒は、新しいトレースを始め、何も失敗させない（TPL-0035）。メッセージを消すのは、ハンドラーが nil を返したあとだけである。そうでなければ、SQS は可視性タイムアウトのあとでメッセージをもう一度見せ、5回受け取られたあとで `<context>-events-dlq` に移す。
 6. 受け取る側のハンドラーは `internal/adapter/event/` にあり、その文脈のモデル変換装置である。ハンドラーはイベントのデータを読み、文脈の言葉に詰め替えて、文脈のプロセスとしてユースケースを呼ぶ（TPL-0030、TPL-0031）。読まない型のイベントにはエラーを返すので、そのイベントはデッドレターキューに行き着く。ユースケースは、自分の仕事と同じトランザクションの中で、イベントの `factid` を文脈の受信箱に記録する。受信箱は文脈のスキーマにあるテーブルであり、その中で事実の ID は一意である。ユースケースは、受信箱にすでにある事実を飛ばす。`platform/postgres` は2つの形を用意する。データベースの中の効果には `HandleFact` を使う。これは `Run` の関数として動き、衝突のあとでやり直す。メールのようなデータベースの外の効果には `ActOnFact` を使う。これは、事実を記録し、効果を起こし、コミットするまでを1回だけ実行する。同じ事実が2回目に届くと、同じ封筒でもイベントの別のバージョンでも、記録が見つかるので何もしない。
 7. ワーカーは、キューを読む処理と並べて `platform/retention.Pruner` を動かす。これは `module.go` の `NewPruner` が文脈のユースケースの上に組み立て、そのユースケースは文脈のプロセスとして動く。起動したときと、その後の1時間ごとに、文脈がイベントから保存したもののうち、個人データの保存期間を過ぎたものを削除する。期間は文脈の AsyncAPI 文書が宣言し、キューとデッドレターキューも同じ日数に従う（TPL-0031）。
@@ -479,7 +479,8 @@ flowchart LR
 - 各サービスは、Secrets Manager にある実行時のロールのシークレットから `DATABASE_URL` を受け取る。クラスターにリーダーがある間は、リーダーエンドポイントの `DATABASE_READ_URL` も受け取る（TPL-0032）。クラスターは、stg では 0 ACU からの Aurora Serverless v2、prd では provisioned のインスタンス2つである（TPL-0016）。
 - Web サーバーはセッションのシークレットと自身の秘密鍵を、各文脈の API は文書が名指す呼び出し元の公開鍵を、ユニット `keys` から受け取る。どれも Secrets Manager のシークレットである。各サービスの実行ロールが読むのは、そのタスクのシークレットだけなので、ほかの呼び出し元の秘密鍵を読むタスクはない（TPL-0030、[鍵を入れ替える](docs/guides/replace-a-key.ja.md)）。
 - ユニット `identity` は、OpenID Connect のプロバイダーを作る。Amazon Cognito のプレフィックスドメインにマネージドログインを置いたユーザープール、Web サーバーの公開クライアント、役割ごとのグループである。Amazon Cognito は、人のグループをクレーム `cognito:groups` に並べる。web のユニットは、発行者、クライアント、このクレーム、サイトのオリジン、サインアウトのアドレスを `identity` の出力から読み、タスクに渡す（TPL-0030、[モジュールの README](infra/modules/identity/README.ja.md)）。人に役割を与えるのは、運用者の手作業である（[AWS にデプロイする](docs/guides/deploy.ja.md#最初の適用のあと)）。
-- イベントバスはユニット `platform` が作る。受け取る文脈のキュー、デッドレターキュー、ルールは、その文脈のユニットが作る。どちらも、手元の環境が適用するのと同じモジュールを使う（TPL-0013）。
+- イベントバスとそのアーカイブはユニット `platform` が作る。受け取る文脈のキュー、デッドレターキュー、ルール、ルールのターゲットのデッドレターキューは、その文脈のユニットが作る。どちらも、手元の環境が適用するのと同じモジュールを使う（TPL-0013、TPL-0035）。手元の環境にアーカイブはない。
+- ロードバランサーは、CloudWatch Logs を通して、モジュール `web` のバケットにアクセスログを書く。バケットはアカウントのキーで暗号化され、`env.hcl` が示す日数だけログを持つ（[バックエンドと Web サーバーを観測する](docs/guides/observe.ja.md#ロードバランサーのアクセスログ)）。
 - ユニット `monitoring` は、環境のアラームと、ダッシュボード 1 つと、どのアラームも状態の変化を送る Amazon SNS のトピックを作る。トピックは、アカウントのキーで暗号化する。誰がトピックを購読するかは、`env.hcl` の `alarm_subscribers` が示す。各アラームが見るものは、ほかのユニットの出力から読み、そのどれも持たない。このモジュールは、監視のうち CloudWatch に依存する部分であり、データをほかへ送る利用者はこれを置き換える（TPL-0035、[アラーム](docs/guides/alarms.ja.md)）。
 
 ### ユニット
@@ -492,11 +493,11 @@ flowchart LR
 | `network` | `network` | VPC、その公開・非公開・データベースのサブネット、AWS のサービスのエンドポイント、Web のタスクのための NAT ゲートウェイ |
 | `registry` | `registry` | イメージごとの Amazon ECR のリポジトリ。各文脈のもの、`web`、`db`、`collector` である |
 | `database` | `database` | Aurora のクラスター、各文脈のロールのシークレット、データベースを準備するタスク |
-| `platform` | `platform` | ECS のクラスター、Service Connect の名前空間、イベントバス（`event-bus`）、サービスのセキュリティグループ |
+| `platform` | `platform` | ECS のクラスター、Service Connect の名前空間、イベントバスとそのアーカイブ（`event-bus`）、サービスのセキュリティグループ |
 | `keys` | `keys` | Web サーバーのセッションのシークレットと、API の各呼び出し元の鍵ペア。`env.hcl` の `key_generations` の世代ごと、ペアの片方ごとに、シークレットを1つ作る（TPL-0030） |
 | `contexts/<context>` | `context-service` | 1つの文脈のサービス、ロール、ログ、セキュリティグループ、購読（`event-subscription`）。その文脈が呼んでよい API を呼ぶためのルール |
 | `identity` | `identity` | Amazon Cognito のユーザープール、マネージドログインを置くそのドメイン、Web サーバーのクライアント、役割ごとのグループ（TPL-0030） |
-| `web` | `web` | Next.js のサービス、公開のロードバランサー、その証明書と DNS レコード。サーバーが呼んでよい API を呼ぶためのルール |
+| `web` | `web` | Next.js のサービス、公開のロードバランサー、そのアクセスログのバケット、証明書、DNS レコード。サーバーが呼んでよい API を呼ぶためのルール |
 | `monitoring` | `monitoring` | 環境のアラーム、そのダッシュボード、アラームが状態の変化を送るトピックとそのキー、ECS のデプロイの失敗をトピックに送るルール（TPL-0035） |
 
 - `infra/live/<environment>/<unit>/terragrunt.hcl` は、どれも同じファイルである。ユニットが作るものは `infra/live/_units/<unit>.hcl` に、環境が何であるかはその `env.hcl` に、すべてに共通のもの（文脈の一覧など）は `infra/live/system.hcl` にある。
@@ -649,4 +650,4 @@ flowchart LR
 - `.trivyignore.yaml` の項目を人が承認していること（TPL-0024）
 - `equivalent-mutants.allow` の行が示す証明を、人が認めていること（TPL-0023）
 
-<!-- i18n-source: ARCHITECTURE.md sha256:909832cb10fb4703018e8766fbc3dc183d04a5c4bec948f4d390ec2063a05681 -->
+<!-- i18n-source: ARCHITECTURE.md sha256:8baf51ffdd6cf8477e1cd82c3b3e0650ffaeaf0f2395b978f5a6a5c048c581a3 -->

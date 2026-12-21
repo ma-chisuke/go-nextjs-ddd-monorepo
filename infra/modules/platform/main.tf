@@ -1,6 +1,6 @@
 # What every service of one environment shares (TPL-0014, TPL-0015): the ECS
-# cluster, the namespace in which the services find each other, the event bus,
-# and the security group that every task joins.
+# cluster, the namespace in which the services find each other, the event bus
+# with its archive, and the security group that every task joins.
 #
 # The APIs of the contexts are private. A context calls another through ECS
 # Service Connect, by the name of the other context, such as
@@ -42,7 +42,8 @@ resource "aws_service_discovery_http_namespace" "this" {
 module "event_bus" {
   source = "../event-bus"
 
-  name = var.event_bus_name
+  name                   = var.event_bus_name
+  archive_retention_days = var.event_archive_retention_days
 }
 
 # The services ---------------------------------------------------------------

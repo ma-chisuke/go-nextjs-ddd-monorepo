@@ -666,7 +666,7 @@ diff --git a/docs/contexts/notification/README.ja.md b/docs/contexts/notificatio
 +++ b/docs/contexts/notification/README.ja.md
 @@ -27,6 +27,8 @@
  
- ワーカーは、コマンド `notification` である（TPL-0014）。ワーカーは、`EVENTS_QUEUE_URL` が指す SQS のキュー `notification-events` からイベントを読む。このキューには、Notification のルールが、この3種類のイベントをイベントバスから選んで送る。キューと、そのデッドレターキュー `notification-events-dlq` と、ルールは、モジュール `infra/modules/event-subscription` が作る。手元では `infra/local/main.tf` がこのモジュールを呼び、AWS ではユニット `infra/live/_units/contexts/notification.hcl` が呼ぶ。どちらも、発行元と種類を `infra/subscriptions/notification.gen.json` から読む。このファイルは、`internal/adapter/event/` のハンドラーが分岐に使う定数とともに、`make gen` が AsyncAPI 文書から書く（TPL-0031）。
+ ワーカーは、コマンド `notification` である（TPL-0014）。ワーカーは、`EVENTS_QUEUE_URL` が指す SQS のキュー `notification-events` からイベントを読む。このキューには、Notification のルールが、この3種類のイベントをイベントバスから選んで送る。モジュール `infra/modules/event-subscription` は、キューと、そのデッドレターキュー `notification-events-dlq` と、ルールを作る。ルールのターゲットのデッドレターキュー `notification-events-undelivered` も作る。このキューは、バスがキューに届けられなかったイベントを持つ。手元では `infra/local/main.tf` がこのモジュールを呼び、AWS ではユニット `infra/live/_units/contexts/notification.hcl` が呼ぶ。どちらも、発行元と種類を `infra/subscriptions/notification.gen.json` から読む。このファイルは、`internal/adapter/event/` のハンドラーが分岐に使う定数とともに、`make gen` が AsyncAPI 文書から書く（TPL-0031）。
  
 +確定のメールと変更のメールは、イベントが示すタイムゾーンで、部屋の時計の時刻として時間帯を書く。タイムゾーンを示さないイベントでは、時間帯を UTC で書く。Reservation がこのプロパティを加える前に発行したイベントがそれにあたる。Notification のタイムゾーンデータベースが知らないタイムゾーンでも、UTC で書く。
 +
@@ -687,14 +687,14 @@ diff --git a/docs/contexts/notification/README.ja.md b/docs/contexts/notificatio
  - Facility からは何も必要としない。
  - メールサーバーが要る。[メールの送り方](#メールの送り方)が説明するとおり、手元の環境では SMTP サーバー、AWS では Amazon SES である。
  
--<!-- i18n-source: README.md sha256:d050b72f87ec0792f3f4ed32434e1644b635f5df38e605c8bb8a985563cc41af -->
-+<!-- i18n-source: README.md sha256:f6b4224781ca2b926e33bb4e4517d7de307ead1d2732301c6fa7f2a1113efd79 -->
+-<!-- i18n-source: README.md sha256:0e5604217ee2d67c7201ed743f9847c04346b97982e27ef56e781979feb7fc51 -->
++<!-- i18n-source: README.md sha256:1b08496c1bb01de90f5d43740c585cab2e16aad859f05b92b934adcd94fb64ec -->
 diff --git a/docs/contexts/notification/README.md b/docs/contexts/notification/README.md
 --- a/docs/contexts/notification/README.md
 +++ b/docs/contexts/notification/README.md
 @@ -27,6 +27,8 @@
  
- The worker is the command `notification` (TPL-0014). It reads the events from the SQS queue that `EVENTS_QUEUE_URL` names, `notification-events`, into which a rule of Notification selects these three types from the event bus. The module `infra/modules/event-subscription` creates the queue, its dead-letter queue `notification-events-dlq`, and the rule; locally, `infra/local/main.tf` calls it, and in AWS, the unit `infra/live/_units/contexts/notification.hcl`. Both read the sources and the types from `infra/subscriptions/notification.gen.json`, which `make gen` writes from the AsyncAPI document, with the constants that the handler in `internal/adapter/event/` switches on (TPL-0031).
+ The worker is the command `notification` (TPL-0014). It reads the events from the SQS queue that `EVENTS_QUEUE_URL` names, `notification-events`, into which a rule of Notification selects these three types from the event bus. The module `infra/modules/event-subscription` creates the queue, its dead-letter queue `notification-events-dlq`, the rule, and the dead-letter queue of the target of the rule, `notification-events-undelivered`, which holds an event that the bus could not deliver to the queue; locally, `infra/local/main.tf` calls it, and in AWS, the unit `infra/live/_units/contexts/notification.hcl`. Both read the sources and the types from `infra/subscriptions/notification.gen.json`, which `make gen` writes from the AsyncAPI document, with the constants that the handler in `internal/adapter/event/` switches on (TPL-0031).
  
 +The mails of a confirmation and of a rescheduling show the period on the clock of the room, in the time zone that the event names. An event without one, as Reservation published them before it added the property, gives the period in UTC, and so does a zone that the time zone database of Notification does not know.
 +

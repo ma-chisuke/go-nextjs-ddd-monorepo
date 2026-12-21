@@ -122,10 +122,13 @@ test-infra-collector:
 
 # The script that checks the alarms of an environment (infra/modules/monitoring,
 # TPL-0035), tried on the facts that the rehearsal of the samples read: a
-# service, a dead-letter queue, or a rule without its alarm, an alarm that
-# does not notify the topic on ALARM or on OK, policies of the topic or of its
-# key that do not let CloudWatch and EventBridge publish, a topic that is not
-# encrypted, no rule of a failed deployment, and nothing read.
+# service, a dead-letter queue, or a rule without its alarm, the target of a
+# rule without a dead-letter queue or a retry policy, the dead-letter queue of
+# a target without its alarm or with a policy that does not let EventBridge
+# send to it, an alarm that does not notify the topic on ALARM or on OK,
+# policies of the topic or of its key that do not let CloudWatch and
+# EventBridge publish, a topic that is not encrypted, no rule of a failed
+# deployment, and nothing read.
 test-infra-alarms:
 	@$(TASK) $@ 'if [ -n "$$($(FILES) "tools/scripts/infra-alarms.sh" "tools/tests/infra_alarms_test.sh")" ]; then tools/tests/infra_alarms_test.sh; fi'
 
@@ -158,9 +161,10 @@ validate-live:
 # address and that of every task to Amazon S3 (TPL-0030). So does a task
 # definition of a service of stg without the collector of OpenTelemetry, or
 # with a process that does not send to it (TPL-0035), and a service, a
-# dead-letter queue, or a rule of the events of stg without its alarm, or an
-# alarm or a failed deployment that cannot reach the topic of the alarms
-# (TPL-0035). make/aws.mk starts the emulator first.
+# dead-letter queue, or a rule of stg without its alarm, the target of a rule
+# that keeps nothing that it cannot deliver, or an alarm or a failed
+# deployment that cannot reach the topic of the alarms (TPL-0035).
+# make/aws.mk starts the emulator first.
 rehearse-infra:
 	@$(TASK) $@ 'if [ -n "$$($(FILES) $(LIVE_SOURCES))" ]; then $(INFRA) rehearse; fi'
 

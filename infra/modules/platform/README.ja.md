@@ -1,12 +1,13 @@
 # platform
 
-1 つの環境のすべてのサービスが共有するものを作るモジュールである（TPL-0014、TPL-0015）。ECS クラスター、サービスが互いを見つけるための名前空間、統合イベントのイベントバス、すべてのタスクが加わるセキュリティグループを作る。
+1 つの環境のすべてのサービスが共有するものを作るモジュールである（TPL-0014、TPL-0015）。ECS クラスター、サービスが互いを見つけるための名前空間、統合イベントのイベントバスとそのアーカイブ、すべてのタスクが加わるセキュリティグループを作る。
 
 | リソース | 名前 | 用途 |
 |---|---|---|
 | ECS クラスター | `<environment>` | 環境のすべてのサービス。Fargate で動く |
 | AWS Cloud Map の HTTP 名前空間 | `<environment>` | サービスが ECS Service Connect で互いを呼ぶときの名前 |
 | EventBridge のイベントバス | `event_bus_name`（既定は `contexts`） | すべての文脈の統合イベント（TPL-0013）。モジュール [event-bus](../event-bus/README.md) で作る |
+| EventBridge のアーカイブ | バスの名前 | バスのすべてのイベントを `event_archive_retention_days` のあいだ持つ。再生のため（TPL-0035） |
 | セキュリティグループ | `<environment>-services` | すべてのサービスのすべてのタスク |
 
 ## 文脈が別の文脈を呼ぶ方法
@@ -34,4 +35,4 @@ AWS にはまだ適用していない。AWS Emulator は、モジュール netwo
 
 入力、出力、リソースの一覧は、terraform-docs がコードから[英語版](README.md)に書き出す。コードの中の説明は英語なので、一覧は英語版だけにある。
 
-<!-- i18n-source: README.md sha256:e6c237520549039a625aab29d407a69118ca2e2829eb5b9b001e8d3fa106a511 -->
+<!-- i18n-source: README.md sha256:b4e1a0ebb1146111a45219bf19c8d7df72655b24dfce546997e8240fbd85ded7 -->

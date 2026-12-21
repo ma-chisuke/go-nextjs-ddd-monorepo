@@ -7,7 +7,9 @@
 # alarm watches from the outputs of the other units.
 #
 # Every alarm and the rule of a failed deployment notify one SNS topic, on
-# ALARM and on OK, which env.hcl lets people subscribe to. The topic is
+# ALARM and on OK, which env.hcl lets people subscribe to. What that rule
+# cannot deliver to the topic waits in a dead-letter queue of its target,
+# which has alarms of its own, as the target of every rule does (TPL-0035). The topic is
 # encrypted with a key of the account, because an AWS service can publish to
 # an encrypted topic only with a customer managed key whose policy lets it
 # use the key (Amazon SNS, "Enable compatibility between event sources from
@@ -33,9 +35,47 @@ locals {
 
   t = var.thresholds
 
+  # The rule of a failed deployment, on the default bus, and the dead-letter
+  # queue of its target.
+  deployment_failed_rule        = "${var.environment}-deployment-failed"
+  deployment_failed_undelivered = "${local.deployment_failed_rule}-undelivered"
+
+  # The target of every rule of the environment, which keeps what it cannot
+  # deliver in a dead-letter queue of its own (TPL-0035): the rule of each
+  # subscription, which delivers to the queue of its context, and the rule of
+  # a failed deployment, which delivers to the topic. `bus` is the custom
+  # bus of the rule, and null for a rule on the default bus.
+  targets = merge(
+    {
+      for context, subscription in var.subscriptions : subscription.rule_name => {
+        what        = "events for the queue of ${context}"
+        undelivered = subscription.undelivered_queue_name
+        bus         = var.event_bus_name
+      }
+    },
+    {
+      (local.deployment_failed_rule) = {
+        what        = "notifications of a failed deployment for the topic ${var.environment}-alarms"
+        undelivered = local.deployment_failed_undelivered
+        bus         = null
+      }
+    },
+  )
+
   # The number of an instance, without the environment in front, such as 1
   # for stg-1, for the name of its alarms.
   instances = { for id in var.database.instance_identifiers : trimprefix(id, "${var.environment}-") => id }
+
+  # What the alarm on the lost events of each rule says. No alarm watches
+  # FailedInvocations: an event that a rule fails to deliver ends in the
+  # dead-letter queue of the target, where the alarm on a message tells of
+  # it with the event at hand, or in no queue, which
+  # InvocationsFailedToBeSentToDlq counts. That one is lost, and only the
+  # archive of the bus still holds it.
+  lost_events = {
+    for rule, target in local.targets : rule =>
+    "The rule ${rule} could neither deliver ${target.what} nor keep them in ${target.undelivered}, so they are lost: find why the queue refused them, then replay them from the archive (${local.guide}#events-that-a-rule-lost)."
+  }
 
   # The alarms on one metric each, by name. `missing` is what a period
   # without data counts as: each choice says why.
@@ -106,24 +146,58 @@ locals {
           # Reported only while the queue holds a message.
           missing = "notBreaching"
         }
-        "${var.environment}-rule-${subscription.rule_name}-failed-invocations" = {
-          description = "The bus could not deliver events to the queue of ${context}, which never receives them: find why the queue refused them (${local.guide}#failed-invocations-of-a-rule)."
-          namespace   = "AWS/Events"
-          metric      = "FailedInvocations"
-          dimensions = tomap({
-            EventBusName = var.event_bus_name
-            RuleName     = subscription.rule_name
-          })
-          statistic  = "Sum"
-          period     = 300
-          periods    = 1
-          threshold  = local.t.failed_invocations
-          comparison = "GreaterThanThreshold"
-          # EventBridge sends the metric only when it is not zero.
+      }
+    ]...),
+    merge([
+      for rule, target in local.targets : {
+        "${var.environment}-queue-${target.undelivered}-messages" = {
+          description = "The rule ${rule} could not deliver ${target.what}, and keeps them in ${target.undelivered}: read why in the attributes of a message, fix the cause, then send them again (${local.guide}#a-message-in-the-queue-of-the-undelivered-events)."
+          namespace   = "AWS/SQS"
+          metric      = "ApproximateNumberOfMessagesVisible"
+          dimensions  = tomap({ QueueName = target.undelivered })
+          statistic   = "Maximum"
+          period      = 60
+          periods     = 1
+          threshold   = local.t.dead_letter_messages
+          comparison  = "GreaterThanThreshold"
+          # Reported only while the queue is active, as for the dead-letter
+          # queue of a consumer.
+          missing = "notBreaching"
+        }
+        "${var.environment}-queue-${target.undelivered}-age" = {
+          description = "What the rule ${rule} could not deliver still waits in ${target.undelivered}, and expires with the retention of the queue: send it again or delete it (${local.guide}#a-message-in-the-queue-of-the-undelivered-events)."
+          namespace   = "AWS/SQS"
+          metric      = "ApproximateAgeOfOldestMessage"
+          dimensions  = tomap({ QueueName = target.undelivered })
+          statistic   = "Maximum"
+          period      = 300
+          periods     = 1
+          threshold   = local.t.dead_letter_age_seconds
+          comparison  = "GreaterThanThreshold"
+          # Reported only while the queue holds a message.
           missing = "notBreaching"
         }
       }
     ]...),
+    # The events that a rule could neither deliver nor keep, for the rule on
+    # the default bus; those of the rules on the custom bus are below, among
+    # the alarms on an expression.
+    {
+      for rule, target in local.targets : "${var.environment}-rule-${rule}-lost-events" => {
+        description = local.lost_events[rule]
+        namespace   = "AWS/Events"
+        metric      = "InvocationsFailedToBeSentToDlq"
+        dimensions  = tomap({ RuleName = rule })
+        statistic   = "Sum"
+        period      = 300
+        periods     = 1
+        threshold   = local.t.lost_events
+        comparison  = "GreaterThanThreshold"
+        # EventBridge sends the metric only when it is not zero.
+        missing = "notBreaching"
+      }
+      if target.bus == null
+    },
     merge([
       for number, id in local.instances : merge(
         {
@@ -196,6 +270,31 @@ locals {
         # request is no error.
         missing = "notBreaching"
       }
+    },
+    {
+      for rule, target in local.targets : "${var.environment}-rule-${rule}-lost-events" => {
+        description = local.lost_events[rule]
+        # The documentation lists the metric with the dimension RuleName
+        # alone, which it gives to the rules of the default bus, and says
+        # that a metric of a custom bus has EventBusName and RuleName
+        # (EventBridge, "Monitoring Amazon EventBridge", read on
+        # 2026-12-21). It does not say which of the two a rule on a custom
+        # bus gets for this metric, and an alarm on the wrong one never has
+        # data: the alarm adds both.
+        expression = "FILL(on_the_bus, 0) + FILL(by_rule, 0)"
+        label      = "Events that the rule could neither deliver nor keep"
+        metrics = tomap({
+          on_the_bus = { namespace = "AWS/Events", metric = "InvocationsFailedToBeSentToDlq", stat = "Sum", dimensions = tomap({ EventBusName = target.bus, RuleName = rule }) }
+          by_rule    = { namespace = "AWS/Events", metric = "InvocationsFailedToBeSentToDlq", stat = "Sum", dimensions = tomap({ RuleName = rule }) }
+        })
+        period     = 300
+        periods    = 1
+        threshold  = local.t.lost_events
+        comparison = "GreaterThanThreshold"
+        # EventBridge sends the metric only when it is not zero.
+        missing = "notBreaching"
+      }
+      if target.bus != null
     },
     {
       for service in var.services : "${var.environment}-service-${service}-tasks" => {
@@ -399,7 +498,7 @@ resource "aws_sns_topic_subscription" "subscribers" {
 # of a deployment, so the topic hears of a failure, and of nothing that goes
 # back to OK after it.
 resource "aws_cloudwatch_event_rule" "deployment_failed" {
-  name        = "${var.environment}-deployment-failed"
+  name        = local.deployment_failed_rule
   description = "A deployment of a service of ${var.environment} failed, and ECS rolled it back."
 
   event_pattern = jsonencode({
@@ -412,10 +511,21 @@ resource "aws_cloudwatch_event_rule" "deployment_failed" {
   })
 }
 
+# A notification that the topic refuses is tried again for as long as the
+# retry policy allows, and then kept in the queue below.
 resource "aws_cloudwatch_event_target" "deployment_failed" {
   rule      = aws_cloudwatch_event_rule.deployment_failed.name
   target_id = "topic"
   arn       = aws_sns_topic.alarms.arn
+
+  retry_policy {
+    maximum_event_age_in_seconds = var.retry_maximum_event_age_seconds
+    maximum_retry_attempts       = var.retry_maximum_attempts
+  }
+
+  dead_letter_config {
+    arn = aws_sqs_queue.deployment_failed_undelivered.arn
+  }
 
   # The notification says which service failed, why, and what to do, as the
   # description of an alarm does.
@@ -428,6 +538,46 @@ resource "aws_cloudwatch_event_target" "deployment_failed" {
     input_template = <<-EOT
       {"rule": "${var.environment}-deployment-failed", "service": <service>, "reason": <reason>, "time": <time>, "next": "ECS rolled the deployment back: read why its tasks stopped in the events of the service and in its log (${local.guide}#a-deployment-failed)."}
     EOT
+  }
+}
+
+# A notification of a failed deployment that the topic refused, such as one
+# that the policy of the topic or of its key does not let EventBridge
+# publish, waits here with the error as attributes, for 14 days, the longest
+# that SQS allows. It holds the event of ECS, with no personal data, and is
+# encrypted as the queues of the contexts are.
+resource "aws_sqs_queue" "deployment_failed_undelivered" {
+  name                      = local.deployment_failed_undelivered
+  message_retention_seconds = 14 * 24 * 60 * 60
+  sqs_managed_sse_enabled   = true
+
+  # No queue may make it its dead-letter queue: it holds the events of the
+  # rule alone.
+  redrive_allow_policy = jsonencode({
+    redrivePermission = "denyAll"
+  })
+
+  policy = data.aws_iam_policy_document.deployment_failed_undelivered.json
+}
+
+# EventBridge may send to the queue for the rule of a failed deployment, and
+# for nothing else.
+data "aws_iam_policy_document" "deployment_failed_undelivered" {
+  statement {
+    sid       = "KeepWhatTheRuleCannotDeliver"
+    actions   = ["sqs:SendMessage"]
+    resources = ["arn:${local.partition}:sqs:${local.region}:${local.account}:${local.deployment_failed_undelivered}"]
+
+    principals {
+      type        = "Service"
+      identifiers = ["events.amazonaws.com"]
+    }
+
+    condition {
+      test     = "ArnEquals"
+      variable = "aws:SourceArn"
+      values   = [aws_cloudwatch_event_rule.deployment_failed.arn]
+    }
   }
 }
 
@@ -586,6 +736,7 @@ locals {
             for context, subscription in var.subscriptions : [
               ["AWS/SQS", "ApproximateNumberOfMessagesVisible", "QueueName", subscription.queue_name, { label = "${subscription.queue_name} waiting" }],
               ["AWS/SQS", "ApproximateNumberOfMessagesVisible", "QueueName", subscription.dead_letter_queue_name, { label = "${subscription.dead_letter_queue_name} waiting" }],
+              ["AWS/SQS", "ApproximateNumberOfMessagesVisible", "QueueName", subscription.undelivered_queue_name, { label = "${subscription.undelivered_queue_name} waiting" }],
               ["AWS/SQS", "ApproximateAgeOfOldestMessage", "QueueName", subscription.queue_name, { label = "${subscription.queue_name} oldest, seconds", yAxis = "right" }],
             ]
           ])

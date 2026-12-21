@@ -42,7 +42,18 @@ The task runs the collector of OpenTelemetry (`infra/collector`, TPL-0035) as a 
 
 `make check-all` applies this module to AWS Emulator with a certificate that the rehearsal requests itself, because the emulator never issues one. The default path, a certificate that ACM issues after the DNS validation, runs only in the tests of `tests/`, against a mock of the AWS provider.
 
-The module keeps no access logs of the load balancer. Their bucket would be encrypted with keys that Amazon S3 manages, which is the only kind that a load balancer writes to, and Trivy requires a customer managed key for a bucket (`AWS-0132`). Decide on the logs, and on that finding, when you add them.
+AWS Emulator delivers no access log, because no request reaches its load balancer: the first apply shows the first object in the bucket ([Deploy](../../../docs/guides/deploy.md#what-the-first-apply-must-confirm)).
+
+## The access log
+
+The load balancer writes a line for every request to the bucket `<environment>-web-access-logs-<account>` (TPL-0035, [Observe](../../../docs/guides/observe.md#the-access-log-of-the-load-balancer)):
+
+- CloudWatch Logs delivers the lines, as the vended log `ALB_ACCESS_LOGS` of the load balancer, a JSON object a line, compressed with gzip. The attribute `access_logs` of the load balancer, the older way, writes only to a bucket encrypted with keys that Amazon S3 manages, and Trivy requires a customer managed key for a bucket (`AWS-0132`); CloudWatch Logs writes to a bucket encrypted with a key of the account, so the bucket needs no exception.
+- The bucket blocks every public access, has no ACL (`BucketOwnerEnforced`), keeps versions, and is encrypted with the key `alias/<environment>-web-access-logs`, which rotates, through a bucket key.
+- The policy of the bucket lets the log delivery of CloudWatch Logs write under `AWSLogs/<account>/`, for a delivery source of the account and the Region, and nothing else, and refuses every request without TLS. It is the statement that CloudWatch Logs would add to the bucket itself, so that it adds none. The policy of the key lets the log delivery encrypt, on the same conditions.
+- An object expires after `access_log_retention_days`, and a version that somebody deleted or overwrote a day later. Without `deletion_protection`, the bucket goes with its objects when the environment is destroyed.
+- The delivery leaves no field out, and the documentation of AWS does not say whether one can be left out: the URL of each request is there with its query, also the code of a sign-in at `/auth/callback`, which signs nobody in without the verifier of PKCE that the server keeps (TPL-0030).
+- A role reads the log only with `s3:GetObject` on the bucket and `kms:Decrypt` on the key: the role that plans the pull requests, with `ReadOnlyAccess`, cannot decrypt it.
 
 <!-- BEGIN_TF_DOCS -->
 ## Requirements
@@ -68,6 +79,9 @@ No modules.
 | ---- | ---- |
 | [aws_acm_certificate.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/acm_certificate) | resource |
 | [aws_acm_certificate_validation.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/acm_certificate_validation) | resource |
+| [aws_cloudwatch_log_delivery.access_log](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_log_delivery) | resource |
+| [aws_cloudwatch_log_delivery_destination.access_log](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_log_delivery_destination) | resource |
+| [aws_cloudwatch_log_delivery_source.access_log](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_log_delivery_source) | resource |
 | [aws_cloudwatch_log_group.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_log_group) | resource |
 | [aws_cloudwatch_log_stream.spans](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_log_stream) | resource |
 | [aws_ecs_service.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/ecs_service) | resource |
@@ -76,12 +90,21 @@ No modules.
 | [aws_iam_role.task](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role) | resource |
 | [aws_iam_role_policy.execution](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role_policy) | resource |
 | [aws_iam_role_policy.task](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role_policy) | resource |
+| [aws_kms_alias.access_log](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/kms_alias) | resource |
+| [aws_kms_key.access_log](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/kms_key) | resource |
 | [aws_lb.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/lb) | resource |
 | [aws_lb_listener.http](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/lb_listener) | resource |
 | [aws_lb_listener.https](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/lb_listener) | resource |
 | [aws_lb_target_group.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/lb_target_group) | resource |
 | [aws_route53_record.site](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/route53_record) | resource |
 | [aws_route53_record.validation](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/route53_record) | resource |
+| [aws_s3_bucket.access_log](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/s3_bucket) | resource |
+| [aws_s3_bucket_lifecycle_configuration.access_log](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/s3_bucket_lifecycle_configuration) | resource |
+| [aws_s3_bucket_ownership_controls.access_log](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/s3_bucket_ownership_controls) | resource |
+| [aws_s3_bucket_policy.access_log](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/s3_bucket_policy) | resource |
+| [aws_s3_bucket_public_access_block.access_log](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/s3_bucket_public_access_block) | resource |
+| [aws_s3_bucket_server_side_encryption_configuration.access_log](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/s3_bucket_server_side_encryption_configuration) | resource |
+| [aws_s3_bucket_versioning.access_log](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/s3_bucket_versioning) | resource |
 | [aws_security_group.load_balancer](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/security_group) | resource |
 | [aws_security_group.tasks](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/security_group) | resource |
 | [aws_vpc_security_group_egress_rule.calls](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/vpc_security_group_egress_rule) | resource |
@@ -91,22 +114,27 @@ No modules.
 | [aws_vpc_security_group_ingress_rule.from_load_balancer](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/vpc_security_group_ingress_rule) | resource |
 | [aws_vpc_security_group_ingress_rule.http](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/vpc_security_group_ingress_rule) | resource |
 | [aws_vpc_security_group_ingress_rule.https](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/vpc_security_group_ingress_rule) | resource |
+| [aws_caller_identity.current](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/caller_identity) | data source |
+| [aws_iam_policy_document.access_log_bucket](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_policy_document) | data source |
+| [aws_iam_policy_document.access_log_key](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_policy_document) | data source |
 | [aws_iam_policy_document.assume](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_policy_document) | data source |
 | [aws_iam_policy_document.execution](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_policy_document) | data source |
 | [aws_iam_policy_document.task](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_policy_document) | data source |
+| [aws_partition.current](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/partition) | data source |
 | [aws_region.current](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/region) | data source |
 
 ## Inputs
 
 | Name | Description | Type | Default | Required |
 | ---- | ----------- | ---- | ------- | :------: |
+| access\_log\_retention\_days | For how many days the bucket keeps each object of the access log of the load balancer: `access_log_retention_days` of the env.hcl of the environment, which says why. A version that somebody deleted or overwrote goes a day later. | `number` | n/a | yes |
 | calls | The APIs of the contexts that the server may call, by the name of their context, each with the ID of the security group of that context: `security_group_id` of its unit, such as `{ facility = "sg-0123456789abcdef0" }`. The unit passes the APIs that `infra/callers/web.gen.json` lists: `make gen` writes it from `x-callers` of the API documents, and an API is there when its document names web (TPL-0033). For each, the module lets the group of the tasks send to port 8080 of the group of that API, and the group of that API accept port 8080 from the group of the tasks. No other rule lets the server reach an API. | `map(string)` | `{}` | no |
 | certificate\_arn | The ARN of a certificate in AWS Certificate Manager that covers `domain_name`, in the Region of the load balancer. By default the module requests a certificate and validates it through the hosted zone; name one here to use a certificate that exists, such as a wildcard certificate of the team. | `string` | `null` | no |
 | cluster\_arn | The ARN of the ECS cluster. | `string` | n/a | yes |
 | collector | The collector of OpenTelemetry that runs beside the server in every task, as a second container (TPL-0035). `image` is its image with a tag or a digest, built from `infra/collector/` and pushed to the repository `collector` of the module registry, and `repository_arn` the ARN of that repository: `repository_arns` of the module registry. `memory_reservation` is the MiB of memory that the container reserves, and `memory` the most that it may use, from which the collector takes its limits (infra/collector/config.yaml). The collector of the contrib distribution holds about 40 MiB at rest; 64 and 128 leave room for the spans of a burst. Both come out of the memory of the task, beside the server and the proxy of ECS Service Connect. | ```object({ image = string repository_arn = string memory_reservation = optional(number, 64) memory = optional(number, 128) })``` | n/a | yes |
 | cpu | The CPU units of a task; 1024 is one vCPU. Fargate accepts certain pairs of CPU and memory. | `number` | `256` | no |
 | cpu\_architecture | The CPU architecture that the image is built for: `X86_64` or `ARM64`. | `string` | `"X86_64"` | no |
-| deletion\_protection | Whether the load balancer refuses to be deleted. | `bool` | `true` | no |
+| deletion\_protection | Whether the load balancer refuses to be deleted. Without it, the bucket of the access log goes with its objects when the environment is destroyed; with it, the bucket refuses while it holds one. | `bool` | `true` | no |
 | desired\_count | How many tasks run. | `number` | `1` | no |
 | domain\_name | The domain name of the site, such as `stg.example.com`. The module requests a certificate for it and points the name at the load balancer. | `string` | n/a | yes |
 | environment | The name of the environment, such as `stg`. Every resource is named after it. | `string` | n/a | yes |
@@ -128,6 +156,7 @@ No modules.
 
 | Name | Description |
 | ---- | ----------- |
+| access\_log\_bucket\_name | The name of the bucket that holds the access log of the load balancer, under `AWSLogs/<account>/elasticloadbalancing/<region>/<yyyy>/<mm>/<dd>/` (docs/guides/observe.md). |
 | load\_balancer\_arn\_suffix | The last part of the ARN of the load balancer, such as `app/stg-web/0123456789abcdef`: the dimension `LoadBalancer` of its metrics in CloudWatch, for the alarms (infra/modules/monitoring). |
 | load\_balancer\_dns\_name | The DNS name of the load balancer, which the record of the domain name points at. |
 | security\_group\_id | The ID of the security group of the tasks, from which the APIs of `calls` accept port 8080. |

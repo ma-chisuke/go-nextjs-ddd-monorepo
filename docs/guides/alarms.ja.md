@@ -7,6 +7,7 @@
 ## 通知を受け取る
 
 どのアラームも、`ALARM` になったときと `OK` に戻ったときの両方で、トピック `<environment>-alarms` へ通知する。デプロイの失敗のルールも同じトピックに通知する。
+このルールの通知をトピックが拒むと、通知はキュー `<environment>-deployment-failed-undelivered` で待つ。このキューのアラームも同じトピックに通知する（[A message in the queue of the undelivered events](#a-message-in-the-queue-of-the-undelivered-events)）。
 誰が通知を受け取るかは、`infra/live/<environment>/env.hcl` の `alarm_subscribers` が示す。各要素は、Amazon SNS のプロトコルとエンドポイントの組である。
 どちらの環境も空のリストで始まる。そのため、アラームとダッシュボードはあるが、誰にも通知が届かない。
 
@@ -100,19 +101,28 @@ Web のタスクが、ロードバランサーのヘルスチェック（`/healt
   ```
 
 - **よくある原因：** 受け取る側のコードが扱わない型のイベントである。そのルールとコードが食い違っている（[イベントを変える](event-changes.ja.md)）。データが契約に反している。ワーカーが呼ぶサービス（メールサーバーなど）が拒否した。
-- **そのあと**原因を直し、メッセージをキューに戻す。ワーカーはそれをもう一度処理する。イベントをもう効かせないなら、メッセージを削除する。
+- **そのあと**原因を直し、メッセージをキューに戻す。ワーカーはそれをもう一度処理する。イベントをもう効かせないなら、メッセージを削除する。コマンドと、処理済みのイベントを受け取る側の受信箱がどう扱うかは、[イベントを送り直す](redeliver-events.ja.md#受け取る側のデッドレターキューから)が示す。
 
-  ```sh
-  aws sqs start-message-move-task --source-arn <arn of the dead-letter queue>
-  ```
+### A message in the queue of the undelivered events
 
-### Failed invocations of a rule
+各ルールのターゲットは、届けられなかったものを専用のデッドレターキューに残す。これは受け取る側のデッドレターキューとは別のキューである。購読のルールでは `<context>-events-undelivered`、デプロイの失敗のルールでは `<environment>-deployment-failed-undelivered` である。
+`<environment>-queue-<queue>-messages` は、そこに最初のメッセージが入ると鳴る。`<environment>-queue-<queue>-age` は、メッセージがそこで `dead_letter_age_seconds` 待つと、もう一度鳴る。
+このメッセージは、受け取る側のキューに届かなかったイベントか、トピックに届かなかった通知である。EventBridge は最長で 1 日再試行した（ルールを作ったモジュールの `retry_maximum_event_age_seconds`）。再試行で直らないエラーなら、再試行はしていない。
 
-イベントのバスにある、受け取る側の購読のルールが、5 分の期間のうちに、イベントをキューへ届けられず最終的に失敗した。
-キューはそのイベントを受け取らない。バスにはまだアーカイブがないので、そこから送り直すこともできない。
+- **最初に見る**のは、メッセージの属性である。属性は、ルール、ターゲット、エラーコード、エラーメッセージを示す（[イベントを送り直す](redeliver-events.ja.md#メッセージがそこにある理由を読む)）。
+- **よくある原因：** `NO_PERMISSIONS` は、誰かが Terraform の外で、キューかトピックのポリシー、またはトピックのキーのポリシーを変えたことを示す。`NO_RESOURCE` は、誰かがキューを削除したか作り直したことを示す。`THROTTLING` か `INTERNAL_ERROR` は、SQS か SNS の障害が、再試行の 1 日のあいだ続いたことを示す。
+- **そのあと**原因を直し、イベントを送り直す。送り直す元は、アーカイブか手作業である（[イベントを送り直す](redeliver-events.ja.md#届かなかったイベントのキューから)）。デプロイの失敗の通知は送り直さない。読んでから、キューを空にする。
 
-- **最初に見る**のは、ルールにキューへの送信を許すキューのポリシー（`infra/modules/event-subscription`）と、それを変えたものである。ポリシーは `aws sqs get-queue-attributes --queue-url <url> --attribute-names Policy` で読める。
-- **よくある原因：** 誰かが Terraform の外でポリシーかキューを変えたか、作り直した。キューが削除された。
+### Events that a rule lost
+
+`<environment>-rule-<rule>-lost-events` は、5 分の期間のうちに、ルールが届けることも残すこともできなかったイベントがあると鳴る。届け先はターゲット、残す先はターゲットのデッドレターキューであり、メトリクスは `InvocationsFailedToBeSentToDlq` である。
+そのイベントはどのキューにもない。バスのアーカイブが `event_archive_retention_days` のあいだ持つだけで、ほかには残っていない。デプロイの失敗の通知は、二度と戻らない。アーカイブが持つのは、文脈のバスのイベントだけだからである。
+文脈のバスのルールでは、アラームは、このメトリクスを 2 通りのディメンションで読んで足す。`EventBusName` と `RuleName` の組と、`RuleName` だけである。こうしたルールがどちらを持つかを、EventBridge の文書は示していない。違うほうだけを読むアラームには、データが決して届かない。
+モジュールは `FailedInvocations` にアラームを置かない。ルールが届けられなかったイベントは、ターゲットのデッドレターキューに入るか、どのキューにも入らないかのどちらかである。前者はそのキューのメッセージのアラームが知らせ、後者はこのアラームが知らせる。
+
+- **最初に見る**のは、受け取る側のキューと届かなかったイベントのキューのポリシーである。どちらのポリシーも、ルールに送信を許す（`infra/modules/event-subscription`）。ポリシーは `aws sqs get-queue-attributes --queue-url <url> --attribute-names Policy` で読める。
+- **よくある原因：** 両方のキューがイベントを拒んだ。誰かが Terraform の外で、両方のポリシーを変えたか、両方のキューを削除した。
+- **そのあと**ポリシーを直し、失われたイベントの時間帯をアーカイブからルールへ再生する（[イベントを送り直す](redeliver-events.ja.md#アーカイブから再生する)）。
 
 ### Old events in an outbox
 
@@ -191,4 +201,4 @@ Aurora Serverless v2 のインスタンスが、15 分続けて、クラスタ�
 
 アラームが見るものを名指す、ほかのモジュールの出力は残る。新しいモジュールもそれを読める。
 
-<!-- i18n-source: alarms.md sha256:dd6db38fca7712a3225122d25dcdad480807121b8fe1b37145a3a0c15726f9dd -->
+<!-- i18n-source: alarms.md sha256:7e4ba077191d21fa9405515de546f0ad1e20d4d439110d0451304b6dd6fd2ebd -->

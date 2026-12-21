@@ -7,6 +7,7 @@
 ## トピック
 
 どのアラームも、`ALARM` になったときと `OK` に戻ったときの両方で、トピック `<environment>-alarms` へ通知する。デプロイの失敗のルールも同じトピックに通知する。
+このルールのターゲットは、`retry_maximum_event_age_seconds`（既定で 1 日）のあいだ再試行する。それでもトピックが拒む通知は、キュー `<environment>-deployment-failed-undelivered` に残す。このキューに送れるのは、このルールだけである。どのルールのターゲットも、届けられなかったものを同じように残す（TPL-0035）。
 誰が通知を受け取るかは、`env.hcl` のキー `subscribers` が示す。空のリストなら、トピックに購読者はいない。
 
 トピックは、AWS KMS のカスタマーマネージドキーで暗号化する。このキーはローテーションする。
@@ -26,12 +27,16 @@ SNS は、キーのポリシーの中で、EventBridge の送り元を条件と�
 | `<env>-queue-<queue>-age` | 受け取る側のキューの `ApproximateAgeOfOldestMessage` | 最も古いメッセージが、5 分続けて `queue_age_seconds` より古いとき | 違反でない。キューにメッセージがある間だけ報告される |
 | `<env>-queue-<queue>-dlq-messages` | デッドレターキューの `ApproximateNumberOfMessagesVisible` | メッセージが待っているとき | 違反でない。使われていないキューは何も報告しない |
 | `<env>-queue-<queue>-dlq-age` | デッドレターキューの `ApproximateAgeOfOldestMessage`。メッセージが移ってきたときから数える | メッセージが `dead_letter_age_seconds` の間そこで待ったとき | 違反でない。キューにメッセージがある間だけ報告される |
-| `<env>-rule-<rule>-failed-invocations` | バス上の購読のルールの `FailedInvocations` | キューへの配信が、5 分のうちに最終的に失敗したとき | 違反でない。0 でないときだけ送られる |
+| `<env>-queue-<queue>-undelivered-messages` | ルールのターゲットのデッドレターキューの `ApproximateNumberOfMessagesVisible`。各購読の `<context>-events-undelivered` と、`<env>-deployment-failed-undelivered` である | メッセージが待っているとき | 違反でない。使われていないキューは何も報告しない |
+| `<env>-queue-<queue>-undelivered-age` | 同じキューの `ApproximateAgeOfOldestMessage`。メッセージがそこに入ったときから数える | メッセージが `dead_letter_age_seconds` の間そこで待ったとき | 違反でない。キューにメッセージがある間だけ報告される |
+| `<env>-rule-<rule>-lost-events` | 各購読のルールと、デプロイの失敗のルールの `InvocationsFailedToBeSentToDlq`。購読のルールでは、バスとルールのディメンションで読んだ値と、ルールだけのディメンションで読んだ値を足す | 5 分のうちに、ターゲットにもそのデッドレターキューにも届かないイベントがあったとき | 違反でない。0 でないときだけ送られる |
 | `<env>-outbox-<relay>-age`。PromQL | 中継のゲージ `outbox.oldest_event.age` の `max(...)` | 送信箱の最も古いイベントが、5 分続けて `outbox_age_seconds` より古いとき | 該当しない |
 | `<env>-outbox-<relay>-silent`。PromQL | 同じゲージの `absent(...)` | 中継が `outbox_silent_seconds` の間、何も報告しないとき | 該当しない |
 | `<env>-database-<n>-cpu` | インスタンスの `CPUUtilization` | 5 分続けて `database_cpu_percent` を超えたとき | 違反でない。一時停止したインスタンスは 0 を報告する |
 | `<env>-database-<n>-connections` | インスタンスの `DatabaseConnections` | 5 分続けて `database_connections` を超えたとき | 違反でない。一時停止したインスタンスに接続はない |
 | `<env>-database-<n>-capacity`。Serverless v2 だけ | インスタンスの `ACUUtilization` | 15 分続けて `database_capacity_percent` を超えたとき | 違反でない。一時停止したインスタンスは 0 を報告する |
+
+ルールの `FailedInvocations` を見るアラームはない。ルールが届けられなかったイベントは、ターゲットのデッドレターキューに入るか、どのキューにも入らないかのどちらかだからである。キューに入ったイベントは、そのキューのメッセージのアラームが、イベントそのものと一緒に知らせる。`InvocationsFailedToBeSentToDlq` は、どのキューにもないイベントを数える。そのイベントを返せるのは、バスのアーカイブだけである（[アラーム](../../../docs/guides/alarms.ja.md#events-that-a-rule-lost)）。
 
 タスクのアラームは Container Insights を読む。モジュール [platform](../platform/README.ja.md) は、既定で Container Insights を有効にする。`container_insights = "disabled"` なら、このアラームはすべてのサービスについて鳴る。
 
@@ -53,15 +58,15 @@ TPL-0034 は、環境が稼働時間の外でタスクを動かさないこと�
 
 ## ダッシュボード
 
-ダッシュボード `<environment>` は、次のものを示す。すべてのアラームの状態、サイトの要求と 5xx、各サービスの動いているタスクと求めるタスク、キューとそのデッドレターキュー、各送信箱の経過時間、データベースの CPU とキャパシティと接続数、各サービスの要求の所要時間である。
+ダッシュボード `<environment>` は、次のものを示す。すべてのアラームの状態、サイトの要求と 5xx、各サービスの動いているタスクと求めるタスク、文脈のキューと 2 つのデッドレターキュー、各送信箱の経過時間、データベースの CPU とキャパシティと接続数、各サービスの要求の所要時間である。
 送信箱と所要時間は、種類 `chart` のウィジェットである。このウィジェットは、OTLP で届くメトリクスに PromQL を実行する。
 
 ## テスト
 
 `tests/` のテストは、AWS provider のモックに対してモジュールを plan する。そのため、`make check-all` は AWS アカウントなしでこれを実行する（`validate-terraform`）。
-テストは次のことを確かめる。どのアラームも `ALARM` と `OK` でトピックに通知すること。両方のポリシーが、アラームとルールに発行を許すこと。各サービス、キュー、デッドレターキュー、ルール、中継、インスタンスにアラームがあること。購読者のいない環境も正しい入力であること。
-リハーサルは、stg が AWS Emulator に適用したものを確かめる（`rehearse/alarms`、[AWS にデプロイする](../../../docs/guides/deploy.ja.md#aws-アカウントなしで確かめる)）。確かめるのは次のことである。各サービス、デッドレターキュー、イベントのルールにアラームがあること。どのアラームもトピックに通知すること。トピックが暗号化されていること。両方のポリシーが CloudWatch と EventBridge を通すこと。
+テストは次のことを確かめる。どのアラームも `ALARM` と `OK` でトピックに通知すること。両方のポリシーが、アラームとルールに発行を許すこと。各サービス、キュー、デッドレターキュー、ルール、中継、インスタンスにアラームがあること。デプロイの失敗のルールのターゲットが、再試行のポリシーとデッドレターキューを持ち、そのキューに送れるのがそのルールだけであること。購読者のいない環境も正しい入力であること。
+リハーサルは、stg が AWS Emulator に適用したものを確かめる（`rehearse/alarms`、[AWS にデプロイする](../../../docs/guides/deploy.ja.md#aws-アカウントなしで確かめる)）。確かめるのは次のことである。各サービス、デッドレターキュー、ルールにアラームがあること。どのルールのターゲットも、再試行のポリシーと、EventBridge が送れるデッドレターキューを持つこと。どのアラームもトピックに通知すること。トピックが暗号化されていること。両方のポリシーが CloudWatch と EventBridge を通すこと。
 
 入力、出力、リソースの一覧は、terraform-docs がコードから[英語版](README.md)に書き出す。コードの中の説明は英語なので、一覧は英語版だけにある。
 
-<!-- i18n-source: README.md sha256:f4c2a5fc97c25e89a79bd03d01a5bb2fe9a58dbca9bf828283335a863f995c5b -->
+<!-- i18n-source: README.md sha256:f83c1eab2bd5bd07e36624621e50b650d20e335a0be9e2ddf640a1a2763fb969 -->

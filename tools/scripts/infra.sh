@@ -459,22 +459,25 @@ verify_tasks() {
 # verify_alarms <directory for its files>: the alarms of stg, as the unit
 # monitoring applied them, beside what they watch, as facts for
 # tools/scripts/infra-alarms.sh: the services of the cluster, the dead-letter
-# queues, the rules of the buses of the events, the topic of the alarms with
-# the statements of its policy and of that of its key, and the rules of the
-# default bus that send a failed deployment. The emulator keeps the alarms
-# and evaluates none: this proves what the units create, not that an alarm
-# fires or that a mail arrives.
+# queues, the target of every rule of every bus with its dead-letter queue,
+# its retry policy, and the statements of the policy of that queue, the topic
+# of the alarms with the statements of its policy and of that of its key, and
+# the rules of the default bus that send a failed deployment. A rule that AWS
+# manages, such as Events-Archive-contexts of the archive of the bus, is left
+# out: nobody sets its target. The emulator keeps the alarms and evaluates
+# none: this proves what the units create, not that an alarm fires or that a
+# mail arrives.
 # policy_allows <topic|key>: the statements of the policy on stdin that allow
 # a service of AWS, one action a line, as facts for infra-alarms.sh.
 policy_allows() {
-  jq -r --arg policy "$1" '[.Statement] | flatten | .[] | select(.Effect == "Allow")
+  jq -r --arg policy "$1" '[.Statement // []] | flatten | .[] | select(.Effect == "Allow")
     | ([.Principal | objects | .Service // empty] | flatten | .[]) as $principal
     | ([.Action] | flatten | .[]) as $action
     | [$policy, $principal, $action] | "allow\t" + join("\t")'
 }
 
 verify_alarms() {
-  local region cluster=stg url bus rule topic key
+  local region cluster=stg url bus rule topic key queue
   region=$(region_of stg)
   {
     aws ecs list-services --region "$region" --cluster "$cluster" --output json \
@@ -484,10 +487,28 @@ verify_alarms() {
         aws sqs get-queue-attributes --region "$region" --queue-url "$url" --attribute-names RedrivePolicy --output json \
           | jq -r '.Attributes.RedrivePolicy // empty | fromjson | "dead-letter\t" + (.deadLetterTargetArn | split(":") | last)'
       done
-    aws events list-event-buses --region "$region" --output json | jq -r '.EventBuses[].Name | select(. != "default")' \
+    aws events list-event-buses --region "$region" --output json | jq -r '.EventBuses[].Name' \
       | while IFS= read -r bus; do
+        # A rule that AWS manages, such as the one of the archive of the bus,
+        # is not ours to watch.
         aws events list-rules --region "$region" --event-bus-name "$bus" --output json \
-          | jq -r --arg bus "$bus" '.Rules[] | "rule\t" + $bus + "\t" + .Name'
+          | jq -r '.Rules[] | select(.ManagedBy == null) | .Name' \
+          | while IFS= read -r rule; do
+            aws events list-targets-by-rule --region "$region" --event-bus-name "$bus" --rule "$rule" --output json \
+              | jq -r --arg bus "$bus" --arg rule "$rule" '.Targets[]
+                | ["target", $bus, $rule, .Arn, (.DeadLetterConfig.Arn // "-"),
+                  (if .RetryPolicy then "\(.RetryPolicy.MaximumEventAgeInSeconds // "-")/\(.RetryPolicy.MaximumRetryAttempts // "-")" else "-" end)]
+                | @tsv'
+          done
+      done > "$1/targets"
+    cat "$1/targets"
+    # The policy of the dead-letter queue of each target, by the name of the
+    # queue.
+    cut -f 5 "$1/targets" | { grep -v '^-$' || true; } | sed 's/.*://' | sort -u \
+      | while IFS= read -r queue; do
+        url=$(aws sqs get-queue-url --region "$region" --queue-name "$queue" --query QueueUrl --output text) || continue
+        aws sqs get-queue-attributes --region "$region" --queue-url "$url" --attribute-names Policy --output json \
+          | jq -r '.Attributes.Policy // "{\"Statement\": []}"' | policy_allows "queue:$queue"
       done
     topic=$(aws sns list-topics --region "$region" --output json \
       | jq -r --arg name "$cluster-alarms" '[.Topics[].TopicArn | select(endswith(":" + $name))] | first // empty')
@@ -558,7 +579,7 @@ rehearse() {
   fi
   if ! verify_alarms "$work"; then
     rm -rf "$log" "$work"
-    echo "infra: a service, a dead-letter queue, or a rule of stg has no alarm, or an alarm or a failed deployment cannot reach the topic of the alarms (TPL-0035)" >&2
+    echo "infra: a service, a dead-letter queue, or a rule of stg has no alarm, the target of a rule keeps nothing that it cannot deliver, or an alarm or a failed deployment cannot reach the topic of the alarms (TPL-0035)" >&2
     exit 1
   fi
   rm -rf "$work"
