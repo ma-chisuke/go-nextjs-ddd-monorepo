@@ -31,14 +31,15 @@ A unit is a directory with a `terragrunt.hcl`; it has one Terraform state, and T
 - Who may call an API is `x-callers` of its document (TPL-0033). `make gen` writes the APIs that `web` and each context may call into `infra/callers/<caller>.gen.json`, and the unit of the caller creates the rules of the security groups from it: the API of a context accepts port 8080 from the groups of its callers alone. The group of the services, which every task joins, reaches the endpoints of the VPC and calls no API.
 - The keys are secrets of the unit `keys`, one for each generation in `key_generations` of `env.hcl` (TPL-0030). The units of web and of the contexts give each task the keys that it reads, and its execution role reads those alone: a caller its private key, an API the public keys of the callers that its document names, and web the secrets of the sessions too. [Replace a key](replace-a-key.md) changes a key.
 - The web server signs a person in at the user pool of the unit `identity`, as a public client with PKCE and without a secret (TPL-0030). The unit of web gives its tasks the variables that name the provider, from the outputs of `identity` ([README of the module](../../infra/modules/identity/README.md)). The web tasks reach Amazon Cognito over the internet, through the NAT gateway of `nat_gateways` in `env.hcl`; the tasks of the contexts reach nothing outside the VPC.
+- The tasks are charged by the hour of their vCPU and memory, and the database by the hour of its capacity, while they run. stg stops its tasks outside its working hours, and its database pauses then; the NAT gateway, the load balancer, and the endpoints are charged all the same ([Working hours](#working-hours) gives the arithmetic).
 - The NAT gateway is charged by the hour, also while no task runs, and by the gigabyte that passes through it. In Asia Pacific (Tokyo), with its public IPv4 address, that is about 49 USD a month for each environment before the data, at the prices of December 2026 ([Amazon VPC pricing](https://aws.amazon.com/vpc/pricing/)).
 - Each interface endpoint is charged by the hour for each zone in which it has a network interface, also while no task runs, and by the gigabyte that passes through it: in Asia Pacific (Tokyo), 0.014 USD an hour and 0.01 USD a gigabyte in December 2026 ([AWS PrivateLink pricing](https://aws.amazon.com/privatelink/pricing/)), about 10 USD a month for each endpoint in each zone. The endpoints `xray` and `monitoring`, through which the collector in every task sends the spans and the metrics (TPL-0035), add about 20 USD a month in stg, with one interface each, and about 61 USD in prd, with one in each of three zones.
 - The spans are charged as logs, by the gigabyte that X-Ray writes to the log group of each service (0.76 USD), and the metrics by the gigabyte that CloudWatch takes over OTLP (0.50 USD), in Asia Pacific (Tokyo) in December 2026 ([Amazon CloudWatch pricing](https://aws.amazon.com/cloudwatch/pricing/)). An idle environment still sends the metrics of every process once a minute, and the web server makes a span for each health check of the load balancer and of ECS. `trace_sampling_ratio` of `env.hcl` keeps all the traces in stg and a tenth in prd ([Observe the backend and the web server](observe.md#in-aws)).
 - The archive of the bus is charged by the gigabyte of the events that enter it (0.13 USD) and by the gigabyte that it stores each month (0.025 USD), and a replayed event as a new event of the bus (1 USD for each million). The access log is charged for its delivery to the bucket, 0.38 USD a gigabyte by the price list of Amazon CloudWatch and nothing by the announcement of the feature ([Observe](observe.md#the-access-log-of-the-load-balancer) says which to count on); its bucket is charged for what it stores (0.025 USD a gigabyte a month) and its requests (0.0047 USD for each thousand writes), and its key 1 USD a month. These are the prices of Asia Pacific (Tokyo) in December 2026 ([Amazon EventBridge pricing](https://aws.amazon.com/eventbridge/pricing/), [Amazon S3 pricing](https://aws.amazon.com/s3/pricing/), [AWS KMS pricing](https://aws.amazon.com/kms/pricing/)). An event of the samples is about 1 KB, so a million events cost about 0.14 USD in the archive; a line of the access log is about 1 KB before gzip, so the lines of a million requests cost a cent or less to store for 30 days, and up to 0.38 USD to deliver. The dead-letter queues of the targets cost nothing while they are empty: SQS charges for requests, and the alarms read their metrics for free.
-- The alarms cost 0.10 USD a month for each metric that a classic alarm reads, three for the share of 5xx, two for the tasks of each service and for the lost events of each rule of the bus, and one for each other alarm, and 0.10 USD for each PromQL alarm and 0.01 USD for each million samples that it scans. The first ten metrics of alarms of an account cost nothing. The dashboard costs 3 USD a month beyond the first three of an account, and the key of the topic 1 USD a month. These are the prices of Asia Pacific (Tokyo) in December 2026 ([Amazon CloudWatch pricing](https://aws.amazon.com/cloudwatch/pricing/), [AWS KMS pricing](https://aws.amazon.com/kms/pricing/)). The alarm on the tasks reads Container Insights, which the module `platform` turns on and which is charged for its own metrics ([Alarms](alarms.md#fewer-tasks-than-wanted)).
+- The alarms cost 0.10 USD a month for each metric that a classic alarm reads, four for the share of 5xx, two for the tasks of each service and for the lost events of each rule of the bus, and one for each other alarm, and 0.10 USD for each PromQL alarm and 0.01 USD for each million samples that it scans. The first ten metrics of alarms of an account cost nothing. The dashboard costs 3 USD a month beyond the first three of an account, and the key of the topic 1 USD a month. These are the prices of Asia Pacific (Tokyo) in December 2026 ([Amazon CloudWatch pricing](https://aws.amazon.com/cloudwatch/pricing/), [AWS KMS pricing](https://aws.amazon.com/kms/pricing/)). The alarm on the tasks reads Container Insights, which the module `platform` turns on and which is charged for its own metrics ([Alarms](alarms.md#fewer-tasks-than-wanted)).
 
 <!-- init:remove:begin -->
-With the samples, the alarms of stg read 27 metrics and those of prd 28, beside two PromQL alarms in each: with the key, about 3.90 USD a month in stg and 4.00 USD in prd, less 1 USD for the free metrics, and with a dashboard that is one of the first three.
+With the samples, the alarms of stg read 28 metrics and those of prd 29, beside one PromQL alarm in stg and two in prd: with the key, about 3.90 USD a month in stg and 4.10 USD in prd, less 1 USD for the free metrics, and with a dashboard that is one of the first three.
 
 <!-- init:remove:end -->
 ## Prepare an account
@@ -103,6 +104,84 @@ So nothing is undone by hand: fix the cause in a pull request, or revert the cha
 
 The wait is a step of the script, not the attribute `wait_for_steady_state` of each service: the attribute would hold the apply of a unit, and of the units after it, until its service is steady, and would end a failed deployment with an error of the apply that gives the reason of the service deployment alone, where the step checks every service and prints its events and stopped tasks.
 
+## Working hours
+
+`working_hours` of `env.hcl` names when the services of an environment run (TPL-0034).
+stg runs them from 08:00 to 20:00 in Tokyo, Monday to Friday; prd has `null`, and its services run all the time.
+
+The modules `web` and `context-service` give every service that they create a scalable target of Application Auto Scaling and two scheduled actions ([README of context-service](../../infra/modules/context-service/README.md#working-hours)):
+`<service>-stop` sets the minimum and the maximum capacity of the service to 0 at the end, every day, and `<service>-start` sets both to its desired count at the start, on the days of `days`.
+A new context gets them with no edit, and an environment without working hours gets none.
+
+Outside the hours:
+
+- Every service runs no task. The site answers every request with 503, because the load balancer has no target.
+- The database pauses. With `min_acu = 0`, Aurora pauses an instance five minutes after its last connection closed, and resumes it at the next connection, in about 15 seconds, or in 30 seconds or more after a pause of more than a day ([Pausing for Aurora Serverless v2](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora-serverless-v2-auto-pause.html), read on 2026-12-21). While tasks run, their pools keep connections open, so the database pauses only while no task runs.
+- An event waits: in the outbox, when the relay stopped before it published the event, or in the queue of its consumer, which keeps it for `retention_days` of the subscription. The relay and the worker take it at the start.
+- The alarms that a service without a task would set off count nothing, or are left out; [Alarms](alarms.md#outside-the-working-hours) says what each alarm does.
+
+### Start or stop stg by hand
+
+To use stg outside its hours, start it from your machine, with credentials of its account:
+
+```sh
+make infra-start ENV=stg
+```
+
+It does what the start of the hours does, at another time (`tools/scripts/infra-hours.sh`): for every service of the cluster, it sets the scalable target to the capacity of `<service>-start`, and the service to that count.
+It then waits until every service is steady, as step 5 of a deployment does.
+The tasks run until the next end of the hours, which recurs every day, Saturday and Sunday included.
+
+`make infra-stop ENV=stg` does what the end does: it stops every service until the next start, such as when you are done on a Saturday morning, so that the tasks do not run until the evening and the database pauses.
+Both refuse an environment without working hours, such as prd, whose services have no schedule to go back to, and both stop before they change anything when a service lacks its scheduled action: deploy first.
+
+### A deployment outside the hours
+
+Terraform still owns the desired count: the scalable target has the desired count of the service as its minimum and its maximum, and no `ignore_changes` hides a change of either.
+Outside the hours, the action at the end has set both, and the count of the service, to 0.
+So a plan of stg then shows every service and every scalable target to be updated back to the count of `env.hcl`, even when nothing else changed, and an apply sets them back.
+A deployment outside the hours therefore starts every service, step 5 waits for its new tasks as it does by day, and the tasks run until the next end of the hours: a merge at 22:00 runs stg until 20:00 of the next day, unless `make infra-stop ENV=stg` stops it sooner.
+This is an inference from the source of the AWS provider, version 6.74.0: it reads the desired count of a service and the capacity of a scalable target back from AWS, and sends a change of either; the first apply confirms it ([What the first apply must confirm](#what-the-first-apply-must-confirm)).
+During the hours, the schedule and `env.hcl` agree, and the plan shows no change for them.
+
+A change of `desired_count` is deployed as before: during the hours the services run the new count at once, and outside them the deployment starts them with it. The next start uses it too, because the apply updates the action.
+prd has no scalable target, and a change of its `desired_count` takes effect as before.
+
+### The times and the time zone
+
+`time_zone` is the name of a zone of the IANA database, such as `Asia/Tokyo`: Application Auto Scaling takes "the canonical names of the IANA time zones supported by Joda-Time" ([Schedule recurring scaling actions using cron expressions](https://docs.aws.amazon.com/autoscaling/application/userguide/scheduled-scaling-using-cron-expressions.html), read on 2026-12-21).
+In a zone with daylight saving time, AWS moves the actions with the clock; the documentation does not say what an action does at a time that the change skips or repeats, so keep `start` and `end` out of those hours.
+An action runs within seconds of its time, at a precision of a minute ([How scheduled scaling works](https://docs.aws.amazon.com/autoscaling/application/userguide/scheduled-scaling-policy-overview.html), read on 2026-12-21), and the services do not start or stop at the same second.
+To change the hours, change `working_hours` in `env.hcl` and deploy: the apply updates the actions in place.
+
+### The cost of stg with and without working hours
+
+The working hours stop the charges of the tasks, by the hour of their vCPU and memory, and of the capacity of the database, by the hour of its ACU.
+The NAT gateway, the load balancer with its public IPv4 addresses, the interface endpoints, and the alarms are charged by the hour or by the month whether a task runs or not.
+The storage of the database (0.12 USD a GB-month), its backups beyond the size of the database (0.023 USD a GB-month), its I/O (0.24 USD for each million requests), the data through the NAT gateway and the endpoints, the LCU of the load balancer, the logs, the spans, and the metrics are charged by use; the logs, the spans, and the metrics of idle tasks stop outside the hours too.
+Without working hours, the database never pauses, because the tasks keep their connections open.
+The capacity of a running instance whose minimum is 0 ACU is not documented; the arithmetic counts 0.5 ACU, the smallest step of Aurora Serverless v2, and the first apply shows it ([What the first apply must confirm](#what-the-first-apply-must-confirm)).
+
+The prices are those of the price list of AWS for Asia Pacific (Tokyo), read on 2026-12-21 (`https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/<service>/current/ap-northeast-1/index.json`).
+A month is 730 hours, and the working hours of stg are 60 of the 168 hours of a week: 730 × 60 / 168 = 260.7 hours a month.
+
+<!-- init:remove:begin -->
+With the samples, stg runs five tasks, each of 0.25 vCPU and 0.5 GB: 5 × (0.25 × 0.05056 + 0.5 × 0.00553) = 0.077025 USD an hour.
+
+| Charged | Price | Without working hours, USD a month | With them |
+|---|---|---|---|
+| The five tasks on Fargate | 0.05056 USD a vCPU-hour, 0.00553 USD a GB-hour | 0.077025 × 730 = 56.23 | 0.077025 × 260.7 = 20.08 |
+| The database at 0.5 ACU while it runs (an inference) | 0.15 USD an ACU-hour | 0.075 × 730 = 54.75 | 0.075 × 260.7 = 19.55 |
+| The NAT gateway and its public IPv4 address | 0.062 USD and 0.005 USD an hour | 0.067 × 730 = 48.91 | 48.91 |
+| The load balancer, before its LCU | 0.0243 USD an hour | 0.0243 × 730 = 17.74 | 17.74 |
+| The public IPv4 addresses of the load balancer, one in each of the two zones (an inference) | 0.005 USD an hour each | 2 × 0.005 × 730 = 7.30 | 7.30 |
+| Ten interface endpoints, with one network interface each | 0.014 USD an hour each | 10 × 0.014 × 730 = 102.20 | 102.20 |
+| The alarms and the key of their topic | See [What an environment is](#what-an-environment-is) | 3.90 | 3.90 |
+| Total | | 291.03 | 219.68 |
+
+So the working hours save about 71 USD a month, a quarter of the bill, and 180.05 USD of the 219.68 are charged whether a task runs or not.
+
+<!-- init:remove:end -->
 ## After the first apply
 
 The first deployment of an environment creates the user pool `<environment>-identity`, the domain of its managed login, `<system>-<environment>-<account ID>.auth.<Region>.amazoncognito.com`, the client of the web server, and a group for each role in `groups` of `infra/live/_units/identity.hcl`.
@@ -142,6 +221,7 @@ The workflow `Plan` runs `make infra-plan` for stg and for prd on a pull request
 The log of each job shows what a merge would change in that environment, unit by unit.
 A job signs in as `github-plan`, which can read and cannot change.
 A pull request from a fork gets no plan: GitHub gives it no token.
+Outside the working hours of stg, its plan also shows every service and every scalable target to be set back to its count: the schedule changed them, not the pull request ([A deployment outside the hours](#a-deployment-outside-the-hours)).
 
 ## Change an environment
 
@@ -156,6 +236,7 @@ A pull request from a fork gets no plan: GitHub gives it no token.
 | The domain of the sign-in, or the mail of the user pool | `infra/modules/identity` | The [README of the module](../../infra/modules/identity/README.md), and [The mail of the user pool](#the-mail-of-the-user-pool) |
 | Who may call an API | `x-callers` of the API document, with the client of the caller | `make gen`, which writes `infra/callers/`; [Depend on another context](depend-on-a-context.md). A caller that called no API before needs its entry in `key_generations.api_token` of every `env.hcl` |
 | A key | `key_generations` of `infra/live/<environment>/env.hcl` | [Replace a key](replace-a-key.md), in three pull requests |
+| When the services run | `working_hours` of `infra/live/<environment>/env.hcl`, or `null` for all the time | [Working hours](#working-hours) |
 | Who receives the alarms | `alarm_subscribers` of `infra/live/<environment>/env.hcl` | A subscriber by mail confirms the subscription from the mail of SNS ([Alarms](alarms.md#receive-the-notifications)) |
 | An alarm or a threshold | `infra/modules/monitoring`, or `thresholds` in `infra/live/_units/monitoring.hcl` | [Alarms](alarms.md#tune-a-threshold) |
 | For how long the archive keeps the events, or the bucket the access log | `event_archive_retention_days` or `access_log_retention_days` of `infra/live/<environment>/env.hcl` | Keep the archive at or below the shortest retention of the consumers ([Change an event](event-changes.md#keep-personal-data-for-a-limited-time)), and the access log no longer than a look into a fault needs it ([Observe](observe.md#the-access-log-of-the-load-balancer)) |
@@ -166,13 +247,14 @@ Three checks run the environments without an account, and CI runs them on every 
 
 - `make validate-terraform` validates each module and runs its tests (`tests/*.tftest.hcl`), which plan against a mock of the AWS provider.
 - `make validate-live` runs `terraform validate` in every unit, as Terragrunt builds it, with the outputs of the other units mocked (`infra/live/mocks.hcl`). One environment stands for all, because they have the same units. It needs no Docker.
-- `make rehearse-infra` applies the units of stg to AWS Emulator, in the order of a deployment, and plans the units of prd against it. A module that does not apply, a unit that reads an output that another unit does not have, or a value of an `env.hcl` that a module rejects fails here. It then compares every rule on port 8080 of the security groups of the tasks of stg with `infra/callers/`, and fails on a call that a list names and no rule lets through, and on a rule that no list names (`rehearse/callers`). It also fails on a rule of those groups that names an address outside the VPC, other than HTTPS from the web tasks to the provider (`rehearse/egress`), and on a task definition of a service of stg without the collector of OpenTelemetry, with a collector that is not essential, or with a process that does not wait for the collector or does not send to it at `http://127.0.0.1:4318` (`rehearse/collector`). Last, it fails on a service, a dead-letter queue, or a rule of stg without an alarm, on the target of a rule without a dead-letter queue or a retry policy, on the dead-letter queue of a target without its alarm or with a policy that does not let EventBridge send to it, on an alarm that does not notify the topic of the alarms on `ALARM` and on `OK`, on a topic that is not encrypted, on policies of the topic or of its key that do not let CloudWatch and EventBridge in, and without a rule that sends a failed deployment to the topic (`rehearse/alarms`).
+- `make rehearse-infra` applies the units of stg to AWS Emulator, in the order of a deployment, and plans the units of prd against it. A module that does not apply, a unit that reads an output that another unit does not have, or a value of an `env.hcl` that a module rejects fails here. It then compares every rule on port 8080 of the security groups of the tasks of stg with `infra/callers/`, and fails on a call that a list names and no rule lets through, and on a rule that no list names (`rehearse/callers`). It also fails on a rule of those groups that names an address outside the VPC, other than HTTPS from the web tasks to the provider (`rehearse/egress`), and on a task definition of a service of stg without the collector of OpenTelemetry, with a collector that is not essential, or with a process that does not wait for the collector or does not send to it at `http://127.0.0.1:4318` (`rehearse/collector`). Last, it fails on a service, a dead-letter queue, or a rule of stg without an alarm, on the target of a rule without a dead-letter queue or a retry policy, on the dead-letter queue of a target without its alarm or with a policy that does not let EventBridge send to it, on an alarm that does not notify the topic of the alarms on `ALARM` and on `OK`, on a topic that is not encrypted, on policies of the topic or of its key that do not let CloudWatch and EventBridge in, and without a rule that sends a failed deployment to the topic (`rehearse/alarms`). It also fails on a service of stg without its two scheduled actions of the working hours, and on a service of an environment without working hours with one (`rehearse/hours`).
 
 The rehearsal is not a deployment. The emulator keeps what Terraform creates and runs no container, so the rehearsal pushes no image and prepares no database, and three inputs differ from AWS: the emulator knows Aurora PostgreSQL up to version 17, it lacks the endpoint of the API of Amazon SES, and it never issues a certificate, so the rehearsal requests one itself and hands it to the unit `web`.
 The emulator keeps the rules of the security groups and enforces none, so the rehearsal proves which rules the units create, not that a task reaches an API or is refused.
 In the same way, it keeps the policy of each VPC endpoint, with the account of the emulator in its conditions, and no request passes through an endpoint: the rehearsal proves that the policies apply, not what they let through.
 It keeps the user pool and its client, and does not serve the screens and the endpoints of the domain of a user pool: the rehearsal proves that the unit `identity` applies, and no check signs a person in at Amazon Cognito. The scenarios in a browser sign a person in at the provider of the local system ([Run the services locally](run-locally.md)).
 Without an image in its own registry, the emulator stops every task of the rehearsal (`CannotPullContainerError`), and the circuit breaker fails every deployment; so the rehearsal does not do step 5 of a deployment, which would fail on every service, and `make test-infra-steady` tries the verdict of the step on answers of ECS in the form of its API Reference instead.
+It keeps the scalable targets and the scheduled actions of the working hours, and runs no action at its time: the rehearsal proves that every service has both actions, not that they stop and start it. `make test-infra-hours` tries `make infra-start` and `make infra-stop` on answers in the form of the API Reference of Application Auto Scaling.
 It keeps the alarms and evaluates none, and keeps the topic and sends no mail: the rehearsal proves that each alarm exists and names the topic, and that the policies apply, not that an alarm fires or that a notification arrives.
 It keeps the retry policy and the dead-letter queue of each target, the archive of the bus with the rule that EventBridge adds for it, and the bucket of the access log with its key, its policy, its lifecycle, and the delivery of CloudWatch Logs. No request reaches its load balancer, so it delivers no access log, and the rehearsal sends no event that a rule cannot deliver and replays none. It stores the dashboard with its widgets of type `chart`, and answers that it does not know that type, a message that the AWS provider does not take for an error.
 `make test-db-image` covers the task that prepares the database: it builds the image and runs it against the local PostgreSQL.
@@ -205,7 +287,7 @@ The emulator does not serve the OTLP endpoints of X-Ray and CloudWatch. `make te
   - How the bill names the spans: as logs ingested (`DataProcessing-Bytes`), or also as traces stored of X-Ray (`XRay-TracesStored`, 5 USD a million in Asia Pacific (Tokyo)), which the guide of X-Ray does not say for spans sent to a log group of your own.
 - **The subjects of the tokens.** Whether AWS accepts the subject of a pull request and of an Environment in the form that the roles expect ([README of the module](../../infra/modules/github-oidc/README.md)).
 - **The plan with the read-only role.** Whether `ReadOnlyAccess` is enough to refresh every resource, the versions of the secrets in particular.
-- **Aurora.** The engine version, the pause at 0 ACU, and the time that the task that prepares the database waits while the cluster resumes.
+- **Aurora.** The engine version, and the time that the task that prepares the database waits while the cluster resumes; the pause is under the working hours, below.
 - **The reader and a failover.** That the services of prd start with `DATABASE_READ_URL`, and that the services get over a failover without a restart. No test fails over a cluster (TPL-0032), so do the first failover by hand in stg. Set `database_instance_count = 2` in `infra/live/stg/env.hcl` and deploy, and run `aws rds failover-db-cluster --db-cluster-identifier stg` while requests reach the APIs. Check that the services answer again without a restart, and that writes reach the new writer. Then set it back to 1 and deploy again.
 - **The certificate.** The validation through the hosted zone, which no check runs.
 - **An event that a rule cannot deliver (TPL-0035).** No environment has kept one yet. AWS Emulator sends such an event to the queue of the undelivered events at once, with the envelope as the body, and AWS does not document the body ([Send events again](redeliver-events.md#read-why-a-message-is-there)).
@@ -231,6 +313,40 @@ The emulator does not serve the OTLP endpoints of X-Ray and CloudWatch. `make te
     ```
 
     A failed action in the history, and no mail, means that the policy of the topic or of its key does not let CloudWatch publish: report it to the template with the message.
-  - That the absence of a relay fires its alarm, and that the alarm on its tasks stays quiet when it wants none: set the relay of stg to no task with `aws ecs update-service --cluster stg --service reservation-relay --desired-count 0`, and wait for `stg-outbox-reservation-relay-silent`. The time until it fires shows for how long PromQL in CloudWatch still sees the last sample, which its documentation does not give. `stg-service-reservation-relay-tasks` must stay in `OK`, which shows that Container Insights reports a service without a task. Set the count back, or deploy again.
+  - That the alarms on the tasks stay quiet when a service wants none, which the working hours show every evening (below). stg has no alarm on a silent relay (TPL-0034), so for how long PromQL in CloudWatch still sees the last sample, which its documentation does not give, stays unknown until a relay of prd stops.
   - That a deployment that ECS rolls back reaches the topic: `aws events test-event-pattern` checks the pattern of `stg-deployment-failed` against an event, and the first rollback of stg shows the mail.
   - That the widgets of type `chart` of the dashboard `stg`, the age of each outbox and the durations of the requests, show their PromQL series.
+- **The working hours (TPL-0034).** No scheduled action has run on AWS yet, and the emulator runs none ([Working hours](#working-hours)).
+  - That the first apply created the service-linked role of Application Auto Scaling for ECS, which the role `github-deploy` may do: `aws iam get-role --role-name AWSServiceRoleForApplicationAutoScaling_ECSService`.
+  - That the end stops every service. After 20:00 of a working day, the activity of `<service>-stop` is `Successful`, and every service wants and runs no task:
+
+    ```sh
+    aws application-autoscaling describe-scaling-activities --service-namespace ecs \
+      --resource-id service/stg/web --max-items 2 \
+      --query 'ScalingActivities[].[StartTime,StatusCode,Description]' --output text
+    aws ecs describe-services --cluster stg \
+      --services $(aws ecs list-services --cluster stg --query serviceArns --output text) \
+      --query 'services[].[serviceName,desiredCount,runningCount]' --output text
+    ```
+
+    After 08:00 of the next working day, the same commands show `<service>-start` and the counts of `env.hcl`. On a Saturday, the end at 20:00 runs too.
+  - That the database pauses. A few minutes after the end, the events of the instance say "Initiated pause for the DB instance." (RDS-EVENT-0370) and "Successfully paused the DB instance." (RDS-EVENT-0372), and at the start "Initiated resume for the DB instance." (RDS-EVENT-0373) and "Successfully resumed the DB instance." (RDS-EVENT-0374) ([Amazon RDS event categories and event messages for Aurora](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/USER_Events.Messages.html), read on 2026-12-21). "Pause was canceled for the DB instance." (RDS-EVENT-0371) means that a connection stayed open: find who holds it.
+
+    ```sh
+    aws rds describe-events --source-type db-instance --source-identifier stg-1 --duration 1440 \
+      --query 'Events[].[Date,Message]' --output text
+    ```
+
+    While it is paused, `ACUUtilization` and `ServerlessDatabaseCapacity` are 0. Over a night, from 20:00 to 08:00 in Tokyo, such as that of January 5, 2027, the maximum of each period of `ACUUtilization` must be 0 after the first few:
+
+    ```sh
+    aws cloudwatch get-metric-statistics --namespace AWS/RDS --metric-name ACUUtilization \
+      --dimensions Name=DBInstanceIdentifier,Value=stg-1 --statistics Maximum --period 900 \
+      --start-time 2027-01-05T11:00:00Z --end-time 2027-01-05T23:00:00Z --output text
+    ```
+
+    The minimum of `ServerlessDatabaseCapacity` over a working day, with the same command, gives the capacity of a running instance, which the cost of [Working hours](#the-cost-of-stg-with-and-without-working-hours) takes as 0.5 ACU.
+  - That Container Insights reports a service without a task: every `stg-service-<service>-tasks` stays in `OK` over a night. If they go to `ALARM` every evening, Container Insights reports no counts for a service that wants no task, and the alarms count that as breaching: [report it to the template](template-feedback.md).
+  - That CloudWatch takes the expression of `stg-web-server-errors`, with `IF` and `FILL`, and that the alarm stays in `OK` while the site answers 503 outside the hours: open the site after 20:00 and reload it for more than five minutes, then read `aws cloudwatch describe-alarm-history --alarm-name stg-web-server-errors --max-records 5`.
+  - That a plan after 20:00 shows each service and each scalable target to be updated from 0 to its count, and nothing else for them: `make infra-plan ENV=stg`. Then that a deployment after 20:00 starts every service, and that step 5 waits for the tasks and passes, as [A deployment outside the hours](#a-deployment-outside-the-hours) infers.
+  - What the end does to a deployment in progress: Application Auto Scaling "turns off scale-in processes while Amazon ECS deployments are in progress" ([Automatically scale your Amazon ECS service](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/service-auto-scaling.html), read on 2026-12-21), and the documentation does not say whether the action at the end then waits for the deployment or is lost until the next end. After a deployment that ran over 20:00, read the counts with the commands of the end; a service that still runs its tasks does so until the next end, unless `make infra-stop ENV=stg` stops it.

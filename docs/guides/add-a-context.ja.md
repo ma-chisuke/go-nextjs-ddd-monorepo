@@ -81,7 +81,7 @@
 6. AWS での文脈のユニットを用意する（TPL-0014、TPL-0015）。どの環境も同じユニットを持つので、次の変更はどれも1回だけ行い、stg と prd の両方に効かせる。
 
    - `infra/live/system.hcl` の `contexts` に文脈の名前を足す。この一覧から、ユニット `registry` がその文脈のイメージのリポジトリを作り、ユニット `database` が2つのロールのシークレットを作る。そのパスワードは、データベースを準備するタスクが設定する。
-   - `infra/live/_units/contexts/<context>.hcl` を書く。手本の文脈のユニットをコピーし、`name` を変える。そして、その文脈が動かすものと呼ぶものを残す。API なら `api` である。ワーカーなら `workers` で、`command` にそのモード（`["relay"]` など。API のない文脈では `[]`）を書く。発行側なら `publishes_events = true` である。受け取る側なら `subscription` で、`infra/subscriptions/<context>.gen.json` を読み込む。これら以外に要る権限は、Notification の `ses:SendEmail` のように `iam_statements` に書く。`calls` は、手本のどのユニットにもあるとおり、それが読む一覧とともに残す。
+   - `infra/live/_units/contexts/<context>.hcl` を書く。手本の文脈のユニットをコピーし、`name` を変える。そして、その文脈が動かすものと呼ぶものを残す。API なら `api` である。ワーカーなら `workers` で、`command` にそのモード（`["relay"]` など。API のない文脈では `[]`）を書く。発行側なら `publishes_events = true` である。受け取る側なら `subscription` で、`infra/subscriptions/<context>.gen.json` を読み込む。これら以外に要る権限は、Notification の `ses:SendEmail` のように `iam_statements` に書く。`calls` は、手本のどのユニットにもあるとおり、それが読む一覧とともに残す。`working_hours = local.env.working_hours` も残す。稼働時間のある環境では、これにより文脈の各サービスが、自分を止めて起動するスケジュールされたアクションを得る（TPL-0034、[AWS にデプロイする](deploy.ja.md#稼働時間)）。
    - ツリーのどれか1つの `terragrunt.hcl` を、すべての環境の `infra/live/<environment>/contexts/<context>/terragrunt.hcl` にコピーする。`terragrunt.hcl` はどれも同じファイルである。
    - 文脈は自分のセキュリティグループを持ち、文脈の API とワーカーがそれを共有する（TPL-0033）。ユニットは `infra/callers/<context>.gen.json` を読む。このファイルは、`x-callers` でこの文脈を名指す文書を持つ API を挙げ、`make gen` が書く。ユニットは、それらの API のグループを `calls` として渡す。するとモジュールは、文脈からそれらの API の 8080 への送信を許し、各 API にはそれを受け入れさせる。`calls` に API を手で書いてはならない。API のグループが受け入れるのは、その文書が名指す呼び出し元だけである。呼び出し元ごとのルールはその呼び出し元のユニットが足すので、API のユニットには何も要らない。API のない文脈は、8080 で何も受け入れない。
    - ほかの文脈の API を呼ぶなら、その文脈のユニットへの `dependency` を足す。モックの出力には `local.mocks.contexts["<other>"]` を使う。そして、その `api_url` を `environment_variables` に入れる。Reservation のユニットが Facility についてそうしている。この依存は、相手の API のグループも `calls` に渡す。その依存なしに API を挙げる一覧があると、ユニットは `validate-live` と `rehearse-infra` で失敗する。フロントエンドが新しい API を呼ぶなら、`infra/live/_units/web.hcl` にも同じように依存を足す。このユニットは `infra/callers/web.gen.json` を読む。
@@ -151,6 +151,7 @@
 | イベントを発行する文脈の、統合イベントへの詰め替え、送信箱、それらのテスト、または中継 | まだチェックはなく、レビューで見つける（TPL-0013）。`lint-events` が読むのはスキーマと AsyncAPI 文書で、コードは読まない |
 | `infra/live/system.hcl` の `contexts` にある文脈の名前、`infra/live/_units/contexts/` にあるユニットの定義、またはある環境のそのユニット | `lint-infra-live` |
 | あるユニットが読むのにほかのユニットにない出力、またはモジュールが拒む入力 | `validate-live`、`rehearse-infra` |
+| 文脈のユニットの `working_hours` と、そのサービスのスケジュールされたアクション | `rehearse-infra`。値のない入力をユニットの plan が拒む。`rehearse/hours` は、エミュレーター上の stg の各サービスのアクションを読む |
 | `infra/callers/<caller>.gen.json` が挙げる API のユニットへの、呼び出し元の `dependency` | `validate-live`、`rehearse-infra`（ユニットの `calls` で `Invalid index`） |
 | 文脈のユニットへの、ユニット `monitoring` の `dependency` と、文脈のサービス、デッドレターキュー、ルールのアラーム | `validate-live`（`infra/live/_units/monitoring.hcl` で `Invalid index`）、`rehearse-infra`（`rehearse/alarms`） |
 | すべての `env.hcl` の `key_generations.api_token` にある、API の呼び出し元の項目。または、どの API も呼ばない名前の項目 | `rehearse-infra` と、ユニット `keys` の plan。どちらも、該当する名前を挙げる（モジュール `keys` の `generations`） |
@@ -161,4 +162,4 @@
 | 受け取る側の AsyncAPI 文書、または `infra/local/main.tf` の `event-subscription` の呼び出しか、ユニットの `subscription` | まだチェックはなく、レビューで見つける（TPL-0013）。購読がないことに `make smoke` が気づくのは、ワーカーの結果を待つときだけである |
 | 文脈の README | まだチェックはなく、レビューで見つける（TPL-0003） |
 
-<!-- i18n-source: add-a-context.md sha256:f545b7442de536d5f3aa900e381a8f6b1e22234c139f3eed9e42578dcfb23d55 -->
+<!-- i18n-source: add-a-context.md sha256:68f0041f55b18dd88e43bdd1989b1acf4faf059a96be54d01bc772f14faf071c -->

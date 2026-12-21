@@ -31,14 +31,15 @@ stg と prd は、同じユニットを持つ 2 つの AWS アカウントであ
 - API を誰が呼んでよいかは、その文書の `x-callers` が決める（TPL-0033）。`web` と各文脈が呼んでよい API は、`make gen` が `infra/callers/<caller>.gen.json` に書く。呼び出し元のユニットは、そこからセキュリティグループのルールを作る。文脈の API が 8080 で受け入れるのは、呼び出し元のグループだけである。すべてのタスクが加わるサービスのグループは、VPC のエンドポイントに届き、どの API も呼べない。
 - 鍵は、ユニット `keys` のシークレットであり、`env.hcl` の `key_generations` が挙げる世代ごとに 1 つある（TPL-0030）。web と文脈のユニットは、各タスクに、そのタスクが読む鍵を渡す。タスクの実行ロールが読めるのは、その鍵だけである。呼び出し元は自身の秘密鍵を、API は文書が名指す呼び出し元の公開鍵を読み、web はセッションのシークレットも読む。鍵を変えるには、[鍵を入れ替える](replace-a-key.ja.md)に従う。
 - Web サーバーは、ユニット `identity` のユーザープールで人をサインインさせる。Web サーバーは公開クライアントであり、シークレットを持たず、PKCE を使う（TPL-0030）。web のユニットは、プロバイダーを示す変数を `identity` の出力から読み、タスクに渡す（[モジュールの README](../../infra/modules/identity/README.ja.md)）。Web のタスクは、`env.hcl` の `nat_gateways` が作る NAT ゲートウェイを通り、インターネット越しに Amazon Cognito へ届く。文脈のタスクは、VPC の外のどこにも届かない。
+- タスクの料金は、vCPU とメモリの時間で決まる。データベースの料金は、キャパシティの時間で決まる。どちらも、動いているあいだだけかかる。stg は、稼働時間の外でタスクを止める。そのあいだ、データベースは一時停止する。NAT ゲートウェイ、ロードバランサー、エンドポイントの料金は、それでも同じだけかかる。計算は[稼働時間](#稼働時間)が示す。
 - NAT ゲートウェイの料金は、時間と、通ったデータのギガバイト数で決まる。時間の料金は、タスクが動いていないあいだもかかる。アジアパシフィック（東京）では、パブリック IPv4 アドレスと合わせて、データの料金を除き、環境ごとに月 49 USD ほどになる。これは 2026 年 12 月の料金である（[Amazon VPC の料金](https://aws.amazon.com/vpc/pricing/)）。
 - インターフェイスエンドポイントの料金は、ネットワークインターフェイスを置いたゾーンごとの時間と、通ったデータのギガバイト数で決まる。時間の料金は、タスクが動いていないあいだもかかる。アジアパシフィック（東京）では、2026 年 12 月に 1 時間 0.014 USD、1 GB 0.01 USD だった（[AWS PrivateLink の料金](https://aws.amazon.com/privatelink/pricing/)）。エンドポイント 1 つ、ゾーン 1 つあたり月 10 USD ほどになる。すべてのタスクのコレクターは、エンドポイント `xray` と `monitoring` を通してスパンとメトリクスを送る（TPL-0035）。この 2 つで、インターフェイスが 1 つずつの stg では月 20 USD ほど、3 つのゾーンに 1 つずつの prd では月 61 USD ほどが増える。
 - スパンの料金はログとしてかかり、X-Ray が各サービスのロググループに書くギガバイト数で決まる（0.76 USD）。メトリクスの料金は、CloudWatch が OTLP によって受け取るギガバイト数で決まる（0.50 USD）。どちらもアジアパシフィック（東京）の 2026 年 12 月の料金である（[Amazon CloudWatch の料金](https://aws.amazon.com/cloudwatch/pricing/)）。使われていない環境でも、各プロセスは 1 分ごとにメトリクスを送る。また、Web サーバーは、ロードバランサーと ECS のヘルスチェックのたびにスパンを作る。`env.hcl` の `trace_sampling_ratio` により、stg はトレースをすべて残し、prd は 10 分の 1 を残す（[バックエンドと Web サーバーを観測する](observe.ja.md#aws-の中)）。
-- アラームの料金は、従来のアラームが読むメトリクス 1 つにつき月 0.10 USD である。読むメトリクスは、5xx の割合のアラームで 3 つ、ほかのアラームで 1 つである。ただし、各サービスのタスクのアラームと、バスの各ルールが失ったイベントのアラームは、2 つずつ読む。PromQL のアラームは、1 つにつき月 0.10 USD と、読んだサンプル 100 万あたり 0.01 USD である。アカウントのアラームのメトリクスのうち、最初の 10 個は無料である。ダッシュボードは、アカウントの最初の 3 つを超えると月 3 USD で、トピックのキーは月 1 USD である。どれもアジアパシフィック（東京）の 2026 年 12 月の料金である（[Amazon CloudWatch の料金](https://aws.amazon.com/cloudwatch/pricing/)、[AWS KMS の料金](https://aws.amazon.com/kms/pricing/)）。タスクのアラームは Container Insights を読む。モジュール `platform` がこれを有効にし、その料金はそれ自身のメトリクスの分だけかかる（[アラーム](alarms.ja.md#fewer-tasks-than-wanted)）。
+- アラームの料金は、従来のアラームが読むメトリクス 1 つにつき月 0.10 USD である。読むメトリクスは、5xx の割合のアラームで 4 つ、ほかのアラームで 1 つである。ただし、各サービスのタスクのアラームと、バスの各ルールが失ったイベントのアラームは、2 つずつ読む。PromQL のアラームは、1 つにつき月 0.10 USD と、読んだサンプル 100 万あたり 0.01 USD である。アカウントのアラームのメトリクスのうち、最初の 10 個は無料である。ダッシュボードは、アカウントの最初の 3 つを超えると月 3 USD で、トピックのキーは月 1 USD である。どれもアジアパシフィック（東京）の 2026 年 12 月の料金である（[Amazon CloudWatch の料金](https://aws.amazon.com/cloudwatch/pricing/)、[AWS KMS の料金](https://aws.amazon.com/kms/pricing/)）。タスクのアラームは Container Insights を読む。モジュール `platform` がこれを有効にし、その料金はそれ自身のメトリクスの分だけかかる（[アラーム](alarms.ja.md#fewer-tasks-than-wanted)）。
 - バスのアーカイブの料金は、入ったイベントのギガバイト数（0.13 USD）と、月ごとに保存するギガバイト数（0.025 USD）で決まる。再生したイベントには、バスの新しいイベントと同じ料金がかかる（100 万あたり 1 USD）。アクセスログは、バケットへの配信が有料である。Amazon CloudWatch の料金表では 1 GB あたり 0.38 USD で、この機能の発表では無料である（どちらで見積もるかは、[バックエンドと Web サーバーを観測する](observe.ja.md#ロードバランサーのアクセスログ)が示す）。そのバケットには、保存する量（1 GB あたり月 0.025 USD）と、リクエスト（書き込み 1,000 回あたり 0.0047 USD）の料金がかかり、キーは月 1 USD である。どれもアジアパシフィック（東京）の 2026 年 12 月の料金である（[Amazon EventBridge の料金](https://aws.amazon.com/eventbridge/pricing/)、[Amazon S3 の料金](https://aws.amazon.com/s3/pricing/)、[AWS KMS の料金](https://aws.amazon.com/kms/pricing/)）。サンプルのイベントは 1 つ 1 KB ほどなので、100 万イベントはアーカイブで 0.14 USD ほどになる。アクセスログの 1 行は gzip の前で 1 KB ほどなので、100 万リクエストの行を 30 日保存しても 1 セントかそれ以下である。届けることの料金は、多くても 0.38 USD である。ターゲットのデッドレターキューは、空のあいだ料金がかからない。SQS の料金はリクエストにかかり、アラームはそのメトリクスを無料で読むからである。
 
 <!-- init:remove:begin -->
-サンプルでは、stg のアラームは 27 個のメトリクスを、prd のアラームは 28 個のメトリクスを読み、どちらにも PromQL のアラームが 2 つある。キーと合わせて、stg で月 3.90 USD ほど、prd で月 4.00 USD ほどになる。無料のメトリクスの分の 1 USD は、ここから引かれる。ダッシュボードは、アカウントの最初の 3 つに入るものとした。
+サンプルでは、stg のアラームは 28 個のメトリクスを、prd のアラームは 29 個のメトリクスを読む。PromQL のアラームは、stg に 1 つ、prd に 2 つある。キーと合わせて、stg で月 3.90 USD ほど、prd で月 4.10 USD ほどになる。無料のメトリクスの分の 1 USD は、ここから引かれる。ダッシュボードは、アカウントの最初の 3 つに入るものとした。
 
 <!-- init:remove:end -->
 ## アカウントを準備する
@@ -103,6 +104,96 @@ AWS provider は、サービスのタスク定義を ECS から読み直す。�
 
 待つのはスクリプトの手順であり、各サービスの属性 `wait_for_steady_state` ではない。この属性を使うと、サービスが安定するまで、そのユニットとその後のユニットの適用が止まる。また、失敗したデプロイは適用のエラーで終わり、そのエラーはサービスデプロイの理由しか示さない。手順 5 は、すべてのサービスを確かめ、各サービスのイベントと止まったタスクを示す。
 
+## 稼働時間
+
+`env.hcl` の `working_hours` は、環境のサービスが動く時間を示す（TPL-0034）。
+stg は、月曜から金曜の各日、東京の時刻で 08:00–20:00 にサービスを動かす。prd は `null` を持ち、サービスが常に動く。
+
+モジュール `web` と `context-service` は、作るすべてのサービスに 3 つのものを与える（[context-service の README](../../infra/modules/context-service/README.ja.md#稼働時間)）。
+Application Auto Scaling のスケーラブルターゲット 1 つと、スケジュールされたアクション 2 つである。
+`<service>-stop` は、毎日、終わりの時刻でサービスの最小と最大のキャパシティを 0 にする。`<service>-start` は、`days` の各曜日の始まりの時刻に、両方をサービスの求めるタスク数へ戻す。
+新しい文脈は、書き換えなしでこれらを得る。稼働時間のない環境では、どのサービスも得ない。
+
+稼働時間の外では、次のようになる。
+
+- どのサービスもタスクを動かさない。ターゲットがないので、ロードバランサーはすべての要求へ 503 を返す。
+- データベースは一時停止する。`min_acu = 0` の Aurora は、最後の接続が閉じた 5 分後にインスタンスを一時停止する。次の接続で再開し、それにかかる時間は 15 秒ほどである。1 日を超えて止まっていたあとは、30 秒以上かかる（[Pausing for Aurora Serverless v2](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora-serverless-v2-auto-pause.html)、2026-12-21 に読んだ）。タスクの動くあいだは、その接続プールが接続を開いたままにする。そのため、データベースは、タスクの動いていないあいだだけ一時停止する。
+- イベントは失われずに待つ。中継が発行する前に止まったなら、イベントは送信箱で待つ。そうでなければ、消費者のキューで待つ。キューは、購読の `retention_days` のあいだイベントを保つ。中継とワーカーは、始まりの時刻にそれを受け取る。
+- タスクのないサービスで鳴るはずのアラームは、何も数えないか、作られない。各アラームの動きは[アラーム](alarms.ja.md#稼働時間の外)が示す。
+
+### stg を手で起動または停止する
+
+稼働時間の外で stg を使うときは、手元のマシンから起動する。stg のアカウントの認証情報が要る。
+
+```sh
+make infra-start ENV=stg
+```
+
+これは、稼働時間の始まりが行うことを別の時刻に行う（`tools/scripts/infra-hours.sh`）。
+クラスターの各サービスについて、まずスケーラブルターゲットへ `<service>-start` のキャパシティを設定する。次に、サービスのタスク数もその数にする。
+そのあと、デプロイの手順 5 と同じく、すべてのサービスが安定するまで待つ。
+タスクは、次の稼働時間の終わりまで動く。終わりは、土曜と日曜も含めて毎日来る。
+
+`make infra-stop ENV=stg` は、終わりが行うことを行う。次の始まりまで、すべてのサービスを止める。
+用が済んだ土曜の朝などに使う。そうすれば、夕方までタスクが動き続けることはなく、データベースも一時停止する。
+どちらのコマンドも、prd のような稼働時間のない環境を拒む。そのサービスには、戻るべきスケジュールがないからである。
+また、アクションのないサービスがあると、どちらのコマンドも変更の前に止まる。その場合は、先にデプロイする。
+
+### 稼働時間の外のデプロイ
+
+求めるタスク数を持つのは、引き続き Terraform である。
+スケーラブルターゲットは、サービスの求めるタスク数を最小と最大のキャパシティに持つ。どちらの変更も、`ignore_changes` で隠してはいない。
+稼働時間の外では、終わりのアクションが、両方とサービスのタスク数を 0 にしている。
+そのため、そのときの stg の plan は、各サービスと各スケーラブルターゲットについて、`env.hcl` の数へ戻す差分を示す。ほかに変更がなくても、この差分は出る。適用は、それらを元に戻す。
+したがって、稼働時間の外のデプロイは、すべてのサービスを起動する。手順 5 は、昼と同じく新しいタスクを待つ。
+タスクは、次の稼働時間の終わりまで動く。22:00 にマージすれば、`make infra-stop ENV=stg` で止めない限り、stg は翌日の 20:00 まで動く。
+これは、AWS provider のバージョン 6.74.0 のソースからの推測である。provider は、サービスの求めるタスク数とスケーラブルターゲットのキャパシティを AWS から読み直す。そして、どちらかが変わっていれば、その変更を送る。最初の適用で確かめる（[最初の適用で確かめること](#最初の適用で確かめること)）。
+稼働時間のあいだは、スケジュールと `env.hcl` が一致する。そのため、plan にこれらの差分は出ない。
+
+`desired_count` の変更は、これまでどおりデプロイする。稼働時間のあいだは、サービスがすぐ新しい数で動く。稼働時間の外なら、デプロイがその数でサービスを起動する。適用はアクションも更新する。そのため、次の始まりの時刻にもその数を使う。
+prd にはスケーラブルターゲットがない。そのため、`desired_count` の変更はこれまでどおり効く。
+
+### 時刻とタイムゾーン
+
+`time_zone` は、`Asia/Tokyo` のような、IANA のデータベースのゾーンの名前である。
+Application Auto Scaling は、Joda-Time の対応する IANA のタイムゾーンについて、その正規の名前を受け取る。出典は [Schedule recurring scaling actions using cron expressions](https://docs.aws.amazon.com/autoscaling/application/userguide/scheduled-scaling-using-cron-expressions.html) である（2026-12-21 に読んだ）。
+夏時間のあるゾーンなら、AWS が時計に合わせてアクションを動かす。ただし、切り替えで飛ばされる時刻や繰り返される時刻にアクションがどう動くかを、文書は示していない。そのため、`start` と `end` は、それらの時間帯から外す。
+アクションは、その時刻から数秒以内で、1 分の精度で動く。出典は [How scheduled scaling works](https://docs.aws.amazon.com/autoscaling/application/userguide/scheduled-scaling-policy-overview.html) である（2026-12-21 に読んだ）。サービスが同じ秒に起動したり止まったりするわけではない。
+稼働時間の変更では、`env.hcl` の `working_hours` を書き換えてデプロイする。適用が、その場でアクションを更新する。
+
+### 稼働時間の有無による stg の料金
+
+稼働時間が止める料金は、次の 2 つである。
+
+- タスクの料金。vCPU とメモリの時間でかかる。
+- データベースのキャパシティの料金。ACU の時間でかかる。
+
+タスクの有無によらず時間か月でかかるのは、次の料金である。NAT ゲートウェイ、ロードバランサーとそのパブリック IPv4 アドレス、インターフェイスエンドポイント、アラーム。
+使用量でかかる料金もある。データベースのストレージ（1 GB あたり月 0.12 USD）、データベースの大きさを超えるバックアップ（1 GB あたり月 0.023 USD）、I/O（100 万リクエストあたり 0.24 USD）である。
+NAT ゲートウェイとエンドポイントを通るデータ、ロードバランサーの LCU も、使用量でかかる。ログ、スパン、メトリクスも同じである。待機中のタスクが出すログ、スパン、メトリクスも、稼働時間の外では止まる。
+稼働時間がなければ、データベースは一時停止しない。タスクが接続を開いたままにするからである。
+最小が 0 ACU のインスタンスについて、動いているあいだのキャパシティは文書にない。ここの計算は、Aurora Serverless v2 の最小の刻みである 0.5 ACU として数える。最初の適用でそれを確かめる（[最初の適用で確かめること](#最初の適用で確かめること)）。
+
+料金は、アジアパシフィック（東京）の AWS の料金表から、2026-12-21 に読んだ。料金表は `https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/<service>/current/ap-northeast-1/index.json` にある。
+1 か月は 730 時間である。stg の稼働時間は、1 週間の 168 時間のうち 60 時間である。月では 730 × 60 / 168 = 260.7 時間になる。
+
+<!-- init:remove:begin -->
+サンプルの stg は、5 つのタスクを動かす。各タスクは 0.25 vCPU と 0.5 GB なので、1 時間あたり 5 × (0.25 × 0.05056 + 0.5 × 0.00553) = 0.077025 USD になる。
+
+| 料金の対象 | 単価 | 稼働時間なし（USD／月） | 稼働時間あり |
+|---|---|---|---|
+| Fargate の 5 つのタスク | vCPU 時間あたり 0.05056 USD、GB 時間あたり 0.00553 USD | 0.077025 × 730 = 56.23 | 0.077025 × 260.7 = 20.08 |
+| 動いているあいだ 0.5 ACU のデータベース（推測） | ACU 時間あたり 0.15 USD | 0.075 × 730 = 54.75 | 0.075 × 260.7 = 19.55 |
+| NAT ゲートウェイとそのパブリック IPv4 アドレス | 1 時間あたり 0.062 USD と 0.005 USD | 0.067 × 730 = 48.91 | 48.91 |
+| ロードバランサー（LCU を除く） | 1 時間あたり 0.0243 USD | 0.0243 × 730 = 17.74 | 17.74 |
+| ロードバランサーのパブリック IPv4 アドレス。2 つのゾーンに 1 つずつ（推測） | 1 つにつき 1 時間あたり 0.005 USD | 2 × 0.005 × 730 = 7.30 | 7.30 |
+| インターフェイスエンドポイント 10 個。ネットワークインターフェイスは各 1 つ | 1 つにつき 1 時間あたり 0.014 USD | 10 × 0.014 × 730 = 102.20 | 102.20 |
+| アラームとそのトピックのキー | [環境とは](#環境とは)を見る | 3.90 | 3.90 |
+| 合計 | | 291.03 | 219.68 |
+
+したがって、稼働時間は月に 71 USD ほど、請求の 4 分の 1 ほどを減らす。219.68 USD のうち 180.05 USD は、タスクの有無によらずかかる。
+
+<!-- init:remove:end -->
 ## 最初の適用のあと
 
 環境の最初のデプロイは、ユーザープール `<environment>-identity` を作る。
@@ -145,6 +236,7 @@ AWS の文書は「For typical production environments, the default email limit 
 各ジョブのログは、マージがその環境の何を変えるかを、ユニットごとに示す。
 ジョブは `github-plan` としてサインインする。このロールは、読めるが、変えられない。
 フォークからのプルリクエストでは plan が走らない。GitHub がトークンを渡さないからである。
+stg の稼働時間の外では、その plan に、各サービスと各スケーラブルターゲットを元の数へ戻す差分も出る。この差分は、プルリクエストが起こしたものではない。スケジュールが起こしたものである（[稼働時間の外のデプロイ](#稼働時間の外のデプロイ)）。
 
 ## 環境を変える
 
@@ -159,6 +251,7 @@ AWS の文書は「For typical production environments, the default email limit 
 | サインインのドメインや、ユーザープールのメール | `infra/modules/identity` | [モジュールの README](../../infra/modules/identity/README.ja.md) と、[ユーザープールのメール](#ユーザープールのメール)を見る |
 | API を呼んでよい者 | API の文書の `x-callers` と、呼び出し元のクライアント | `infra/callers/` を書く `make gen`。[別の文脈に依存する](depend-on-a-context.ja.md)を見る。それまで API を呼ばなかった呼び出し元には、すべての `env.hcl` の `key_generations.api_token` に項目が要る |
 | 鍵 | `infra/live/<environment>/env.hcl` の `key_generations` | [鍵を入れ替える](replace-a-key.ja.md)。プルリクエストを 3 つ使う |
+| サービスが動く時間 | `infra/live/<environment>/env.hcl` の `working_hours`。常に動かすなら `null` | [稼働時間](#稼働時間) |
 | アラームを受け取る者 | `infra/live/<environment>/env.hcl` の `alarm_subscribers` | メールの購読者は、SNS のメールから購読を確認する（[アラーム](alarms.ja.md#通知を受け取る)） |
 | アラームやしきい値 | `infra/modules/monitoring`、または `infra/live/_units/monitoring.hcl` の `thresholds` | [アラーム](alarms.ja.md#しきい値を調整する) |
 | アーカイブがイベントを持つ期間、またはバケットがアクセスログを持つ期間 | `infra/live/<environment>/env.hcl` の `event_archive_retention_days` か `access_log_retention_days` | アーカイブの期間は、受け取る側の最も短い保持期間以下にする（[イベントを変える](event-changes.ja.md#個人データを保存する期間を決める)）。アクセスログの期間は、障害を調べるのに要る長さを超えないようにする（[バックエンドと Web サーバーを観測する](observe.ja.md#ロードバランサーのアクセスログ)） |
@@ -169,13 +262,14 @@ AWS の文書は「For typical production environments, the default email limit 
 
 - `make validate-terraform` は、各モジュールを検証し、そのテスト（`tests/*.tftest.hcl`）を実行する。テストは、AWS provider のモックに対して plan する。
 - `make validate-live` は、Terragrunt が組み立てたとおりの各ユニットで `terraform validate` を実行する。ほかのユニットの出力は、モックで置き換える（`infra/live/mocks.hcl`）。1 つの環境で、すべての環境を代表させる。どの環境も同じユニットを持つからである。Docker は要らない。
-- `make rehearse-infra` は、stg のユニットを、デプロイと同じ順序で AWS Emulator へ適用する。続けて、prd のユニットをそれに対して plan する。適用できないモジュール、ほかのユニットにない出力を読むユニット、モジュールが拒む `env.hcl` の値は、ここで失敗する。そのあと、stg のタスクのセキュリティグループについて、8080 のルールをすべて `infra/callers/` と比べる。一覧が挙げるのに通すルールがない呼び出しと、どの一覧も挙げないルールがあれば、失敗する（`rehearse/callers`）。また、それらのグループのルールが VPC の外のアドレスを示していれば、失敗する。例外は、Web のタスクからプロバイダーへの HTTPS だけである（`rehearse/egress`）。さらに、stg のサービスのタスク定義が次のどれかに当たれば、失敗する（`rehearse/collector`）。OpenTelemetry のコレクターがない。コレクターが必須のコンテナでない。プロセスがコレクターの起動を待たないか、`http://127.0.0.1:4318` のコレクターに送らない。最後に、次のどれかに当たれば失敗する（`rehearse/alarms`）。stg のサービス、デッドレターキュー、ルールにアラームがない。ルールのターゲットに、デッドレターキューか再試行のポリシーがない。ターゲットのデッドレターキューに、アラームがないか、EventBridge に送信を許さないポリシーがある。アラームが `ALARM` と `OK` でアラームのトピックに通知しない。トピックが暗号化されていない。トピックかそのキーのポリシーが、CloudWatch と EventBridge を通さない。失敗したデプロイをトピックに送るルールがない。
+- `make rehearse-infra` は、stg のユニットを、デプロイと同じ順序で AWS Emulator へ適用する。続けて、prd のユニットをそれに対して plan する。適用できないモジュール、ほかのユニットにない出力を読むユニット、モジュールが拒む `env.hcl` の値は、ここで失敗する。そのあと、stg のタスクのセキュリティグループについて、8080 のルールをすべて `infra/callers/` と比べる。一覧が挙げるのに通すルールがない呼び出しと、どの一覧も挙げないルールがあれば、失敗する（`rehearse/callers`）。また、それらのグループのルールが VPC の外のアドレスを示していれば、失敗する。例外は、Web のタスクからプロバイダーへの HTTPS だけである（`rehearse/egress`）。さらに、stg のサービスのタスク定義が次のどれかに当たれば、失敗する（`rehearse/collector`）。OpenTelemetry のコレクターがない。コレクターが必須のコンテナでない。プロセスがコレクターの起動を待たないか、`http://127.0.0.1:4318` のコレクターに送らない。最後に、次のどれかに当たれば失敗する（`rehearse/alarms`）。stg のサービス、デッドレターキュー、ルールにアラームがない。ルールのターゲットに、デッドレターキューか再試行のポリシーがない。ターゲットのデッドレターキューに、アラームがないか、EventBridge に送信を許さないポリシーがある。アラームが `ALARM` と `OK` でアラームのトピックに通知しない。トピックが暗号化されていない。トピックかそのキーのポリシーが、CloudWatch と EventBridge を通さない。失敗したデプロイをトピックに送るルールがない。稼働時間の 2 つのスケジュールされたアクションを持たない stg のサービスでも、失敗する。稼働時間のない環境で、それを持つサービスがあっても失敗する（`rehearse/hours`）。
 
 リハーサルはデプロイではない。エミュレーターは、Terraform が作ったものを覚えるだけで、コンテナを動かさない。そのため、リハーサルはイメージをプッシュせず、データベースも準備しない。また、3 つの入力が AWS と違う。エミュレーターは Aurora PostgreSQL をバージョン 17 までしか知らず、Amazon SES の API のエンドポイントを持たず、証明書を発行しない。証明書は、リハーサルが自分でリクエストして、ユニット `web` に渡す。
 エミュレーターはセキュリティグループのルールを覚えるが、どれも強制しない。そのため、リハーサルが示すのは、ユニットがどのルールを作るかである。タスクが API に届くことや、拒まれることは示さない。
 同じように、エミュレーターは各 VPC エンドポイントのポリシーを覚える。条件のアカウントはエミュレーターのアカウントになり、エンドポイントを通る要求はない。そのため、リハーサルが示すのはポリシーを適用できることであり、ポリシーが何を通すかは示さない。
 エミュレーターは、ユーザープールとそのクライアントを覚えるが、ユーザープールのドメインの画面とエンドポイントを提供しない。そのため、リハーサルが示すのはユニット `identity` を適用できることであり、Amazon Cognito で人をサインインさせるチェックはない。ブラウザーのシナリオは、手元のシステムのプロバイダーで人をサインインさせる（[サービスを手元で動かす](run-locally.ja.md)）。
 エミュレーターは、自分のレジストリにイメージがなければ、リハーサルのタスクをすべて止める（`CannotPullContainerError`）。そして、サーキットブレーカーがすべてのデプロイを失敗させる。そのため、リハーサルはデプロイの手順 5 を行わない。行えば、すべてのサービスで失敗するからである。代わりに、`make test-infra-steady` が、ECS の API リファレンスの形の答えで手順 5 の判定を試す。
+エミュレーターは、稼働時間のスケーラブルターゲットとスケジュールされたアクションを覚える。ただし、アクションをその時刻に動かすことはない。そのため、リハーサルで分かるのは、各サービスが両方のアクションを持つことである。それらがサービスを止めたり起動したりすることは示さない。`make test-infra-hours` は、Application Auto Scaling の API リファレンスの形の答えに対して、`make infra-start` と `make infra-stop` を試す。
 エミュレーターは、アラームを覚えてもどれも評価しない。トピックも覚えるが、メールは送らない。そのため、リハーサルが示すのは、各アラームがあってトピックを名指すことと、ポリシーを適用できることである。アラームが鳴ることや、通知が届くことは示さない。
 エミュレーターは、各ターゲットの再試行のポリシーとデッドレターキューを覚える。バスのアーカイブと、そのために EventBridge が足すルールも覚える。アクセスログのバケットと、そのキー、ポリシー、ライフサイクル、CloudWatch Logs の配信も覚える。ロードバランサーにリクエストは届かないので、エミュレーターはアクセスログを届けない。リハーサルは、ルールが届けられないイベントを送らず、何も再生しない。エミュレーターは、種類 `chart` のウィジェットを含むダッシュボードを保存し、その種類を知らないと答える。AWS provider は、この答えをエラーとみなさない。
 データベースを準備するタスクは、`make test-db-image` が確かめる。イメージをビルドし、手元の PostgreSQL に対して実行する。
@@ -208,7 +302,7 @@ AWS の文書は「For typical production environments, the default email limit 
   - 請求がスパンをどう名付けるか。取り込んだログ（`DataProcessing-Bytes`）としてだけか、X-Ray のトレースの保存（`XRay-TracesStored`、アジアパシフィック（東京）で 100 万あたり 5 USD）としてもか。自分のロググループに送ったスパンについて、X-Ray のガイドはこれを書いていない。
 - **トークンのサブジェクト。** プルリクエストと GitHub の環境のサブジェクトを、ロールが期待する形で AWS が受け入れるか（[モジュールの README](../../infra/modules/github-oidc/README.ja.md)）。
 - **読み取り専用のロールでの plan。** `ReadOnlyAccess` だけで、すべてのリソース、とくにシークレットのバージョンを読み直せるか。
-- **Aurora。** エンジンのバージョン、0 ACU での一時停止、クラスターの再開のあいだにデータベースを準備するタスクが待つ時間。
+- **Aurora。** エンジンのバージョンと、クラスターの再開のあいだにデータベースを準備するタスクが待つ時間。一時停止は、下の稼働時間の項目で確かめる。
 - **リーダーとフェイルオーバー。** prd のサービスが `DATABASE_READ_URL` を持って起動すること、サービスが起動し直さずにフェイルオーバーを乗り越えること。クラスターをフェイルオーバーさせるテストはない（TPL-0032）。そこで、最初のフェイルオーバーは stg で手で行う。`infra/live/stg/env.hcl` の `database_instance_count` を 2 にして、デプロイする。API にリクエストが届いているあいだに、`aws rds failover-db-cluster --db-cluster-identifier stg` を実行する。サービスが起動し直さずにまた応答すること、書き込みが新しいライターに届くことを確かめる。そのあと 1 に戻して、もう一度デプロイする。
 - **証明書。** ホストゾーンを通した検証。これを実行するチェックはない。
 - **ルールが届けられないイベント（TPL-0035）。** まだどの環境もそれを残したことがない。AWS Emulator は、そのイベントをすぐに届かなかったイベントのキューへ送り、本文は封筒である。AWS は本文が何かを文書に書いていない（[イベントを送り直す](redeliver-events.ja.md#メッセージがそこにある理由を読む)）。
@@ -234,8 +328,42 @@ AWS の文書は「For typical production environments, the default email limit 
     ```
 
     履歴に失敗したアクションがあり、メールが届かないなら、トピックかそのキーのポリシーが CloudWatch に発行を許していない。メッセージを添えてテンプレートに報告する。
-  - 中継がいなくなるとそのアラームが鳴り、タスクを求めないときはタスクのアラームが鳴らないこと。まず、次のコマンドで stg の中継のタスクを 0 にする。`aws ecs update-service --cluster stg --service reservation-relay --desired-count 0`。そして、`stg-outbox-reservation-relay-silent` が鳴るのを待つ。鳴るまでの時間から、CloudWatch の PromQL が最後のサンプルをいつまで見ているかが分かる。その文書は、これを示していない。`stg-service-reservation-relay-tasks` は `OK` のままでなければならない。これで、Container Insights がタスクのないサービスを報告することが分かる。そのあと数を戻すか、もう一度デプロイする。
+  - 求めるタスクのないサービスについて、タスクのアラームが鳴らないこと。これは、稼働時間により毎晩確かめられる（下を見る）。stg には、中継が黙ったときのアラーム（[A silent relay](alarms.ja.md#a-silent-relay)）がない（TPL-0034）。CloudWatch の PromQL が最後のサンプルを見続ける時間は、文書に示されていない。stg ではそれを確かめられず、prd の中継が止まるまで分からない。
   - ECS が元に戻したデプロイの通知が、トピックへ届くこと。`aws events test-event-pattern` は、`stg-deployment-failed` のパターンがイベントに合うかを確かめる。メールは、stg で ECS が初めてデプロイを戻したとき確かめる。
   - ダッシュボード `stg` の種類 `chart` のウィジェット（各送信箱の経過時間と、要求の所要時間）が、PromQL の系列を示すこと。
+- **稼働時間（TPL-0034）。** スケジュールされたアクションは、まだ AWS で動いたことがない。エミュレーターもアクションを動かさない（[稼働時間](#稼働時間)）。
+  - 最初の適用が、ECS のための Application Auto Scaling のサービスリンクロールを作ったこと。ロール `github-deploy` はこれを作れる。`aws iam get-role --role-name AWSServiceRoleForApplicationAutoScaling_ECSService` で確かめる。
+  - 終わりの時刻がすべてのサービスを止めること。平日の 20:00 のあと、次のコマンドで 2 つのことを確かめる。`<service>-stop` の活動が `Successful` であること。どのサービスも、求めるタスクと動くタスクが 0 であること。
 
-<!-- i18n-source: deploy.md sha256:ef7063225141d991002fecf3bdfb7372a89e3df8e72d4ae8f112790ee7c75258 -->
+    ```sh
+    aws application-autoscaling describe-scaling-activities --service-namespace ecs \
+      --resource-id service/stg/web --max-items 2 \
+      --query 'ScalingActivities[].[StartTime,StatusCode,Description]' --output text
+    aws ecs describe-services --cluster stg \
+      --services $(aws ecs list-services --cluster stg --query serviceArns --output text) \
+      --query 'services[].[serviceName,desiredCount,runningCount]' --output text
+    ```
+
+    次の平日の 08:00 のあと、同じコマンドは `<service>-start` の活動と `env.hcl` の数を示す。土曜の 20:00 にも、終わりのアクションが動く。
+  - データベースが一時停止すること。終わりの数分後、インスタンスのイベントに 2 つのメッセージが出る。"Initiated pause for the DB instance."（RDS-EVENT-0370）と、"Successfully paused the DB instance."（RDS-EVENT-0372）である。始まりの時刻のあとは、次の 2 つが出る。"Initiated resume for the DB instance."（RDS-EVENT-0373）と、"Successfully resumed the DB instance."（RDS-EVENT-0374）である。メッセージの出典は [Amazon RDS event categories and event messages for Aurora](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/USER_Events.Messages.html) である（2026-12-21 に読んだ）。"Pause was canceled for the DB instance."（RDS-EVENT-0371）は、接続が開いたまま残ったことを示す。誰がその接続を持っているのか探す。
+
+    ```sh
+    aws rds describe-events --source-type db-instance --source-identifier stg-1 --duration 1440 \
+      --query 'Events[].[Date,Message]' --output text
+    ```
+
+    一時停止のあいだ、`ACUUtilization` と `ServerlessDatabaseCapacity` は 0 である。2027 年 1 月 5 日の夜のように、東京の 20:00 から 08:00 までの一夜を調べる。最初のいくつかを除き、`ACUUtilization` の各期間の最大は 0 でなければならない。
+
+    ```sh
+    aws cloudwatch get-metric-statistics --namespace AWS/RDS --metric-name ACUUtilization \
+      --dimensions Name=DBInstanceIdentifier,Value=stg-1 --statistics Maximum --period 900 \
+      --start-time 2027-01-05T11:00:00Z --end-time 2027-01-05T23:00:00Z --output text
+    ```
+
+    稼働日の `ServerlessDatabaseCapacity` の最小を同じコマンドで読むと、動いているインスタンスのキャパシティが分かる。[料金](#稼働時間の有無による-stg-の料金)の計算は、これを 0.5 ACU とした。
+  - Container Insights がタスクのないサービスを報告すること。どの `stg-service-<service>-tasks` も、一晩 `OK` のままであること。毎晩 `ALARM` になるなら、タスクを求めないサービスの数を Container Insights が報告していない。そして、アラームはそれを違反として数えている。[テンプレートに報告する](template-feedback.ja.md)。
+  - CloudWatch が `stg-web-server-errors` の式を受け取ること。この式は `IF` と `FILL` を使う。また、稼働時間の外の 503 のあいだ、このアラームが `OK` のままであること。20:00 のあとにサイトを開き、5 分より長く再読み込みする。そして、`aws cloudwatch describe-alarm-history --alarm-name stg-web-server-errors --max-records 5` を読む。
+  - 20:00 のあとの plan が、各サービスと各スケーラブルターゲットについて、0 から元の数への更新だけを示すこと。`make infra-plan ENV=stg` で確かめる。次に、20:00 のあとのデプロイで、すべてのサービスが起動すること。そして、手順 5 がタスクを待ち、通ること。[稼働時間の外のデプロイ](#稼働時間の外のデプロイ)の推測どおりかを確かめる。
+  - 進行中のデプロイに終わりの時刻が来たときの動き。Application Auto Scaling は「Amazon ECS のデプロイが進行中のあいだ、スケールインの処理を止める」。出典は [Automatically scale your Amazon ECS service](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/service-auto-scaling.html) である（2026-12-21 に読んだ）。そのとき終わりのアクションの扱いは、文書に書かれていない。デプロイの完了を待つのか、次の終わりまで失われるのかは分からない。20:00 をまたいだデプロイのあとは、終わりのときと同じコマンドで、各サービスの数が分かる。まだタスクを動かしているサービスは、`make infra-stop ENV=stg` で止めない限り、次の終わりまで動く。
+
+<!-- i18n-source: deploy.md sha256:b1431e0eeef6ebc315891a0fd67f6963ef498e25eae2e54647a6df08a7f4d760 -->

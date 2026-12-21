@@ -232,7 +232,7 @@ resource "aws_cloudwatch_metric_alarm" "outbox" {
 }
 ```
 
-A series that stops arriving does not breach: a relay that reports nothing leaves this alarm in `OK`, so the module gives each relay a second alarm on `absent(...)` ([Alarms](alarms.md#a-silent-relay)). Each PromQL alarm costs 0.10 USD a month in Asia Pacific (Tokyo) in December 2026.
+A series that stops arriving does not breach: a relay that reports nothing leaves this alarm in `OK`, so the module gives each relay a second alarm on `absent(...)`, in an environment whose services run all the time ([Alarms](alarms.md#a-silent-relay)). Each PromQL alarm costs 0.10 USD a month in Asia Pacific (Tokyo) in December 2026.
 
 ### Find the trace of an id
 
