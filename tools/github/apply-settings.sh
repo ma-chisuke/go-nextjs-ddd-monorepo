@@ -103,7 +103,8 @@ else
   echo "apply-settings: $repo (dry run: nothing changes)"
 fi
 
-# Repository: template, merge methods, branches, and automatic merges.
+# Repository: template, merge methods, branches, automatic merges, and no
+# wiki and no projects, which nothing here uses.
 cat > "$tmp/repository.json" << EOF
 {
   "is_template": $is_template,
@@ -113,7 +114,9 @@ cat > "$tmp/repository.json" << EOF
   "squash_merge_commit_title": "PR_TITLE",
   "squash_merge_commit_message": "COMMIT_MESSAGES",
   "delete_branch_on_merge": true,
-  "allow_auto_merge": true
+  "allow_auto_merge": true,
+  "has_wiki": false,
+  "has_projects": false
 }
 EOF
 gh api "repos/$repo" > "$tmp/current-repository.json"
@@ -204,7 +207,9 @@ settle actions.workflow_permissions "$current" "$desired" \
   api_with PUT "repos/$repo/actions/permissions/workflow" "$tmp/workflow.json"
 
 # The ruleset of the default branch: changes arrive by pull request only, with
-# a linear history, after the check `check` passed; no force push, no deletion.
+# a linear history, after the check `check` passed on a branch that is up to
+# date with the default branch; no force push, no deletion. Without "up to
+# date", two pull requests that each pass can break the branch together.
 cat > "$tmp/ruleset.json" << EOF
 {
   "name": "$ruleset_name",
@@ -232,7 +237,7 @@ cat > "$tmp/ruleset.json" << EOF
     {
       "type": "required_status_checks",
       "parameters": {
-        "strict_required_status_checks_policy": false,
+        "strict_required_status_checks_policy": true,
         "required_status_checks": [
           { "context": "check", "integration_id": $actions_app_id }
         ]
