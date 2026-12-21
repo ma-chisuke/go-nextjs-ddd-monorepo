@@ -67,12 +67,13 @@ With the samples, `env.hcl` holds the address that the mail of Notification come
 After the preparation, a merge into `main` deploys: the workflow `Deploy` runs `make deploy ENV=stg`, and then, after the approval, `make deploy ENV=prd`.
 You can run the first deployment of stg from your machine instead, with Docker and with credentials of the account. `make deploy ENV=prd` refuses to run outside the workflow.
 
-A deployment does four things, in this order (`tools/scripts/infra.sh`):
+A deployment does five things, in this order (`tools/scripts/infra.sh`):
 
 1. It applies the unit `registry`, then builds and pushes each image whose tag the registry does not hold (`tools/scripts/images.sh`).
 2. It applies the units `network`, `database`, and `platform`.
 3. It runs the task that prepares the database, and waits for it: `db/bootstrap.sql`, the passwords of the roles, and the `schema.sql` of every context with pgschema, as `make db-up` does locally.
 4. It applies every unit.
+5. It waits until every service is steady on the deployment that step 4 started, and fails otherwise ([below](#the-wait-for-steady-services)).
 
 The tag of an image is a hash of the files that the image is built from.
 A change to one context therefore changes the task definition of that context alone, and step 4 restarts only its services; the other contexts keep running.
@@ -80,6 +81,27 @@ A service whose new tasks do not become healthy is rolled back by ECS (the deplo
 
 Step 3 changes the schema before step 4 starts the new code, while the old code still runs.
 A schema change must therefore work with both: add first, and remove in a later deployment ([change a schema](change-a-schema.md)).
+
+### The wait for steady services
+
+The apply of a unit ends when ECS has taken the new task definition of its service, before a new task runs; step 5 waits for the rest (TPL-0035, `tools/scripts/infra-steady.sh`).
+Every 15 seconds, it reads every service that ECS lists in the cluster of the environment, so a service of a new unit needs no edit.
+A service is steady when it has one deployment, completed, with as many tasks running as it wants, none for a service that wants none, and no service deployment since the apply began has been rolled back or stopped.
+A service that ECS rolled back runs its old task definition with one completed deployment, as a steady service does; only its service deployment tells that the new one failed, and the step fails the service on it.
+A service whose task definition did not change gets no deployment, and is steady at once.
+
+The step waits 15 minutes at most: longer than the slowest deployment of the modules that can still succeed, with the circuit breaker allowing two failed tasks before a healthy one.
+The comment above `steady_seconds` in `tools/scripts/infra.sh` gives the arithmetic, and the values that call for a longer wait.
+A service that is still in progress at the limit fails the step too, while ECS goes on with it.
+
+When a service is not steady, the step checks every other one, and then fails, and so does the job of the workflow `Deploy`.
+For each service that is not steady, the log of the job holds lines that start with `infra: <service>:`: why, its deployments, its last five events, and why its last stopped task stopped, with the exit code or the reason of each of its containers.
+The last line names the services, and points to [A deployment failed](alarms.md#a-deployment-failed), which says what to look at.
+A failed step leaves every unit applied: the state of Terraform holds the new task definition, and a service that ECS rolled back runs the old one.
+The AWS provider reads the task definition of a service back from ECS, so the next plan of its unit shows the service to be updated to the new task definition once more, and the next deployment starts it again (inference from the source of the provider, version 6.74.0, and from AWS Emulator; the first apply confirms it).
+So nothing is undone by hand: fix the cause in a pull request, or revert the change that broke the service, and the merge deploys again.
+
+The wait is a step of the script, not the attribute `wait_for_steady_state` of each service: the attribute would hold the apply of a unit, and of the units after it, until its service is steady, and would end a failed deployment with an error of the apply that gives the reason of the service deployment alone, where the step checks every service and prints its events and stopped tasks.
 
 ## After the first apply
 
@@ -146,10 +168,11 @@ Three checks run the environments without an account, and CI runs them on every 
 - `make validate-live` runs `terraform validate` in every unit, as Terragrunt builds it, with the outputs of the other units mocked (`infra/live/mocks.hcl`). One environment stands for all, because they have the same units. It needs no Docker.
 - `make rehearse-infra` applies the units of stg to AWS Emulator, in the order of a deployment, and plans the units of prd against it. A module that does not apply, a unit that reads an output that another unit does not have, or a value of an `env.hcl` that a module rejects fails here. It then compares every rule on port 8080 of the security groups of the tasks of stg with `infra/callers/`, and fails on a call that a list names and no rule lets through, and on a rule that no list names (`rehearse/callers`). It also fails on a rule of those groups that names an address outside the VPC, other than HTTPS from the web tasks to the provider (`rehearse/egress`), and on a task definition of a service of stg without the collector of OpenTelemetry, with a collector that is not essential, or with a process that does not wait for the collector or does not send to it at `http://127.0.0.1:4318` (`rehearse/collector`). Last, it fails on a service, a dead-letter queue, or a rule of stg without an alarm, on the target of a rule without a dead-letter queue or a retry policy, on the dead-letter queue of a target without its alarm or with a policy that does not let EventBridge send to it, on an alarm that does not notify the topic of the alarms on `ALARM` and on `OK`, on a topic that is not encrypted, on policies of the topic or of its key that do not let CloudWatch and EventBridge in, and without a rule that sends a failed deployment to the topic (`rehearse/alarms`).
 
-The rehearsal is not a deployment. The emulator keeps what Terraform creates and starts no task, so it pushes no image and prepares no database, and three inputs differ from AWS: the emulator knows Aurora PostgreSQL up to version 17, it lacks the endpoint of the API of Amazon SES, and it never issues a certificate, so the rehearsal requests one itself and hands it to the unit `web`.
+The rehearsal is not a deployment. The emulator keeps what Terraform creates and runs no container, so the rehearsal pushes no image and prepares no database, and three inputs differ from AWS: the emulator knows Aurora PostgreSQL up to version 17, it lacks the endpoint of the API of Amazon SES, and it never issues a certificate, so the rehearsal requests one itself and hands it to the unit `web`.
 The emulator keeps the rules of the security groups and enforces none, so the rehearsal proves which rules the units create, not that a task reaches an API or is refused.
 In the same way, it keeps the policy of each VPC endpoint, with the account of the emulator in its conditions, and no request passes through an endpoint: the rehearsal proves that the policies apply, not what they let through.
 It keeps the user pool and its client, and does not serve the screens and the endpoints of the domain of a user pool: the rehearsal proves that the unit `identity` applies, and no check signs a person in at Amazon Cognito. The scenarios in a browser sign a person in at the provider of the local system ([Run the services locally](run-locally.md)).
+Without an image in its own registry, the emulator stops every task of the rehearsal (`CannotPullContainerError`), and the circuit breaker fails every deployment; so the rehearsal does not do step 5 of a deployment, which would fail on every service, and `make test-infra-steady` tries the verdict of the step on answers of ECS in the form of its API Reference instead.
 It keeps the alarms and evaluates none, and keeps the topic and sends no mail: the rehearsal proves that each alarm exists and names the topic, and that the policies apply, not that an alarm fires or that a notification arrives.
 It keeps the retry policy and the dead-letter queue of each target, the archive of the bus with the rule that EventBridge adds for it, and the bucket of the access log with its key, its policy, its lifecycle, and the delivery of CloudWatch Logs. No request reaches its load balancer, so it delivers no access log, and the rehearsal sends no event that a rule cannot deliver and replays none. It stores the dashboard with its widgets of type `chart`, and answers that it does not know that type, a message that the AWS provider does not take for an error.
 `make test-db-image` covers the task that prepares the database: it builds the image and runs it against the local PostgreSQL.
@@ -192,6 +215,10 @@ The emulator does not serve the OTLP endpoints of X-Ray and CloudWatch. `make te
   4. Deploy stg again, which puts the policy back, and send the event again, from the archive to the rule `notification-events`. The organizer gets one mail.
 - **The first object of the access log.** Open a page of the site of stg; within some minutes, `aws s3 ls --recursive s3://stg-web-access-logs-<account>/AWSLogs/` lists an object. Read it as [Observe](observe.md#the-access-log-of-the-load-balancer) shows: the fields and their types, the object key, and gzip. `aws s3api get-bucket-policy` must show the policy of the module alone, and the next plan of the unit `web` no change: CloudWatch Logs adds its statement to the policy of a bucket that lacks it, which Terraform would then remove again.
 - **A replay of one event.** Replay a window of one minute around an event that Notification has handled, to the rule `notification-events` ([Send events again](redeliver-events.md#replay-from-the-archive)). `describe-replay` says `COMPLETED`, the worker writes `an event was handled` for the `fact_id` of the event once more, and the organizer gets no second mail.
+- **The wait for steady services (TPL-0035).** No deployment has done step 5 on AWS yet, and the rehearsal does not do it ([The wait for steady services](#the-wait-for-steady-services)).
+  - That a deployment that succeeds passes the step: the log of `make deploy` ends with `infra: every service of <cluster> is steady`. Note how long the step waited, from its first line, and how long the job took: the job has 60 minutes (`timeout-minutes` in `.github/workflows/deploy.yml`), and the step may take 15 of them.
+  - That a deployment that ECS rolls back fails the step. In a branch, break the container health check of the web server: set its `command` in `infra/modules/web/main.tf` to `["CMD-SHELL", "exit 1"]`. Run `make deploy ENV=stg` from your machine while no run of the workflow is in progress. The new tasks become unhealthy, and the circuit breaker rolls `web` back after 3 failed tasks. Within 15 minutes, the step must fail with the lines of `web`: its service deployment `ROLLBACK_SUCCESSFUL`, and a stopped task of the new deployment with its reason. This is also the first rollback of stg, which shows the mail of `stg-deployment-failed` (below).
+  - That the state of Terraform behaves as [The wait for steady services](#the-wait-for-steady-services) infers: after the rollback, `aws ecs describe-services --cluster stg --services web --query 'services[0].taskDefinition'` names the old task definition, and `make infra-plan ENV=stg` from the branch shows the service `web` to be updated to the broken one again. Then deploy `main` from your machine: the step must pass.
 - **The alarms and their topic (TPL-0035).** No alarm has notified anyone yet ([Alarms](alarms.md)).
   - That a subscriber of `alarm_subscribers` gets the mail of SNS and confirms the subscription by hand, from its link: `aws sns list-subscriptions-by-topic --topic-arn <arn of stg-alarms>` then gives the ARN of the subscription in place of `PendingConfirmation`.
   - That an alarm reaches the subscriber through the encrypted topic. Set one alarm to `ALARM` by hand: CloudWatch notifies the topic, and sets the alarm back at its next evaluation, which notifies `OK`. Both mails must arrive.

@@ -33,9 +33,11 @@ The names start with the environment, such as `stg-service-web-tasks`. Each head
 ### A deployment failed
 
 The rule `<environment>-deployment-failed` of the default bus sends the event `SERVICE_DEPLOYMENT_FAILED` of ECS to the topic: the circuit breaker of a service stopped a deployment, and ECS rolled the service back to the task definition that ran before.
-The old version runs, and the new one does not. It is not an alarm, so it has no state, and nothing tells when the next deployment succeeds.
+The old version runs, and the new one does not.
+The deployment fails too: its last step waits until every service is steady, and fails the job of the workflow `Deploy` when one is not, also when a service is still in progress after 15 minutes, for which ECS sends no event ([Deploy](deploy.md#the-wait-for-steady-services)).
+The notification is not an alarm, so it has no state; the next run of the workflow that passes that step shows that every service is steady again.
 
-- **Look first** at the events of the service and at the reasons of its stopped tasks, then at its log group, `/<environment>/<context>` or `/<environment>/web`:
+- **Look first** at the log of the job, under the step `make deploy`. For each service that is not steady, its lines start with `infra: <service>:`, and give why, its deployments, its last events, and why its last stopped task stopped. Then look at the log group of the service, `/<environment>/<context>` or `/<environment>/web`. When no log of a job is at hand, these commands ask ECS for the same:
 
   ```sh
   aws ecs describe-services --cluster stg --services web --query 'services[0].events[:10]'
@@ -44,6 +46,7 @@ The old version runs, and the new one does not. It is not an alarm, so it has no
   ```
 
 - **Usual causes:** the new process stops at its start, for a variable or a secret that it reads and does not get; a web task that does not pass the health check of the load balancer; a task that cannot pull its image or read its secrets, which [Deploy](deploy.md#what-the-first-apply-must-confirm) describes under "What a refused call looks like".
+- **Then** fix the cause in a pull request, or revert the change that broke the service, and let the merge deploy again. Nothing is undone by hand: the state of Terraform still holds the new task definition, so the next deployment updates the service again, to the task definition of the code that it deploys. Running the same deployment again starts the broken version once more.
 
 ### Server errors of the site
 

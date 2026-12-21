@@ -1,7 +1,8 @@
 # The deployment: stg after every merge that can change what an environment
 # runs, then prd (TPL-0014, TPL-0018). `make deploy` pushes the images whose
-# content changed, prepares the database, and applies every unit; a context
-# whose image did not change is left running (tools/scripts/infra.sh).
+# content changed, prepares the database, applies every unit, and waits until
+# every service is steady, failing the job when one is not (TPL-0035); a
+# context whose image did not change is left running (tools/scripts/infra.sh).
 #
 # A job signs in to the AWS account of its environment through the OIDC
 # provider of GitHub, as the role `github-deploy`, whose trust policy names
@@ -49,6 +50,8 @@ jobs:
     name: deploy stg
     if: vars.AWS_DEPLOY_ROLE_ARN_STG != ''
     runs-on: ubuntu-24.04
+    # The wait for steady services takes 15 minutes of it at most
+    # (steady_seconds in tools/scripts/infra.sh).
     timeout-minutes: 60
     environment: stg
     permissions:

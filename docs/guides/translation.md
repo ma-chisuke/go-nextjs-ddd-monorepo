@@ -207,6 +207,8 @@ Use these Japanese terms. The table grows when a new term appears; add the term 
 | task, task definition (ECS) | タスク、タスク定義 |
 | task execution role, task role (ECS) | タスク実行ロール、タスクロール |
 | deployment circuit breaker (ECS) | デプロイのサーキットブレーカー |
+| service deployment (ECS) | サービスデプロイ |
+| steady (of a service of ECS) | 安定した |
 | namespace (of Service Connect) | 名前空間 |
 | endpoint (VPC); gateway endpoint, interface endpoint | エンドポイント。ゲートウェイエンドポイント、インターフェイスエンドポイント |
 | public subnet, private subnet | 公開サブネット、非公開サブネット |
