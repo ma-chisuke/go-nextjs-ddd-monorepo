@@ -152,7 +152,7 @@
 | `infra/live/system.hcl` の `contexts` にある文脈の名前、`infra/live/_units/contexts/` にあるユニットの定義、またはある環境のそのユニット | `lint-infra-live` |
 | あるユニットが読むのにほかのユニットにない出力、またはモジュールが拒む入力 | `validate-live`、`rehearse-infra` |
 | `infra/callers/<caller>.gen.json` が挙げる API のユニットへの、呼び出し元の `dependency` | `validate-live`、`rehearse-infra`（ユニットの `calls` で `Invalid index`） |
-| 文脈のユニットへの、ユニット `monitoring` の `dependency` と、文脈のサービス、デッドレターキュー群、ルールのアラーム | `validate-live`（`infra/live/_units/monitoring.hcl` で `Invalid index`）、`rehearse-infra`（`rehearse/alarms`） |
+| 文脈のユニットへの、ユニット `monitoring` の `dependency` と、文脈のサービス、デッドレターキュー、ルールのアラーム | `validate-live`（`infra/live/_units/monitoring.hcl` で `Invalid index`）、`rehearse-infra`（`rehearse/alarms`） |
 | すべての `env.hcl` の `key_generations.api_token` にある、API の呼び出し元の項目。または、どの API も呼ばない名前の項目 | `rehearse-infra` と、ユニット `keys` の plan。どちらも、該当する名前を挙げる（モジュール `keys` の `generations`） |
 | 呼び出し元を API に届かせるルール、またはどの一覧も挙げない 8080 のルール | `rehearse-infra`（`rehearse/callers`）。エミュレーター上の stg のタスクのグループのルールを、`infra/callers/` と比べる |
 | `tools/schemathesis/schemathesis.toml` にある API のブロック | `test-api-fuzz`。ブロックがあれば許される拒否を、それぞれ指摘する。`title` が文書の `info.title` と違うブロックは無視され、それに気づくチェックはない |

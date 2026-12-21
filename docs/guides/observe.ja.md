@@ -328,7 +328,7 @@ CloudWatch Logs は、この行を、ロードバランサーの提供ログ（v
 |---|---|
 | バケット | `<environment>-web-access-logs-<account>`。ユニット `web` の出力 `access_log_bucket_name` |
 | 1 日分のオブジェクト | `AWSLogs/<account>/elasticloadbalancing/<region>/<yyyy>/<mm>/<dd>/`。それぞれ gzip で圧縮され、1 行が 1 つの JSON オブジェクトである |
-| 保持期間 | `infra/live/<environment>/env.hcl` の `access_log_retention_days`。stg では 7 日、prd では 30 日である。誰かが削除または上書きした版は、その 1 日後に消える |
+| 保持期間 | `infra/live/<environment>/env.hcl` の `access_log_retention_days`。stg では 7 日、prd では 30 日である。誰かが削除または上書きしたバージョンは、その 1 日後に消える |
 
 配信はどのフィールドも省かないので、行はリクエストの URL を全部含む。`/auth/callback` のクエリと、そこにあるサインインのコードも含む。フィールドを省けるかどうかを、AWS の文書は示していない。
 そのコードだけでは誰もサインインできない。Web サーバーはコードをすぐに 1 回だけ交換し、その交換にはサーバーの外に出ない PKCE の検証子が要るからである（TPL-0030）。
@@ -338,7 +338,7 @@ CloudWatch Logs は、この行を、ロードバランサーの提供ログ（v
 デプロイするロールは、`AdministratorAccess` によって両方を持つ。プルリクエストを plan するロールは `ReadOnlyAccess` を持ち、オブジェクトの一覧も取得もできるが、何も復号できない。そのため、プルリクエストのジョブはログを読めない。
 両方を持つロールを人に与えるのは、障害を調べるときに限る。ダウンロードした写しは、調べ終えたら消す。
 
-**問い合わせる。** Amazon S3 Select は新しい顧客に開かれていない（Amazon S3、"Querying data in place with Amazon S3 Select"、2026-12-21 に読んだ）。テンプレートは Amazon Athena を用意しない。そのため、1 日分のオブジェクトをダウンロードし、`jq` で読む。
+**問い合わせる。** Amazon S3 Select は、もう新しい顧客に開かれていない（Amazon S3、"Querying data in place with Amazon S3 Select"、2026-12-21 に読んだ）。テンプレートは Amazon Athena を用意しない。そのため、1 日分のオブジェクトをダウンロードし、`jq` で読む。
 
 ```sh
 bucket=<environment>-web-access-logs-<account>

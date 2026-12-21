@@ -194,7 +194,7 @@ AWS の文書は「For typical production environments, the default email limit 
   3. 数分のうちに、`stg-queue-notification-events-undelivered-messages` が `ALARM` になり、`notification-events-undelivered` がメッセージを 1 つ持つ。それを[イベントを送り直す](redeliver-events.ja.md#メッセージがそこにある理由を読む)のとおりに読み、本文が封筒か EventBridge のイベント全体かを書き留める。イベント全体なら、ガイドとモジュールにそう書けるよう、テンプレートに報告する。
   4. stg をもう一度デプロイしてポリシーを戻す。そして、イベントをアーカイブからルール `notification-events` へ送り直す。主催者はメールを 1 通受け取る。
 - **アクセスログの最初のオブジェクト。** stg のサイトのページを開く。数分のうちに、`aws s3 ls --recursive s3://stg-web-access-logs-<account>/AWSLogs/` がオブジェクトを示す。それを[バックエンドと Web サーバーを観測する](observe.ja.md#ロードバランサーのアクセスログ)のとおりに読み、フィールドとその型、オブジェクトキー、gzip を確かめる。`aws s3api get-bucket-policy` はモジュールのポリシーだけを示し、ユニット `web` の次の plan は変更を示してはならない。CloudWatch Logs は、自分のステートメントがないバケットのポリシーにそれを足し、Terraform はそれをまた取り除くからである。
-- **1 つのイベントの再生。** Notification が処理したイベントの前後 1 分の時間帯を、ルール `notification-events` へ再生する（[イベントを送り直す](redeliver-events.ja.md#アーカイブから再生する)）。`describe-replay` は `COMPLETED` を示す。ワーカーはそのイベントの `fact_id` について、行 `an event was handled` をもう一度書き、主催者は 2 通目のメールを受け取らない。
+- **1 つのイベントの再生。** Notification が処理したイベントを含む 1 分の時間帯を、ルール `notification-events` へ再生する（[イベントを送り直す](redeliver-events.ja.md#アーカイブから再生する)）。`describe-replay` は `COMPLETED` を示す。ワーカーはそのイベントの `fact_id` について、行 `an event was handled` をもう一度書き、主催者は 2 通目のメールを受け取らない。
 - **アラームとそのトピック（TPL-0035）。** まだどのアラームも誰にも通知したことがない（[アラーム](alarms.ja.md)）。
   - `alarm_subscribers` の購読者が SNS のメールを受け取り、そのリンクから手で購読を確認すること。確認のあと、`aws sns list-subscriptions-by-topic --topic-arn <arn of stg-alarms>` は、`PendingConfirmation` の代わりに購読の ARN を示す。
   - アラームが、暗号化されたトピックを通して購読者に届くこと。アラームを 1 つ、手で `ALARM` にする。CloudWatch はトピックに通知し、次の評価でアラームを戻して `OK` を通知する。両方のメールが届かなければならない。
