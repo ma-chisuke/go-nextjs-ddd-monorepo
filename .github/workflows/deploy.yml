@@ -26,6 +26,8 @@ on:
       - pnpm-lock.yaml
       - pnpm-workspace.yaml
       - tools/scripts/infra.sh
+      - tools/scripts/infra-steady.sh
+      - tools/scripts/infra-steady.jq
       - tools/scripts/images.sh
       - tools/scripts/terraform-init.sh
       - make/infra.mk

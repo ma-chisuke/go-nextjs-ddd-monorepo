@@ -9,7 +9,8 @@
 # ServiceDeploymentBrief, as the AWS CLI prints them: times in ISO 8601 with
 # a fraction and an offset. The reasons and the events are the texts of
 # the developer guide, or those that AWS Emulator gives where the guide shows
-# none. Nothing here reaches AWS or the emulator.
+# none. Nothing here reaches AWS or the emulator: for `wait`, a stand-in for
+# the AWS CLI answers the five calls of the script from the same services.
 #
 # Usage: tools/tests/infra_steady_test.sh   (`make test-infra-steady` runs it)
 set -uo pipefail
@@ -234,10 +235,7 @@ reservation=$(service reservation 1 0 "$(deployment PRIMARY stg-reservation:8 IN
   "$(brief IN_PROGRESS 2026-12-21T03:01:12.417000+00:00)" \
   | jq -c --argjson tasks "$tasks" '.stoppedTasks = [$tasks[0], $tasks[2]]')
 facility=$(service facility 1 1 "$(deployment PRIMARY stg-facility:8 COMPLETED 1 1)" "$(brief $ok 2026-12-21T03:01:12.417000+00:00)")
-expect report "$(services "$web
-$relay
-$reservation
-$facility")" "infra: reservation: not steady yet: its deployment is IN_PROGRESS
+report_lines="infra: reservation: not steady yet: its deployment is IN_PROGRESS
 infra: reservation: deployments: PRIMARY stg-reservation:8 IN_PROGRESS, 0 of 1 running
 infra: reservation: last stopped task, of ecs-svc/4980306466373577095, at 2026-12-21T03:04:01.000000+00:00: TaskFailedToStart: Task failed container health checks
 infra: reservation-relay: not steady yet: its deployment is IN_PROGRESS
@@ -253,7 +251,11 @@ infra: web: event 2026-12-21T03:02:50.000000+00:00: (service web) has started 1 
 infra: web: event 2026-12-21T03:01:13.000000+00:00: (service web) has started 1 tasks: (task 0aa7).
 infra: web: last stopped task, of ecs-svc/4980306466373577095, at 2026-12-21T12:05:30.000000+09:00: EssentialContainerExited: Essential container in task exited
 infra: web: container web: exit code 1: no reason given
-infra: web: container collector: exit code -: OutOfMemoryError: Container killed due to memory usage" report
+infra: web: container collector: exit code -: OutOfMemoryError: Container killed due to memory usage"
+expect report "$(services "$web
+$relay
+$reservation
+$facility")" "$report_lines" report
 
 # A service whose deployment is FAILED, without a rollback: its last stopped
 # task is the last of those that the FAILED deployment started, also when an
@@ -266,6 +268,137 @@ infra: web: deployments: PRIMARY stg-web:7 FAILED, 0 of 1 running, 3 failed
 infra: web: last stopped task, of ecs-svc/4980306466373577095, at 2026-12-21T12:05:30.000000+09:00: EssentialContainerExited: Essential container in task exited
 infra: web: container web: exit code 1: no reason given
 infra: web: container collector: exit code -: OutOfMemoryError: Container killed due to memory usage" report
+
+# `wait` itself, with a stand-in for the AWS CLI first in the PATH. It answers
+# list-services, describe-services, list-service-deployments, list-tasks, and
+# describe-tasks from the services of a case, as Amazon ECS would: a service
+# of DescribeServices holds neither its service deployments nor its tasks,
+# and DescribeServices refuses more than ten services. It writes each call
+# to a file.
+mkdir "$tmp/bin"
+cat > "$tmp/bin/aws" << 'AWS'
+#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\n' "$*" >> "$FAKE_AWS_CALLS"
+[ "${1:-}" = ecs ] || {
+  echo "aws: not a call of this test: $*" >&2
+  exit 2
+}
+operation=$2
+shift 2
+service=""
+: > "$FAKE_AWS_CALLS.names"
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --service | --service-name)
+      service=$2
+      shift 2
+      ;;
+    --services | --tasks)
+      shift
+      while [ "$#" -gt 0 ] && [ "${1#--}" = "$1" ]; do
+        printf '%s\n' "$1" >> "$FAKE_AWS_CALLS.names"
+        shift
+      done
+      ;;
+    --cluster | --output | --created-at | --desired-status)
+      shift 2
+      ;;
+    *)
+      echo "aws: not an option of this test: $1" >&2
+      exit 2
+      ;;
+  esac
+done
+names=$(jq -R . "$FAKE_AWS_CALLS.names" | jq -cs .)
+case "$operation" in
+  list-services)
+    jq '{serviceArns: map(.serviceArn)}' "$FAKE_AWS_CLUSTER"
+    ;;
+  describe-services)
+    if [ "$(jq 'length' <<< "$names")" -gt 10 ]; then
+      echo "aws: An error occurred (InvalidParameterException) when calling the DescribeServices operation: services cannot have more than 10 elements" >&2
+      exit 254
+    fi
+    jq --argjson names "$names" '{services: [.[] | select(.serviceArn | IN($names[]))
+      | del(.serviceDeployments, .stoppedTasks)], failures: []}' "$FAKE_AWS_CLUSTER"
+    ;;
+  list-service-deployments)
+    jq --arg service "$service" '{serviceDeployments: [.[] | select(.serviceName == $service) | .serviceDeployments[]]}' "$FAKE_AWS_CLUSTER"
+    ;;
+  list-tasks)
+    jq --arg service "$service" '{taskArns: [.[] | select(.serviceName == $service) | (.stoppedTasks // [])[] | .taskArn]}' "$FAKE_AWS_CLUSTER"
+    ;;
+  describe-tasks)
+    jq --argjson names "$names" '{tasks: ([.[] | (.stoppedTasks // [])[] | select(.taskArn | IN($names[]))] | unique_by(.taskArn)), failures: []}' "$FAKE_AWS_CLUSTER"
+    ;;
+  *)
+    echo "aws: not a call of this test: ecs $operation" >&2
+    exit 2
+    ;;
+esac
+AWS
+chmod +x "$tmp/bin/aws"
+
+# wait_case <case> <services, a line each> <seconds> <expected status> <expected output>
+wait_case() {
+  local name="$1" got status
+  cases=$((cases + 1))
+  printf '%s\n' "$2" | jq -cs . > "$tmp/cluster.json"
+  : > "$tmp/calls"
+  got=$(PATH="$tmp/bin:$PATH" FAKE_AWS_CLUSTER="$tmp/cluster.json" FAKE_AWS_CALLS="$tmp/calls" \
+    "$root/tools/scripts/infra-steady.sh" wait "$account:cluster/stg" "$since" "$3" 2>&1)
+  status=$?
+  if [ "$got" != "$5" ] || [ "$status" -ne "$4" ]; then
+    printf 'FAIL %s (status %s, want %s)\n--- got\n%s\n--- want\n%s\n' "$name" "$status" "$4" "$got" "$5"
+    failures=$((failures + 1))
+  fi
+}
+
+# called <case> <count> <the start of a call>: how often the script made it.
+called() {
+  local got
+  cases=$((cases + 1))
+  got=$(grep -c -e "^$3" "$tmp/calls")
+  if [ "$got" -ne "$2" ]; then
+    printf 'FAIL %s: %s calls of "%s", want %s\n' "$1" "$got" "$3" "$2"
+    failures=$((failures + 1))
+  fi
+}
+
+# Eleven steady services: the script describes them ten at a time, asks for
+# the service deployments of each since the time before the apply, and reads
+# no task.
+eleven=""
+for number in 01 02 03 04 05 06 07 08 09 10 11; do
+  eleven="$eleven$(service "context$number" 1 1 "$(deployment PRIMARY "stg-context$number:8" COMPLETED 1 1)" \
+    "$(brief $ok 2026-12-21T03:01:12.417000+00:00)")
+"
+done
+wait_case wait-steady "$eleven" 900 0 "infra: every service of stg is steady (11)"
+called wait-steady-describes 2 "ecs describe-services --cluster $account:cluster/stg "
+called wait-steady-asks-since 11 "ecs list-service-deployments --cluster $account:cluster/stg --service context[01][0-9] --created-at after=$since "
+called wait-steady-reads-no-task 0 "ecs list-tasks "
+
+# The services of the report above, at the limit: the script waits no
+# longer, reads the stopped tasks of each service that is not steady, prints
+# what a person reads, and fails. A steady service costs no call for tasks.
+wait_case wait-not-steady "$web
+$relay
+$reservation
+$facility" 0 1 "$report_lines
+infra: the services of stg that are not steady, after a wait of 0 seconds at most: reservation reservation-relay web. What to do: docs/guides/alarms.md#a-deployment-failed"
+called wait-not-steady-lists-tasks 3 "ecs list-tasks --cluster $account:cluster/stg --service-name "
+called wait-not-steady-skips-the-steady 0 "ecs list-tasks --cluster $account:cluster/stg --service-name facility "
+
+# A service that failed ends the wait before the limit: nothing is in
+# progress.
+wait_case wait-failed "$web
+$facility" 900 1 "$(printf '%s\n' "$report_lines" | grep '^infra: web: ')
+infra: the services of stg that are not steady, after a wait of 900 seconds at most: web. What to do: docs/guides/alarms.md#a-deployment-failed"
+
+# A cluster without services.
+wait_case wait-empty "" 900 0 "infra: the cluster stg has no service to wait for"
 
 if [ "$failures" -ne 0 ]; then
   exit 1
