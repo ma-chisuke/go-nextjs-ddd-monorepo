@@ -81,19 +81,25 @@ def verdict($since):
 
 # The lines of one service that is not steady: why, its deployments, its
 # five last events, and its last stopped task, with the reason of each
-# container that has one. The last stopped task is one that a deployment
-# started that did not succeed, or that is not COMPLETED, if ECS still lists
-# one: after a rollback, the last task to stop is an old one that the
-# rollback replaced. A task names the deployment that started it (startedBy,
-# ecs-svc/<id>), and the service revision of a service deployment ends with
-# the same id, as the AWS provider of Terraform reads them
-# (wait_for_steady_state).
-def report($since; $verdict; $why):
+# container that has one. The last stopped task is the last of those that ECS
+# still lists and that tell why: for a service in progress, a task of a
+# deployment that is not COMPLETED; for a service that failed, a task of the
+# deployment that is FAILED, or, once ECS has rolled the service back and
+# dropped that deployment, a task of another task definition than the one
+# that the service runs again. A task names the deployment that started it
+# (startedBy, ecs-svc/<id>). After a rollback, the last task to stop can be an
+# old one that the rollback replaced. When no task tells why, the last of all.
+def report($verdict; $why):
   "infra: \(.serviceName): " as $at
-  | ([recent($since)[] | select(.status != "SUCCESSFUL") | .targetServiceRevisionArn // empty | "ecs-svc/" + revision]
-    + [(.deployments // [])[] | select(.rolloutState != "COMPLETED") | .id]) as $ids
+  | .taskDefinition as $runs
+  | [(.deployments // [])[] | select(.rolloutState == "FAILED") | .id] as $failed
+  | [(.deployments // [])[] | select(.rolloutState != "COMPLETED") | .id] as $open
   | ([(.stoppedTasks // [])[] | select(.stoppedAt != null)] | sort_by(.stoppedAt | epoch)) as $stopped
-  | ([$stopped[] | select(.startedBy | IN($ids[]))] | if length > 0 then . else $stopped end | last) as $task
+  | (if $verdict != "failed" then [$stopped[] | select(.startedBy | IN($open[]))]
+    elif $failed != [] then [$stopped[] | select(.startedBy | IN($failed[]))]
+    else [$stopped[] | select(.taskDefinitionArn != $runs)]
+    end
+    | if length > 0 then . else $stopped end | last) as $task
   | ($at + (if $verdict == "failed" then "failed: " else "not steady yet: " end) + $why),
     ($at + "deployments: " + deployments),
     ((.events // [])[:5][] | $at + "event \(.createdAt): \(.message)"),
@@ -107,6 +113,6 @@ def report($since; $verdict; $why):
 | judged
 | verdict($since) as [$verdict, $why]
 | if $mode == "verdict" then [$verdict, .serviceName, deployments, $why] | @tsv
-  elif $verdict != "steady" then report($since; $verdict; $why)
+  elif $verdict != "steady" then report($verdict; $why)
   else empty
   end

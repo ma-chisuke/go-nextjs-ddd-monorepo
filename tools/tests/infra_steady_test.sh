@@ -193,10 +193,13 @@ expect empty "$(services "")" ""
 
 # What a person reads: for each service that is not steady, why, its
 # deployments, its five last events, and its last stopped task with the
-# reason of each container that has one. A steady service says nothing. The
-# last stopped task of web is the last of those that the deployment of the
-# apply started: the rollback stopped an old task after it. The relay lists
-# none of its own deployment, so its last stopped task is the last of all.
+# reason of each container that has one. A steady service says nothing. ECS
+# rolled web back, so its last stopped task is the last of those of the new
+# task definition: the rollback, whose service deployment targets the old
+# revision, stopped an old task after them. The last stopped task of
+# reservation, in progress, is the last of its deployment that is not over,
+# although an old task stopped after it; the relay lists none of its
+# deployment, so its last stopped task is the last of all.
 events='[
   {"id": "e6", "createdAt": "2026-12-21T03:06:02.000000+00:00", "message": "(service web) (deployment ecs-svc/4980306466373577095) deployment failed: tasks failed to start."},
   {"id": "e5", "createdAt": "2026-12-21T03:05:40.000000+00:00", "message": "(service web) has started 1 tasks: (task 3b2f)."},
@@ -207,25 +210,37 @@ events='[
 ]'
 tasks='[
   {"taskArn": "t1", "startedBy": "ecs-svc/4980306466373577095", "stoppedAt": "2026-12-21T03:04:01.000000+00:00",
+   "taskDefinitionArn": "arn:aws:ecs:ap-northeast-1:111111111111:task-definition/stg-web:7",
    "stopCode": "TaskFailedToStart", "stoppedReason": "Task failed container health checks",
    "containers": [{"name": "web", "exitCode": null, "reason": null}]},
   {"taskArn": "t2", "startedBy": "ecs-svc/4980306466373577095", "stoppedAt": "2026-12-21T12:05:30.000000+09:00",
+   "taskDefinitionArn": "arn:aws:ecs:ap-northeast-1:111111111111:task-definition/stg-web:7",
    "stopCode": "EssentialContainerExited", "stoppedReason": "Essential container in task exited",
    "containers": [{"name": "web", "exitCode": 1, "reason": null}, {"name": "collector", "exitCode": null, "reason": "OutOfMemoryError: Container killed due to memory usage"}, {"name": "ecs-service-connect-x", "exitCode": null, "reason": null}]},
   {"taskArn": "t3", "startedBy": "ecs-svc/1485800978477494678", "stoppedAt": "2026-12-21T03:07:10.000000+00:00",
+   "taskDefinitionArn": "arn:aws:ecs:ap-northeast-1:111111111111:task-definition/stg-web:6",
    "stopCode": "ServiceSchedulerInitiated", "stoppedReason": "Task stopped by deployment ecs-svc/1485800978477494678",
    "containers": [{"name": "web", "exitCode": 0, "reason": null}]}
 ]'
 web=$(service web 1 1 "$(deployment PRIMARY stg-web:6 COMPLETED 1 1)" \
-  "$(brief ROLLBACK_SUCCESSFUL 2026-12-21T03:01:12.417000+00:00 "$rolled")" \
+  "$(brief IN_PROGRESS 2026-12-21T03:06:03.000000+00:00 \
+    | jq -c '.targetServiceRevisionArn |= sub("[0-9]+$"; "1485800978477494678")')
+$(brief ROLLBACK_SUCCESSFUL 2026-12-21T03:01:12.417000+00:00 "$rolled")" \
   | jq -c --argjson events "$events" --argjson tasks "$tasks" '.events = $events | .stoppedTasks = $tasks')
 relay=$(service reservation-relay 1 0 "$(deployment PRIMARY stg-reservation-relay:8 IN_PROGRESS 0 1)" \
   "$(brief IN_PROGRESS 2026-12-21T03:01:12.417000+00:00)" \
   | jq -c --argjson tasks "$tasks" '.stoppedTasks = [$tasks[2]]')
+reservation=$(service reservation 1 0 "$(deployment PRIMARY stg-reservation:8 IN_PROGRESS 0 1)" \
+  "$(brief IN_PROGRESS 2026-12-21T03:01:12.417000+00:00)" \
+  | jq -c --argjson tasks "$tasks" '.stoppedTasks = [$tasks[0], $tasks[2]]')
 facility=$(service facility 1 1 "$(deployment PRIMARY stg-facility:8 COMPLETED 1 1)" "$(brief $ok 2026-12-21T03:01:12.417000+00:00)")
 expect report "$(services "$web
 $relay
-$facility")" "infra: reservation-relay: not steady yet: its deployment is IN_PROGRESS
+$reservation
+$facility")" "infra: reservation: not steady yet: its deployment is IN_PROGRESS
+infra: reservation: deployments: PRIMARY stg-reservation:8 IN_PROGRESS, 0 of 1 running
+infra: reservation: last stopped task, of ecs-svc/4980306466373577095, at 2026-12-21T03:04:01.000000+00:00: TaskFailedToStart: Task failed container health checks
+infra: reservation-relay: not steady yet: its deployment is IN_PROGRESS
 infra: reservation-relay: deployments: PRIMARY stg-reservation-relay:8 IN_PROGRESS, 0 of 1 running
 infra: reservation-relay: last stopped task, of ecs-svc/1485800978477494678, at 2026-12-21T03:07:10.000000+00:00: ServiceSchedulerInitiated: Task stopped by deployment ecs-svc/1485800978477494678
 infra: reservation-relay: container web: exit code 0: no reason given
@@ -236,6 +251,18 @@ infra: web: event 2026-12-21T03:05:40.000000+00:00: (service web) has started 1 
 infra: web: event 2026-12-21T03:04:12.000000+00:00: (service web) has started 1 tasks: (task 9c1a).
 infra: web: event 2026-12-21T03:02:50.000000+00:00: (service web) has started 1 tasks: (task 51d0).
 infra: web: event 2026-12-21T03:01:13.000000+00:00: (service web) has started 1 tasks: (task 0aa7).
+infra: web: last stopped task, of ecs-svc/4980306466373577095, at 2026-12-21T12:05:30.000000+09:00: EssentialContainerExited: Essential container in task exited
+infra: web: container web: exit code 1: no reason given
+infra: web: container collector: exit code -: OutOfMemoryError: Container killed due to memory usage" report
+
+# A service whose deployment is FAILED, without a rollback: its last stopped
+# task is the last of those that the FAILED deployment started, also when an
+# older task stopped after them.
+failing=$(service web 1 0 "$(deployment PRIMARY stg-web:7 FAILED 0 1 3)" \
+  "$(brief ROLLBACK_FAILED 2026-12-21T03:01:12.417000+00:00 "${nothing/notification-worker/web}")" \
+  | jq -c --argjson tasks "$tasks" '.stoppedTasks = $tasks')
+expect report-no-rollback "$(services "$failing")" "infra: web: failed: its deployment ended ROLLBACK_FAILED: ${nothing/notification-worker/web}
+infra: web: deployments: PRIMARY stg-web:7 FAILED, 0 of 1 running, 3 failed
 infra: web: last stopped task, of ecs-svc/4980306466373577095, at 2026-12-21T12:05:30.000000+09:00: EssentialContainerExited: Essential container in task exited
 infra: web: container web: exit code 1: no reason given
 infra: web: container collector: exit code -: OutOfMemoryError: Container killed due to memory usage" report
