@@ -183,11 +183,11 @@ stg には稼働時間があり、prd にはない。stg の夜に、各アラ�
 | [A deployment failed](#a-deployment-failed) | 昼と同じ。稼働時間の外のデプロイはすべてのサービスを起動し、サービスは次の終わりまで動く（[AWS にデプロイする](deploy.ja.md#稼働時間の外のデプロイ)）。 |
 | [Server errors of the site](#server-errors-of-the-site) | 鳴らない。ロードバランサーは 503 を返すが、Web のタスクのサービスがタスクを求めないあいだ、割合は何も数えない。Container Insights が数を報告しない分は、昼と同じに数える。報告が一晩なければ、サイトを 5 分再読み込みした人がアラームを鳴らす。 |
 | [Unhealthy targets](#unhealthy-targets) | 鳴らない。ロードバランサーは、ターゲットが登録されているときだけ `UnHealthyHostCount` を報告する。データのない期間は、しきい値より下として数える。 |
-| [Fewer tasks than wanted](#fewer-tasks-than-wanted) | Container Insights が、求めるタスクと動くタスクを 0 として報告すれば鳴らない。タスクのないサービスについて何も報告しない場合、データのない期間は違反として数える。その文書は、どちらかを示していない。その場合、各サービスのアラームが毎晩鳴り、始まりの時刻に `OK` へ戻る。どちらかは、stg の最初の適用で分かる（[AWS にデプロイする](deploy.ja.md#最初の適用で確かめること)）。 |
+| [Fewer tasks than wanted](#fewer-tasks-than-wanted) | Container Insights が、求めるタスクと動くタスクを 0 として報告すれば鳴らない。タスクのないサービスについて何も報告しない場合、データのない期間は違反として数える。Container Insights の文書は、どちらなのかを書いていない。報告しない場合は、各サービスのアラームが毎晩鳴り、始まりの時刻に `OK` へ戻る。どちらかは、stg の最初の適用で分かる（[AWS にデプロイする](deploy.ja.md#最初の適用で確かめること)）。 |
 | [Old messages in a queue](#old-messages-in-a-queue) | たいていの夜は鳴らない。終わりのアクションは、サービスのあいだで順序を保たない。そのため、中継が最後のイベントを発行する前に、ワーカーが止まることがある。そのイベントは始まりの時刻までキューで待ち、`queue_age_seconds` のあとでアラームを鳴らす。始まりの時刻にワーカーがそれを受け取ると、アラームは `OK` へ戻る。 |
-| [A message in a dead-letter queue](#a-message-in-a-dead-letter-queue)、[A message in the queue of the undelivered events](#a-message-in-the-queue-of-the-undelivered-events)、[Events that a rule lost](#events-that-a-rule-lost) | 昼と同じ。EventBridge は、ワーカーの有無によらず消費者のキューへ届ける。タスクのないワーカーは、メッセージをデッドレターキューへ移さない。 |
+| [A message in a dead-letter queue](#a-message-in-a-dead-letter-queue)、[A message in the queue of the undelivered events](#a-message-in-the-queue-of-the-undelivered-events)、[Events that a rule lost](#events-that-a-rule-lost) | 昼と同じ。EventBridge は、ワーカーの有無によらず受け取る側のキューへ届ける。タスクのないワーカーは、メッセージをデッドレターキューへ移さない。 |
 | [Old events in an outbox](#old-events-in-an-outbox) | 鳴らない。タスクのない中継は経過時間を報告せず、止まった系列は違反にならない。送信箱で待つイベントは、始まりの時刻に発行される。 |
-| [A silent relay](#a-silent-relay) | 作られない。昼のあいだ、タスクのない中継は、中継のタスクのアラームが知らせる。動いているのに経過時間を報告しない中継は、何も知らせない。 |
+| [A silent relay](#a-silent-relay) | 作られない。昼のあいだ、タスクのない中継は、中継のタスクのアラームが知らせる。動いているのに経過時間を報告しない中継を知らせるものは、何もない。 |
 | [Database CPU](#database-cpu)、[Database connections](#database-connections)、[Database capacity](#database-capacity) | 鳴らない。一時停止したインスタンスは、`CPUUtilization` と `ACUUtilization` を 0 として報告し、接続を報告しない。データのない期間は、しきい値より下として数える。 |
 
 稼働時間の終わりに `ALARM` だったアラームのメトリクスが止まることもある。データのない期間をしきい値より下として数えるアラームは、次の評価で `OK` へ戻る。タスクのアラームは、データのない期間を違反として数えるので、始まりの時刻まで `ALARM` のままである。
