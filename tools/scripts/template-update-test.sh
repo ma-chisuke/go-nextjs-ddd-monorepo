@@ -76,7 +76,7 @@ fi
 # The release to start from: the newest tag of a version.
 release=$(git tag --list 'v[0-9]*' --sort=-version:refname | sed -n 1p)
 if [ -z "$release" ]; then
-  manifest=$(sed -n 's/^ *"\." *: *"\([^"]*\)".*/\1/p' .github/release-please-manifest.json 2> /dev/null)
+  manifest=$(sed -n 's/.*"\." *: *"\([^"]*\)".*/\1/p' .github/release-please-manifest.json 2> /dev/null)
   if [ -n "$manifest" ] && [ "$manifest" != 0.0.0 ]; then
     finding .github/release-please-manifest.json 1 tags "the template has the release $manifest, and this clone has no tag v<version>: the test starts from the last release. Fetch the tags: git fetch --tags"
     exit 1
