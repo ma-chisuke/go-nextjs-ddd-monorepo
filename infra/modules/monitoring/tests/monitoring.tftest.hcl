@@ -374,14 +374,17 @@ run "each_service_queue_and_rule_has_its_alarm" {
 
   assert {
     condition = (
-      aws_cloudwatch_metric_alarm.metric["test-rule-notification-events-lost-events"].dimensions == tomap({ EventBusName = "contexts", RuleName = "notification-events" })
-      && aws_cloudwatch_metric_alarm.metric["test-rule-notification-events-lost-events"].namespace == "AWS/Events"
-      && aws_cloudwatch_metric_alarm.metric["test-rule-notification-events-lost-events"].metric_name == "InvocationsFailedToBeSentToDlq"
-      && aws_cloudwatch_metric_alarm.metric["test-rule-notification-events-lost-events"].statistic == "Sum"
-      && aws_cloudwatch_metric_alarm.metric["test-rule-notification-events-lost-events"].threshold == 0
-      && aws_cloudwatch_metric_alarm.metric["test-rule-notification-events-lost-events"].treat_missing_data == "notBreaching"
+      one([for query in aws_cloudwatch_metric_alarm.math["test-rule-notification-events-lost-events"].metric_query : query.expression if query.id == "alarm"]) == "FILL(on_the_bus, 0) + FILL(by_rule, 0)"
+      && one([for query in aws_cloudwatch_metric_alarm.math["test-rule-notification-events-lost-events"].metric_query : one(query.metric).dimensions if query.id == "on_the_bus"]) == tomap({ EventBusName = "contexts", RuleName = "notification-events" })
+      && one([for query in aws_cloudwatch_metric_alarm.math["test-rule-notification-events-lost-events"].metric_query : one(query.metric).dimensions if query.id == "by_rule"]) == tomap({ RuleName = "notification-events" })
+      && alltrue([
+        for query in aws_cloudwatch_metric_alarm.math["test-rule-notification-events-lost-events"].metric_query :
+        one(query.metric).namespace == "AWS/Events" && one(query.metric).metric_name == "InvocationsFailedToBeSentToDlq" && one(query.metric).stat == "Sum" if query.id != "alarm"
+      ])
+      && aws_cloudwatch_metric_alarm.math["test-rule-notification-events-lost-events"].threshold == 0
+      && aws_cloudwatch_metric_alarm.math["test-rule-notification-events-lost-events"].treat_missing_data == "notBreaching"
     )
-    error_message = "The rule of each subscription on the bus has an alarm on the events that it could neither deliver nor keep, which EventBridge reports only when there are some."
+    error_message = "The rule of each subscription on the bus has an alarm on the events that it could neither deliver nor keep, under the dimensions of the bus and of the rule, and under that of the rule alone: the documentation does not say which EventBridge uses, and it reports only when there are some."
   }
 
   assert {

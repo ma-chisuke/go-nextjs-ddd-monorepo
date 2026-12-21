@@ -117,7 +117,8 @@ The message is an event that never reached the queue of the consumer, or a notif
 
 `<environment>-rule-<rule>-lost-events` fires when a rule could neither deliver events to its target nor keep them in the dead-letter queue of the target, in a period of five minutes (`InvocationsFailedToBeSentToDlq`).
 Those events are in no queue: the archive of the bus holds them for `event_archive_retention_days`, and nothing else does. A notification of a failed deployment is lost for good, because the archive keeps the events of the bus of the contexts alone.
-The module has no alarm on `FailedInvocations`, which counts an event that the dead-letter queue kept as well, and so tells again what the alarm on a message in that queue tells.
+For a rule of the bus of the contexts, the alarm adds the metric under the dimensions `EventBusName` and `RuleName` and under `RuleName` alone: the documentation of EventBridge does not say which of the two such a rule gets, and an alarm on the wrong one would never have data.
+The module has no alarm on `FailedInvocations`: an event that a rule fails to deliver ends in the dead-letter queue of the target, where the alarm on a message tells of it, or in no queue, which this alarm tells.
 
 - **Look first** at the policies of the queue of the consumer and of the queue of the undelivered events, which let the rule send to each (`infra/modules/event-subscription`): `aws sqs get-queue-attributes --queue-url <url> --attribute-names Policy`.
 - **Usual causes:** both queues refused the event: a policy that someone changed or a queue that someone deleted outside Terraform, for both at once.

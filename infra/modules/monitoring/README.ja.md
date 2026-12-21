@@ -29,14 +29,14 @@ SNS は、キーのポリシーの中で、EventBridge の送り元を条件と�
 | `<env>-queue-<queue>-dlq-age` | デッドレターキューの `ApproximateAgeOfOldestMessage`。メッセージが移ってきたときから数える | メッセージが `dead_letter_age_seconds` の間そこで待ったとき | 違反でない。キューにメッセージがある間だけ報告される |
 | `<env>-queue-<queue>-undelivered-messages` | ルールのターゲットのデッドレターキューの `ApproximateNumberOfMessagesVisible`。各購読の `<context>-events-undelivered` と、`<env>-deployment-failed-undelivered` である | メッセージが待っているとき | 違反でない。使われていないキューは何も報告しない |
 | `<env>-queue-<queue>-undelivered-age` | 同じキューの `ApproximateAgeOfOldestMessage`。メッセージがそこに入ったときから数える | メッセージが `dead_letter_age_seconds` の間そこで待ったとき | 違反でない。キューにメッセージがある間だけ報告される |
-| `<env>-rule-<rule>-lost-events` | 各購読のルールと、デプロイの失敗のルールの `InvocationsFailedToBeSentToDlq` | 5 分のうちに、ターゲットにもそのデッドレターキューにも届かないイベントがあったとき | 違反でない。0 でないときだけ送られる |
+| `<env>-rule-<rule>-lost-events` | 各購読のルールと、デプロイの失敗のルールの `InvocationsFailedToBeSentToDlq`。購読のルールでは、バスとルールのディメンションで読んだ値と、ルールだけのディメンションで読んだ値を足す | 5 分のうちに、ターゲットにもそのデッドレターキューにも届かないイベントがあったとき | 違反でない。0 でないときだけ送られる |
 | `<env>-outbox-<relay>-age`。PromQL | 中継のゲージ `outbox.oldest_event.age` の `max(...)` | 送信箱の最も古いイベントが、5 分続けて `outbox_age_seconds` より古いとき | 該当しない |
 | `<env>-outbox-<relay>-silent`。PromQL | 同じゲージの `absent(...)` | 中継が `outbox_silent_seconds` の間、何も報告しないとき | 該当しない |
 | `<env>-database-<n>-cpu` | インスタンスの `CPUUtilization` | 5 分続けて `database_cpu_percent` を超えたとき | 違反でない。一時停止したインスタンスは 0 を報告する |
 | `<env>-database-<n>-connections` | インスタンスの `DatabaseConnections` | 5 分続けて `database_connections` を超えたとき | 違反でない。一時停止したインスタンスに接続はない |
 | `<env>-database-<n>-capacity`。Serverless v2 だけ | インスタンスの `ACUUtilization` | 15 分続けて `database_capacity_percent` を超えたとき | 違反でない。一時停止したインスタンスは 0 を報告する |
 
-ルールの `FailedInvocations` を見るアラームはない。EventBridge は、ターゲットのデッドレターキューが残したイベントも、このメトリクスで数えるからである。出典は EventBridge の "Best practices for monitoring event delivery" である（2026-12-21 に読んだ）。そのアラームは、キューのメッセージのアラームと同じことを知らせるだけで、イベントそのものは示さない。`InvocationsFailedToBeSentToDlq` は、どのキューにもないイベントを数える。そのイベントを返せるのは、バスのアーカイブだけである（[アラーム](../../../docs/guides/alarms.ja.md#events-that-a-rule-lost)）。
+ルールの `FailedInvocations` を見るアラームはない。ルールが届けられなかったイベントは、ターゲットのデッドレターキューに入るか、どのキューにも入らないかのどちらかだからである。キューに入ったイベントは、そのキューのメッセージのアラームが、イベントそのものと一緒に知らせる。`InvocationsFailedToBeSentToDlq` は、どのキューにもないイベントを数える。そのイベントを返せるのは、バスのアーカイブだけである（[アラーム](../../../docs/guides/alarms.ja.md#events-that-a-rule-lost)）。
 
 タスクのアラームは Container Insights を読む。モジュール [platform](../platform/README.ja.md) は、既定で Container Insights を有効にする。`container_insights = "disabled"` なら、このアラームはすべてのサービスについて鳴る。
 
@@ -69,4 +69,4 @@ TPL-0034 は、環境が稼働時間の外でタスクを動かさないこと�
 
 入力、出力、リソースの一覧は、terraform-docs がコードから[英語版](README.md)に書き出す。コードの中の説明は英語なので、一覧は英語版だけにある。
 
-<!-- i18n-source: README.md sha256:fba918930ef9923cbd7c478c478b33d250d0575333e9c82491012b46b6ac4c62 -->
+<!-- i18n-source: README.md sha256:f83c1eab2bd5bd07e36624621e50b650d20e335a0be9e2ddf640a1a2763fb969 -->

@@ -43,23 +43,21 @@ locals {
   # The target of every rule of the environment, which keeps what it cannot
   # deliver in a dead-letter queue of its own (TPL-0035): the rule of each
   # subscription, which delivers to the queue of its context, and the rule of
-  # a failed deployment, which delivers to the topic. The metrics of a rule
-  # on a custom bus have the dimensions EventBusName and RuleName, those of a
-  # rule on the default bus RuleName alone (EventBridge, "Monitoring Amazon
-  # EventBridge", read on 2026-12-21).
+  # a failed deployment, which delivers to the topic. `bus` is the custom
+  # bus of the rule, and null for a rule on the default bus.
   targets = merge(
     {
       for context, subscription in var.subscriptions : subscription.rule_name => {
         what        = "events for the queue of ${context}"
         undelivered = subscription.undelivered_queue_name
-        dimensions  = tomap({ EventBusName = var.event_bus_name, RuleName = subscription.rule_name })
+        bus         = var.event_bus_name
       }
     },
     {
       (local.deployment_failed_rule) = {
         what        = "notifications of a failed deployment for the topic ${var.environment}-alarms"
         undelivered = local.deployment_failed_undelivered
-        dimensions  = tomap({ RuleName = local.deployment_failed_rule })
+        bus         = null
       }
     },
   )
@@ -67,6 +65,17 @@ locals {
   # The number of an instance, without the environment in front, such as 1
   # for stg-1, for the name of its alarms.
   instances = { for id in var.database.instance_identifiers : trimprefix(id, "${var.environment}-") => id }
+
+  # What the alarm on the lost events of each rule says. No alarm watches
+  # FailedInvocations: an event that a rule fails to deliver ends in the
+  # dead-letter queue of the target, where the alarm on a message tells of
+  # it with the event at hand, or in no queue, which
+  # InvocationsFailedToBeSentToDlq counts. That one is lost, and only the
+  # archive of the bus still holds it.
+  lost_events = {
+    for rule, target in local.targets : rule =>
+    "The rule ${rule} could neither deliver ${target.what} nor keep them in ${target.undelivered}, so they are lost: find why the queue refused them, then replay them from the archive (${local.guide}#events-that-a-rule-lost)."
+  }
 
   # The alarms on one metric each, by name. `missing` is what a period
   # without data counts as: each choice says why.
@@ -168,29 +177,27 @@ locals {
           # Reported only while the queue holds a message.
           missing = "notBreaching"
         }
-        # Not FailedInvocations: EventBridge counts an event there also when
-        # the dead-letter queue of the target kept it (EventBridge, "Best
-        # practices for monitoring event delivery", read on 2026-12-21), and
-        # the alarm on a message in that queue already tells of such an
-        # event, with the event at hand. What no other alarm sees is an event
-        # that the rule could neither deliver nor keep, because the queue
-        # refused it too: that one is lost, and only the archive of the bus
-        # still holds it.
-        "${var.environment}-rule-${rule}-lost-events" = {
-          description = "The rule ${rule} could neither deliver ${target.what} nor keep them in ${target.undelivered}, so they are lost: find why the queue refused them, then replay them from the archive (${local.guide}#events-that-a-rule-lost)."
-          namespace   = "AWS/Events"
-          metric      = "InvocationsFailedToBeSentToDlq"
-          dimensions  = target.dimensions
-          statistic   = "Sum"
-          period      = 300
-          periods     = 1
-          threshold   = local.t.lost_events
-          comparison  = "GreaterThanThreshold"
-          # EventBridge sends the metric only when it is not zero.
-          missing = "notBreaching"
-        }
       }
     ]...),
+    # The events that a rule could neither deliver nor keep, for the rule on
+    # the default bus; those of the rules on the custom bus are below, among
+    # the alarms on an expression.
+    {
+      for rule, target in local.targets : "${var.environment}-rule-${rule}-lost-events" => {
+        description = local.lost_events[rule]
+        namespace   = "AWS/Events"
+        metric      = "InvocationsFailedToBeSentToDlq"
+        dimensions  = tomap({ RuleName = rule })
+        statistic   = "Sum"
+        period      = 300
+        periods     = 1
+        threshold   = local.t.lost_events
+        comparison  = "GreaterThanThreshold"
+        # EventBridge sends the metric only when it is not zero.
+        missing = "notBreaching"
+      }
+      if target.bus == null
+    },
     merge([
       for number, id in local.instances : merge(
         {
@@ -263,6 +270,31 @@ locals {
         # request is no error.
         missing = "notBreaching"
       }
+    },
+    {
+      for rule, target in local.targets : "${var.environment}-rule-${rule}-lost-events" => {
+        description = local.lost_events[rule]
+        # The documentation lists the metric with the dimension RuleName
+        # alone, which it gives to the rules of the default bus, and says
+        # that a metric of a custom bus has EventBusName and RuleName
+        # (EventBridge, "Monitoring Amazon EventBridge", read on
+        # 2026-12-21). It does not say which of the two a rule on a custom
+        # bus gets for this metric, and an alarm on the wrong one never has
+        # data: the alarm adds both.
+        expression = "FILL(on_the_bus, 0) + FILL(by_rule, 0)"
+        label      = "Events that the rule could neither deliver nor keep"
+        metrics = tomap({
+          on_the_bus = { namespace = "AWS/Events", metric = "InvocationsFailedToBeSentToDlq", stat = "Sum", dimensions = tomap({ EventBusName = target.bus, RuleName = rule }) }
+          by_rule    = { namespace = "AWS/Events", metric = "InvocationsFailedToBeSentToDlq", stat = "Sum", dimensions = tomap({ RuleName = rule }) }
+        })
+        period     = 300
+        periods    = 1
+        threshold  = local.t.lost_events
+        comparison = "GreaterThanThreshold"
+        # EventBridge sends the metric only when it is not zero.
+        missing = "notBreaching"
+      }
+      if target.bus != null
     },
     {
       for service in var.services : "${var.environment}-service-${service}-tasks" => {
