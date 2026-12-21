@@ -29,6 +29,8 @@ make template-update VERSION=<tag>             # write it into the working tree 
 | `TEMPLATE` | Another place to fetch the template from than the `url` of the record: a fork, a mirror, or a local clone. |
 | `FROM` | The tag or the commit of the template that the project was made from, where the command cannot find it (see "What cannot be a start"). |
 
+The update runs code of the template: it installs the Go that each version pins, and builds and runs the init of each. Take a version only from a template that you trust, and read the `url` of `.template-origin.toml` before the first update.
+
 The command takes these steps.
 
 1. It fetches the template from the `url` of `.template-origin.toml`, the default branch and the tags, into a temporary directory outside the working tree.
@@ -84,7 +86,7 @@ The command exits with 0 when it left no conflict, or a dry run ended; with 1 wh
 | A lockfile or a generated file | As any other file; see the next section. |
 
 Git follows a rename where the old and the new file are similar enough, half of their content by default.
-The starter files, which `make init` writes in the place of some files of the template (TPL-0026), take the changes of the template to the starter files.
+The starter files are what `make init` writes in the place of some files of the template (TPL-0026). The update applies to them what the template changed in its starter files.
 Init writes into them the commit that holds the samples; the record keeps that commit in its table `[starter]`, and the update gives it to both copies, so that the line does not change.
 
 ## Resolve the conflicts
@@ -121,7 +123,7 @@ The command names the lockfiles and the generated files that changed in its next
 1. Run `make setup`: the update can change the pinned tools, the dependencies, and the Git hooks.
 2. Run `make gen`. It should change nothing; where it does, commit what it wrote with the update.
 3. Run `make check`, and fix what it reports.
-4. Read the records in `docs/adr/template/` that changed. Where a record of your own supersedes one of them (TPL-0001), check that it still holds.
+4. Read the records in `docs/adr/template/` that changed. Where a record of your own supersedes one of them (TPL-0001), check that your record still holds.
 5. Commit the update as one commit, `chore: take the template at <version>`, and open a pull request: CI runs the slow checks there.
 
 ## Undo
