@@ -124,6 +124,9 @@ jobs:
           # The merge commit of a pull request and its first parent, the base
           # branch, which CHECK_BASE names.
           fetch-depth: 2
+          # The tags of the releases, at the same depth: test-template-update
+          # starts from the newest.
+          fetch-tags: true
       - name: Install mise and the tools in mise.lock
         uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:

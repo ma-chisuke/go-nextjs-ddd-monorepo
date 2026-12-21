@@ -4,7 +4,7 @@
 # the template into such a repository: tools/scripts/template-update.sh
 # (TPL-0029, docs/guides/template-update.md).
 
-CHECK_ALL_TARGETS += test-init
+CHECK_ALL_TARGETS += test-init test-template-update
 
 .PHONY: init template-update
 
@@ -45,3 +45,11 @@ test-init:
 test-init-all: ## Prove that make check-all passes in what make init leaves (slow; needs Docker)
 	@$(TASK) $@ 'tools/scripts/init-test.sh all'
 
+# The update to HEAD (tools/scripts/template-update-test.sh): the cases of the
+# merge, on a small template of two versions; then a copy of the newest tag,
+# initialized as a project, takes HEAD without a conflict, and `make check`
+# passes in it, and a file that the project rewrote comes out as a conflict.
+# Any file can change what the update takes, so any file in scope starts the
+# test. It needs the tags of the releases, which the checkout of CI fetches.
+test-template-update:
+	@$(TASK) $@ 'if [ -n "$$($(FILES))" ]; then tools/scripts/template-update-test.sh; fi'

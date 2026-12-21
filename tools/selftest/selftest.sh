@@ -2721,6 +2721,25 @@ case_test_init() {
   omits 'make check fails'
 }
 
+# The test of the update starts from the newest tag of a release, and a copy
+# has no tags. Before the first release it proves the cases of the merge
+# alone, on a small template of two versions, in seconds; after one, a clone
+# without the tags fails before it copies anything.
+case_test_template_update() {
+  passes CHECK_SCOPE=changed CHECK_BASE=HEAD
+  omits '[template-update/'
+  put .github/release-please-manifest.json '{ ".": "0.0.0" }'
+  run git add .github/release-please-manifest.json
+  commit 'before the first release'
+  passes
+  omits '[template-update/'
+  put .github/release-please-manifest.json '{ ".": "1.2.3" }'
+  run git add .github/release-please-manifest.json
+  commit 'after a release'
+  fails '.github/release-please-manifest.json:1: [template-update/tags]'
+  prints 'git fetch --tags'
+}
+
 # A staged change to a tool pin or to the checks puts every file in scope.
 case_scope__pins() {
   TARGET=lint-shell
