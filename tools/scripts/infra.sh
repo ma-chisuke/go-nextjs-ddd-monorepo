@@ -16,7 +16,8 @@
 #                                      and the roles of GitHub Actions
 #        infra.sh plan <env>           plan every unit
 #        infra.sh deploy <env>         push the images, prepare the database,
-#                                      and apply every unit
+#                                      apply every unit, and wait until every
+#                                      service is steady
 #
 # Run from the root of the repository. Terragrunt copies each unit into
 # .cache/terragrunt/ and runs Terraform there, so the tree in infra/live/
@@ -36,11 +37,19 @@
 #   3. the task that prepares the database (db/): roles, passwords, and the
 #      schema of every context. A schema change must therefore work with the
 #      code that still runs (docs/guides/change-a-schema.md);
-#   4. every unit. A service whose image tag did not change is left alone.
+#   4. every unit. A service whose image tag did not change is left alone;
+#   5. the wait until every service of the cluster is steady on the
+#      deployment that step 4 started, which fails when one is not
+#      (tools/scripts/infra-steady.sh, TPL-0035). The apply of a unit ends
+#      when ECS has taken the new task definition, before its tasks run.
 #
 # `rehearse` does 1, 2, and 4 with the definitions of stg against AWS
 # Emulator, without images and without the task: the emulator keeps what
-# Terraform creates and runs no containers. It compares the rules on port 8080
+# Terraform creates and runs no containers. It does not do 5: the emulator
+# starts a task of a service only when its own registry holds the image, so
+# every deployment of the rehearsal fails there (CannotPullContainerError),
+# and the step would fail on every service (tools/tests/infra_steady_test.sh
+# holds its verdict instead). It compares the rules on port 8080
 # of the security groups of the tasks with the lists of infra/callers/
 # (TPL-0033), checks that no rule of those groups names an address outside
 # the VPC but the HTTPS of the web tasks and of Amazon S3 (TPL-0030), and
@@ -342,8 +351,34 @@ plan() {
   run_all aws "$environment" plan -no-color -lock-timeout=300s
 }
 
+# How long step 5 waits at most: longer than the longest deployment of a
+# service that can still succeed, counted from the apply of its unit, which
+# comes before the step. Every service of the modules rolls out with the
+# defaults of ECS (minimumHealthyPercent 100, maximumPercent 200), wants at
+# most 6 tasks, and has the circuit breaker with its defaults
+# (BOUNDED_PERCENT 50, resetOnHealthyTask): its threshold is 3, so a
+# deployment that succeeds has had at most 2 failed tasks in a row before a
+# healthy one. In seconds:
+#   the start of a task on Fargate, its images pulled     120 (a guess:
+#                                                             AWS gives none)
+#   the container health check: startPeriod 30, then 3
+#   retries 10 apart, each with a timeout of 3, so a task
+#   is healthy, or unhealthy, by                           30 + 3 x 13 = 69
+#   web: 2 healthy checks of the target group, 10 apart    20
+#   the stop of a task: deregistration_delay 30 (web),
+#   then stopTimeout 60                                    90
+# A failed task 120 + 69 + 90 = 279, the healthy one 120 + 69 + 20 = 209, and
+# the old tasks then stop in 90: 2 x 279 + 209 + 90 = 857, below 900. A task
+# that fails to reach RUNNING is started again after a growing delay, up to
+# 27 minutes (the throttle logic of ECS), which no limit here covers: the
+# step then fails while ECS goes on. Raise the limit with startPeriod, the
+# health checks, deregistration_delay, stopTimeout, or the threshold of the
+# circuit breaker, and keep it within the timeout of the job
+# (.github/workflows/deploy.yml).
+steady_seconds=900
+
 deploy() {
-  local environment="$1" registry
+  local environment="$1" registry cluster since
   require_environment "$environment"
   if [ "$environment" = prd ] && [ "${GITHUB_ACTIONS:-}" != true ]; then
     echo "infra: prd is deployed by the workflow, after a person approved the job (TPL-0018); run \`make infra-plan ENV=prd\` to see what it would change" >&2
@@ -359,7 +394,14 @@ deploy() {
 
   apply_foundation aws "$environment"
   prepare_database "$environment"
+  cluster=$(run_unit aws "$environment" platform output -raw cluster_arn)
+  # The service deployments that the apply starts are those created after
+  # this time. A minute earlier, so that a clock of this machine that is
+  # ahead of AWS by less than that still finds them; steps 1 to 3 start no
+  # service deployment, so none of the minute before belongs to another run.
+  since=$(($(date +%s) - 60))
   run_all aws "$environment" apply -no-color -lock-timeout=300s
+  tools/scripts/infra-steady.sh wait "$cluster" "$since" "$steady_seconds"
 }
 
 domain_of() {

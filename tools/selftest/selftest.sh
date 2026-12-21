@@ -1027,6 +1027,15 @@ EOF
   passes
 }
 
+case_test_infra_steady() {
+  # A verdict that calls every service steady must fail its tests: the
+  # service that ECS rolled back goes unseen.
+  put tools/scripts/infra-steady.jq '.services[] | ["steady", .serviceName, "-", "-"] | @tsv'
+  fails 'FAIL rolled-back'
+  run git checkout -q -- tools/scripts/infra-steady.jq
+  passes
+}
+
 case_lint_check_groups() {
   # A group that no job of CI runs: its checks would never run there.
   run sed -i.orig -e '/^          - evals$/d' .github/workflows/ci.yml
