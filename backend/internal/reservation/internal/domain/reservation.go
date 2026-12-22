@@ -190,13 +190,13 @@ const ReminderNotice = 30 * time.Minute
 func (r Reservation) Remind(now time.Time) (Reservation, []Event, error) {
 	switch {
 	case r.status == StatusCancelled:
-		return Reservation{}, nil, errors.New("domain: remind: the reservation is cancelled")
+		return Reservation{}, nil, fmt.Errorf("domain: remind %s: the reservation is cancelled", r.id)
 	case !now.Before(r.period.Start):
-		return Reservation{}, nil, errors.New("domain: remind: the reservation has started")
+		return Reservation{}, nil, fmt.Errorf("domain: remind %s: the reservation has started", r.id)
 	case now.Before(r.period.Start.Add(-ReminderNotice)):
-		return Reservation{}, nil, errors.New("domain: remind: the reservation starts later than the notice of a reminder")
+		return Reservation{}, nil, fmt.Errorf("domain: remind %s: the reservation starts later than the notice of a reminder", r.id)
 	case r.remindedFor.Equal(r.period.Start):
-		return Reservation{}, nil, errors.New("domain: remind: the organizer was reminded of this start")
+		return Reservation{}, nil, fmt.Errorf("domain: remind %s: the organizer was reminded of this start", r.id)
 	}
 	reminded := r
 	reminded.remindedFor = r.period.Start

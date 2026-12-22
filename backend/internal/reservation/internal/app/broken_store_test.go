@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/job"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/app"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/app/apptest"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/domain"
@@ -41,6 +42,61 @@ type dueFails struct {
 
 func (dueFails) DueForReminder(context.Context, time.Time, time.Time, int) ([]app.Versioned, error) {
 	return nil, errBroken
+}
+
+// dueAsked is a store of reservations that records how many reservations
+// each call of DueForReminder asks for.
+type dueAsked struct {
+	app.ReservationStore
+	limits *[]int
+}
+
+func (s dueAsked) DueForReminder(ctx context.Context, now, until time.Time, limit int) ([]app.Versioned, error) {
+	*s.limits = append(*s.limits, limit)
+	return s.ReservationStore.DueForReminder(ctx, now, until, limit)
+}
+
+// dueAlso is a store of reservations whose DueForReminder returns one
+// reservation more, whatever its state, as a query that selects wrongly
+// would.
+type dueAlso struct {
+	app.ReservationStore
+	also domain.ReservationID
+}
+
+func (s dueAlso) DueForReminder(ctx context.Context, now, until time.Time, limit int) ([]app.Versioned, error) {
+	due, err := s.ReservationStore.DueForReminder(ctx, now, until, limit)
+	if err != nil {
+		return nil, err
+	}
+	also, err := s.Get(ctx, s.also)
+	if err != nil {
+		return nil, err
+	}
+	return append(due, also), nil
+}
+
+// errNotKept rolls back the try of handledAfterATry.
+var errNotKept = errors.New("the try was not kept")
+
+// handledAfterATry is a port of transactions in which a try of a job runs
+// the function to its end and is not kept, and the try that is kept finds
+// the invocation handled by another delivery.
+type handledAfterATry struct {
+	*apptest.Store
+}
+
+func (h handledAfterATry) RunJob(ctx context.Context, _ job.Invocation, fn func(app.Stores) error) (job.Outcome, error) {
+	err := h.Run(ctx, func(st app.Stores) error {
+		if err := fn(st); err != nil {
+			return err
+		}
+		return errNotKept
+	})
+	if !errors.Is(err, errNotKept) {
+		return 0, err
+	}
+	return job.HandledBefore, nil
 }
 
 // holdingAlso is a store of reservations whose Holding returns one

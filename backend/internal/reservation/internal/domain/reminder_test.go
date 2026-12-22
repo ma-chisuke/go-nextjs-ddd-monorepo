@@ -9,10 +9,11 @@ import (
 )
 
 // The reservation of the tests of reminders starts at 10:00 in Tokyo on 20
-// November, and its organizer is due for a reminder from 09:30.
+// November, and its organizer is due for a reminder from 09:30, 30 minutes
+// before.
 var (
 	reminded = on(20, 10, 0, 11, 0)
-	due      = reminded.Start.Add(-domain.ReminderNotice)
+	due      = on(20, 9, 30, 10, 0).Start
 )
 
 func TestRemind(t *testing.T) {

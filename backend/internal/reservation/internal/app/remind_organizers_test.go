@@ -3,6 +3,7 @@ package app_test
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -194,17 +195,22 @@ func TestRemindOrganizersWhileTheLockIsTaken(t *testing.T) {
 	}
 }
 
-// One run reminds RemindersPerRun reservations at most, the earliest first,
-// and says that it stopped at the limit; the next run reminds the rest.
+// One run reminds 100 reservations at most, the earliest first, and says
+// that it stopped at the limit; the next run reminds the rest. To know
+// whether others wait, the run asks the store for one more than it reminds.
 func TestRemindOrganizersStopsAtTheLimit(t *testing.T) {
 	t.Parallel()
+	const perRun = 100
+	if app.RemindersPerRun != perRun {
+		t.Errorf("a run reminds %d at most, want %d", app.RemindersPerRun, perRun)
+	}
 	for _, tc := range []struct {
 		due     int
 		atLimit bool
 	}{
-		{app.RemindersPerRun, false},
-		{app.RemindersPerRun + 1, true},
-		{app.RemindersPerRun + 2, true},
+		{perRun, false},
+		{perRun + 1, true},
+		{perRun + 2, true},
 	} {
 		f := newFixture(t)
 		var all []domain.Reservation
@@ -212,23 +218,31 @@ func TestRemindOrganizersStopsAtTheLimit(t *testing.T) {
 			// Each in a room of its own, so that none overlaps another; the
 			// later ones start later.
 			start := soon(10, 15)
-			if i >= app.RemindersPerRun {
+			if i >= perRun {
 				start = soon(10, 30)
 			}
 			all = append(all, reservationOf(uint64(i+1), domain.RoomID{0xc, byte(i)}, start, domain.StatusConfirmed))
 		}
 		stored(t, f.store, all...)
-		reminders := app.NewReminders(f.store, f.store.Mapping(), f.clock)
+		var limits []int
+		asked := withStores{Store: f.store, wrap: func(st app.Stores) app.Stores {
+			st.Reservations = dueAsked{ReservationStore: st.Reservations, limits: &limits}
+			return st
+		}}
+		reminders := app.NewReminders(asked, f.store.Mapping(), f.clock)
 		run := remind(t, reminders, invocation())
-		if len(run.Reminded) != app.RemindersPerRun || run.AtLimit != tc.atLimit {
-			t.Errorf("%d due: got %d reminded, at the limit %v; want %d, %v", tc.due, len(run.Reminded), run.AtLimit, app.RemindersPerRun, tc.atLimit)
+		if len(run.Reminded) != perRun || run.AtLimit != tc.atLimit {
+			t.Errorf("%d due: got %d reminded, at the limit %v; want %d, %v", tc.due, len(run.Reminded), run.AtLimit, perRun, tc.atLimit)
 		}
-		if run.Reminded[0] != apptest.ID(1) || run.Reminded[app.RemindersPerRun-1] != apptest.ID(app.RemindersPerRun) {
-			t.Errorf("%d due: the run reminded %v first and %v last, want the earliest", tc.due, run.Reminded[0], run.Reminded[app.RemindersPerRun-1])
+		if run.Reminded[0] != apptest.ID(1) || run.Reminded[perRun-1] != apptest.ID(perRun) {
+			t.Errorf("%d due: the run reminded %v first and %v last, want the earliest", tc.due, run.Reminded[0], run.Reminded[perRun-1])
 		}
 		rest := remind(t, reminders, invocation())
-		if len(rest.Reminded) != tc.due-app.RemindersPerRun || rest.AtLimit {
-			t.Errorf("%d due: the next run reminded %d, at the limit %v; want the %d left", tc.due, len(rest.Reminded), rest.AtLimit, tc.due-app.RemindersPerRun)
+		if len(rest.Reminded) != tc.due-perRun || rest.AtLimit {
+			t.Errorf("%d due: the next run reminded %d, at the limit %v; want the %d left", tc.due, len(rest.Reminded), rest.AtLimit, tc.due-perRun)
+		}
+		if !slices.Equal(limits, []int{perRun + 1, perRun + 1}) {
+			t.Errorf("%d due: the runs asked the store for %v reservations, want %d each", tc.due, limits, perRun+1)
 		}
 	}
 }
@@ -264,6 +278,47 @@ func TestARunOfRemindersThatFailsStoresNothing(t *testing.T) {
 	if _, err := failing.RemindOrganizers(t.Context(), invocation()); !errors.Is(err, errBroken) {
 		t.Errorf("got %v, want the failure of the store", err)
 	}
+}
+
+// A store that selects a reservation that is not due, as a wrong query
+// would, fails the run with the refusal of the domain, and stores nothing.
+func TestARunOfRemindersFailsOnAReservationThatIsNotDue(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	stored(t, f.store,
+		reservationOf(1, roomA.ID, soon(10, 15), domain.StatusConfirmed),
+		reservationOf(2, roomB.ID, soon(10, 30), domain.StatusCancelled),
+	)
+	wrong := withStores{Store: f.store, wrap: func(st app.Stores) app.Stores {
+		st.Reservations = dueAlso{ReservationStore: st.Reservations, also: apptest.ID(2)}
+		return st
+	}}
+	reminders := app.NewReminders(wrong, f.store.Mapping(), f.clock)
+	run, err := reminders.RemindOrganizers(t.Context(), invocation())
+	if err == nil || !strings.Contains(err.Error(), apptest.ID(2).String()+": the reservation is cancelled") || run.Outcome != 0 {
+		t.Errorf("got %+v and %v, want the refusal to remind the cancelled reservation", run, err)
+	}
+	wantEvents(t, f.store)
+	wantVersions(t, f, map[domain.ReservationID]app.Version{apptest.ID(1): 1, apptest.ID(2): 1})
+	if f.store.Facts() != 0 {
+		t.Errorf("the inbox holds %d facts, want none", f.store.Facts())
+	}
+}
+
+// When the try that RunJob keeps is not the one that ran the work, as after
+// a commit that met a conflict, and a second delivery of the invocation
+// committed meanwhile, the run reports the outcome of the try that was kept,
+// and nothing of the try that was rolled back.
+func TestARunOfRemindersReportsTheTryThatWasKept(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	stored(t, f.store, reservationOf(1, roomA.ID, soon(10, 15), domain.StatusConfirmed))
+	reminders := app.NewReminders(handledAfterATry{Store: f.store}, f.store.Mapping(), f.clock)
+	run := remind(t, reminders, invocation())
+	if run.Outcome != job.HandledBefore || run.Reminded != nil || run.AtLimit {
+		t.Errorf("got %+v, want the invocation handled before, and nothing reminded", run)
+	}
+	wantEvents(t, f.store)
 }
 
 // An organizer cancels a due reservation while the run reminds: its first

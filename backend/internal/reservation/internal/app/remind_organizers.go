@@ -88,7 +88,9 @@ func (r *Reminders) RemindOrganizers(ctx context.Context, in RemindOrganizersInp
 		for _, v := range due {
 			reminded, events, err := v.Reservation.Remind(now)
 			if err != nil {
-				return fmt.Errorf("remind of %s: %w", v.Reservation.ID(), err)
+				// The store selected a reservation that is not due: a
+				// mistake of the query, which the domain names.
+				return err
 			}
 			if _, err := r.update(ctx, st, reminded, events, v.Version, now); err != nil {
 				return err
