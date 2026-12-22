@@ -22,6 +22,10 @@
 #     QueueName, so that an invocation that it could not hand over would go
 #     unseen; Scheduler sends to that queue with the role of the schedule,
 #     whose policy the tests of infra/modules/job-schedules check,
+#   - a schedule starts a task of ECS, a job of the way task (TPL-0036), and
+#     no rule of the default bus sends the task state changes of ECS to the
+#     topic: Scheduler knows nothing of a task that started and then failed,
+#     so its failure would go unseen,
 #   - there is no topic <environment>-alarms, or it is not encrypted,
 #   - an alarm does not notify the topic when it goes to ALARM, or when it
 #     goes back to OK,
@@ -52,6 +56,8 @@
 #                  actions>, each list joined with commas, "-" for none
 #            watches <alarm name> <dimension>=<value>
 #            deployment <rule name> <ARN of a target>
+#            job-failure <rule name> <ARN of a target>, for a rule of the
+#                        default bus on the task state changes of ECS
 #            schedule <group> <name> <ARN of its target> <ARN of its
 #                     dead-letter queue, or "-"> <its retry policy, as
 #                     <maximum age>/<maximum attempts>, or "-">
@@ -142,10 +148,14 @@ awk -F '\t' -v environment="$environment" '
   $1 == "deployment" {
     deployment_target[$3] = deployment_target[$3] " " $2
   }
+  $1 == "job-failure" {
+    job_failure_target[$3] = job_failure_target[$3] " " $2
+  }
   $1 == "schedule" {
     schedules++
     schedule_group[schedules] = $2
     schedule_name[schedules] = $3
+    schedule_target[schedules] = $4
     schedule_dead_letter[schedules] = $5
     schedule_retry[schedules] = $6
   }
@@ -230,6 +240,11 @@ awk -F '\t' -v environment="$environment" '
     }
     if (!(topic in deployment_target)) {
       finding("no rule of the default bus sends SERVICE_DEPLOYMENT_FAILED of ECS to the topic " wanted_topic ": a failed deployment goes unseen (infra/modules/monitoring)")
+    }
+    for (i = 1; i <= schedules; i++) {
+      if (schedule_target[i] ~ /^arn:[^:]+:ecs:/ && !(topic in job_failure_target)) {
+        finding("the schedule " schedule_name[i] " of the group " schedule_group[i] " starts a task of ECS, and no rule of the default bus sends a task that fails to the topic " wanted_topic ": a job that fails goes unseen (infra/modules/monitoring, TPL-0036)")
+      }
     }
     exit found
   }

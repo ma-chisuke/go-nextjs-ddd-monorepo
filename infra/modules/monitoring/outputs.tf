@@ -1,5 +1,5 @@
 output "topic_arn" {
-  description = "The ARN of the SNS topic that every alarm and the rule of a failed deployment notify, on ALARM and on OK. Subscribe to it in env.hcl; another notification, such as a chat or a pager, subscribes here too (docs/guides/alarms.md)."
+  description = "The ARN of the SNS topic that every alarm, the rule of a failed deployment, and the rule of the failed jobs notify, on ALARM and on OK. Subscribe to it in env.hcl; another notification, such as a chat or a pager, subscribes here too (docs/guides/alarms.md)."
   value       = aws_sns_topic.alarms.arn
 }
 

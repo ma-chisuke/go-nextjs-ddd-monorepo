@@ -1,0 +1,7 @@
+{
+  "lastStatus": ["STOPPED"],
+  "$or": [
+    { "stopCode": ["TaskFailedToStart"] },
+    { "containers": { "exitCode": [{ "anything-but": 0 }] } }
+  ]
+}
