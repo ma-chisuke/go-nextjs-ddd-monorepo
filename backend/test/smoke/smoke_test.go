@@ -193,9 +193,9 @@ func TestBookARoomAcrossTheServices(t *testing.T) {
 		t.Fatalf("the organizer got the mails %q, want %q", got, want)
 	}
 	const retiredText = "The room was retired and can no longer be booked, so the reservation was cancelled."
-	if texts := mail.textsTo(t, organizer, retiredText); len(texts) != 1 || !strings.Contains(texts[0], at(13)[:10]) {
-		t.Fatalf("%d mails to the organizer say %q, want one, about the reservation of %s:\n%s",
-			len(texts), retiredText, at(13), strings.Join(texts, "\n---\n"))
+	if texts := mail.textsTo(t, organizer, retiredText); len(texts) != 1 || !strings.Contains(texts[0], doomed.ID) {
+		t.Fatalf("%d mails to the organizer say %q, want one, about the reservation %s:\n%s",
+			len(texts), retiredText, doomed.ID, strings.Join(texts, "\n---\n"))
 	}
 	res = reservations.Do(http.MethodGet, "/reservations/"+doomed.ID, nil)
 	status(t, "read the reservation of the retired room", res, http.StatusOK)
