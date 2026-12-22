@@ -99,12 +99,13 @@ The frontend books rooms with the feature `frontend/src/features/reservation/`, 
 
 | Page | What it shows | Operations |
 |---|---|---|
-| `/rooms/{roomId}` | The reservations of the room on one date in its time zone, with links to the dates around it, and the form that books the room on that date. The reservations of the person who signed in are marked | `listReservations`, `bookRoom` |
-| `/reservations/{reservationId}` | The reservation with its room, and, while it is confirmed, the forms that reschedule and cancel it, each for the person who may use it | `getReservation`, `rescheduleReservation`, `cancelReservation` |
+| `/rooms/{roomId}` | The reservations of the room on one date in its time zone, with links to the dates around it, and the form that books the room on that date, unless the room is retired. The reservations of the person who signed in are marked | `listReservations`, `bookRoom` |
+| `/reservations/{reservationId}` | The reservation with its room, which it marks as retired where it is, and, while it is confirmed, the forms that reschedule and cancel it, each for the person who may use it. A reservation of a retired room is not rescheduled | `getReservation`, `rescheduleReservation`, `cancelReservation` |
 
 - A person reads and enters the period in the time zone of the room; `period.ts` turns it into the instants of the API, and says when the clocks of the zone skip a time.
 - The form that books has no field for the organizer: it says under which email address the person who signed in books.
 - The pages say whether the person who signed in organizes a reservation, and show the email address of no one. The page of a reservation offers each form only to the person who may use it (`organizer.ts`); the API decides all the same, and its refusal shows the words of not-the-organizer.
 - The form that books sends an `Idempotency-Key` that the server of Next.js makes when it renders the form, and keeps it with a fingerprint of the booking that went out with it. The same booking, sent again, books once; another booking from the same form gets a new key (`booking.ts`).
 - The forms that reschedule and cancel send the version that the page showed in `If-Match`. On precondition-failed or reservation-cancelled, the page shows a notice and the reservation as it is now (`changes.ts`).
+- The screens learn that a room is retired from Facility, through the page and `app/_compose/` (`retired` of `room.ts`), not from the copy of this context. A booking or a rescheduling from a page that was read before the room was retired gets room-retired: the form shows it in words of its own, and the page shows the room as it is now.
 - Each kind of problem that a person can act on has words of its own, at the field that it is about where there is one (`problems.ts`). Any other problem shows its title and detail as they are.

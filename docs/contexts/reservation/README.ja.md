@@ -99,14 +99,15 @@ Reservation は、予約と変更のたびに、部屋の定員・利用時間�
 
 | ページ | 見せるもの | 操作 |
 |---|---|---|
-| `/rooms/{roomId}` | 部屋のタイムゾーンでの、ある日付の予約。前後の日付へのリンクと、その日付に部屋を予約するフォームがある。サインインした人の予約には印が付く | `listReservations`、`bookRoom` |
-| `/reservations/{reservationId}` | 予約とその部屋。確定している間は、予約を変更するフォームと取り消すフォームがあり、それぞれ使える人にだけ見せる | `getReservation`、`rescheduleReservation`、`cancelReservation` |
+| `/rooms/{roomId}` | 部屋のタイムゾーンでの、ある日付の予約。前後の日付へのリンクと、その日付に部屋を予約するフォームがある。ただし、廃止された部屋にはフォームがない。サインインした人の予約には印が付く | `listReservations`、`bookRoom` |
+| `/reservations/{reservationId}` | 予約とその部屋。部屋が廃止されていれば、そう印を付ける。確定している間は、予約を変更するフォームと取り消すフォームがあり、それぞれ使える人にだけ見せる。廃止された部屋の予約は変更できない | `getReservation`、`rescheduleReservation`、`cancelReservation` |
 
 - 人は、部屋のタイムゾーンで時間帯を読み、入力する。`period.ts` がそれを API の日時に変え、そのタイムゾーンの時計が飛ばす時刻であれば、そう伝える。
 - 予約するフォームには、主催者の項目がない。サインインした人がどのメールアドレスで予約するかを示す。
 - ページは、サインインした人が予約の主催者かどうかを示し、誰のメールアドレスも見せない。予約のページは、それぞれのフォームを使える人にだけ見せる（`organizer.ts`）。それでも決めるのは API であり、API が拒めば、not-the-organizer の文言を表示する。
 - 予約するフォームは、フォームを描くときに Next.js のサーバーが作る `Idempotency-Key` を送る。フォームは、そのキーと、そのキーで送った予約のフィンガープリントを持ち続ける。同じ予約をもう一度送っても予約は1回だけで、同じフォームから別の予約を送ると新しいキーになる（`booking.ts`）。
 - 変更するフォームと取り消すフォームは、ページが表示したバージョンを `If-Match` で送る。precondition-failed か reservation-cancelled のときは、ページがメッセージと予約の今の状態を表示する（`changes.ts`）。
+- 部屋が廃止されたことを、画面はこの文脈の写しからではなく Facility から知る。ページが部屋を読み、`app/_compose/` が `room.ts` の `retired` に変える。部屋の廃止より前に読んだページから予約や変更を送ると、room-retired が返る。フォームはそれを専用の文言で表示し、ページは部屋の今の状態を見せる。
 - 人が対処できる problem の種類には、それぞれ専用の文言がある。関係する項目があれば、文言はその項目に出る（`problems.ts`）。ほかの problem は、title と detail をそのまま表示する。
 
-<!-- i18n-source: README.md sha256:89b13ad62c76c61bd61f1ddeb710df6a2592922a518504f191fe3064396b4ceb -->
+<!-- i18n-source: README.md sha256:ae82c4c260de4471025371c8c8eada59a3b1edae060b9af0f144d22eb3bbea6a -->
