@@ -2191,7 +2191,15 @@ case_lint_events__closed() {
   passes
 }
 
+# The line of the message of the event of Reservation in its AsyncAPI document,
+# which a finding about the message names.
+message_line() {
+  grep -n "^      name: reservation\.$1\.v1\$" "$COPY/contracts/events/reservation.asyncapi.yaml" | cut -d : -f 1
+}
+
 case_lint_events__asyncapi() {
+  local line
+  line=$(message_line ReservationCancelled)
   # A schema that no message refers to: a copy of ReservationCancelled under
   # another name.
   local moved=$events_dir/ReservationMoved.v1.json
@@ -2201,7 +2209,7 @@ case_lint_events__asyncapi() {
   # A message whose payload refers to another schema.
   run sed -i.orig -e 's|: ./reservation/ReservationCancelled.v1.json|: ./reservation/ReservationConfirmed.v1.json|' \
     contracts/events/reservation.asyncapi.yaml
-  fails 'contracts/events/reservation.asyncapi.yaml:101: [events/asyncapi] the message reservation.ReservationCancelled.v1 does not refer'
+  fails "contracts/events/reservation.asyncapi.yaml:$line: [events/asyncapi] the message reservation.ReservationCancelled.v1 does not refer"
   run git checkout -- contracts/events/reservation.asyncapi.yaml
   drop contracts/events/reservation.asyncapi.yaml.orig
   passes
@@ -2232,10 +2240,10 @@ case_lint_events__retention() {
 }
 
 # A subscription that somebody edited by hand, then one that does not exist,
-# then one whose context receives nothing.
+# then one whose context receives nothing: Facility, which only publishes.
 case_gen_check_events() {
   local generated=infra/subscriptions/notification.gen.json
-  local unwanted=infra/subscriptions/reservation.gen.json
+  local unwanted=infra/subscriptions/facility.gen.json
   run sed -i.orig -e 's/ReservationCancelled.v1/ReservationCancelled.v2/' "$generated"
   fails "$generated:1: [gen/stale]"
   drop "$generated.orig"
@@ -2291,13 +2299,16 @@ case_gen_check_edges__events() {
 }
 
 case_lint_events__envelope() {
+  local confirmed_line cancelled_line
+  confirmed_line=$(message_line ReservationConfirmed)
+  cancelled_line=$(message_line ReservationCancelled)
   # An envelope that does not require sequence, then one without factid.
   run sed -i.orig -e 's/, sequence, factid, data]/, factid, data]/' contracts/events/reservation.asyncapi.yaml
-  fails 'contracts/events/reservation.asyncapi.yaml:73: [events/envelope] the envelope of the message reservation.ReservationConfirmed.v1 does not define and require sequence'
+  fails "contracts/events/reservation.asyncapi.yaml:$confirmed_line: [events/envelope] the envelope of the message reservation.ReservationConfirmed.v1 does not define and require sequence"
   run git checkout -- contracts/events/reservation.asyncapi.yaml
   run sed -i.orig -e '/^        factid:$/,/^        traceparent:$/{' -e '/^        traceparent:$/!d' -e '}' \
     contracts/events/reservation.asyncapi.yaml
-  fails 'contracts/events/reservation.asyncapi.yaml:101: [events/envelope] the envelope of the message reservation.ReservationCancelled.v1 does not define and require factid'
+  fails "contracts/events/reservation.asyncapi.yaml:$cancelled_line: [events/envelope] the envelope of the message reservation.ReservationCancelled.v1 does not define and require factid"
   run git checkout -- contracts/events/reservation.asyncapi.yaml
   drop contracts/events/reservation.asyncapi.yaml.orig
   passes
