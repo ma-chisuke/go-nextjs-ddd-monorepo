@@ -15,7 +15,7 @@ diff --git a/backend/cmd/notification/main.go b/backend/cmd/notification/main.go
 diff --git a/backend/internal/notification/internal/adapter/event/events.go b/backend/internal/notification/internal/adapter/event/events.go
 --- a/backend/internal/notification/internal/adapter/event/events.go
 +++ b/backend/internal/notification/internal/adapter/event/events.go
-@@ -76,7 +76,7 @@
+@@ -77,7 +77,7 @@
  		return notifier.NotifyConfirmation(ctx, app.NotifyConfirmationInput{
  			Actor:        process,
  			Fact:         e.Fact(),
@@ -24,7 +24,7 @@ diff --git a/backend/internal/notification/internal/adapter/event/events.go b/ba
  		})
  	case reservationReservationRescheduledV1:
  		var r rescheduling
-@@ -86,7 +86,7 @@
+@@ -87,7 +87,7 @@
  		return notifier.NotifyRescheduling(ctx, app.NotifyReschedulingInput{
  			Actor:        process,
  			Fact:         e.Fact(),
@@ -33,7 +33,7 @@ diff --git a/backend/internal/notification/internal/adapter/event/events.go b/ba
  		})
  	case reservationReservationCancelledV1:
  		var c cancellation
-@@ -118,6 +118,7 @@
+@@ -129,6 +129,7 @@
  // was booked, and the new reservation holds it for its period.
  type confirmation struct {
  	booking
@@ -41,7 +41,7 @@ diff --git a/backend/internal/notification/internal/adapter/event/events.go b/ba
  
  	Attendees int `json:"attendees"`
  }
-@@ -127,10 +128,33 @@
+@@ -138,10 +139,33 @@
  // its new attendees. The data holds the whole reservation after the change.
  type rescheduling struct {
  	booking
@@ -78,7 +78,7 @@ diff --git a/backend/internal/notification/internal/adapter/event/events.go b/ba
 diff --git a/backend/internal/notification/internal/adapter/event/events_test.go b/backend/internal/notification/internal/adapter/event/events_test.go
 --- a/backend/internal/notification/internal/adapter/event/events_test.go
 +++ b/backend/internal/notification/internal/adapter/event/events_test.go
-@@ -48,6 +48,16 @@
+@@ -49,6 +49,16 @@
  	attendees int
  	// roomRetired is that of a cancellation.
  	roomRetired bool
@@ -95,7 +95,7 @@ diff --git a/backend/internal/notification/internal/adapter/event/events_test.go
  }
  
  // notifier records the calls of the use cases, and answers each with err.
-@@ -94,11 +104,11 @@
+@@ -97,11 +107,11 @@
  }
  
  func (n *notifier) NotifyConfirmation(_ context.Context, in app.NotifyConfirmationInput) error {
@@ -109,7 +109,7 @@ diff --git a/backend/internal/notification/internal/adapter/event/events_test.go
  }
  
  func (n *notifier) NotifyCancellation(_ context.Context, in app.NotifyCancellationInput) error {
-@@ -142,16 +152,39 @@
+@@ -149,17 +159,43 @@
  		Organizer:   "organizer@example.com",
  	}
  	tests := []struct {
@@ -121,6 +121,7 @@ diff --git a/backend/internal/notification/internal/adapter/event/events_test.go
 -		{typeConfirmed, `{` + period + `, "attendees": 4}`, call{useCase: "NotifyConfirmation", booking: booking, attendees: 4}},
 -		{typeRescheduled, `{` + period + `, "attendees": 6}`, call{useCase: "NotifyRescheduling", booking: booking, attendees: 6}},
 -		{typeCancelled, `{` + period + `}`, call{useCase: "NotifyCancellation", booking: booking}},
+-		{typeReminderDue, `{` + period + `, "attendees": 5}`, call{useCase: "NotifyReminder", booking: booking, attendees: 5}},
 +		{
 +			"a confirmation", typeConfirmed, `{` + period + `, "attendees": 4}`,
 +			call{useCase: "NotifyConfirmation", booking: booking, attendees: 4},
@@ -146,6 +147,10 @@ diff --git a/backend/internal/notification/internal/adapter/event/events_test.go
 +			"a cancellation", typeCancelled, `{` + period + `}`,
 +			call{useCase: "NotifyCancellation", booking: booking},
 +		},
++		{
++			"a reminder", typeReminderDue, `{` + period + `, "attendees": 5}`,
++			call{useCase: "NotifyReminder", booking: booking, attendees: 5},
++		},
  	}
  	for _, tt := range tests {
 -		t.Run(tt.eventType, func(t *testing.T) {
@@ -153,7 +158,7 @@ diff --git a/backend/internal/notification/internal/adapter/event/events_test.go
  			t.Parallel()
  			e := envelope(t, tt.eventType, tt.data)
  			calls, err := handle(t, e)
-@@ -163,7 +196,7 @@
+@@ -171,7 +207,7 @@
  			if !got.actor.IsProcess() || got.actor.ID() != "notification" {
  				t.Errorf("the use case runs as %+v, want the process of notification", got.actor)
  			}
@@ -162,7 +167,7 @@ diff --git a/backend/internal/notification/internal/adapter/event/events_test.go
  				got.booking.Reservation != want.booking.Reservation || got.booking.Room != want.booking.Room ||
  				!got.booking.Start.Equal(want.booking.Start) || !got.booking.End.Equal(want.booking.End) ||
  				got.booking.Organizer != want.booking.Organizer {
-@@ -237,6 +270,7 @@
+@@ -245,6 +281,7 @@
  				RoomID         uuid.UUID `json:"roomId"`
  				StartsAt       time.Time `json:"startsAt"`
  				OrganizerEmail string    `json:"organizerEmail"`
@@ -170,7 +175,7 @@ diff --git a/backend/internal/notification/internal/adapter/event/events_test.go
  			}
  			if err := json.Unmarshal(example, &want); err != nil {
  				t.Fatal(err)
-@@ -251,6 +285,9 @@
+@@ -259,6 +296,9 @@
  				!got.Start.Equal(want.StartsAt) {
  				t.Errorf("%s, example %d: the handler passed %+v, want the reservation, the room, the start, and the organizer of the example", eventType, i, got)
  			}
@@ -205,16 +210,17 @@ diff --git a/backend/internal/notification/internal/app/reservations.go b/backen
  }
  
  // Cancellation tells that a reservation is cancelled. Its room is free for
-@@ -55,34 +63,49 @@
- 	RoomRetired bool
+@@ -64,34 +72,50 @@
+ 	Attendees int
  }
  
 -// The texts of the mails. An event names the room only by its id and carries
 -// no time zone, so the mail shows the id and the period in UTC.
 +// The texts of the mails. An event names the room only by its id, so the mail
 +// shows the id. The mails of a confirmation and of a rescheduling show the
-+// period on the clock of the room, with the name of its time zone; the event
-+// of a cancellation carries no time zone, so its mail shows the period in UTC.
++// period on the clock of the room, with the name of its time zone; the events
++// of a cancellation and of a reminder carry no time zone, so their mails show
++// the period in UTC.
  
 -// instantLayout writes an instant for people, such as
 -// "Fri, 20 Nov 2026 01:00 UTC".
@@ -266,7 +272,7 @@ diff --git a/backend/internal/notification/internal/app/reservations.go b/backen
  			fmt.Sprintf("Attendees:   %d\n", r.Attendees),
  	}
  }
-@@ -95,14 +118,14 @@
+@@ -104,24 +128,24 @@
  	}
  	return Message{
  		To:      c.Organizer,
@@ -276,6 +282,18 @@ diff --git a/backend/internal/notification/internal/app/reservations.go b/backen
  			why + "\n" +
 -			details(c.Booking),
 +			details(c.Booking, time.UTC),
+ 	}
+ }
+ 
+ func reminderMail(r Reminder) Message {
+ 	return Message{
+ 		To:      r.Organizer,
+-		Subject: "Reservation starts soon: " + instant(r.Start),
++		Subject: "Reservation starts soon: " + instant(r.Start, time.UTC),
+ 		Body: "Your reservation of a room starts soon.\n\n" +
+-			details(r.Booking) +
++			details(r.Booking, time.UTC) +
+ 			fmt.Sprintf("Attendees:   %d\n", r.Attendees),
  	}
  }
  
@@ -414,7 +432,7 @@ diff --git a/backend/internal/notification/internal/app/reservations_test.go b/b
  			got:  cancelledMail(Cancellation{Booking: booking}),
  			want: Message{
  				To:      "organizer@example.com",
-@@ -79,10 +105,7 @@
+@@ -79,24 +105,18 @@
  				Body: "Your reservation of a room is cancelled.\n" +
  					"The room is free again for this period.\n" +
  					"\n" +
@@ -425,11 +443,27 @@ diff --git a/backend/internal/notification/internal/app/reservations_test.go b/b
 +					details("UTC", "Fri, 20 Nov 2026 01:00", "Fri, 20 Nov 2026 02:00"),
  			},
  		},
- 	}
+ 		{
+-			name: "reminder",
++			name: "a reminder, whose event carries no time zone",
+ 			got:  reminderMail(Reminder{Booking: booking, Attendees: 5}),
+ 			want: Message{
+ 				To:      "organizer@example.com",
+ 				Subject: "Reservation starts soon: Fri, 20 Nov 2026 01:00 UTC",
+ 				Body: "Your reservation of a room starts soon.\n" +
+ 					"\n" +
+-					"Reservation: 0193a6f0-7b5c-7e2a-9c3d-1f2e3d4c5b6a\n" +
+-					"Room:        0193a6f0-1a2b-7c3d-8e4f-5a6b7c8d9e0f\n" +
+-					"From:        Fri, 20 Nov 2026 01:00 UTC\n" +
+-					"Until:       Fri, 20 Nov 2026 02:00 UTC\n" +
++					details("UTC", "Fri, 20 Nov 2026 01:00", "Fri, 20 Nov 2026 02:00") +
+ 					"Attendees:   5\n",
+ 			},
+ 		},
 diff --git a/backend/internal/reservation/internal/adapter/event/events.go b/backend/internal/reservation/internal/adapter/event/events.go
 --- a/backend/internal/reservation/internal/adapter/event/events.go
 +++ b/backend/internal/reservation/internal/adapter/event/events.go
-@@ -45,6 +45,9 @@
+@@ -46,6 +46,9 @@
  	EndsAt         time.Time `json:"endsAt"`
  	Attendees      int32     `json:"attendees"`
  	OrganizerEmail string    `json:"organizerEmail"`
@@ -439,7 +473,7 @@ diff --git a/backend/internal/reservation/internal/adapter/event/events.go b/bac
  }
  
  // reservationRescheduledData is the data of
-@@ -56,6 +59,9 @@
+@@ -57,6 +60,9 @@
  	EndsAt         time.Time `json:"endsAt"`
  	Attendees      int32     `json:"attendees"`
  	OrganizerEmail string    `json:"organizerEmail"`
@@ -448,8 +482,8 @@ diff --git a/backend/internal/reservation/internal/adapter/event/events.go b/bac
 +	TimeZone string `json:"timeZone"`
  }
  
- // reservationCancelledData is the data of reservation.ReservationCancelled.v1.
-@@ -117,6 +123,7 @@
+ // reservationReminderDueData is the data of
+@@ -129,6 +135,7 @@
  			EndsAt:         e.Period.End.UTC(),
  			Attendees:      e.Attendees,
  			OrganizerEmail: e.Organizer,
@@ -457,14 +491,14 @@ diff --git a/backend/internal/reservation/internal/adapter/event/events.go b/bac
  		}), nil
  	case domain.ReservationRescheduled:
  		return one(typeReservationRescheduled, e.Reservation, e.OccurredAt, reservationRescheduledData{
-@@ -126,6 +133,7 @@
+@@ -138,6 +145,7 @@
  			EndsAt:         e.Period.End.UTC(),
  			Attendees:      e.Attendees,
  			OrganizerEmail: e.Organizer,
 +			TimeZone:       e.TimeZone.String(),
  		}), nil
- 	case domain.ReservationCancelled:
- 		reason, err := cancellationReason(e.Reason)
+ 	case domain.ReservationReminderDue:
+ 		return one(typeReservationReminderDue, e.Reservation, e.OccurredAt, reservationReminderDueData{
 diff --git a/backend/internal/reservation/internal/adapter/event/events_test.go b/backend/internal/reservation/internal/adapter/event/events_test.go
 --- a/backend/internal/reservation/internal/adapter/event/events_test.go
 +++ b/backend/internal/reservation/internal/adapter/event/events_test.go
@@ -497,7 +531,7 @@ diff --git a/backend/internal/reservation/internal/adapter/event/events_test.go 
 +				`"timeZone":"Asia/Tokyo"}`,
  		}},
  	},
- 	"ReservationCancelled": {
+ 	"ReservationReminderDue": {
 diff --git a/backend/internal/reservation/internal/adapter/postgres/outbox_integration_test.go b/backend/internal/reservation/internal/adapter/postgres/outbox_integration_test.go
 --- a/backend/internal/reservation/internal/adapter/postgres/outbox_integration_test.go
 +++ b/backend/internal/reservation/internal/adapter/postgres/outbox_integration_test.go
@@ -525,7 +559,7 @@ diff --git a/backend/internal/reservation/internal/adapter/postgres/outbox_integ
 diff --git a/backend/internal/reservation/internal/app/reservations_test.go b/backend/internal/reservation/internal/app/reservations_test.go
 --- a/backend/internal/reservation/internal/app/reservations_test.go
 +++ b/backend/internal/reservation/internal/app/reservations_test.go
-@@ -77,7 +77,7 @@
+@@ -78,7 +78,7 @@
  func confirmedEvent(id domain.ReservationID, period domain.Period) domain.Event {
  	return domain.ReservationConfirmed{
  		Reservation: id, Room: roomA.ID, Period: period, Attendees: 4,
@@ -534,7 +568,7 @@ diff --git a/backend/internal/reservation/internal/app/reservations_test.go b/ba
  	}
  }
  
-@@ -86,7 +86,7 @@
+@@ -87,7 +87,7 @@
  func rescheduledEvent(id domain.ReservationID, period domain.Period, attendees int32) domain.Event {
  	return domain.ReservationRescheduled{
  		Reservation: id, Room: roomA.ID, Period: period, Attendees: attendees,
@@ -569,7 +603,7 @@ diff --git a/backend/internal/reservation/internal/domain/events.go b/backend/in
 diff --git a/backend/internal/reservation/internal/domain/reservation.go b/backend/internal/reservation/internal/domain/reservation.go
 --- a/backend/internal/reservation/internal/domain/reservation.go
 +++ b/backend/internal/reservation/internal/domain/reservation.go
-@@ -93,6 +93,7 @@
+@@ -101,6 +101,7 @@
  		Period:      r.period,
  		Attendees:   r.attendees,
  		Organizer:   r.organizer.email,
@@ -577,7 +611,7 @@ diff --git a/backend/internal/reservation/internal/domain/reservation.go b/backe
  		OccurredAt:  now,
  	}}, nil
  }
-@@ -124,6 +125,7 @@
+@@ -132,6 +133,7 @@
  		Period:      changed.period,
  		Attendees:   changed.attendees,
  		Organizer:   changed.organizer.email,
@@ -681,57 +715,57 @@ diff --git a/contracts/events/reservation/ReservationRescheduled.v1.json b/contr
 diff --git a/docs/contexts/notification/README.ja.md b/docs/contexts/notification/README.ja.md
 --- a/docs/contexts/notification/README.ja.md
 +++ b/docs/contexts/notification/README.ja.md
-@@ -27,6 +27,8 @@
+@@ -28,6 +28,8 @@
  
- ワーカーは、コマンド `notification` である（TPL-0014）。ワーカーは、`EVENTS_QUEUE_URL` が指す SQS のキュー `notification-events` からイベントを読む。このキューには、Notification のルールが、この3種類のイベントをイベントバスから選んで送る。モジュール `infra/modules/event-subscription` は、キューと、そのデッドレターキュー `notification-events-dlq` と、ルールを作る。ルールのターゲットのデッドレターキュー `notification-events-undelivered` も作る。このキューは、バスがキューに届けられなかったイベントを持つ。手元では `infra/local/main.tf` がこのモジュールを呼び、AWS ではユニット `infra/live/_units/contexts/notification.hcl` が呼ぶ。どちらも、発行元と種類を `infra/subscriptions/notification.gen.json` から読む。このファイルは、`internal/adapter/event/` のハンドラーが分岐に使う定数とともに、`make gen` が AsyncAPI 文書から書く（TPL-0031）。
+ ワーカーは、コマンド `notification` である（TPL-0014）。ワーカーは、`EVENTS_QUEUE_URL` が指す SQS のキュー `notification-events` からイベントを読む。このキューには、Notification のルールが、この4種類のイベントをイベントバスから選んで送る。モジュール `infra/modules/event-subscription` は、キューと、そのデッドレターキュー `notification-events-dlq` と、ルールを作る。ルールのターゲットのデッドレターキュー `notification-events-undelivered` も作る。このキューは、バスがキューに届けられなかったイベントを持つ。手元では `infra/local/main.tf` がこのモジュールを呼び、AWS ではユニット `infra/live/_units/contexts/notification.hcl` が呼ぶ。どちらも、発行元と種類を `infra/subscriptions/notification.gen.json` から読む。このファイルは、`internal/adapter/event/` のハンドラーが分岐に使う定数とともに、`make gen` が AsyncAPI 文書から書く（TPL-0031）。
  
 +確定のメールと変更のメールは、イベントが示すタイムゾーンで、部屋の時計の時刻として時間帯を書く。タイムゾーンを示さないイベントでは、時間帯を UTC で書く。Reservation がこのプロパティを加える前に発行したイベントがそれにあたる。Notification のタイムゾーンデータベースが知らないタイムゾーンでも、UTC で書く。
 +
- ほかの種類のイベントの処理は失敗する。この3種類のイベントでも、データが契約を破っているもの（主催者のアドレスがないものなど）の処理は失敗する。そうしたイベントはもう一度届き、最後の試行のあと、ブローカーが Notification のデッドレターキューに移す。人はそこでそのイベントを見つける（TPL-0031）。そこにあるほかの種類のイベントは、Notification のルールとコードが食い違っていることを示す。
+ ほかの種類のイベントの処理は失敗する。この4種類のイベントでも、データが契約を破っているもの（主催者のアドレスがないものなど）の処理は失敗する。そうしたイベントはもう一度届き、最後の試行のあと、ブローカーが Notification のデッドレターキューに移す。人はそこでそのイベントを見つける（TPL-0031）。そこにあるほかの種類のイベントは、Notification のルールとコードが食い違っていることを示す。
  
  ## メールの送り方
-@@ -60,7 +62,8 @@
+@@ -61,7 +63,8 @@
  
  ## サンプルとしての制約
  
 -- メールは、部屋を id で示し、時間帯を UTC で書く。イベントには部屋の名前もタイムゾーンも含まれないからである。製品では、それらを加えた新しいバージョンのイベントを発行するか、メールを送るたびに Facility へ問い合わせることになる。
 +- メールは、部屋を id で示す。イベントには部屋の名前が含まれないからである。製品では、名前をイベントに加えるか、メールを送るたびに Facility へ問い合わせることになる。
-+- 取り消しのメールは、時間帯を UTC で書く。`ReservationCancelled` はタイムゾーンを含まないからである。`ReservationConfirmed` や `ReservationRescheduled` と同じように、プロパティ `timeZone` を加えることになる。
++- 取り消しのメールとリマインダーのメールは、時間帯を UTC で書く。`ReservationCancelled` も `ReservationReminderDue` もタイムゾーンを含まないからである。`ReservationConfirmed` や `ReservationRescheduled` と同じように、プロパティ `timeZone` を加えることになる。
  - 変更のメールは、変更のあとの時間帯と参加人数を書き、変更の前の値は書かない。イベントが変更の前の値を含まないからである。
  - アダプター `smtp` は、認証も TLS もない素の SMTP で送る。この送り方が通用するのは、手元の環境の Mailpit だけである。AWS では、メールは Amazon SES を通る。
  - Notification は、どのメールがバウンスしたかも、どのメールを宛先の人が迷惑メールとして報告したかも知らない。知るには、これらのイベントを発行する SES の設定セットと、それを受け取る側が要る。
-@@ -73,4 +76,4 @@
+@@ -74,4 +77,4 @@
  - Facility からは何も必要としない。
  - メールサーバーが要る。[メールの送り方](#メールの送り方)が説明するとおり、手元の環境では SMTP サーバー、AWS では Amazon SES である。
  
--<!-- i18n-source: README.md sha256:117b93c9b5d5319113bc4f33523b78d312cbb078e6e644c03ee5c500fb566d40 -->
-+<!-- i18n-source: README.md sha256:694d3296492f0c5da9d617e3afc53b56e8ffa688c73e66aff08a12eaf9acb47b -->
+-<!-- i18n-source: README.md sha256:1ad32d2e752ea209f2bf666b75dc4c7b5d79f51b974c351ce06f10177684f0e8 -->
++<!-- i18n-source: README.md sha256:8c4a00a850222778e56a8b3fc81f77b2355a4d78ff3a445404bde249f84dc71d -->
 diff --git a/docs/contexts/notification/README.md b/docs/contexts/notification/README.md
 --- a/docs/contexts/notification/README.md
 +++ b/docs/contexts/notification/README.md
-@@ -27,6 +27,8 @@
+@@ -28,6 +28,8 @@
  
- The worker is the command `notification` (TPL-0014). It reads the events from the SQS queue that `EVENTS_QUEUE_URL` names, `notification-events`, into which a rule of Notification selects these three types from the event bus. The module `infra/modules/event-subscription` creates the queue, its dead-letter queue `notification-events-dlq`, the rule, and the dead-letter queue of the target of the rule, `notification-events-undelivered`, which holds an event that the bus could not deliver to the queue; locally, `infra/local/main.tf` calls it, and in AWS, the unit `infra/live/_units/contexts/notification.hcl`. Both read the sources and the types from `infra/subscriptions/notification.gen.json`, which `make gen` writes from the AsyncAPI document, with the constants that the handler in `internal/adapter/event/` switches on (TPL-0031).
+ The worker is the command `notification` (TPL-0014). It reads the events from the SQS queue that `EVENTS_QUEUE_URL` names, `notification-events`, into which a rule of Notification selects these four types from the event bus. The module `infra/modules/event-subscription` creates the queue, its dead-letter queue `notification-events-dlq`, the rule, and the dead-letter queue of the target of the rule, `notification-events-undelivered`, which holds an event that the bus could not deliver to the queue; locally, `infra/local/main.tf` calls it, and in AWS, the unit `infra/live/_units/contexts/notification.hcl`. Both read the sources and the types from `infra/subscriptions/notification.gen.json`, which `make gen` writes from the AsyncAPI document, with the constants that the handler in `internal/adapter/event/` switches on (TPL-0031).
  
 +The mails of a confirmation and of a rescheduling show the period on the clock of the room, in the time zone that the event names. An event without one, as Reservation published them before it added the property, gives the period in UTC, and so does a zone that the time zone database of Notification does not know.
 +
  An event of any other type fails, and so does an event of one of these types whose data breaks its contract, such as one without the address of the organizer. Such an event comes again, and after the last attempt the broker sets it aside in the dead-letter queue of Notification, where a person finds it (TPL-0031). An event of another type there means that the rule of Notification and its code disagree.
  
  ## How the mail goes out
-@@ -60,7 +62,8 @@
+@@ -61,7 +63,8 @@
  
  ## Known limits of the sample
  
 -- A mail shows the room by its id and the period in UTC, because the events carry neither the name of the room nor its time zone. A product would add them to the events, in a new version of each, or ask Facility for each mail.
 +- A mail shows the room by its id, because the events do not carry the name of the room. A product would add it to the events, or ask Facility for each mail.
-+- The mail of a cancellation shows the period in UTC, because `ReservationCancelled` carries no time zone. It would get the property `timeZone` in the same way as `ReservationConfirmed` and `ReservationRescheduled`.
++- The mails of a cancellation and of a reminder show the period in UTC, because `ReservationCancelled` and `ReservationReminderDue` carry no time zone. They would get the property `timeZone` in the same way as `ReservationConfirmed` and `ReservationRescheduled`.
  - The mail of a rescheduling shows the period and the attendees after the change, and not those before, which the event does not carry.
  - The adapter `smtp` speaks plain SMTP, without authentication or TLS, which suits Mailpit in the local environment only. In AWS, the mail goes through Amazon SES.
  - Notification does not learn which mail bounced, or which mail a recipient marked as spam. It would need a configuration set of SES that publishes these events, and a consumer of them.
 diff --git a/docs/contexts/notification/glossary.ja.md b/docs/contexts/notification/glossary.ja.md
 --- a/docs/contexts/notification/glossary.ja.md
 +++ b/docs/contexts/notification/glossary.ja.md
-@@ -20,13 +20,15 @@
+@@ -22,14 +22,16 @@
  | `Booking` | 予約の内容 | Notification が知る予約の中身。予約の ID、部屋の ID、時間帯、主催者であり、Reservation のイベントが伝えるとおりである。 |
  | `Booking.Organizer` | 主催者 | 予約をした人のメールアドレス。メールはここに届く。 |
  | `Confirmation` | 確定 | 部屋が予約されたこと。新しい予約が、その時間帯に部屋を押さえる。参加人数も持つ。 |
@@ -739,6 +773,7 @@ diff --git a/docs/contexts/notification/glossary.ja.md b/docs/contexts/notificat
  | `Rescheduling` | 変更 | 予約が変更されたこと。予約は、新しい時間帯に部屋を押さえる。参加人数も持つ。新しい値は、それまでの値に代わる。 |
 +| `Rescheduling.TimeZone` | タイムゾーン | 部屋のタイムゾーン。確定と同じである。 |
  | `Cancellation` | 取り消し | 予約が取り消されたこと。部屋が廃止されて予約が取り消されたのでなければ、その時間帯の部屋は空く。 |
+ | `Reminder` | リマインダー | 予約がまもなく始まること。Reservation は、その開始時刻のリマインダーを主催者に出す時期が来たと判断した。これは開始時刻ごとに1回である。参加人数を含めて予約の中身を持つ。 |
  | `Message` | メール | 1人に宛てた、プレーンテキストのメッセージ。 |
  | `Message.To` | 宛先 | メールを届けるメールアドレス。予約の主催者のアドレスである。 |
  | `Message.Subject` | 件名 | メールが何についてのものかを示す1行。予約の確定とその開始時刻などを書く。 |
@@ -747,12 +782,12 @@ diff --git a/docs/contexts/notification/glossary.ja.md b/docs/contexts/notificat
  | `Mailer` | メーラー | メールをメールサーバーに渡すもの。手元の環境では SMTP で Mailpit に送り、AWS では Amazon SES を呼ぶ。 |
  | `Mailer.Send` | メールを送る | メールをメールサーバーに渡す。サーバーが受け取ったときに限り、メールは送ったことになる。 |
  
--<!-- i18n-source: glossary.md sha256:ad9d69ed29f811fb9d7cf4c76e820e6fdf08a24184e4d50fab17666bfe569122 -->
-+<!-- i18n-source: glossary.md sha256:8a07b33284f5b5258052003d95751478a82044a010d7a0f636578f03a112c0fb -->
+-<!-- i18n-source: glossary.md sha256:c3ce181fbe5dbf3bc7538cf5f1cb6afe715c2ff3fbce615cd7e88b2a25f6e7ef -->
++<!-- i18n-source: glossary.md sha256:118dcb99ba53b4cbf60b59cd69ca6217e07192182a702fbdbdce04e02957dabe -->
 diff --git a/docs/contexts/notification/glossary.md b/docs/contexts/notification/glossary.md
 --- a/docs/contexts/notification/glossary.md
 +++ b/docs/contexts/notification/glossary.md
-@@ -20,11 +20,13 @@
+@@ -22,12 +22,14 @@
  | `Booking` | booking | What Notification knows of a reservation: its id, the id of its room, its period, and its organizer, as the events of Reservation tell them. |
  | `Booking.Organizer` | organizer | The email address of the person who made the booking, to whom the mail goes. |
  | `Confirmation` | confirmation | A room was booked: the new reservation holds it for its period, with this many attendees. |
@@ -760,6 +795,7 @@ diff --git a/docs/contexts/notification/glossary.md b/docs/contexts/notification
  | `Rescheduling` | rescheduling | A reservation was rescheduled: it holds its room for its new period, with this many attendees, which replace the ones before. |
 +| `Rescheduling.TimeZone` | time zone | The time zone of the room, as in a confirmation. |
  | `Cancellation` | cancellation | A reservation is cancelled. Its room is free for its period, unless the room was retired, which cancelled the reservation. |
+ | `Reminder` | reminder | A reservation starts soon: Reservation found its organizer due a reminder of its start, once for each start. It holds the reservation with its attendees. |
  | `Message` | mail | A message in plain text to one person. |
  | `Message.To` | recipient | The email address that a mail goes to: the organizer of the reservation. |
  | `Message.Subject` | subject | The one line that names what a mail is about, such as the confirmation of a reservation and when it starts. |
@@ -779,14 +815,14 @@ diff --git a/docs/contexts/reservation/glossary.ja.md b/docs/contexts/reservatio
 +| `ReservationConfirmed` | 予約の確定 | 部屋が予約されたこと。新しい予約が、その時間帯と参加人数で部屋を押さえる。人が時間帯を読むときの時計として、部屋のタイムゾーンを示す。 |
 +| `ReservationRescheduled` | 予約の変更 | 確定している予約が変更されたこと。予約は、新しい時間帯と参加人数で部屋を押さえる。人が時間帯を読むときの時計として、部屋のタイムゾーンを示す。 |
  | `ReservationCancelled` | 予約の取り消し | 予約がある理由で取り消され、もう部屋を押さえていないこと。部屋が廃止されたのでなければ、その時間帯の部屋は空く。 |
+ | `ReservationReminderDue` | リマインダーの時期 | 確定している予約が 30 分以内に始まり、その開始時刻のリマインダーを主催者がまだ受けていないこと。主催者にリマインダーを送る時期が来ている。リマインダーは開始時刻ごとに一度である。Reservation 自身は何も送らない。リマインダーの後に変更された予約は、新しい開始時刻について再び時期を迎える。 |
  | `CancellationReason` | 取り消しの理由 | 予約を取り消した理由。主催者かスタッフが求めたか、部屋が廃止されて Reservation 自身が予約を取り消したかのどちらかである。 |
- | `Kind` | 業務エラーの種類 | リクエストが、予約のどの決まりに反するか。 |
-@@ -24,4 +24,4 @@
+@@ -25,4 +25,4 @@
  | `Organizer` | 主催者 | 予約を取った人。人がサインインするプロバイダーがその人に与える ID と、予約を取った時点のメールアドレスからなる。予約についてのメールは、このアドレスに届く。人がサインインして予約するようになる前の予約は、アドレスだけを持つ。予約を変更できるのは主催者だけであり、取り消せるのは主催者とスタッフである。 |
  | `RoleStaff` | スタッフ | 部屋を運営する人の役割。スタッフは、ほかの人が取った予約も取り消せる。ただし、変更できるのは、自分が主催者である予約だけである。 |
  
--<!-- i18n-source: glossary.md sha256:44134f2e17fa4fb1d64b9628940d48bde774d253fe7b5061c0e8935bf87cd307 -->
-+<!-- i18n-source: glossary.md sha256:173eb4b327d5b26f26b4d60e1a5cdb9b7e0222636893507e0b8db7f4f34daf89 -->
+-<!-- i18n-source: glossary.md sha256:9269d63ad4adbef3d74ca4d36bea7c56b7b899fa54e481a8c87bdeeed07ab9ca -->
++<!-- i18n-source: glossary.md sha256:60c4d5aa02bb605471212e436609b69ad861cf4c7e94e80a65c17dd5b9efd236 -->
 diff --git a/docs/contexts/reservation/glossary.md b/docs/contexts/reservation/glossary.md
 --- a/docs/contexts/reservation/glossary.md
 +++ b/docs/contexts/reservation/glossary.md
@@ -799,5 +835,5 @@ diff --git a/docs/contexts/reservation/glossary.md b/docs/contexts/reservation/g
 +| `ReservationConfirmed` | reservation confirmed | A room was booked: the new reservation holds its room for its period, with its attendees. It names the time zone of the room, on whose clock people read the period. |
 +| `ReservationRescheduled` | reservation rescheduled | A confirmed reservation was rescheduled: it holds its room for its new period, with its new attendees. It names the time zone of the room, on whose clock people read the period. |
  | `ReservationCancelled` | reservation cancelled | A reservation was cancelled, for a reason, and holds its room no more: the room is free for its period, unless it was retired. |
+ | `ReservationReminderDue` | reminder due | A confirmed reservation starts within 30 minutes, and its organizer was not reminded of that start: the organizer is due a reminder, once for each start. Reservation sends nothing itself. A reservation that was rescheduled after its reminder is due again for its new start. |
  | `CancellationReason` | reason of a cancellation | Why a reservation was cancelled: a person asked for it, the organizer or staff, or the room was retired, and Reservation cancelled the reservation itself. |
- | `Kind` | kind of business error | Which rule of reservations a request breaks. |
