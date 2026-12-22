@@ -43,10 +43,16 @@ type Rescheduling struct {
 	Attendees int
 }
 
-// Cancellation tells that a reservation is cancelled, and that its room is
-// free for its period.
+// Cancellation tells that a reservation is cancelled. Its room is free for
+// its period, unless the room was retired.
 type Cancellation struct {
 	Booking
+
+	// RoomRetired says that the room was retired, which cancelled the
+	// reservation: no person asked for it, and the room is not free. It is
+	// false when the event says that a person asked for the cancellation, and
+	// when it says no reason that Notification knows.
+	RoomRetired bool
 }
 
 // The texts of the mails. An event names the room only by its id and carries
@@ -82,11 +88,16 @@ func rescheduledMail(r Rescheduling) Message {
 }
 
 func cancelledMail(c Cancellation) Message {
+	why := "The room is free again for this period.\n"
+	if c.RoomRetired {
+		why = "The room was retired and can no longer be booked, so the reservation was cancelled.\n" +
+			"Book another room for this period.\n"
+	}
 	return Message{
 		To:      c.Organizer,
 		Subject: "Reservation cancelled: " + instant(c.Start),
 		Body: "Your reservation of a room is cancelled.\n" +
-			"The room is free again for this period.\n\n" +
+			why + "\n" +
 			details(c.Booking),
 	}
 }

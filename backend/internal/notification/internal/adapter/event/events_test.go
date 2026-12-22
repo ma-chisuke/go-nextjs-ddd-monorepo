@@ -46,6 +46,8 @@ type call struct {
 	booking app.Booking
 	// attendees is those of a confirmation or a rescheduling.
 	attendees int
+	// roomRetired is that of a cancellation.
+	roomRetired bool
 }
 
 // notifier records the calls of the use cases, and answers each with err.
@@ -100,7 +102,10 @@ func (n *notifier) NotifyRescheduling(_ context.Context, in app.NotifyRescheduli
 }
 
 func (n *notifier) NotifyCancellation(_ context.Context, in app.NotifyCancellationInput) error {
-	return n.record(call{useCase: "NotifyCancellation", actor: in.Actor, fact: in.Fact, booking: in.Cancellation.Booking})
+	return n.record(call{
+		useCase: "NotifyCancellation", actor: in.Actor, fact: in.Fact, booking: in.Cancellation.Booking,
+		roomRetired: in.Cancellation.RoomRetired,
+	})
 }
 
 func (n *notifier) record(c call) error {
@@ -163,6 +168,38 @@ func TestTheHandlerCallsTheUseCaseOfTheType(t *testing.T) {
 				!got.booking.Start.Equal(want.booking.Start) || !got.booking.End.Equal(want.booking.End) ||
 				got.booking.Organizer != want.booking.Organizer {
 				t.Errorf("the handler called\n%+v\nwant\n%+v", got, want)
+			}
+		})
+	}
+}
+
+// A cancellation whose reason says that the room was retired reaches the use
+// case as such. Any other reason is none that the mail states: requested, a
+// value that Notification does not know, as a later version of Reservation
+// may write, and none at all, as an older one wrote.
+func TestTheReasonOfACancellation(t *testing.T) {
+	t.Parallel()
+	const period = `"reservationId": "0193a6f0-7b5c-7e2a-9c3d-1f2e3d4c5b6a",
+		"roomId": "0193a6f0-1a2b-7c3d-8e4f-5a6b7c8d9e0f",
+		"startsAt": "2026-11-20T01:00:00Z", "endsAt": "2026-11-20T02:00:00Z",
+		"organizerEmail": "organizer@example.com"`
+	tests := []struct {
+		name, data string
+		retired    bool
+	}{
+		{"the room was retired", `{` + period + `, "reason": "room-retired"}`, true},
+		{"a person asked for it", `{` + period + `, "reason": "requested"}`, false},
+		{"a reason that Notification does not know", `{` + period + `, "reason": "room-flooded"}`, false},
+		{"another spelling", `{` + period + `, "reason": "Room-Retired"}`, false},
+		{"no reason", `{` + period + `}`, false},
+		{"an empty reason", `{` + period + `, "reason": ""}`, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			calls, err := handle(t, envelope(t, typeCancelled, tt.data))
+			if err != nil || len(calls) != 1 || calls[0].roomRetired != tt.retired {
+				t.Errorf("the handler = %v after the calls %+v, want one call with the room retired %v", err, calls, tt.retired)
 			}
 		})
 	}

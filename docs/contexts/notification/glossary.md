@@ -21,7 +21,7 @@ Notification has no domain layer (TPL-0003), so the identifiers belong to its `a
 | `Booking.Organizer` | organizer | The email address of the person who made the booking, to whom the mail goes. |
 | `Confirmation` | confirmation | A room was booked: the new reservation holds it for its period, with this many attendees. |
 | `Rescheduling` | rescheduling | A reservation was rescheduled: it holds its room for its new period, with this many attendees, which replace the ones before. |
-| `Cancellation` | cancellation | A reservation is cancelled, and its room is free for its period. |
+| `Cancellation` | cancellation | A reservation is cancelled. Its room is free for its period, unless the room was retired, which cancelled the reservation. |
 | `Message` | mail | A message in plain text to one person. |
 | `Message.To` | recipient | The email address that a mail goes to: the organizer of the reservation. |
 | `Message.Subject` | subject | The one line that names what a mail is about, such as the confirmation of a reservation and when it starts. |

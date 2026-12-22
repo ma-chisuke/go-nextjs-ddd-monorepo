@@ -96,7 +96,7 @@ func handle(ctx context.Context, notifier UseCases, e platformevent.Envelope) er
 		return notifier.NotifyCancellation(ctx, app.NotifyCancellationInput{
 			Actor:        process,
 			Fact:         e.Fact(),
-			Cancellation: app.Cancellation{Booking: c.translate()},
+			Cancellation: app.Cancellation{Booking: c.translate(), RoomRetired: c.Reason == reasonRoomRetired},
 		})
 	default:
 		return ErrUnknownType
@@ -132,10 +132,19 @@ type rescheduling struct {
 }
 
 // cancellation is the data of reservation.ReservationCancelled.v1: the
-// reservation is cancelled, and its room is free for its period.
+// reservation is cancelled, and holds its room no more.
 type cancellation struct {
 	booking
+
+	// Reason says why the reservation was cancelled. Notification reads
+	// reasonRoomRetired alone; a missing value, requested, and any other
+	// value are no reason that the mail states.
+	Reason string `json:"reason"`
 }
+
+// reasonRoomRetired is the reason of a cancellation because the room was
+// retired.
+const reasonRoomRetired = "room-retired"
 
 // checker is the data of an event, which reports the properties that the
 // contract requires and that the data lacks, or that Notification cannot
