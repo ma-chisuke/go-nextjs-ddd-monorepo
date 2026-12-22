@@ -104,6 +104,11 @@
 | subscribe（イベントを） | 購読する |
 | at-least-once delivery | 少なくとも1回の配信 |
 | dead-letter queue | デッドレターキュー |
+| scheduled work | 定期の処理 |
+| job（スケジュールが始める処理） | ジョブ |
+| schedule（ジョブの） | スケジュール |
+| invocation（スケジュールがジョブを呼び出すこと） | 呼び出し |
+| visibility timeout（キューの） | 可視性タイムアウト |
 | ingress、entry（リクエストの） | 入口 |
 | unit（Terragrunt の） | ユニット |
 | ruleset（GitHub のブランチの） | ルールセット |
@@ -298,4 +303,4 @@
 | working tree、index（Git の） | 作業ツリー、インデックス |
 | dry run | ドライラン |
 
-<!-- i18n-source: translation.md sha256:03c9d41e7bfe1bcf0db8c064f5507584ff92659d592939d33e624240c0b00a94 -->
+<!-- i18n-source: translation.md sha256:ad510c0d47d4073e5bcfbf91afda4aa0e56505db39cf35687cac0c067481cb4f -->

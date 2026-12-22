@@ -1,0 +1,140 @@
+---
+status: accepted
+date: 2026-12-22
+---
+
+# TPL-0036: Scheduled work goes through the consumer of its context, or runs as a task of its own
+
+## Context and Problem Statement
+
+A context has two kinds of process: an API, and workers that run all the time, such as the relay of an outbox and the consumer of a queue (TPL-0014).
+The template has no answer for work that runs at a time, such as expiring holds every five minutes, or a report once a day.
+
+One kind of timed work exists already.
+A worker deletes what its context may no longer keep, once an hour, with a timer in its process (`platform/retention`, TPL-0031), and the relay deletes the old rows of its outbox in the same way (TPL-0013).
+Every task of the worker does so, at times that depend on when the task started, and that is harmless, because a deletion of old rows may run at any time and any number of times.
+Most work of a business is not like that: it must run at a time that a person can read, once, and someone must learn of a run that failed.
+
+How does a context run work on a schedule?
+
+## Decision Drivers
+
+- Work of a few seconds every few minutes, and work of an hour once a night, are both common, and one way does not fit both.
+- A schedule is visible outside the code: a person sees what runs when, and changes it without a change to a process.
+- A run that fails is tried again, and when it keeps failing, a person learns of it.
+- No new kind of infrastructure where an existing part does the work, and nothing to pay for while no work runs, if that can be had.
+- The local system and the rehearsal show as much of the path as they can (TPL-0017).
+
+## Considered Options
+
+- Two ways: a message to the queue of the context for short and frequent work, a task of its own for long or rare work
+- A task of its own for every job
+- A message to the queue of the context for every job
+- A timer in a worker that runs all the time
+- A function of AWS Lambda for each job
+
+## Decision Outcome
+
+Chosen option: "Two ways: a message to the queue of the context for short and frequent work, a task of its own for long or rare work", because each way is poor at what the other does well, and both use parts that a context has already.
+
+A job is a piece of work of one context that a schedule starts.
+The rules for every job are as follows.
+
+- Amazon EventBridge Scheduler holds the schedule of each job: an expression of `rate` or `cron`, with a time zone for `cron`.
+- The unit of a context names its jobs, in `jobs` next to `workers`: for each its name, its schedule, and its way. The module `context-service` creates the schedule, so a job is a change to the unit of its context and to its code, and to nothing else (TPL-0015).
+- A job takes no data from its schedule beyond its name and the time for which it was scheduled. What it works on, it reads from the database of its context. So a job has no schema in `contracts/`.
+- Every job is safe to run twice: Scheduler delivers at least once. The test of a job runs it twice and expects the effect of one run.
+- Every job holds a lock in the database of its context while it runs, by its name. A run that finds the lock taken ends at once, without an error, and says so in its log. So two runs of one job never work at the same time, also when a run takes longer than the time between two invocations.
+- Every schedule sets its retry policy itself, the largest age of an invocation and the number of attempts, because the documentation does not state the defaults. It also names a dead-letter queue, and an alarm watches that queue (TPL-0035): it holds the invocations that Scheduler could not hand over.
+- The timers of `platform/retention` and of the relay stay as they are. A timer in a process is for the deletion of what is too old, and for nothing else.
+
+The first way is a message to the queue of the context.
+
+- It is for work that ends in seconds and runs often, from every few minutes to every hour. One run ends well inside the visibility timeout of the queue.
+- Scheduler sends the message straight to the queue from which the context consumes its events, not through the event bus. "The time has come" is an instruction to one context. It is no fact that other contexts may consume, so it has no place on the bus or in an AsyncAPI document (TPL-0013).
+- The message has the envelope of an event, so that the consumer reads one form. Its type names the job, and the id of its fact is made from the name of the job and the time for which it was scheduled. The inbox of the consumer therefore drops a second delivery of one invocation (TPL-0031).
+- A run that fails goes the way of an event that fails: SQS delivers the message again, and after the fixed number of attempts moves it to the dead-letter queue of the context, which has its alarm already.
+- A context without a consumer gets one, in a mode `consumer` of its command, or uses the second way.
+- The role with which Scheduler sends may call `sqs:SendMessage` on the queue of the context alone.
+
+The second way is a task of its own.
+
+- It is for work that takes long, or that is rare, such as once a day. Such a run does not hold up the events of the context, has its own CPU and memory, and has no limit on its time.
+- The work is a mode of the command of the context that runs once and ends: with the status 0 when the work is done or the lock was taken, and with another status when it failed. `platform` has the function that runs such a mode. It serves no health check.
+- Scheduler starts the task with `RunTask` of Amazon ECS, from the image of the context. Each job has a task definition of its own, whose command is the mode. One task definition for a context, with the command set by the schedule, was not chosen: the target of Scheduler for ECS has no member for the command, and whether the general target passes one on is not stated in the documentation.
+- Scheduler tries again only the call that starts a task. It knows nothing of a task that started and then failed. So a rule of EventBridge sends every task of a job that stopped with a status other than 0, or that could not start its container, to the topic of the alarms (TPL-0035).
+- A job of this way runs outside the working hours of an environment as well (TPL-0034), and wakes the database for the time of its run. A job of the first way does not: its messages wait in the queue until the consumer runs again.
+
+The sample is one job of the first way.
+It is built after the sample of a context that has an API and consumes events, which gives Reservation its consumer.
+
+### Consequences
+
+- Good, because frequent work costs nothing more than the consumer that runs already, and starts within seconds of its time.
+- Good, because long work does not stand in the way of events, and costs nothing between its runs.
+- Good, because the first way needs no new part in a process: the queue, the consumer, the inbox, the dead-letter queue, and its alarm exist.
+- Good, because a person reads the schedules of an environment in one place, and a change to a schedule changes no process.
+- Bad, because a team must choose between two ways for each job, and a job that grows from seconds to minutes must move from the first way to the second.
+- Bad, because a job of the first way shares the queue with the events of its context: many slow runs delay the events, and a full queue of events delays a job.
+- Bad, because a task of its own starts about a minute after its time, and Fargate charges for a minute at the least, so the second way is poor for frequent work.
+- Bad, because each job of the second way has a task definition, a rule for its failures, and a schedule, which is more to create than a line in a list.
+- Bad, because the lock and the safety of a second run are code of each job. A check finds a job without the lock only where it can see the call.
+- Bad, because nothing notices a job that is never invoked, for example after someone disabled its schedule: the alarms watch the runs that fail, not the runs that are missing.
+- Bad, because in an environment with working hours the invocations of a night wait in the queue, and all of them run in the morning, one after the other. A frequent job of the second way would wake the database of such an environment at each run, so that it never pauses.
+- Bad, because the local system runs no schedule: AWS Emulator stores a schedule and never invokes its target. A target of `make` runs a job once instead.
+
+### Confirmation
+
+Nothing of this decision is built on the day of the record.
+The build adds these checks.
+
+- The tests of the module `context-service` assert, for a context with jobs, the schedule of each job with its retry policy and its dead-letter queue, the statement of the role of Scheduler on the queue or on the task definition alone, and for a job of the second way its task definition and the rule for its failures. For a context without jobs they assert that none of them exists.
+- The test of each job runs it twice, and runs it while the lock is taken.
+- A check of the repository compares the jobs that the unit of a context names with the jobs that its command knows, and fails when one side lacks a job of the other.
+- The rehearsal applies the schedules of stg to AWS Emulator, which stores them and checks the trust policy of their role.
+- The smoke test of the local system starts the job of the sample through the target of `make`, and waits for its effect.
+- No check in CI proves that a schedule invokes its target. The first apply of stg shows it. It also shows two things that the documentation leaves open (More Information): the statement that the role of Scheduler needs for `RunTask`, and that a task which failed reaches the topic of the alarms.
+
+## Pros and Cons of the Options
+
+### Two ways
+
+- Good, because short work and long work each get the way that fits them.
+- Bad, because there are two ways to learn, to build, and to watch.
+
+### A task of its own for every job
+
+- Good, because there is one way, and a job is isolated from everything else.
+- Bad, because work of a few seconds every five minutes waits about a minute for its task each time, and pays for a minute of Fargate each time.
+- Bad, because every small job needs a task definition and a rule for its failures.
+
+### A message to the queue of the context for every job
+
+- Good, because there is one way, and it needs no new part.
+- Bad, because work of an hour holds a message far beyond the visibility timeout, so SQS delivers it again while it runs, and holds up the events behind it.
+- Bad, because a job that needs much memory sets the size of the consumer for all its hours.
+
+### A timer in a worker that runs all the time
+
+- Good, because it needs no infrastructure at all, and the template has it for retention.
+- Bad, because every task of the worker runs the job, so a job runs as many times as the worker has tasks unless it locks.
+- Bad, because the times depend on the start of a process: a deployment runs the job again, and "at 03:00 in Tokyo" cannot be said.
+- Bad, because the schedule is in the code alone, and a run that fails has no second attempt and no place to be set aside.
+
+### A function of AWS Lambda for each job
+
+- Good, because a function starts faster than a task, costs nothing between its runs, and Scheduler starts it directly.
+- Bad, because it is a second way to build, deploy, and watch the code of a context, beside the image and the task (TPL-0014).
+- Bad, because a function runs 15 minutes at the most, so long work needs a task anyway.
+
+## More Information
+
+- [What is Amazon EventBridge Scheduler?](https://docs.aws.amazon.com/scheduler/latest/UserGuide/what-is-scheduler.html): "EventBridge Scheduler provides at-least-once event delivery to targets". Read on 2026-12-22.
+- [RetryPolicy](https://docs.aws.amazon.com/scheduler/latest/APIReference/API_RetryPolicy.html): the largest age of an event is 60 to 86400 seconds, and the attempts are 0 to 185. The pages that were read do not state the defaults. Read on 2026-12-22.
+- The dead-letter queue of a schedule is a standard queue of SQS; a FIFO queue is not supported. The retries are for a schedule that "fails to invoke its target". That Scheduler does not follow a task after `RunTask` answered is an inference from those words. Read on 2026-12-22.
+- [EcsParameters](https://docs.aws.amazon.com/scheduler/latest/APIReference/API_EcsParameters.html): the target for ECS names the task definition, the launch type, the network configuration, and the count, and has no member that overrides the command of a container. Read on 2026-12-22.
+- The target for SQS takes the body of the message from the input of the schedule, in which `<aws.scheduler.scheduled-time>` stands for the time of the invocation. Its role needs `sqs:SendMessage`. The pages that were read do not state the actions that the role needs for `RunTask`. Read on 2026-12-22.
+- The expressions are `rate`, `cron`, and `at`, and every schedule invokes its target with a precision of 60 seconds. The pages that were read do not say what happens when a run still goes on at the next invocation: hence the lock. Read on 2026-12-22.
+- The price list names 14,000,000 invocations a month free of charge, and then 1.00 dollar for a million in its example. A job every five minutes is about 8,640 invocations a month. Read on 2026-12-22.
+- Seen with AWS Emulator on 2026-12-22: it creates a schedule whose target is a queue, and refuses one whose role Scheduler may not assume. A schedule of `rate(1 minute)` put no message on its queue in 150 seconds.
+- TPL-0013 (events, the queue of a consumer, the relay), TPL-0014 (processes and modes), TPL-0031 (the inbox, retention), TPL-0034 (working hours), TPL-0035 (alarms).
