@@ -23,6 +23,7 @@ import (
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/job"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/outbox"
 	platformpostgres "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/postgres"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/retention"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/usecase"
 	eventadapter "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/adapter/event"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/adapter/facility"
@@ -152,6 +153,16 @@ func NewReminder(deps ConsumerDeps) (job.Handler, error) {
 		func(in app.RemindOrganizersInput, _ app.ReminderRun) usecase.Changed {
 			return usecase.Changed{Fact: in.Invocation.Fact}
 		}), deps.Logger)
+}
+
+// NewInvocationPruner returns the timer of the consumer that deletes from the
+// inbox of Reservation the facts of the invocations of its jobs, once no
+// delivery of them can come again (job.InvocationRetention, TPL-0036). Each
+// deletion writes the line of the use case DeleteInvocations, as the process
+// of Reservation (TPL-0035).
+func NewInvocationPruner(deps ConsumerDeps) *retention.Pruner {
+	return job.NewInvocationPruner("reservation", domain.ProcessActor("reservation"),
+		postgres.ForgetInvocations(deps.DB), deps.Logger, deps.Now)
 }
 
 // newReservationID makes the id of a new reservation: a UUID version 7

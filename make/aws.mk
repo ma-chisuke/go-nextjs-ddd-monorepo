@@ -22,9 +22,11 @@ aws-server:
 aws-apply: ## Create the event bus, the queues, and the schedules in the running AWS Emulator
 	@$(AWS) apply
 
-# The emulator invokes the schedule of a job at its time; this puts on the
-# queue of the context the message that the schedule holds at once, as
-# Scheduler would, for the consumer of the running system (TPL-0036,
+# The emulator invokes the schedule of a job of the way queue at its time;
+# this puts on the queue of the context the message that the schedule holds
+# at once, as Scheduler would, for the consumer of the running system. A job
+# of the way task runs in a container of the image of the context, in its
+# mode job, since the emulator runs no task of ECS (TPL-0036,
 # docs/guides/run-locally.md).
 job: ## Run a job of the local system once: make job CONTEXT=<context> JOB=<job>
 	@$(AWS) job "$(CONTEXT)" "$(JOB)"

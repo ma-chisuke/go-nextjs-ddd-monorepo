@@ -65,7 +65,11 @@ variable "collector" {
 
   validation {
     condition = alltrue([
-      for process in concat(var.api == null ? [] : [var.api], values(var.workers)) : var.collector.memory < process.memory
+      for memory in concat(
+        var.api == null ? [] : [var.api.memory],
+        [for worker in values(var.workers) : worker.memory],
+        [for job in values(var.jobs) : coalesce(job.memory, 512) if job.way == "task"],
+      ) : var.collector.memory < memory
     ])
     error_message = "The collector may use less memory than its task has, so that the process and the proxy of Service Connect keep some: give the collector less memory, or the tasks more."
   }
@@ -194,11 +198,6 @@ variable "workers" {
   default = {}
 
   validation {
-    condition     = var.api != null || length(var.workers) > 0
-    error_message = "A context runs an API, a worker, or both."
-  }
-
-  validation {
     condition     = alltrue([for key in keys(var.workers) : can(regex("^[a-z][a-z0-9]*(-[a-z0-9]+)*$", key))])
     error_message = "The name of a worker is in lowercase letters, digits, and single hyphens, and starts with a letter, such as relay."
   }
@@ -235,26 +234,56 @@ variable "workers" {
 
 variable "jobs" {
   description = <<-EOT
-    The jobs of the context, by name, such as `remind-organizers`: the scheduled work that a schedule of Amazon EventBridge Scheduler starts (TPL-0036). The unit reads them from `<context>.jobs.json` beside it, which lint-arch compares with the list of jobs of the command of the context (rule `arch/job-list`).
+    The jobs of the context, by name, such as `remind-organizers`: the scheduled work that a schedule of Amazon EventBridge Scheduler starts (TPL-0036). The unit reads them from `<context>.jobs.json` beside it, which lint-arch compares with the list of jobs of the command of the context (rule `arch/job-list`). The module creates the schedule of each job, with its retry policy, the dead-letter queue of the schedules, and the role with which Scheduler acts (infra/modules/job-schedules).
     `schedule` is an expression of `rate` or `cron`, such as `rate(5 minutes)`, and `time_zone` the time zone of a cron expression, a name of the IANA database, UTC without it.
-    `way` is how the job runs. `queue`, the first way of TPL-0036, puts a message on the queue of the subscription of the context, which its consumer runs: the module creates the schedule of each such job, with its retry policy, the dead-letter queue of the schedules, and the role with which Scheduler sends (infra/modules/job-schedules). A context with such a job has a subscription and a worker that consumes its queue. The second way, `task`, a task of its own, is not built yet.
+    `way` is how the job runs. `queue`, the first way, puts a message on the queue of the subscription of the context, which its consumer runs: a context with such a job has a subscription and a worker that consumes its queue. `task`, the second way, starts a task of its own, from the task definition `<environment>-<name>-job-<job>`, which runs the image of the context with the arguments `job <job>`, the mode job of its command; the rule of the failed jobs of infra/modules/monitoring sends each such task that fails to the topic of the alarms.
+    `cpu` and `memory` are those of the task of a job of the way task, as for a worker, 256 CPU units and 512 MiB by default; a job of the way queue runs in the consumer, and takes neither.
   EOT
   type = map(object({
     schedule  = string
     time_zone = optional(string)
     way       = string
+    cpu       = optional(number)
+    memory    = optional(number)
   }))
   default  = {}
   nullable = false
 
   validation {
-    condition     = alltrue([for job in values(var.jobs) : job.way == "queue"])
-    error_message = "The module runs a job of the way queue alone, the first way of TPL-0036; the way task, a task of its own, is not built yet."
+    condition     = alltrue([for job in values(var.jobs) : contains(["queue", "task"], job.way)])
+    error_message = "A job runs in the way queue, through the queue of the context, or in the way task, as a task of its own (TPL-0036)."
+  }
+
+  # Here rather than on workers, since this input reads workers already, and
+  # Terraform refuses two inputs whose validations read each other.
+  validation {
+    condition     = var.api != null || length(var.workers) > 0 || anytrue([for job in values(var.jobs) : job.way == "task"])
+    error_message = "A context runs an API, a worker, or a job of the way task, or more than one of them."
   }
 
   validation {
     condition     = alltrue([for job in values(var.jobs) : job.way != "queue"]) || (var.subscription != null && length(var.workers) > 0)
     error_message = "A job of the way queue needs a consumer: a subscription, whose queue the schedule sends to, and a worker that consumes it, in a mode consumer of the command of the context (TPL-0036)."
+  }
+
+  validation {
+    condition     = alltrue([for job in values(var.jobs) : job.way == "task" || (job.cpu == null && job.memory == null)])
+    error_message = "A job of the way queue runs in the consumer of the context, whose worker has the size of its task: give cpu and memory to a job of the way task alone."
+  }
+
+  validation {
+    condition = alltrue([
+      for job in values(var.jobs) :
+      contains([256, 512, 1024, 2048, 4096, 8192, 16384], coalesce(job.cpu, 256))
+      && coalesce(job.memory, 512) >= 2 * coalesce(job.cpu, 256) && coalesce(job.memory, 512) <= 8 * coalesce(job.cpu, 256)
+      if job.way == "task"
+    ])
+    error_message = "Fargate runs a task with 256, 512, 1024, 2048, 4096, 8192, or 16384 CPU units, and with two to eight MiB of memory for each CPU unit, such as cpu = 256 and memory = 512."
+  }
+
+  validation {
+    condition     = alltrue([for name, job in var.jobs : !contains(keys(var.workers), "job-${name}") if job.way == "task"])
+    error_message = "A worker named job-<job> would have the task definition of the job <job> of the way task: give the worker another name."
   }
 }
 

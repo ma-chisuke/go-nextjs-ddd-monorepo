@@ -117,6 +117,29 @@ func withJobs() change {
 	)
 }
 
+// bookingMode is the file of the mode job of the command of booking.
+const bookingMode = "backend/cmd/booking/mode.go"
+
+// runsTasks is the mode job of the command of booking, which runs the jobs
+// of the way task through RunTask of platform/job.
+var runsTasks = "package main\n\nimport \"" + imp(platformJob) + "\"\n\n" +
+	"func runJob(name string) error { return job.RunTask(name) }\n\nvar _ = runJob\n"
+
+// withTasks makes expire-holds a job of the way task, in the command and in
+// the file of the jobs, and gives the command the file of its mode, mode,
+// unless it is empty.
+func withTasks(mode string) change {
+	changes := []change{
+		withJobs(),
+		put(bookingJobs, commandJobs("\t{Name: \"expire-holds\", Way: job.Task},\n")),
+		edit(bookingJobsFile, "\"queue\"", "\"task\""),
+	}
+	if mode != "" {
+		changes = append(changes, put(bookingMode, mode))
+	}
+	return all(changes...)
+}
+
 // expiries returns a use case of booking that takes the invocation of a job,
 // whose method Expire has the given body, on line expireLine.
 func expiries(body string) string {
@@ -198,8 +221,14 @@ func TestCheckJobs(t *testing.T) {
 			want:   []string{jobAt(1) + ": [arch/job-list]"},
 		},
 		{
-			name:   "job-list fires on a job whose ways differ",
-			change: all(withJobs(), put(bookingJobs, commandJobs("\t{Name: \"expire-holds\", Way: job.Task},\n"))),
+			name: "job-list fires on a job whose ways differ",
+			change: all(withJobs(), put(bookingJobs, commandJobs("\t{Name: \"expire-holds\", Way: job.Task},\n")),
+				put(bookingMode, runsTasks)),
+			want: []string{jobAt(0) + ": [arch/job-list]"},
+		},
+		{
+			name:   "job-list fires on a job whose ways differ, the other way round",
+			change: all(withJobs(), edit(bookingJobsFile, "\"queue\"", "\"task\"")),
 			want:   []string{jobAt(0) + ": [arch/job-list]"},
 		},
 		{
@@ -248,6 +277,25 @@ func TestCheckJobs(t *testing.T) {
 		},
 
 		// arch/job-lock
+		{
+			name:   "job-lock passes on a job of the way task that the mode of the command runs through RunTask",
+			change: withTasks(runsTasks),
+		},
+		{
+			name:   "job-lock fires on a job of the way task that no mode of the command runs through RunTask",
+			change: withTasks(""),
+			want:   []string{jobAt(0) + ": [arch/job-lock]"},
+		},
+		{
+			name: "job-lock fires on a command that calls a RunTask of its own",
+			change: withTasks("package main\n\nfunc RunTask() error { return nil }\n\n" +
+				"func runJob() error { return RunTask() }\n\nvar _ = runJob\n"),
+			want: []string{jobAt(0) + ": [arch/job-lock]"},
+		},
+		{
+			name:   "job-lock passes on a command whose jobs all run through the queue",
+			change: all(withJobs(), put(bookingMode, "package main\n")),
+		},
 		{
 			name: "job-lock passes on a use case that runs its work through RunJob of its port",
 			change: withExpiries("\t_, err := e.jobs.RunJob(ctx, in.Invocation, func(st Stores) error {\n" +
@@ -304,9 +352,34 @@ func TestJobMessages(t *testing.T) {
 			"call of RunJob of its port of transactions in its body. Fix: do the work of the job inside the function " +
 			"that the use case hands to RunJob of its transactions, which records the fact of the invocation and takes " +
 			"the lock of the job (platform/postgres.RunJob), so that two runs of the job never overlap and an " +
-			"invocation that comes again does nothing. See TPL-0036.",
+			"invocation that comes again does nothing; the use case of a job of the way task runs under the lock that " +
+			"job.RunTask holds, and takes the time of the run, not the invocation. See TPL-0036.",
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("findings:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// TestTaskModeMessage pins the text of the finding on a job of the way task
+// that no mode runs.
+func TestTaskModeMessage(t *testing.T) {
+	dir := newRepo(t)
+	withTasks("")(t, dir)
+	findings, err := Check(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, f := range findings {
+		if f.Rule == RuleJobList || f.Rule == RuleJobLock {
+			got = append(got, f.String())
+		}
+	}
+	want := jobAt(0) + ": [arch/job-lock] the command of booking lists the job expire-holds of the way task, and calls " +
+		"no RunTask of platform/job: no mode runs the job under its lock. Fix: add the mode job to the command, a Mode " +
+		"with Arg whose function hands the handlers of the way task and postgres.JobLock to job.RunTask, which holds " +
+		"the lock of the job for the whole run (docs/guides/add-a-job.md). See TPL-0036."
+	if strings.Join(got, "\n") != want {
+		t.Errorf("findings:\n%s\nwant:\n%s", strings.Join(got, "\n"), want)
 	}
 }

@@ -7,7 +7,9 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -241,5 +243,73 @@ func TestHoldJobLockHoldsTheLockOfTheJobForTheRun(t *testing.T) {
 	// The lock went back after the failure.
 	if held, err := postgres.HoldJobLock(ctx, in.db, "test", name, func(context.Context) error { return nil }); err != nil || !held {
 		t.Errorf("HoldJobLock after a run = %v, %v; want the lock", held, err)
+	}
+}
+
+// A job of the way Task runs under the lock that job.RunTask holds with
+// JobLock, for the whole run, across the transactions of its work: two runs
+// at the same moment work once, and both end well, with the status 0; a run
+// after them works again (TPL-0036).
+func TestATaskRunsUnderTheLockOfTheDatabase(t *testing.T) {
+	t.Parallel()
+	in := newInbox(t)
+	ctx := t.Context()
+	name := jobName()
+	lock := postgres.JobLock(in.db)
+	logger := slog.New(slog.DiscardHandler)
+
+	started, release := make(chan struct{}), make(chan struct{})
+	var runs atomic.Int32
+	work := func(ctx context.Context) error {
+		for range 2 {
+			if err := postgres.Run(ctx, in.db, tx, func(tx pgx.Tx) error {
+				return effect(ctx, tx, event.Fact{ID: uuid.New(), EventID: uuid.New()})
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	jobs := map[string]job.Handler{name: func(ctx context.Context, _ job.Invocation) (job.Outcome, error) {
+		if runs.Add(1) == 1 {
+			close(started)
+			<-release
+		}
+		return job.Ran, work(ctx)
+	}}
+	first := make(chan error, 1)
+	go func() { first <- job.RunTask(context.Background(), "test", name, jobs, lock, logger) }()
+	select {
+	case <-started:
+	case err := <-first:
+		t.Fatalf("the first run ended before its work: %v", err)
+	case <-time.After(10 * time.Second):
+		t.Fatal("the first run did not reach its work within 10 seconds")
+	}
+	if err := job.RunTask(ctx, "test", name, jobs, lock, logger); err != nil {
+		t.Errorf("a run while the lock is taken = %v, want nil", err)
+	}
+	close(release)
+	if err := <-first; err != nil {
+		t.Fatalf("the first run = %v, want nil", err)
+	}
+	if n := runs.Load(); n != 1 || len(in.stored(t, "effects")) != 2 {
+		t.Fatalf("two runs at the same moment worked %d times, with %d effects; want once, with 2", n, len(in.stored(t, "effects")))
+	}
+	if err := job.RunTask(ctx, "test", name, jobs, lock, logger); err != nil || runs.Load() != 2 {
+		t.Errorf("a run after the others = %v, and %d runs; want nil, and 2", err, runs.Load())
+	}
+
+	// A use case that runs its work through RunJob finds the lock taken by
+	// its own run: the task fails, and RunJob refuses the invocation of a
+	// task, which has no fact.
+	jobs[name] = func(ctx context.Context, inv job.Invocation) (job.Outcome, error) {
+		if _, err := in.runJob(ctx, inv, effectOf(ctx, inv)); err == nil || !strings.Contains(err.Error(), "has no fact") {
+			t.Errorf("RunJob with the invocation of a task = %v, want a refusal", err)
+		}
+		return in.runJob(ctx, invocation("test", name), effectOf(ctx, inv))
+	}
+	if err := job.RunTask(ctx, "test", name, jobs, lock, logger); err == nil || !strings.Contains(err.Error(), "without RunJob") {
+		t.Errorf("a task whose use case runs through RunJob = %v, want an error", err)
 	}
 }

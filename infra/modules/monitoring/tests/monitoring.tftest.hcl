@@ -532,6 +532,138 @@ run "the_dead_letter_queue_of_the_schedules_has_its_alarms" {
     condition     = contains(keys(aws_cloudwatch_metric_alarm.metric), "test-queue-reservation-events-age")
     error_message = "In an environment without working hours, the queue to which a job sends keeps its alarm on its age."
   }
+
+  assert {
+    condition = (
+      length(aws_cloudwatch_event_rule.job_failed) == 0
+      && length(aws_cloudwatch_event_target.job_failed) == 0
+      && length(aws_sqs_queue.job_failed_undelivered) == 0
+      && length([for name in keys(aws_cloudwatch_metric_alarm.metric) : name if strcontains(name, "job-failed")]) == 0
+    )
+    error_message = "Without a job of the way task, the environment has no rule of the failed jobs, no dead-letter queue of its target, and no alarm on them."
+  }
+}
+
+# A job of the way task (TPL-0036): the rule of the failed jobs sends to the
+# topic every task of its family on the cluster that stopped with a status
+# other than 0 or could not start its container, and keeps what the topic
+# refuses in a dead-letter queue of its target, which has its alarms.
+run "a_failed_job_goes_to_the_topic" {
+  command = plan
+
+  override_resource {
+    target          = aws_cloudwatch_event_rule.job_failed[0]
+    override_during = plan
+    values          = { arn = "arn:aws:events:ap-northeast-1:123456789012:rule/test-job-failed" }
+  }
+
+  override_resource {
+    target          = aws_sqs_queue.job_failed_undelivered[0]
+    override_during = plan
+    values          = { arn = "arn:aws:sqs:ap-northeast-1:123456789012:test-job-failed-undelivered" }
+  }
+
+  variables {
+    jobs = {
+      reservation = {
+        undelivered_queue_name = "reservation-jobs-undelivered"
+        queue_name             = "reservation-events"
+        schedule_group_name    = "test-reservation"
+        task_families          = ["test-reservation-job-close-the-day"]
+      }
+      cleaning = {
+        undelivered_queue_name = "cleaning-jobs-undelivered"
+        schedule_group_name    = "test-cleaning"
+        task_families          = ["test-cleaning-job-count-towels", "test-cleaning-job-sweep-rooms"]
+      }
+    }
+  }
+
+  assert {
+    condition = jsondecode(aws_cloudwatch_event_rule.job_failed[0].event_pattern) == {
+      source      = ["aws.ecs"]
+      detail-type = ["ECS Task State Change"]
+      detail = {
+        clusterArn = ["arn:aws:ecs:ap-northeast-1:123456789012:cluster/test"]
+        taskDefinitionArn = [
+          { prefix = "arn:aws:ecs:ap-northeast-1:123456789012:task-definition/test-cleaning-job-count-towels:" },
+          { prefix = "arn:aws:ecs:ap-northeast-1:123456789012:task-definition/test-cleaning-job-sweep-rooms:" },
+          { prefix = "arn:aws:ecs:ap-northeast-1:123456789012:task-definition/test-reservation-job-close-the-day:" },
+        ]
+        lastStatus = ["STOPPED"]
+        "$or" = [
+          { stopCode = ["TaskFailedToStart"] },
+          { containers = { exitCode = [{ anything-but = 0 }] } },
+        ]
+      }
+    }
+    error_message = "The rule selects the stopped tasks of the families of the jobs on the cluster that could not start, or in which a container returned a status other than 0."
+  }
+
+  assert {
+    condition = (
+      aws_cloudwatch_event_rule.job_failed[0].name == "test-job-failed"
+      && aws_cloudwatch_event_rule.job_failed[0].event_bus_name == null
+      && aws_cloudwatch_event_target.job_failed[0].arn == aws_sns_topic.alarms.arn
+      && strcontains(aws_cloudwatch_event_target.job_failed[0].input_transformer[0].input_template, "(docs/guides/alarms.md#a-job-failed)")
+      && aws_cloudwatch_event_target.job_failed[0].input_transformer[0].input_paths["reason"] == "$.detail.stoppedReason"
+    )
+    error_message = "The rule is on the default bus, where ECS sends its events, and notifies the topic with the task, the reason, and what to do next."
+  }
+
+  assert {
+    condition = (
+      aws_cloudwatch_event_target.job_failed[0].dead_letter_config[0].arn == "arn:aws:sqs:ap-northeast-1:123456789012:test-job-failed-undelivered"
+      && aws_sqs_queue.job_failed_undelivered[0].name == "test-job-failed-undelivered"
+      && aws_sqs_queue.job_failed_undelivered[0].sqs_managed_sse_enabled
+      && aws_sqs_queue.job_failed_undelivered[0].message_retention_seconds == 1209600
+      && aws_cloudwatch_event_target.job_failed[0].retry_policy[0].maximum_event_age_in_seconds == 86400
+      && aws_cloudwatch_event_target.job_failed[0].retry_policy[0].maximum_retry_attempts == 185
+    )
+    error_message = "The target of the rule of the failed jobs tries again for a day, and then keeps the notification in test-job-failed-undelivered, encrypted by SQS, for 14 days."
+  }
+
+  assert {
+    condition = [
+      for statement in data.aws_iam_policy_document.job_failed_undelivered[0].statement : {
+        actions    = statement.actions
+        resources  = statement.resources
+        principals = toset([for principal in statement.principals : "${principal.type} ${join(",", sort(principal.identifiers))}"])
+        conditions = toset([for condition in statement.condition : "${condition.test} ${condition.variable} ${join(",", condition.values)}"])
+      }
+      ] == [{
+        actions    = toset(["sqs:SendMessage"])
+        resources  = toset(["arn:aws:sqs:ap-northeast-1:123456789012:test-job-failed-undelivered"])
+        principals = toset(["Service events.amazonaws.com"])
+        conditions = toset(["ArnEquals aws:SourceArn arn:aws:events:ap-northeast-1:123456789012:rule/test-job-failed"])
+    }]
+    error_message = "The policy of the queue lets EventBridge send to it for the rule of the failed jobs alone."
+  }
+
+  assert {
+    condition = contains([
+      for statement in data.aws_iam_policy_document.topic.statement : {
+        actions    = statement.actions
+        principals = toset([for principal in statement.principals : "${principal.type} ${join(",", sort(principal.identifiers))}"])
+        conditions = toset([for condition in statement.condition : "${condition.test} ${condition.variable} ${join(",", condition.values)}"])
+      }
+      ], {
+      actions    = toset(["sns:Publish"])
+      principals = toset(["Service events.amazonaws.com"])
+      conditions = toset(["ArnEquals aws:SourceArn arn:aws:events:ap-northeast-1:123456789012:rule/test-deployment-failed,arn:aws:events:ap-northeast-1:123456789012:rule/test-job-failed"])
+    })
+    error_message = "The policy of the topic lets the rule of a failed deployment and the rule of the failed jobs, and those alone, publish."
+  }
+
+  assert {
+    condition = (
+      contains(keys(aws_cloudwatch_metric_alarm.metric), "test-queue-test-job-failed-undelivered-messages")
+      && contains(keys(aws_cloudwatch_metric_alarm.metric), "test-queue-test-job-failed-undelivered-age")
+      && contains(keys(aws_cloudwatch_metric_alarm.metric), "test-rule-test-job-failed-lost-events")
+      && contains(keys(aws_cloudwatch_metric_alarm.metric), "test-queue-cleaning-jobs-undelivered-messages")
+    )
+    error_message = "The dead-letter queue of the target of the rule of the failed jobs has its alarms, the rule an alarm on its lost events, and the dead-letter queue of the schedules of a context of tasks alone its alarms."
+  }
 }
 
 # Outside the working hours, the schedule of a job puts its invocations on

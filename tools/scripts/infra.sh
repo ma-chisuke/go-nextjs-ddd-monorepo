@@ -654,8 +654,9 @@ verify_tasks() {
 # tools/scripts/infra-alarms.sh: the services of the cluster, the dead-letter
 # queues, the target of every rule of every bus with its dead-letter queue,
 # its retry policy, and the statements of the policy of that queue, the topic
-# of the alarms with the statements of its policy and of that of its key, and
-# the rules of the default bus that send a failed deployment. A rule that AWS
+# of the alarms with the statements of its policy and of that of its key, the
+# rules of the default bus that send a failed deployment, and those that send
+# a task of a job that failed (TPL-0036). A rule that AWS
 # manages, such as Events-Archive-contexts of the archive of the bus, is left
 # out: nobody sets its target. The emulator keeps the alarms and evaluates
 # none: this proves what the units create, not that an alarm fires or that a
@@ -739,6 +740,12 @@ verify_alarms() {
       | while IFS= read -r rule; do
         aws events list-targets-by-rule --region "$region" --event-bus-name default --rule "$rule" --output json \
           | jq -r --arg rule "$rule" '.Targets[] | "deployment\t" + $rule + "\t" + .Arn'
+      done
+    aws events list-rules --region "$region" --event-bus-name default --output json \
+      | jq -r '.Rules[] | select((.EventPattern // "") | contains("ECS Task State Change")) | .Name' \
+      | while IFS= read -r rule; do
+        aws events list-targets-by-rule --region "$region" --event-bus-name default --rule "$rule" --output json \
+          | jq -r --arg rule "$rule" '.Targets[] | "job-failure\t" + $rule + "\t" + .Arn'
       done
   } > "$1/facts"
   tools/scripts/infra-alarms.sh "$live/stg" "$1/facts"

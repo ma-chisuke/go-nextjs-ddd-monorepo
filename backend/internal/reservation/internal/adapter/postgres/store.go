@@ -86,6 +86,26 @@ func (t *Transactions) RunJob(ctx context.Context, inv job.Invocation, fn func(a
 	return outcome, tooManyConflicts(err)
 }
 
+// ForgetInvocations returns the deletion of the facts of the invocations of
+// the jobs of Reservation from its inbox, for the timer of the consumer
+// (job.NewInvocationPruner, TPL-0036): one transaction of
+// platformpostgres.Run that deletes the facts whose type starts with the
+// prefix and that were handled before the instant.
+func ForgetInvocations(db *platformpostgres.DB) job.ForgetInvocations {
+	return func(ctx context.Context, prefix string, before time.Time) (int64, error) {
+		var deleted int64
+		err := platformpostgres.Run(ctx, db, func(tx pgx.Tx) *Queries { return New(tx) }, func(q *Queries) error {
+			var err error
+			deleted, err = q.DeleteJobInvocations(ctx, DeleteJobInvocationsParams{Prefix: prefix, Before: before})
+			return err
+		})
+		if err != nil {
+			return 0, fmt.Errorf("reservation: forget the invocations of the jobs handled before %s: %w", before.Format(time.RFC3339), err)
+		}
+		return deleted, nil
+	}
+}
+
 // stores returns the stores of the transaction.
 func stores(tx pgx.Tx) app.Stores {
 	return storesOf(New(tx))

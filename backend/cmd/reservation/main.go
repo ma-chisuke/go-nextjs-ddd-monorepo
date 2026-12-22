@@ -185,6 +185,7 @@ func runRelay(ctx context.Context, getenv func(string) string, stdout io.Writer)
 
 // runConsumer hands the events of the queue of Reservation to the handler of
 // the context, and the invocations of its jobs to the handler of each job,
+// and deletes the facts of old invocations from the inbox once an hour,
 // until ctx is canceled. An event or an invocation that fails comes again,
 // and after the last attempt waits in the dead-letter queue of Reservation,
 // as does the invocation of a job that is not in jobs.
@@ -226,7 +227,10 @@ func runConsumer(ctx context.Context, getenv func(string) string, stdout io.Writ
 		return err
 	}
 	consumer := awsevents.NewConsumer(cfg, queueURL, logger, awsevents.ConsumerConfig{})
+	// The inbox keeps the fact of each invocation of a job for as long as a
+	// delivery of it can come, and the timer deletes it after that.
+	pruner := reservation.NewInvocationPruner(deps)
 	return httpserver.RunWorker(ctx, addr, logger, func(ctx context.Context) error {
 		return consumer.Run(ctx, job.Dispatch("reservation", handlers, handle, logger))
-	})
+	}, pruner.Run)
 }

@@ -12,6 +12,11 @@ import (
 )
 
 type Querier interface {
+	// Delete the facts of the invocations of the jobs of Reservation, whose type
+	// starts with the prefix of its jobs (reservation.job.), that were handled
+	// before the instant: no delivery of them can come any more
+	// (job.InvocationRetention, TPL-0036). The facts of events stay.
+	DeleteJobInvocations(ctx context.Context, arg DeleteJobInvocationsParams) (int64, error)
 	DeletePublishedEvents(ctx context.Context, before time.Time) (int64, error)
 	GetIdempotencyKey(ctx context.Context, key string) (GetIdempotencyKeyRow, error)
 	GetReservation(ctx context.Context, id uuid.UUID) (GetReservationRow, error)

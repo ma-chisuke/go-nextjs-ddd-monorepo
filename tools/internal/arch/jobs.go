@@ -38,14 +38,21 @@ import (
 // list that names a job in another way is a finding too, as the rule cannot
 // read it.
 //
-// job-lock: a use case of the package app of a context whose input carries
-// the invocation of a job, a field of the type job.Invocation, runs its work
-// through the function that takes the lock of the job: the method RunJob of
-// its port of transactions, or RunJob or HoldJobLock of platform/postgres in
-// a context without a domain layer. The rule sees the body of the use case
-// itself, not a helper that it calls. A handler of a job that does its work
-// without handing the invocation to a use case is not seen either: review
-// holds that.
+// job-lock: every job runs under the lock of the job. A job of the way
+// queue takes it in its use case: a use case of the package app of a
+// context whose input carries the invocation of a job, a field of the type
+// job.Invocation, runs its work through the function that takes the lock of
+// the job: the method RunJob of its port of transactions, or RunJob or
+// HoldJobLock of platform/postgres in a context without a domain layer. A
+// job of the way task runs under the lock that the mode job of its command
+// holds, through RunTask of platform/job: a command whose list of jobs names
+// a job of the way task calls RunTask. The use case of such a job takes no
+// invocation, and needs no lock of its own; one that called RunJob would
+// find the lock taken by its own run, which RunTask reports as a failure.
+// The rule sees the body of the use case itself, not a helper that it
+// calls, and a call of RunTask anywhere in the command, not what the call
+// hands it. A handler of a job that does its work without handing the
+// invocation to a use case is not seen either: review holds that.
 
 // Rule identifiers of the jobs.
 const (
@@ -83,6 +90,14 @@ var (
 	lockMethod = "RunJob"
 )
 
+// taskWay is the way of a job that runs as a task of its own, and taskCall
+// the function of platform/job with which the mode job of a command runs
+// such a job under its lock.
+const (
+	taskWay  = "task"
+	taskCall = "RunTask"
+)
+
 // jobsInput is the one line in which a unit sets its input jobs: it reads
 // the file of the jobs of its context, which the name of the context names.
 var jobsInput = regexp.MustCompile(`^\s*jobs\s*=\s*jsondecode\(file\("\$\{get_repo_root\(\)\}/` +
@@ -115,6 +130,7 @@ func (c *checker) checkJobs(d *declarations) error {
 func (c *checker) checkJobLists(d *declarations) error {
 	ways := c.jobWays()
 	listed := map[string][]listedJob{}
+	runsTasks := map[string]bool{}
 	for _, p := range c.module.packages {
 		if p.loc.area != areaCmd {
 			continue
@@ -122,8 +138,12 @@ func (c *checker) checkJobLists(d *declarations) error {
 		for _, f := range p.files {
 			if !f.test {
 				listed[p.loc.context] = append(listed[p.loc.context], c.commandJobs(d, p, f, ways)...)
+				runsTasks[p.loc.context] = runsTasks[p.loc.context] || callsRunTask(d, f)
 			}
 		}
+	}
+	for context, jobs := range listed {
+		c.checkTaskMode(context, jobs, runsTasks[context])
 	}
 	files, err := fs.Glob(c.fsys, unitsDir+"/*"+jobsSuffix)
 	if err != nil {
@@ -196,6 +216,51 @@ func (c *checker) compareJobs(context string, listed, scheduled []listedJob) {
 				"add the job, with its handler, to the list of jobs of the command, or take it out of "+file)
 		}
 	}
+}
+
+// checkTaskMode reports the first job of the way task in the list of jobs of
+// the command of a context that runs no job of that way through RunTask of
+// platform/job: no mode would run the job under its lock.
+func (c *checker) checkTaskMode(context string, jobs []listedJob, runsTasks bool) {
+	if runsTasks {
+		return
+	}
+	for _, j := range jobs {
+		if j.way != taskWay {
+			continue
+		}
+		c.add(finding.Finding{
+			Path: j.path, Line: j.line, Rule: RuleJobLock, See: seeJobs,
+			Message: "the command of " + context + " lists the job " + j.name + " of the way task, and calls no " +
+				taskCall + " of platform/job: no mode runs the job under its lock",
+			Fix: "add the mode job to the command, a Mode with Arg whose function hands the handlers of the way task and " +
+				"postgres.JobLock to job.RunTask, which holds the lock of the job for the whole run " +
+				"(docs/guides/add-a-job.md)",
+		})
+		return
+	}
+}
+
+// callsRunTask reports whether the file f calls RunTask of platform/job.
+func callsRunTask(d *declarations, f *goFile) bool {
+	calls := false
+	ast.Inspect(f.syntax, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok || calls {
+			return !calls
+		}
+		sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+		if !ok || sel.Sel.Name != taskCall {
+			return true
+		}
+		if x, ok := sel.X.(*ast.Ident); ok {
+			if dir, ok := d.imported(f, x.Name); ok && dir == jobPackage {
+				calls = true
+			}
+		}
+		return !calls
+	})
+	return calls
 }
 
 // jobWays returns the ways that platform/job declares, by the names of their
@@ -571,7 +636,8 @@ func (c *checker) checkJobLock(d *declarations, shape txShape, p *goPackage, f *
 			"in its body",
 		Fix: "do the work of the job inside the function that the use case hands to RunJob of its transactions, which " +
 			"records the fact of the invocation and takes the lock of the job (platform/postgres.RunJob), so that two " +
-			"runs of the job never overlap and an invocation that comes again does nothing",
+			"runs of the job never overlap and an invocation that comes again does nothing; the use case of a job of " +
+			"the way task runs under the lock that job.RunTask holds, and takes the time of the run, not the invocation",
 	})
 }
 

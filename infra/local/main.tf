@@ -69,10 +69,14 @@ module "reservation_events" {
   retention_days = local.reservation.retention_days
 }
 
-# The jobs of Reservation, from the file that its unit reads too. The
-# emulator invokes each schedule at its time, and `make job` puts on
+# The jobs of Reservation of the way queue, from the file that its unit reads
+# too. The emulator invokes each schedule at its time, and `make job` puts on
 # the queue the message that a schedule holds at once, without waiting for
-# its time (docs/guides/run-locally.md).
+# its time (docs/guides/run-locally.md). A job of the way task has no
+# schedule here, since the emulator runs no task of ECS: `make job` runs the
+# mode job of the command in a container of the context instead. The module
+# needs one job at least: a context whose jobs all run as tasks has no
+# module here.
 locals {
   reservation_jobs = {
     for name, job in jsondecode(file("${path.module}/../live/_units/contexts/reservation.jobs.json")).jobs :

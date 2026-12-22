@@ -9,9 +9,9 @@ Every process of the backend, and the web server, writes its log as lines of JSO
 | Field | Content | Lines that carry it |
 |---|---|---|
 | `trace_id`, `span_id` | The trace and the span in which the line was written | Every line written with the context of a span |
-| `service` | The process, such as `reservation`, `reservation-relay`, or `notification` | Every line |
-| `event_id`, `event_type`, `fact_id` | The envelope that is published or handled (TPL-0031); for the invocation of a job, `event_type` is `<context>.job.<job>` (TPL-0036) | The lines of a relay and of a consumer about an event, the line of a use case that handles an event or runs a job, the line of a run of a job, and the lines of Notification about a mail |
-| `job`, `scheduled_time` | The job, and the time for which its invocation was scheduled (TPL-0036) | The line of a run of a job in a consumer: `the job ran`, or the line that says that the invocation was handled before, or that another run held the lock of the job |
+| `service` | The process, such as `reservation`, `reservation-relay`, or `notification`, and `<context>-job` for the mode `job` of a command | Every line |
+| `event_id`, `event_type`, `fact_id` | The envelope that is published or handled (TPL-0031); for the invocation of a job, `event_type` is `<context>.job.<job>` (TPL-0036) | The lines of a relay and of a consumer about an event, the line of a use case that handles an event or runs a job of the way `queue`, the line of a run of such a job, and the lines of Notification about a mail |
+| `job`, `scheduled_time` | The job, and the time for which its invocation was scheduled (TPL-0036); for a job of the way `task`, the time at which its run started, since the schedule of such a job gives the task no input | The line of a run of a job: in a consumer, `the job ran`, or the line that says that the invocation was handled before, or that another run held the lock of the job; in the mode `job`, `the job ran`, `the job failed`, or the line about the lock, without `fact_id`, since such a run has no invocation in an inbox |
 | `actor_kind`, `actor_id` | Who acts: `person` and the id that the provider of sign-in gives, or `process` and the name of the context (TPL-0030) | The line of a use case, and the line `request` of a request with a valid token |
 | `use_case`, `outcome` | The use case, by the name of its method or function, and how it ended: `succeeded`, `refused`, or `failed` | The line of a use case |
 | `aggregate_id` | The id of what the use case changed; left out when the use case changed nothing that has an id, such as a booking that was refused | The line of a use case |
@@ -202,7 +202,7 @@ An alarm, a dashboard, or a person names the data with these:
 | What | Name |
 |---|---|
 | The process of a span, `resource.attributes.service.name` | The name of the process, such as `reservation`, `reservation-relay`, or `web`: the field `service` of the lines of the same process |
-| The log group and the stream of the spans | `/<environment>/<context>` and `spans/<process>`, such as `spans/relay` in `/stg/reservation`; `/<environment>/web` and `spans/web` |
+| The log group and the stream of the spans | `/<environment>/<context>` and `spans/<process>`, such as `spans/relay` in `/stg/reservation`, or `spans/job-<job>` for a job of the way `task`; `/<environment>/web` and `spans/web` |
 | The namespace of the metrics | None. CloudWatch keeps the metrics that arrive over OTLP without a namespace, and PromQL selects them by their names and labels |
 | The name of a metric | The name in the tables of [Metrics](#metrics) and [What it sends](#what-it-sends), such as `outbox.oldest_event.age`. A name with dots is quoted inside the braces: `{"outbox.oldest_event.age"}` |
 | The process of a metric | The label `@resource.service.name`, with the names of the processes above |

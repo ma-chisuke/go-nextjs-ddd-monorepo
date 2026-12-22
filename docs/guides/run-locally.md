@@ -219,8 +219,9 @@ With the samples, the dead-letter queues are `notification-events-dlq` and `rese
 <!-- init:remove:end -->
 ## Run a job
 
-A job is scheduled work of a context (TPL-0036). In AWS, a schedule of EventBridge Scheduler puts a message on the queue of the context at the time of its job, and the consumer of the context runs the job.
-`make up` creates those schedules in the emulator, from the module and the file of jobs that the units in AWS use (`infra/live/_units/contexts/<context>.jobs.json`), and the emulator invokes each at its time: while the system runs, each job runs at its time, and the invocations of a time when the consumer does not run wait in the queue for it. To run a job now, without waiting for its time:
+A job is scheduled work of a context (TPL-0036). In AWS, a schedule of EventBridge Scheduler starts it at its time, in one of two ways ([Add a scheduled job](add-a-job.md#choose-the-way)). For a job of the way `queue`, the schedule puts a message on the queue of the context, and the consumer of the context runs the job. For a job of the way `task`, it starts a task of ECS of the job, which runs the mode `job <job>` of the command of the context once and ends.
+
+`make up` creates the schedules of the jobs of the way `queue` in the emulator, from the module and the file of jobs that the units in AWS use (`infra/live/_units/contexts/<context>.jobs.json`), and the emulator invokes each at its time: while the system runs, each job runs at its time, and the invocations of a time when the consumer does not run wait in the queue for it. To run a job now, without waiting for its time:
 
 ```sh
 make job CONTEXT=<context> JOB=<job>
@@ -230,6 +231,8 @@ The target reads the schedule of the job from the emulator, fills in the placeho
 Two runs in the same second are one invocation: the consumer makes the fact of an invocation from the job and that time, and its inbox drops the second.
 
 Follow the run in the log of the consumer, `docker compose logs <consumer>`. The line of the use case names the invocation: `event_type` is `<context>.job.<job>`, and `fact_id` the fact of the invocation. Then the line `the job ran` gives `job`, `scheduled_time`, and the same `fact_id`. A run that found the lock of the job taken writes instead that it did nothing, and the next invocation does the work.
+
+A job of the way `task` has no schedule in the local system, because AWS Emulator runs no task of ECS. For such a job, `make job` runs its mode in a container of the service of compose.yaml that has the name of the context, as `docker compose run --rm --no-deps <context> job <job>`: the container has the image of the context, built again from the code, and the environment of that service. The target reads the way of the job from `<context>.jobs.json`. The lines of the run go to the terminal, and the target prints the status of the run and fails when it is not 0: 0 when the job worked or when another run held its lock, and 1 when it failed. A second run right after the first works again, since the first has let go of the lock. A context without a service of its name in compose.yaml, such as one with jobs alone, needs one to run its jobs this way.
 
 <!-- init:remove:begin -->
 With the samples, the job `remind-organizers` of Reservation reminds the organizer of each confirmed reservation that starts within the next 30 minutes. Book a reservation that starts at the next quarter hour but one ([Book a room through the APIs](#book-a-room-through-the-apis)), then run the job, and read the log of the consumer of Reservation:

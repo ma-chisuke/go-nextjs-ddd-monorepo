@@ -30,7 +30,7 @@ type Inbox struct {
 	EventID uuid.UUID
 	// The type of that envelope, such as facility.RoomRetired.v1, which names the version of the event, or reservation.job.remind-organizers for an invocation of that job.
 	EventType string
-	// When Reservation handled the fact.
+	// When Reservation handled the fact. The consumer deletes the fact of an invocation of a job once it is older than job.InvocationRetention, 29 days, when no delivery of the invocation can come any more (TPL-0036); the facts of events stay.
 	HandledAt time.Time
 }
 

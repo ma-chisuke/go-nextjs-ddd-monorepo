@@ -2,7 +2,7 @@
 # Tests for tools/scripts/infra-alarms.sh: every service, dead-letter queue,
 # and rule has an alarm, the target of every rule and every schedule of a
 # job keeps what it cannot deliver, and every alarm reaches the topic of the
-# alarms. The facts are
+# alarms, and so does a task of a job that fails. The facts are
 # those of the rehearsal of the sample contexts; nothing here runs Terraform
 # or reaches the emulator.
 #
@@ -170,6 +170,28 @@ schedule stg-reservation close-the-day $sqs:reservation-events - -" "$(
 $at: [rehearse/alarms] the dead-letter queue reservation-jobs-undelivered of the schedule remind-organizers has no alarm: a message there is an invocation of a job that Scheduler could not hand over (infra/modules/monitoring, TPL-0036)
 $at: [rehearse/alarms] the schedule close-the-day of the group stg-reservation has no dead-letter queue: an invocation of its job that Scheduler cannot hand over is lost (infra/modules/job-schedules, TPL-0036)
 $at: [rehearse/alarms] the schedule close-the-day of the group stg-reservation has no retry policy of its own: the module names one, so that a change of the defaults of Scheduler changes nothing (infra/modules/job-schedules, TPL-0036)
+EOF
+)" 1
+
+# A job of the way task (TPL-0036): its schedule starts a task on the
+# cluster, and the rule of the failed jobs sends its failures to the topic,
+# with the dead-letter queue of its target and their alarms. Without that
+# rule, or with a rule that sends elsewhere, a job that fails goes unseen.
+ecs=arn:aws:ecs:ap-northeast-1:000000000000
+tasks="$facts
+schedule stg-reservation close-the-day $ecs:cluster/stg $sqs:reservation-jobs-undelivered 3600/185
+target default stg-job-failed $topic $sqs:stg-job-failed-undelivered 86400/185
+allow queue:stg-job-failed-undelivered events.amazonaws.com sqs:SendMessage
+alarm stg-queue-stg-job-failed-undelivered-messages $topic $topic
+watches stg-queue-stg-job-failed-undelivered-messages QueueName=stg-job-failed-undelivered
+alarm stg-rule-stg-job-failed-lost-events $topic $topic
+watches stg-rule-stg-job-failed-lost-events RuleName=stg-job-failed
+job-failure stg-job-failed $topic"
+expect task "$tasks" "" 0
+expect task-without-rule "$(grep -v '^job-failure' <<< "$tasks")
+job-failure stg-job-failed $prefix:other" "$(
+  cat << EOF
+$at: [rehearse/alarms] the schedule close-the-day of the group stg-reservation starts a task of ECS, and no rule of the default bus sends a task that fails to the topic stg-alarms: a job that fails goes unseen (infra/modules/monitoring, TPL-0036)
 EOF
 )" 1
 

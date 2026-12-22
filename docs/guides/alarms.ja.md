@@ -6,8 +6,8 @@
 
 ## 通知を受け取る
 
-どのアラームも、`ALARM` になったときと `OK` に戻ったときの両方で、トピック `<environment>-alarms` へ通知する。デプロイの失敗のルールも同じトピックに通知する。
-このルールの通知をトピックが拒むと、通知はキュー `<environment>-deployment-failed-undelivered` で待つ。このキューのアラームも同じトピックに通知する（[A message in the queue of the undelivered events](#a-message-in-the-queue-of-the-undelivered-events)）。
+どのアラームも、`ALARM` になったときと `OK` に戻ったときの両方で、トピック `<environment>-alarms` へ通知する。デプロイの失敗のルールとジョブの失敗のルールも、同じトピックに通知する。
+これらのルールの通知をトピックが拒むと、通知はキュー `<environment>-deployment-failed-undelivered` か `<environment>-job-failed-undelivered` で待つ。このキューのアラームも同じトピックに通知する（[A message in the queue of the undelivered events](#a-message-in-the-queue-of-the-undelivered-events)）。
 誰が通知を受け取るかは、`infra/live/<environment>/env.hcl` の `alarm_subscribers` が示す。各要素は、Amazon SNS のプロトコルとエンドポイントの組である。
 どちらの環境も空のリストで始まる。そのため、アラームとダッシュボードはあるが、誰にも通知が届かない。
 
@@ -20,7 +20,7 @@ alarm_subscribers = [{ protocol = "email", endpoint = "team@example.com" }]
 3. アラームを 1 つわざと鳴らし、通知が届くのを確かめる。手順は [AWS にデプロイする](deploy.ja.md#最初の適用で確かめること)が示す。
 
 1 人のアドレスではなく、チームが読むアドレスを書く。このリストはリポジトリの一部だからである。
-アラームの通知は、アラームの JSON である。アラームの名前、説明、状態が変わった理由を含む。PromQL のアラームは、違反した系列ごとに通知し、理由を含まない。デプロイの失敗のルールは、独自の JSON を送る。サービス、ECS が示した理由、時刻、次にすることである。
+アラームの通知は、アラームの JSON である。アラームの名前、説明、状態が変わった理由を含む。PromQL のアラームは、違反した系列ごとに通知し、理由を含まない。デプロイの失敗のルールは、独自の JSON を送る。サービス、ECS が示した理由、時刻、次にすることである。ジョブの失敗のルールが送るのは、タスク、そのタスク定義、ECS が示したコードと理由、時刻、次にすることである。
 
 テンプレートのトピックは 1 つで、重要度も、呼び出し（ページング）も、チャットもない。
 一部のアラームで誰かを呼び出すには、モジュールに 2 つ目のトピックを足し、その購読者を `env.hcl` に書く。そして、そのアラームの `alarm_actions` に両方のトピックを渡す。新しいトピックとそのキーのポリシーも、最初のトピックと同じく、CloudWatch に発行を許さなければならない。
@@ -114,13 +114,13 @@ Web のタスクが、ロードバランサーのヘルスチェック（`/healt
 
 ### A message in the queue of the undelivered events
 
-各ルールのターゲットは、届けられなかったものを専用のデッドレターキューに残す。これは受け取る側のデッドレターキューとは別のキューである。購読のルールでは `<context>-events-undelivered`、デプロイの失敗のルールでは `<environment>-deployment-failed-undelivered` である。
+各ルールのターゲットは、届けられなかったものを専用のデッドレターキューに残す。これは受け取る側のデッドレターキューとは別のキューである。購読のルールでは `<context>-events-undelivered` である。デプロイの失敗のルールでは `<environment>-deployment-failed-undelivered`、ジョブの失敗のルールでは `<environment>-job-failed-undelivered` である。
 `<environment>-queue-<queue>-messages` は、そこに最初のメッセージが入ると鳴る。`<environment>-queue-<queue>-age` は、メッセージがそこで `dead_letter_age_seconds` 待つと、もう一度鳴る。
 このメッセージは、受け取る側のキューに届かなかったイベントか、トピックに届かなかった通知である。EventBridge は最長で 1 日再試行した（ルールを作ったモジュールの `retry_maximum_event_age_seconds`）。再試行で直らないエラーなら、再試行はしていない。
 
 - **最初に見る**のは、メッセージの属性である。属性は、ルール、ターゲット、エラーコード、エラーメッセージを示す（[イベントを送り直す](redeliver-events.ja.md#メッセージがそこにある理由を読む)）。
 - **よくある原因：** `NO_PERMISSIONS` は、誰かが Terraform の外で、キューかトピックのポリシー、またはトピックのキーのポリシーを変えたことを示す。`NO_RESOURCE` は、誰かがキューを削除したか作り直したことを示す。`THROTTLING` か `INTERNAL_ERROR` は、SQS か SNS の障害が、再試行の 1 日のあいだ続いたことを示す。
-- **そのあと**原因を直し、イベントを送り直す。送り直す元は、アーカイブか手作業である（[イベントを送り直す](redeliver-events.ja.md#届かなかったイベントのキューから)）。デプロイの失敗の通知は送り直さない。読んでから、キューを空にする。
+- **そのあと**原因を直し、イベントを送り直す。送り直す元は、アーカイブか手作業である（[イベントを送り直す](redeliver-events.ja.md#届かなかったイベントのキューから)）。デプロイの失敗とジョブの失敗の通知は送り直さない。読んでから、キューを空にする。
 
 ### An invocation that a schedule could not hand over
 
@@ -137,6 +137,21 @@ Web のタスクが、ロードバランサーのヘルスチェック（`/healt
 
 - **よくある原因：** 誰かが Terraform の外で、ロール `<environment>-<context>-scheduler` のポリシーを変えた。誰かが文脈のキューを削除したか、作り直した。SQS か Scheduler の障害が、再試行の1時間のあいだ続いた。
 - **そのあと**原因を直し、メッセージを削除する。呼び出しは送り直さない。次の呼び出しがその仕事を済ませるからである。削除を忘れても、古さのアラームが知らせる。
+
+### A job failed
+
+既定のバスにあるルール `<environment>-job-failed` は、方式 `task` のジョブ（TPL-0036）のタスクのうち、0 以外の状態で止まったものと、コンテナを起動できなかったものを、トピックに送る。ジョブの実行が失敗したか、始まらなかったことを示す。ジョブのロックがほかの実行に取られていた実行は 0 で終わり、何も送らない。方式 `task` のジョブのない環境には、このルールはない。
+この通知はアラームではないので、状態を持たず、失敗した実行ごとに 1 つ届く。このジョブは自分のデータを見て処理を決めるので、次の時刻の実行が、失敗した実行の仕事も済ませる。
+
+- **最初に見る**のは、通知である。`task` はタスクの ARN、`taskDefinition` はジョブのタスク定義 `<environment>-<context>-job-<job>` である。`stopCode` と `reason` は、ECS がタスクを止めた理由を示す。次に、ロググループ `/<environment>/<context>` で、`job-<job>/` で始まるストリームを見る。行 `the job failed` が、`job` と `scheduled_time` とともにエラーを示す（[バックエンドを観測する](observe.ja.md#ログのフィールド)）。止まったタスクを ECS がまだ一覧に含めていれば、各コンテナの状態と理由を次のコマンドで得られる。
+
+  ```sh
+  aws ecs describe-tasks --cluster stg --tasks <arn> \
+    --query 'tasks[].[stopCode,stoppedReason,containers[].[name,exitCode,reason]]'
+  ```
+
+- **よくある原因：** 仕事そのもののエラーで、行 `the job failed` がそれを示す。データベースが、ロックの 3 回の試行（15 秒おき）のうちに答えなかった。一時停止からの再開に時間がかかった場合などである。モードが読むはずの変数やシークレットを得られなかった。タスクが、イメージを取得できないか、シークレットを読めなかった（`TaskFailedToStart`）。最後のものは、[AWS にデプロイする](deploy.ja.md#最初の適用で確かめること)の「拒まれた呼び出しの見え方」が説明する。ジョブがうまく動いたあとにコレクターが 0 以外の状態で止まった場合も、そのタスクが送られる。同じタスクの行 `the job ran` を見れば、そうだと分かる。
+- **そのあと**、プルリクエストで原因を直すか、ジョブを壊した変更を戻す。次の時刻より前に仕事を済ませたいときは、ジョブのタスク定義のタスクを手で起動する。そのコマンド `aws ecs run-task` は、[定期のジョブを足す](add-a-job.ja.md#方式-task)が示す。ほかの実行がロックを持つあいだの実行は、何もしない。
 
 ### Events that a rule lost
 
@@ -205,6 +220,7 @@ stg には稼働時間があり、prd にはない。stg の夜に、各アラ�
 | [Fewer tasks than wanted](#fewer-tasks-than-wanted) | Container Insights が、求めるタスクと動くタスクを 0 として報告すれば鳴らない。タスクのないサービスについて何も報告しない場合、データのない期間は違反として数える。Container Insights の文書は、どちらなのかを書いていない。報告しない場合は、各サービスのアラームが毎晩鳴り、始まりの時刻に `OK` へ戻る。どちらかは、stg の最初の適用で分かる（[AWS にデプロイする](deploy.ja.md#最初の適用で確かめること)）。 |
 | [Old messages in a queue](#old-messages-in-a-queue) | たいていの夜は鳴らない。終わりのアクションは、サービスのあいだで順序を保たない。そのため、中継が最後のイベントを発行する前に、ワーカーが止まることがある。そのイベントは始まりの時刻までキューで待ち、`queue_age_seconds` のあとでアラームを鳴らす。始まりの時刻にワーカーがそれを受け取ると、アラームは `OK` へ戻る。ジョブが通るキューを持つ文脈では作られない。スケジュールは夜の間も呼び出しをそのキューに置き、受け取る側は始まりの時刻に、夜の呼び出しを1つずつ動かす。 |
 | [A message in a dead-letter queue](#a-message-in-a-dead-letter-queue)、[A message in the queue of the undelivered events](#a-message-in-the-queue-of-the-undelivered-events)、[An invocation that a schedule could not hand over](#an-invocation-that-a-schedule-could-not-hand-over)、[Events that a rule lost](#events-that-a-rule-lost) | 昼と同じ。EventBridge と Scheduler は、ワーカーの有無によらず受け取る側のキューへ届ける。タスクのないワーカーは、メッセージをデッドレターキューへ移さない。 |
+| [A job failed](#a-job-failed) | 昼と同じ。方式 `task` のジョブは、稼働時間の外でもその時刻に動き、その実行が一時停止したデータベースを再開させる。データベースの答えが遅すぎた実行は失敗し、通知する。 |
 | [Old events in an outbox](#old-events-in-an-outbox) | 鳴らない。タスクのない中継は経過時間を報告せず、止まった系列は違反にならない。送信箱で待つイベントは、始まりの時刻に発行される。 |
 | [A silent relay](#a-silent-relay) | 作られない。昼のあいだ、タスクのない中継は、中継のタスクのアラームが知らせる。動いているのに経過時間を報告しない中継を知らせるものは、何もない。 |
 | [Database CPU](#database-cpu)、[Database connections](#database-connections)、[Database capacity](#database-capacity) | 鳴らない。一時停止したインスタンスは、`CPUUtilization` と `ACUUtilization` を 0 として報告し、接続を報告しない。データのない期間は、しきい値より下として数える。 |
@@ -246,4 +262,4 @@ stg には稼働時間があり、prd にはない。stg の夜に、各アラ�
 
 アラームが見るものを名指す、ほかのモジュールの出力は残る。新しいモジュールもそれを読める。
 
-<!-- i18n-source: alarms.md sha256:4ab87f90f4de15835414f07b5d66943eab67bc5862bf0ced44e58ed844c51efe -->
+<!-- i18n-source: alarms.md sha256:352bfccb98c5e757691d16b8c9bd4b44144f755037b74f9ea1a5abe7363ddc09 -->

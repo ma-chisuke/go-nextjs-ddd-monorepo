@@ -9,6 +9,12 @@
 # maximum capacity of its scalable target to the desired count of the
 # service, and <service>-stop sets both to 0.
 #
+# A job of the way task is no service (TPL-0036): its schedule starts a task
+# of its task definition at its time, also outside the hours, and the task
+# ends when the job is done, so no action starts or stops it, and neither
+# this script nor its check knows it. The database that it needs wakes when
+# the job connects, as it does for the first request of a morning.
+#
 # start|stop does what the start or the end of the hours does, at another
 # time: the first half of `infra.sh start|stop <environment>`, which then
 # waits until every service is steady (tools/scripts/infra-steady.sh). For

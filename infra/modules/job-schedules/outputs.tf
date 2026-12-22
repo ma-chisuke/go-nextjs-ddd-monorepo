@@ -19,14 +19,15 @@ output "undelivered_queue_arn" {
 }
 
 output "role_arn" {
-  description = "The ARN of the role with which Scheduler sends the invocations of the jobs."
+  description = "The ARN of the role with which Scheduler sends the invocations of the jobs, and starts their tasks."
   value       = aws_iam_role.scheduler.arn
 }
 
 output "schedules" {
-  description = "The schedule of each job, by the name of the job, as the module gives it to Scheduler: its expression and time zone, its target and role, its retry policy, and its dead-letter queue. The tests of infra/modules/context-service read it, and a person reads it in a plan."
+  description = "The schedule of each job, by the name of the job, as the module gives it to Scheduler: its expression and time zone, its target and role, its retry policy, and its dead-letter queue, and for a job of the way task the task that it starts: its task definition, launch type, subnets, security groups, and whether it gets a public address. The tests of infra/modules/context-service read it, and a person reads it in a plan."
   value = {
     for job, schedule in aws_scheduler_schedule.this : job => {
+      way                             = var.jobs[job].way
       group_name                      = schedule.group_name
       expression                      = schedule.schedule_expression
       time_zone                       = schedule.schedule_expression_timezone
@@ -35,11 +36,19 @@ output "schedules" {
       retry_maximum_event_age_seconds = schedule.target[0].retry_policy[0].maximum_event_age_in_seconds
       retry_maximum_attempts          = schedule.target[0].retry_policy[0].maximum_retry_attempts
       dead_letter_arn                 = schedule.target[0].dead_letter_config[0].arn
+      task = length(schedule.target[0].ecs_parameters) == 0 ? null : {
+        task_definition_arn = schedule.target[0].ecs_parameters[0].task_definition_arn
+        launch_type         = schedule.target[0].ecs_parameters[0].launch_type
+        task_count          = schedule.target[0].ecs_parameters[0].task_count
+        subnet_ids          = sort(schedule.target[0].ecs_parameters[0].network_configuration[0].subnets)
+        security_group_ids  = sort(schedule.target[0].ecs_parameters[0].network_configuration[0].security_groups)
+        assign_public_ip    = schedule.target[0].ecs_parameters[0].network_configuration[0].assign_public_ip
+      }
     }
   }
 }
 
 output "role_statements" {
-  description = "The statements of the policy of the role with which Scheduler sends: `sqs:SendMessage` on the queue of the context, and on the dead-letter queue of the schedules. The tests of infra/modules/context-service read it."
+  description = "The statements of the policy of the role with which Scheduler acts, with their conditions: `sqs:SendMessage` on the queue of the context for the jobs of the way queue; `ecs:RunTask` on the task definitions of the jobs of the way task on the cluster, `ecs:TagResource` on the tasks that it starts, and `iam:PassRole` on the roles of those tasks, for ECS; and `sqs:SendMessage` on the dead-letter queue of the schedules. The tests of infra/modules/context-service read it."
   value       = local.scheduler_statements
 }

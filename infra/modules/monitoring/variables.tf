@@ -44,11 +44,12 @@ variable "subscriptions" {
 }
 
 variable "jobs" {
-  description = "The jobs of each context that run through its queue, by context (output `jobs` of infra/modules/context-service, TPL-0036): the dead-letter queue of their schedules, the queue to which they send, and their schedule group, by name. The dead-letter queue gets an alarm on a message in it and one on its age, as the dead-letter queues of a subscription do. With `tasks_stop_outside_working_hours`, the queue to which they send gets no alarm on the age of its oldest message: the schedule puts an invocation on it all night, while its worker runs no task, so the alarm would fire every evening."
+  description = "The jobs of each context, by context (output `jobs` of infra/modules/context-service, TPL-0036): the dead-letter queue of their schedules, the queue to which the jobs of the way queue send, null without such a job, and their schedule group, by name, and the families of the task definitions of the jobs of the way task. The dead-letter queue gets an alarm on a message in it and one on its age, as the dead-letter queues of a subscription do. With `tasks_stop_outside_working_hours`, the queue to which the jobs send gets no alarm on the age of its oldest message: the schedule puts an invocation on it all night, while its worker runs no task, so the alarm would fire every evening. The families of the jobs of the way task make the rule of the failed jobs, `<environment>-job-failed`, which sends each of their tasks that stopped with a status other than 0, or could not start its container, to the topic; an environment without such a job has no rule."
   type = map(object({
     undelivered_queue_name = string
-    queue_name             = string
+    queue_name             = optional(string)
     schedule_group_name    = string
+    task_families          = optional(list(string), [])
   }))
   default = {}
 }

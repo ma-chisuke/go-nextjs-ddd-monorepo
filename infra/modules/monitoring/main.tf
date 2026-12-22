@@ -6,10 +6,11 @@
 # It owns no resource of another module: the units read the names of what an
 # alarm watches from the outputs of the other units.
 #
-# Every alarm and the rule of a failed deployment notify one SNS topic, on
-# ALARM and on OK, which env.hcl lets people subscribe to. What that rule
-# cannot deliver to the topic waits in a dead-letter queue of its target,
-# which has alarms of its own, as the target of every rule does (TPL-0035). The topic is
+# Every alarm, the rule of a failed deployment, and the rule of the failed
+# jobs notify one SNS topic, on ALARM and on OK, which env.hcl lets people
+# subscribe to. What those rules cannot deliver to the topic waits in a
+# dead-letter queue of their targets, which has alarms of its own, as the
+# target of every rule does (TPL-0035). The topic is
 # encrypted with a key of the account, because an AWS service can publish to
 # an encrypted topic only with a customer managed key whose policy lets it
 # use the key (Amazon SNS, "Enable compatibility between event sources from
@@ -40,6 +41,14 @@ locals {
   deployment_failed_rule        = "${var.environment}-deployment-failed"
   deployment_failed_undelivered = "${local.deployment_failed_rule}-undelivered"
 
+  # The families of the task definitions of the jobs of the way task, of
+  # every context (TPL-0036), and the rule of their failed tasks, on the
+  # default bus, with the dead-letter queue of its target: an environment
+  # without such a job has neither.
+  task_families          = sort(distinct(flatten([for context, jobs in var.jobs : jobs.task_families])))
+  job_failed_rule        = "${var.environment}-job-failed"
+  job_failed_undelivered = "${local.job_failed_rule}-undelivered"
+
   # The target of every rule of the environment, which keeps what it cannot
   # deliver in a dead-letter queue of its own (TPL-0035): the rule of each
   # subscription, which delivers to the queue of its context, and the rule of
@@ -60,12 +69,20 @@ locals {
         bus         = null
       }
     },
+    length(local.task_families) == 0 ? {} : {
+      (local.job_failed_rule) = {
+        what        = "notifications of a failed job for the topic ${var.environment}-alarms"
+        undelivered = local.job_failed_undelivered
+        bus         = null
+      }
+    },
   )
 
   # The queues on which a schedule puts the invocations of jobs (TPL-0036)
   # all night, while the worker runs no task: no alarm watches their age in an
-  # environment with working hours.
-  queues_of_jobs = toset([for context, jobs in var.jobs : jobs.queue_name])
+  # environment with working hours. A context whose jobs all run as tasks
+  # has none.
+  queues_of_jobs = toset([for context, jobs in var.jobs : jobs.queue_name if jobs.queue_name != null])
 
   # The number of an instance, without the environment in front, such as 1
   # for stg-1, for the name of its alarms.
@@ -485,8 +502,8 @@ resource "aws_sns_topic" "alarms" {
   kms_master_key_id = aws_kms_key.alarms.arn
 }
 
-# The alarms of this module, and the rule of a failed deployment, may
-# publish, and nothing else from outside the account. The account reaches
+# The alarms of this module, the rule of a failed deployment, and the rule of
+# the failed jobs may publish, and nothing else from outside the account. The account reaches
 # the topic through the policies of its roles.
 resource "aws_sns_topic_policy" "alarms" {
   arn    = aws_sns_topic.alarms.arn
@@ -530,7 +547,7 @@ data "aws_iam_policy_document" "topic" {
     condition {
       test     = "ArnEquals"
       variable = "aws:SourceArn"
-      values   = [aws_cloudwatch_event_rule.deployment_failed.arn]
+      values   = concat([aws_cloudwatch_event_rule.deployment_failed.arn], aws_cloudwatch_event_rule.job_failed[*].arn)
     }
   }
 }
@@ -630,6 +647,116 @@ data "aws_iam_policy_document" "deployment_failed_undelivered" {
       test     = "ArnEquals"
       variable = "aws:SourceArn"
       values   = [aws_cloudwatch_event_rule.deployment_failed.arn]
+    }
+  }
+}
+
+# A failed job -----------------------------------------------------------------
+
+# ECS sends a task state change to the default bus whenever a task changes,
+# "When the event is generated for a stopped task, the stoppedReason and
+# stopCode fields provide additional information about why the task stopped"
+# (Amazon ECS Developer Guide, "Amazon ECS task state change events", read on
+# 2026-12-23). Scheduler tries again only the call of RunTask (TPL-0036), so
+# the rule sends to the topic every task of a job of the way task, on the
+# cluster of the environment, that stopped with a status other than 0 or
+# could not start its container: job-failed.json says which, and a test of
+# platform/job tries it on AWS Emulator. A task whose run ended with 0, its
+# work done or the lock of the job taken by another run, is left out. The
+# rule names the family of each such job, with the colon after it, so that
+# another family that starts with the same name does not count.
+#
+# Which container of a task returned which status the pattern cannot tell:
+# EventBridge matches an array when one of its values does ("Matching on
+# multiple values", read on 2026-12-23), so a collector that ends with a
+# status other than 0 after a job that worked sends the task too. The pages
+# do not say whether anything-but matches a container that has no exit code;
+# AWS Emulator does not match it.
+resource "aws_cloudwatch_event_rule" "job_failed" {
+  count = length(local.task_families) == 0 ? 0 : 1
+
+  name        = local.job_failed_rule
+  description = "A task of a job of ${var.environment} stopped with a status other than 0, or could not start its container."
+
+  event_pattern = jsonencode({
+    source      = ["aws.ecs"]
+    detail-type = ["ECS Task State Change"]
+    detail = merge(jsondecode(file("${path.module}/job-failed.json")), {
+      clusterArn        = ["arn:${local.partition}:ecs:${local.region}:${local.account}:cluster/${var.cluster_name}"]
+      taskDefinitionArn = [for family in local.task_families : { prefix = "arn:${local.partition}:ecs:${local.region}:${local.account}:task-definition/${family}:" }]
+    })
+  })
+}
+
+# As for a failed deployment: tried again for as long as the retry policy
+# allows, and then kept in the queue below.
+resource "aws_cloudwatch_event_target" "job_failed" {
+  count = length(aws_cloudwatch_event_rule.job_failed)
+
+  rule      = aws_cloudwatch_event_rule.job_failed[0].name
+  target_id = "topic"
+  arn       = aws_sns_topic.alarms.arn
+
+  retry_policy {
+    maximum_event_age_in_seconds = var.retry_maximum_event_age_seconds
+    maximum_retry_attempts       = var.retry_maximum_attempts
+  }
+
+  dead_letter_config {
+    arn = aws_sqs_queue.job_failed_undelivered[0].arn
+  }
+
+  # The notification says which task of which job stopped, why, and what to
+  # do, as the description of an alarm does.
+  input_transformer {
+    input_paths = {
+      task       = "$.detail.taskArn"
+      definition = "$.detail.taskDefinitionArn"
+      code       = "$.detail.stopCode"
+      reason     = "$.detail.stoppedReason"
+      time       = "$.time"
+    }
+    input_template = <<-EOT
+      {"rule": "${local.job_failed_rule}", "task": <task>, "taskDefinition": <definition>, "stopCode": <code>, "reason": <reason>, "time": <time>, "next": "A job that runs as a task stopped with a status other than 0, or could not start its container: read why in its log and in the stopped reason of the task (${local.guide}#a-job-failed)."}
+    EOT
+  }
+}
+
+# A notification of a failed job that the topic refused waits here, as one
+# of a failed deployment does.
+resource "aws_sqs_queue" "job_failed_undelivered" {
+  count = length(aws_cloudwatch_event_rule.job_failed)
+
+  name                      = local.job_failed_undelivered
+  message_retention_seconds = 14 * 24 * 60 * 60
+  sqs_managed_sse_enabled   = true
+
+  redrive_allow_policy = jsonencode({
+    redrivePermission = "denyAll"
+  })
+
+  policy = data.aws_iam_policy_document.job_failed_undelivered[0].json
+}
+
+# EventBridge may send to the queue for the rule of the failed jobs, and for
+# nothing else.
+data "aws_iam_policy_document" "job_failed_undelivered" {
+  count = length(aws_cloudwatch_event_rule.job_failed)
+
+  statement {
+    sid       = "KeepWhatTheRuleCannotDeliver"
+    actions   = ["sqs:SendMessage"]
+    resources = ["arn:${local.partition}:sqs:${local.region}:${local.account}:${local.job_failed_undelivered}"]
+
+    principals {
+      type        = "Service"
+      identifiers = ["events.amazonaws.com"]
+    }
+
+    condition {
+      test     = "ArnEquals"
+      variable = "aws:SourceArn"
+      values   = [aws_cloudwatch_event_rule.job_failed[0].arn]
     }
   }
 }

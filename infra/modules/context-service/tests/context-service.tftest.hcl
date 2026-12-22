@@ -169,6 +169,11 @@ run "an_api_and_a_worker_that_publishes" {
     condition     = length(module.jobs) == 0 && output.jobs == null
     error_message = "A context without jobs has no schedule, no dead-letter queue of schedules, and no role of Scheduler."
   }
+
+  assert {
+    condition     = keys(aws_ecs_task_definition.this) == keys(aws_ecs_service.this)
+    error_message = "A context without a job of the way task has no task definition but those of its services."
+  }
 }
 
 run "the_api_serves_through_service_connect" {
@@ -836,6 +841,11 @@ run "a_worker_alone_that_consumes" {
   }
 
   assert {
+    condition     = keys(aws_ecs_task_definition.this) == keys(aws_ecs_service.this)
+    error_message = "A context without a job of the way task has no task definition but those of its services."
+  }
+
+  assert {
     condition     = aws_cloudwatch_log_stream.spans["notification-worker"].name == "spans/worker"
     error_message = "The spans of the worker go to the stream spans/worker."
   }
@@ -887,28 +897,36 @@ run "a_consumer_with_a_job_through_its_queue" {
   }
 
   assert {
-    condition = module.jobs[0].role_statements == [
+    condition = jsonencode(module.jobs[0].role_statements) == jsonencode([
       {
-        sid       = "SendTheInvocations"
-        actions   = ["sqs:SendMessage"]
-        resources = [module.subscription[0].queue_arn]
+        sid        = "SendTheInvocations"
+        actions    = ["sqs:SendMessage"]
+        resources  = [module.subscription[0].queue_arn]
+        conditions = []
       },
       {
-        sid       = "KeepWhatCannotBeSent"
-        actions   = ["sqs:SendMessage"]
-        resources = ["arn:aws:sqs:ap-northeast-1:123456789012:reservation-jobs-undelivered"]
+        sid        = "KeepWhatCannotBeSent"
+        actions    = ["sqs:SendMessage"]
+        resources  = ["arn:aws:sqs:ap-northeast-1:123456789012:reservation-jobs-undelivered"]
+        conditions = []
       },
-    ]
+    ])
     error_message = "The role of Scheduler may send to the queue of the context, and to the dead-letter queue of the schedules, and nothing else."
   }
 
   assert {
-    condition = output.jobs == {
-      undelivered_queue_name = "reservation-jobs-undelivered"
-      queue_name             = "reservation-events"
-      schedule_group_name    = "test-reservation"
-    }
-    error_message = "The alarms watch the dead-letter queue of the schedules, and know the queue to which the jobs send."
+    condition = (
+      output.jobs.undelivered_queue_name == "reservation-jobs-undelivered"
+      && output.jobs.queue_name == "reservation-events"
+      && output.jobs.schedule_group_name == "test-reservation"
+      && length(output.jobs.task_families) == 0
+    )
+    error_message = "The alarms watch the dead-letter queue of the schedules, and know the queue to which the jobs send; no job runs as a task."
+  }
+
+  assert {
+    condition     = keys(aws_ecs_task_definition.this) == keys(aws_ecs_service.this) && module.jobs[0].schedules["remind-organizers"].task == null
+    error_message = "A job of the way queue has no task definition, and its schedule starts no task."
   }
 
   assert {
@@ -932,7 +950,242 @@ run "a_job_of_a_context_without_a_consumer_is_rejected" {
   expect_failures = [var.jobs]
 }
 
-run "a_job_of_the_second_way_is_rejected_until_it_is_built" {
+# Reservation with a job of the second way of TPL-0036 beside one of the
+# first: the job of the way task has a task definition of its own, which runs
+# the mode job of the command, and its schedule starts a task of it on the
+# cluster, in the subnets and the groups of the services of the context, with
+# the retry policy and the dead-letter queue of the other schedule. The role
+# of Scheduler may start that task definition alone, and pass the two roles
+# of the context alone. No service runs it, and the working hours leave it
+# alone.
+run "a_job_of_the_way_task_runs_as_a_task_of_its_own" {
+  command = plan
+
+  # The values that AWS computes, which the mock would leave unknown.
+  override_resource {
+    target          = aws_iam_role.execution
+    override_during = plan
+    values          = { arn = "arn:aws:iam::123456789012:role/test-reservation-execution" }
+  }
+
+  override_resource {
+    target          = aws_iam_role.task
+    override_during = plan
+    values          = { arn = "arn:aws:iam::123456789012:role/test-reservation-task" }
+  }
+
+  override_resource {
+    target          = aws_ecs_task_definition.this["reservation-job-close-the-day"]
+    override_during = plan
+    values          = { arn = "arn:aws:ecs:ap-northeast-1:123456789012:task-definition/test-reservation-job-close-the-day:4" }
+  }
+
+  variables {
+    workers = {
+      relay    = { command = ["relay"] }
+      consumer = { command = ["consumer"] }
+    }
+    subscription = {
+      sources     = ["/contexts/facility"]
+      event_types = ["facility.RoomRetired.v1"]
+    }
+    jobs = {
+      remind-organizers = {
+        schedule = "rate(5 minutes)"
+        way      = "queue"
+      }
+      close-the-day = {
+        schedule  = "cron(0 3 * * ? *)"
+        time_zone = "Asia/Tokyo"
+        way       = "task"
+        memory    = 1024
+      }
+    }
+    working_hours = {
+      days      = ["MON", "TUE", "WED", "THU", "FRI"]
+      start     = "09:00"
+      end       = "19:00"
+      time_zone = "Asia/Tokyo"
+    }
+  }
+
+  assert {
+    condition = (
+      aws_ecs_task_definition.this["reservation-job-close-the-day"].family == "test-reservation-job-close-the-day"
+      && aws_ecs_task_definition.this["reservation-job-close-the-day"].cpu == "256"
+      && aws_ecs_task_definition.this["reservation-job-close-the-day"].memory == "1024"
+      && aws_ecs_task_definition.this["reservation-job-close-the-day"].requires_compatibilities == toset(["FARGATE"])
+      && aws_ecs_task_definition.this["reservation-job-close-the-day"].execution_role_arn == "arn:aws:iam::123456789012:role/test-reservation-execution"
+      && aws_ecs_task_definition.this["reservation-job-close-the-day"].task_role_arn == "arn:aws:iam::123456789012:role/test-reservation-task"
+      && !contains(keys(aws_ecs_task_definition.this), "reservation-job-remind-organizers")
+    )
+    error_message = "The job close-the-day has the task definition test-reservation-job-close-the-day, with the default CPU and its memory, the roles of the context, on Fargate; the job of the way queue has none."
+  }
+
+  assert {
+    condition = (
+      local.containers["reservation-job-close-the-day"].command == ["job", "close-the-day"]
+      && local.containers["reservation-job-close-the-day"].image == "123456789012.dkr.ecr.ap-northeast-1.amazonaws.com/reservation:1.0.0"
+      && local.containers["reservation-job-close-the-day"].essential
+      && !contains(keys(local.containers["reservation-job-close-the-day"]), "healthCheck")
+      && !contains(keys(local.containers["reservation-job-close-the-day"]), "portMappings")
+      && local.containers["reservation-job-close-the-day"].dependsOn == [{ containerName = "collector", condition = "START" }]
+      && local.containers["reservation-job-close-the-day"].logConfiguration.options.awslogs-stream-prefix == "job-close-the-day"
+      && local.containers["reservation-job-close-the-day"].readonlyRootFilesystem
+    )
+    error_message = "The task of close-the-day runs the image of the context with the mode job and the name of the job, without a health check or a port, after its collector, read-only, and writes its lines under job-close-the-day/."
+  }
+
+  assert {
+    condition = (
+      { for secret in local.containers["reservation-job-close-the-day"].secrets : secret.name => secret.valueFrom } == {
+        DATABASE_URL = "arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:test/reservation-AbCdEf:url::"
+      }
+      && contains([for secret in local.containers["reservation"].secrets : secret.name], "API_TOKEN_SIGNING_KEY")
+    )
+    error_message = "The job gets the secret of the database alone, and not the key that the API of the context gets: a task that no service runs cannot resolve the name of an API, so it calls none."
+  }
+
+  assert {
+    condition = (
+      local.collectors["reservation-job-close-the-day"].name == "collector"
+      && aws_cloudwatch_log_stream.spans["reservation-job-close-the-day"].name == "spans/job-close-the-day"
+      && local.collectors["reservation-job-close-the-day"].logConfiguration.options.awslogs-stream-prefix == "job-close-the-day-collector"
+    )
+    error_message = "The task of the job runs a collector, which writes its spans to spans/job-close-the-day."
+  }
+
+  assert {
+    condition = (
+      !contains(keys(aws_ecs_service.this), "reservation-job-close-the-day")
+      && !contains(keys(aws_appautoscaling_target.this), "reservation-job-close-the-day")
+    )
+    error_message = "No service runs the job, so the working hours do not stop it: its schedule starts it at its time (TPL-0034)."
+  }
+
+  assert {
+    condition = (
+      keys(module.jobs[0].schedules) == ["close-the-day", "remind-organizers"]
+      && module.jobs[0].schedules["close-the-day"].way == "task"
+      && module.jobs[0].schedules["close-the-day"].target_arn == "arn:aws:ecs:ap-northeast-1:123456789012:cluster/test"
+      && module.jobs[0].schedules["close-the-day"].expression == "cron(0 3 * * ? *)"
+      && module.jobs[0].schedules["close-the-day"].time_zone == "Asia/Tokyo"
+      && jsonencode(module.jobs[0].schedules["close-the-day"].task) == jsonencode({
+        task_definition_arn = "arn:aws:ecs:ap-northeast-1:123456789012:task-definition/test-reservation-job-close-the-day:4"
+        launch_type         = "FARGATE"
+        task_count          = 1
+        subnet_ids          = ["subnet-0a", "subnet-0c"]
+        security_group_ids  = ["sg-0context", "sg-0services"]
+        assign_public_ip    = false
+      })
+    )
+    error_message = "The schedule of close-the-day starts one task of its task definition on the cluster, on Fargate, in the private subnets and the groups of the services of the context, without a public address."
+  }
+
+  assert {
+    condition = (
+      module.jobs[0].schedules["close-the-day"].retry_maximum_event_age_seconds == 3600
+      && module.jobs[0].schedules["close-the-day"].retry_maximum_attempts == 185
+      && module.jobs[0].schedules["close-the-day"].dead_letter_arn == module.jobs[0].undelivered_queue_arn
+      && module.jobs[0].schedules["remind-organizers"].target_arn == module.subscription[0].queue_arn
+    )
+    error_message = "The schedule of the job of the way task has the retry policy and the dead-letter queue of the other schedule, which still sends to the queue."
+  }
+
+  # The role of Scheduler may start the task definition of the job alone, and
+  # pass the roles of the context alone: a statement on every task
+  # definition, or on every role, fails here.
+  assert {
+    condition = (
+      [for statement in module.jobs[0].role_statements : statement.sid] == ["SendTheInvocations", "StartTheTasksOfTheJobs", "TagTheTasksAsTheyStart", "PassTheRolesOfTheTasks", "KeepWhatCannotBeSent"]
+      && jsonencode(module.jobs[0].role_statements[1].actions) == jsonencode(["ecs:RunTask"])
+      && jsonencode(module.jobs[0].role_statements[1].resources) == jsonencode(["arn:aws:ecs:ap-northeast-1:123456789012:task-definition/test-reservation-job-close-the-day:*"])
+      && jsonencode(module.jobs[0].role_statements[1].conditions[0].values) == jsonencode(["arn:aws:ecs:ap-northeast-1:123456789012:cluster/test"])
+      && jsonencode(module.jobs[0].role_statements[3].resources) == jsonencode(["arn:aws:iam::123456789012:role/test-reservation-execution", "arn:aws:iam::123456789012:role/test-reservation-task"])
+      && jsonencode(module.jobs[0].role_statements[3].conditions[0].values) == jsonencode(["ecs-tasks.amazonaws.com"])
+    )
+    error_message = "The role of Scheduler may start the task definition of close-the-day alone, on the cluster of the environment, and pass the execution role and the role of the tasks of the context to ECS alone."
+  }
+
+  assert {
+    condition = (
+      output.jobs.undelivered_queue_name == "reservation-jobs-undelivered"
+      && output.jobs.queue_name == "reservation-events"
+      && output.jobs.schedule_group_name == "test-reservation"
+      && jsonencode(output.jobs.task_families) == jsonencode(["test-reservation-job-close-the-day"])
+    )
+    error_message = "The alarms know the family of the task definition of the job, whose failed tasks the rule of the failed jobs sends to the topic."
+  }
+
+  assert {
+    condition     = keys(aws_ecs_service.this) == ["reservation", "reservation-consumer", "reservation-relay"]
+    error_message = "A job of the way task adds no service."
+  }
+}
+
+# A context with a job of the way task alone, beside its API: no subscription
+# and no consumer are needed, and the role of Scheduler sends to no queue.
+run "a_job_of_the_way_task_needs_no_consumer" {
+  command = plan
+
+  variables {
+    jobs = {
+      close-the-day = {
+        schedule = "cron(0 3 * * ? *)"
+        way      = "task"
+      }
+    }
+  }
+
+  assert {
+    condition = (
+      length(module.subscription) == 0
+      && [for statement in module.jobs[0].role_statements : statement.sid] == ["StartTheTasksOfTheJobs", "TagTheTasksAsTheyStart", "PassTheRolesOfTheTasks", "KeepWhatCannotBeSent"]
+      && output.jobs.queue_name == null
+      && aws_ecs_task_definition.this["reservation-job-close-the-day"].memory == "512"
+    )
+    error_message = "A job of the way task needs no queue: the context has no subscription, and the role of Scheduler sends to no queue of it."
+  }
+}
+
+# A context of jobs of the way task alone: no API and no worker.
+run "a_context_of_jobs_alone" {
+  command = plan
+
+  variables {
+    api              = null
+    workers          = {}
+    publishes_events = false
+    jobs = {
+      close-the-day = {
+        schedule = "cron(0 3 * * ? *)"
+        way      = "task"
+      }
+    }
+  }
+
+  assert {
+    condition     = length(aws_ecs_service.this) == 0 && keys(aws_ecs_task_definition.this) == ["reservation-job-close-the-day"] && length(module.jobs) == 1
+    error_message = "A context of jobs alone has no service, and the task definition and the schedule of its job."
+  }
+}
+
+run "a_job_of_another_way_is_rejected" {
+  command = plan
+
+  variables {
+    jobs = {
+      close-the-day = {
+        schedule = "cron(0 3 * * ? *)"
+        way      = "lambda"
+      }
+    }
+  }
+
+  expect_failures = [var.jobs]
+}
+
+run "a_size_for_a_job_of_the_way_queue_is_rejected" {
   command = plan
 
   variables {
@@ -944,10 +1197,46 @@ run "a_job_of_the_second_way_is_rejected_until_it_is_built" {
       event_types = ["facility.RoomRetired.v1"]
     }
     jobs = {
+      remind-organizers = {
+        schedule = "rate(5 minutes)"
+        way      = "queue"
+        memory   = 1024
+      }
+    }
+  }
+
+  expect_failures = [var.jobs]
+}
+
+run "a_job_of_a_size_that_fargate_does_not_run_is_rejected" {
+  command = plan
+
+  variables {
+    jobs = {
       close-the-day = {
-        schedule  = "cron(0 3 * * ? *)"
-        time_zone = "Asia/Tokyo"
-        way       = "task"
+        schedule = "cron(0 3 * * ? *)"
+        way      = "task"
+        cpu      = 256
+        memory   = 4096
+      }
+    }
+  }
+
+  expect_failures = [var.jobs]
+}
+
+run "a_worker_named_after_a_job_of_the_way_task_is_rejected" {
+  command = plan
+
+  variables {
+    workers = {
+      relay             = { command = ["relay"] }
+      job-close-the-day = { command = ["relay"] }
+    }
+    jobs = {
+      close-the-day = {
+        schedule = "cron(0 3 * * ? *)"
+        way      = "task"
       }
     }
   }
@@ -1072,7 +1361,7 @@ run "a_context_that_runs_nothing_is_rejected" {
     workers = {}
   }
 
-  expect_failures = [var.workers]
+  expect_failures = [var.jobs]
 }
 
 run "a_size_that_fargate_does_not_run_is_rejected" {

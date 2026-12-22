@@ -1,11 +1,15 @@
 # Everything of one bounded context on ECS (TPL-0014): the service of its API,
-# if it has one, a service for each worker, the roles of its tasks, its logs,
-# its security group, and its subscription to events (TPL-0013).
+# if it has one, a service for each worker, the task definition of each job
+# that runs as a task of its own, the schedules of its jobs (TPL-0036), the
+# roles of its tasks, its logs, its security group, and its subscription to
+# events (TPL-0013).
 #
 # The processes are those of compose.yaml, from the same image and with the
 # same commands. The API runs the image as it is; a worker runs it with the
 # name of its mode as its argument, such as `relay`, or as it is when the
-# context has no API, as Notification does.
+# context has no API, as Notification does. A job of the way task runs it
+# with the mode job and the name of the job, `job <name>`, which no service
+# runs: the schedule of the job starts each task.
 #
 # Every task runs the collector of OpenTelemetry (infra/collector) as a
 # second container, to which the process sends its spans and its metrics on
@@ -91,11 +95,41 @@ locals {
   }
   processes = merge(local.api, local.workers)
 
+  # The jobs of the way task (TPL-0036), by the name of their task
+  # definition, <name>-job-<job>: the second way. Each task runs the mode job
+  # of the command of the context with the name of the job, which takes the
+  # lock of the job for the whole run, and ends with the status 0 when the
+  # work is done or another run holds the lock
+  # (backend/internal/platform/job). No service runs it, so it has no
+  # desired count, and the working hours do not stop it: it runs at the time
+  # of its schedule, and wakes the database if it pauses (TPL-0034). Each
+  # gets the secret of the database alone, and calls no API: ECS Service
+  # Connect serves only the tasks that services create, so a task that
+  # Scheduler starts cannot resolve the names at which the APIs answer
+  # ("Only the tasks that services create are supported.", Amazon ECS
+  # Service Connect components, read on 2026-12-23).
+  job_processes = {
+    for name, job in var.jobs : "${var.name}-job-${name}" => {
+      log_prefix    = "job-${name}"
+      command       = ["job", name]
+      desired_count = 0
+      cpu           = coalesce(job.cpu, 256)
+      memory        = coalesce(job.memory, 512)
+      serves        = false
+      secrets       = {}
+    }
+    if job.way == "task"
+  }
+
+  # Every task definition of the context: those of its services, and those
+  # of its jobs of the way task.
+  definitions = merge(local.processes, local.job_processes)
+
   # The secrets of the processes, by the ARN of each: the execution role,
   # which every process of the context shares, reads these and that of the
   # database, and no other.
   process_secret_arns = sort(distinct(flatten([
-    for process in values(local.processes) : [
+    for process in values(local.definitions) : [
       for value_from in values(process.secrets) : join(":", slice(split(":", value_from), 0, 7))
     ]
   ])))
@@ -137,7 +171,7 @@ locals {
   # The container of each process. A key whose value is null is left out, so
   # that the definition says only what it sets.
   containers = {
-    for service, process in local.processes : service => {
+    for service, process in local.definitions : service => {
       for key, value in {
         name        = var.name
         image       = var.image
@@ -166,14 +200,15 @@ locals {
 
         # The command of the HEALTHCHECK of the image (backend/Dockerfile),
         # which ECS does not read, with the same timing. A worker answers it
-        # too.
-        healthCheck = {
+        # too. A job does not: its mode serves no health check, and ends by
+        # itself when its work is done.
+        healthCheck = contains(keys(local.processes), service) ? {
           command     = ["CMD", "/service", "healthcheck"]
           interval    = 10
           timeout     = 3
           retries     = 3
           startPeriod = 30
-        }
+        } : null
 
         # As in compose.yaml: the process writes no file, and needs no
         # Linux capability. The image runs it as a user other than root.
@@ -204,8 +239,12 @@ locals {
   # collector that crashes stops the process beside it, which gets SIGTERM
   # and its stopTimeout to finish what it has in hand, and what the collector
   # still held is lost; the service then starts a new task.
+  #
+  # In the task of a job, the collector stops when the job has ended, since
+  # the container of the job is essential too, and sends on what the job
+  # sent before it ended.
   collectors = {
-    for service, process in local.processes : service => {
+    for service, process in local.definitions : service => {
       name      = local.collector_name
       image     = var.collector.image
       essential = true
@@ -268,11 +307,12 @@ resource "aws_cloudwatch_log_group" "this" {
   retention_in_days = var.log_retention_days
 }
 
-# The stream of the spans of each process, such as spans/api. X-Ray would
-# create a stream that is missing only if the role of the task may create
-# streams; the module creates them, and the role may only write to them.
+# The stream of the spans of each process, such as spans/api or
+# spans/job-<job>. X-Ray would create a stream that is missing only if the
+# role of the task may create streams; the module creates them, and the role
+# may only write to them.
 resource "aws_cloudwatch_log_stream" "spans" {
-  for_each = local.processes
+  for_each = local.definitions
 
   name           = "${local.spans_stream_prefix}${each.value.log_prefix}"
   log_group_name = aws_cloudwatch_log_group.this.name
@@ -296,26 +336,45 @@ module "subscription" {
 # Jobs ----------------------------------------------------------------------
 
 locals {
-  # The jobs that run through the queue of the context: the first way of
-  # TPL-0036.
-  queue_jobs = {
-    for name, job in var.jobs : name => { schedule = job.schedule, time_zone = job.time_zone }
-    if job.way == "queue"
+  # The jobs that the module job-schedules schedules (TPL-0036): every job of
+  # the way task, and every job of the way queue once the context has a
+  # subscription, whose queue the schedule sends to. The validation of the
+  # input jobs refuses a job of the way queue without one.
+  scheduled_jobs = {
+    for name, job in var.jobs : name => { schedule = job.schedule, time_zone = job.time_zone, way = job.way }
+    if job.way == "task" || var.subscription != null
   }
+  task_jobs = { for name, job in var.jobs : name => job if job.way == "task" }
 }
 
-# The schedules of those jobs, which put their invocations on the queue of
-# the subscription, from which the consumer of the context reads its events.
-# A context with such a job and without a subscription is refused by the
-# validation of the input jobs.
+# The schedules of the jobs. That of a job of the way queue puts its
+# invocations on the queue of the subscription, from which the consumer of
+# the context reads its events. That of a job of the way task starts a task
+# of the task definition of the job on the cluster, on Fargate, in the
+# subnets and the security groups of the services of the context, with the
+# execution role and the role of the tasks of the context, which the role of
+# Scheduler may pass to ECS, and no other role.
 module "jobs" {
   source = "../job-schedules"
-  count  = length(local.queue_jobs) > 0 && var.subscription != null ? 1 : 0
+  count  = length(local.scheduled_jobs) > 0 ? 1 : 0
 
   environment = var.environment
   name        = var.name
-  jobs        = local.queue_jobs
-  queue_arn   = module.subscription[0].queue_arn
+  jobs        = local.scheduled_jobs
+  queue_arn   = var.subscription == null ? null : module.subscription[0].queue_arn
+
+  tasks = length(local.task_jobs) == 0 ? null : {
+    cluster_arn = var.cluster_arn
+    task_definitions = {
+      for name in keys(local.task_jobs) : name => {
+        arn    = aws_ecs_task_definition.this["${var.name}-job-${name}"].arn
+        family = aws_ecs_task_definition.this["${var.name}-job-${name}"].family
+      }
+    }
+    subnet_ids         = var.subnet_ids
+    security_group_ids = [aws_security_group.this.id, var.services_security_group_id]
+    role_arns          = [aws_iam_role.execution.arn, aws_iam_role.task.arn]
+  }
 }
 
 # Network -------------------------------------------------------------------
@@ -592,8 +651,10 @@ resource "aws_iam_role_policy" "task" {
 
 # Services ------------------------------------------------------------------
 
+# The task definition of each service, and of each job of the way task, whose
+# tasks its schedule starts.
 resource "aws_ecs_task_definition" "this" {
-  for_each = local.processes
+  for_each = local.definitions
 
   family                   = "${var.environment}-${each.key}"
   requires_compatibilities = ["FARGATE"]

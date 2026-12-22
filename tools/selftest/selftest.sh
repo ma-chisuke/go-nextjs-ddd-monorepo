@@ -989,6 +989,73 @@ EOF
   passes
 }
 
+case_lint_arch__job_of_another_way() {
+  # The unit of Reservation runs remind-organizers as a task of its own, and
+  # the command runs it through its queue: no schedule would reach the
+  # consumer, and no mode would run the job.
+  local jobs=infra/live/_units/contexts/reservation.jobs.json
+  run sed -i.bak 's/"way": "queue"/"way": "task"/' "$jobs"
+  drop "$jobs.bak"
+  fails '[arch/job-list] the job remind-organizers has the way "queue" in the list of jobs of backend/cmd/reservation, and the way "task" in infra/live/_units/contexts/reservation.jobs.json'
+  run git checkout -q -- "$jobs"
+  passes
+}
+
+case_lint_arch__task_without_its_mode() {
+  # The command of Reservation lists a job of the way task, and its unit
+  # schedules it, but no mode of the command runs it under its lock.
+  local module jobs=infra/live/_units/contexts/reservation.jobs.json
+  module=$(backend_module)
+  put "$jobs" << 'EOF'
+{
+  "jobs": {
+    "remind-organizers": {
+      "schedule": "rate(5 minutes)",
+      "way": "queue"
+    },
+    "close-the-day": {
+      "schedule": "cron(0 3 * * ? *)",
+      "time_zone": "Asia/Tokyo",
+      "way": "task"
+    }
+  }
+}
+EOF
+  put backend/cmd/reservation/more_jobs.go << EOF
+package main
+
+import (
+  "$module/internal/platform/job"
+  "$module/internal/reservation"
+)
+
+var moreJobs = job.List[reservation.ConsumerDeps]{
+  {Name: "close-the-day", Way: job.Task, New: reservation.NewReminder},
+}
+
+var _ = moreJobs
+EOF
+  fails 'backend/cmd/reservation/more_jobs.go:9: [arch/job-lock]'
+  prints 'calls no RunTask of platform/job: no mode runs the job under its lock'
+  # The mode job runs the jobs of the way task through job.RunTask.
+  put backend/cmd/reservation/mode_job.go << EOF
+package main
+
+import (
+  "context"
+
+  "$module/internal/platform/job"
+)
+
+func runJob(ctx context.Context, name string) error {
+  return job.RunTask(ctx, "reservation", name, nil, nil, nil)
+}
+
+var _ = runJob
+EOF
+  passes
+}
+
 case_test_commit_msg() {
   # A script that accepts every subject must fail its tests.
   put tools/scripts/commit-msg.sh << 'EOF'
