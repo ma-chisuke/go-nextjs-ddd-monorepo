@@ -14,11 +14,14 @@
 #        aws.sh env      print the environment that points the AWS SDKs and
 #                        Terraform at the emulator, as `export` lines for eval
 #        aws.sh job <context> <job>
-#                        run a job of the way queue once (TPL-0036): put on
-#                        the queue of the context the message that the
-#                        schedule of the job holds, with the placeholders of
-#                        Scheduler filled in for now, as Scheduler would
-#                        (make job)
+#                        run a job once (TPL-0036), by its way in
+#                        infra/live/_units/contexts/<context>.jobs.json
+#                        (make job): for the way queue, put on the queue of
+#                        the context the message that the schedule of the
+#                        job holds, with the placeholders of Scheduler filled
+#                        in for now, as Scheduler would; for the way task,
+#                        run the mode job of the command of the context in a
+#                        container of its own (stack.sh job)
 #
 # The endpoint is HTTPS on the loopback address, port AWS_PORT (19297). The
 # emulator makes its certificate and the CA at every start, so `server` copies
@@ -137,17 +140,28 @@ apply() {
 # invocation, and so does this, with now as the time for which it was
 # scheduled: the consumer makes the fact of the invocation from that time,
 # so two runs in one second are one invocation.
+#
+# A job of the way task has no schedule in the emulator, which runs no task
+# of ECS: infra/local schedules the jobs of the way queue alone. Its schedule
+# in AWS starts the mode job of the command of the context, so this runs that
+# mode in a container of the image of the context (tools/scripts/stack.sh),
+# with its lines and its status.
 job() {
-  local context="${1:-}" name="${2:-}" schedule input target queue url now execution
+  local context="${1:-}" name="${2:-}" jobs way schedule input target queue url now execution
   if [ -z "$context" ] || [ -z "$name" ]; then
     echo "usage: aws.sh job <context> <job>, such as aws.sh job reservation remind-organizers" >&2
     exit 2
+  fi
+  jobs="infra/live/_units/contexts/$context.jobs.json"
+  way=$(jq -r --arg job "$name" '.jobs[$job].way // empty' "$jobs" 2> /dev/null || true)
+  if [ "$way" = task ]; then
+    exec tools/scripts/stack.sh job "$context" "$name"
   fi
   eval "$(environment)"
   # infra/local applies the schedules as the environment local, which names
   # their group (infra/modules/job-schedules).
   if ! schedule=$(aws scheduler get-schedule --group-name "local-$context" --name "$name" --output json 2>&1); then
-    echo "aws: AWS Emulator holds no schedule $name in the group local-$context: name a job of the way queue in infra/live/_units/contexts/$context.jobs.json, and start the system with \`make up\` or apply it with \`make aws-apply\`" >&2
+    echo "aws: AWS Emulator holds no schedule $name in the group local-$context: name the job in $jobs, and start the system with \`make up\` or apply it with \`make aws-apply\`" >&2
     exit 1
   fi
   target=$(jq -r '.Target.Arn' <<< "$schedule")

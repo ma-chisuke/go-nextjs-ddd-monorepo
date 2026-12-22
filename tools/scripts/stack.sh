@@ -29,6 +29,12 @@
 #                          (make frontend-dev)
 #        stack.sh keys     make the key pairs of the issuers of tokens of the
 #                          local system, where they are missing (see below)
+#        stack.sh job <context> <job>
+#                          with the system running (make up), run a job of
+#                          the way task once (TPL-0036): the mode job of the
+#                          command of the context, in a container of the
+#                          service of the context, as its schedule starts it
+#                          in AWS; the status is that of the job (make job)
 #        stack.sh token <context> [<person> [<roles> [<email>]]]
 #                          print a token for the API of the context, which
 #                          web signs for the person (someone, unless given)
@@ -293,6 +299,35 @@ e2e() {
   )
 }
 
+# A job of the way task once (TPL-0036). In AWS its schedule starts a task
+# of the image of the context with the arguments `job <job>`, the mode that
+# runs the job under its lock and ends (backend/internal/platform/job); AWS
+# Emulator runs no task of ECS, so this runs that mode in a container of the
+# service named after the context, its API, or its worker in a context
+# without one. The container gets the environment of that service, with the
+# keys of keys(), and starts no service: it needs the running system, for
+# PostgreSQL and the APIs that the job calls. Compose builds the image first,
+# so the job runs the code of the checkout.
+job() {
+  local context="${1:-}" name="${2:-}" services status=0
+  if [ -z "$context" ] || [ -z "$name" ]; then
+    echo "usage: stack.sh job <context> <job>, such as stack.sh job reservation close-the-day" >&2
+    exit 2
+  fi
+  services=$(docker compose config --services)
+  if ! grep -qx "$context" <<< "$services"; then
+    echo "stack: compose.yaml has no service $context to run the job $name in" >&2
+    exit 1
+  fi
+  echo "stack: run the job $name of $context in a container of the service $context"
+  docker compose run --rm --no-deps --build --quiet-pull "$context" job "$name" || status=$?
+  if [ "$status" -ne 0 ]; then
+    echo "stack: the job $name of $context ended with the status $status: read why in its lines above" >&2
+    exit "$status"
+  fi
+  echo "stack: the job $name of $context ended with the status 0"
+}
+
 # The certificate of the stand-in provider (the service oidc-certificate of
 # compose.yaml), for Node on this host. The volume keeps it from one start to
 # the next, so a copy stays good until the volume is removed.
@@ -337,8 +372,12 @@ case "${1:-}" in
   token)
     token "${@:2}"
     ;;
+  job)
+    keys
+    job "${@:2}"
+    ;;
   *)
-    echo "usage: stack.sh up|down|build|images|smoke|e2e|oidc-ca|keys|token" >&2
+    echo "usage: stack.sh up|down|build|images|smoke|e2e|oidc-ca|keys|token|job" >&2
     exit 2
     ;;
 esac
