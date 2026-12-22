@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -17,13 +18,19 @@ import (
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/postgres/postgrestest"
 )
 
+// sequence numbers the tests of one run of this package. The clock alone does
+// not tell two parallel tests apart: where it counts in microseconds, as on
+// macOS, two of them get the same time, and each then sees and deletes the
+// rooms of the other.
+var sequence atomic.Int64
+
 // newRooms returns the use cases over the real database, connected as the
 // runtime role of Facility, and a prefix for the names of the rooms of this
 // test. The rooms with that prefix are deleted when the test ends.
 func newRooms(t *testing.T) (rooms *app.Rooms, prefix string, pool *pgxpool.Pool) {
 	t.Helper()
 	pool = postgrestest.Open(t, "facility")
-	prefix = fmt.Sprintf("it-%d-", time.Now().UnixNano())
+	prefix = fmt.Sprintf("it-%d-%d-", time.Now().UnixNano(), sequence.Add(1))
 	t.Cleanup(func() {
 		if _, err := pool.Exec(context.Background(), "DELETE FROM rooms WHERE name LIKE $1", prefix+"%"); err != nil {
 			t.Errorf("cannot delete the rooms of the test: %v", err)
