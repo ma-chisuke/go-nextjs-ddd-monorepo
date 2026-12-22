@@ -13,7 +13,7 @@ Read it for the two contexts of the new edge: whether a context calls the contex
 
 ## Call or copy
 
-- Call the other context when the decision of the context needs the value of this moment, and the context accepts that it cannot decide while the other is down. Reservation calls Facility for the capacity, the opening hours, and the time zone of a room at each booking.
+- Call the other context when the decision of the context needs the value of this moment, and the context accepts that it cannot decide while the other is down. Reservation calls Facility for the capacity, the opening hours, and the time zone of a room at each booking, and for whether the room is retired.
 - Keep a copy that the events of the other feed when the context must work while the other is down, or when the value changes seldom and a value that is a moment old does no harm.
 - A context that another context calls calls no context itself, so a request waits for one other context at most. The web server is no context in this rule. A call is therefore allowed only when no context calls the context that is to call, and when the context that is to be called calls no context. Otherwise keep a copy, or record in a decision record of the project why the second step is needed. `lint-arch` fails on the second step (`arch/one-step`).
 
@@ -32,8 +32,17 @@ The steps are in [Add a context](add-a-context.md#steps):
 
 1. Let the other context publish the event that the copy needs: [Add an event](event-changes.md#add-an-event). A context does not know its consumers, so the publisher changes only when it has no such event yet.
 2. Subscribe the context to the event: a `receive` operation in its AsyncAPI document, its subscription, and its handler, as [Subscribe to events](event-changes.md#subscribe-to-events) describes.
-3. Keep the copy in a table of the context, which its handler writes: add the table as [Change a schema](change-a-schema.md) describes. Store the `sequence` of the event with each row, and drop an event whose `sequence` is lower than the stored one, because events can arrive out of order ([The envelope](event-changes.md#the-envelope)). Record each fact in the inbox of the context, because an event can arrive twice. A copy of personal data is deleted in time ([Keep personal data for a limited time](event-changes.md#keep-personal-data-for-a-limited-time)).
+3. Keep the copy in a table of the context, which its handler writes: add the table as [Change a schema](change-a-schema.md) describes. Store the `sequence` of the event with each row, and drop an event whose `sequence` is lower than the stored one, because events can arrive out of order ([The envelope](event-changes.md#the-envelope)). A copy of a fact that happens once, such as the retirement of a room, needs no `sequence`: the first record stays, and a later event changes nothing (TPL-0031). Record each fact in the inbox of the context, because an event can arrive twice. A copy of personal data is deleted in time ([Keep personal data for a limited time](event-changes.md#keep-personal-data-for-a-limited-time)).
 4. Run `make gen`. The map gains a row for each version of an event that the context receives.
+
+## Both ways for one fact
+
+The samples use both ways for the retirement of a room, because each covers what the other cannot:
+
+- Reservation asks Facility for the room at each booking and each rescheduling, and refuses a room that the answer shows retired. The event of the retirement arrives moments later, so the answer is what refuses a booking in between.
+- Reservation keeps a copy of the retirements, the table `retired_rooms`, which its consumer writes from `RoomRetired` in the transaction that cancels the reservations of the room that have not ended. Facility knows nothing of reservations, so only the event lets Reservation act on the retirement. The copy also catches a booking that Facility answered just before the retirement: the booking is refused, or its reservation is cancelled with the others.
+
+A decision on a copy races the writer of the copy. A booking reads that the room is not retired, the consumer records the retirement and cancels the reservations that it finds, and the booking stores its reservation after both. Reservation closes the race with an advisory lock of the transaction on the room (`adapter/postgres/queries/rooms.sql`). A booking and a rescheduling take it shared before they read the copy and decide, so they do not wait for each other; the consumer takes it exclusive before it records the retirement. A booking that holds the room commits first, and the consumer then cancels its reservation with the others; one that comes later waits, and reads the retirement. The lock needs no row, so it works for a room that has no row in Reservation yet. Serializable transactions would close the race too, but bookings of one room at the same moment would then fail each other without a cause (TPL-0032).
 
 ## Owners by context
 
