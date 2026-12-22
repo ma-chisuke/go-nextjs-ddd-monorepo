@@ -7,3 +7,12 @@
 INSERT INTO inbox (fact_id, event_id, event_type, handled_at)
 VALUES (sqlc.arg(fact_id), sqlc.arg(event_id), sqlc.arg(event_type), now())
 ON CONFLICT (fact_id) DO NOTHING;
+
+-- name: DeleteJobInvocations :execrows
+-- Delete the facts of the invocations of the jobs of Reservation, whose type
+-- starts with the prefix of its jobs (reservation.job.), that were handled
+-- before the instant: no delivery of them can come any more
+-- (job.InvocationRetention, TPL-0036). The facts of events stay.
+DELETE FROM inbox
+WHERE starts_with(event_type, sqlc.arg(prefix)::text)
+  AND handled_at < sqlc.arg(before)::timestamptz;

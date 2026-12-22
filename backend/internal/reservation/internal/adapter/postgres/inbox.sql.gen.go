@@ -7,9 +7,33 @@ package postgres
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 )
+
+const deleteJobInvocations = `-- name: DeleteJobInvocations :execrows
+DELETE FROM inbox
+WHERE starts_with(event_type, $1::text)
+  AND handled_at < $2::timestamptz
+`
+
+type DeleteJobInvocationsParams struct {
+	Prefix string
+	Before time.Time
+}
+
+// Delete the facts of the invocations of the jobs of Reservation, whose type
+// starts with the prefix of its jobs (reservation.job.), that were handled
+// before the instant: no delivery of them can come any more
+// (job.InvocationRetention, TPL-0036). The facts of events stay.
+func (q *Queries) DeleteJobInvocations(ctx context.Context, arg DeleteJobInvocationsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteJobInvocations, arg.Prefix, arg.Before)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
 
 const recordFact = `-- name: RecordFact :execrows
 INSERT INTO inbox (fact_id, event_id, event_type, handled_at)

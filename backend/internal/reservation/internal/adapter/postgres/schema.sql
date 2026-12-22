@@ -141,4 +141,4 @@ COMMENT ON TABLE inbox IS 'The facts of the events of other contexts that Reserv
 COMMENT ON COLUMN inbox.fact_id IS 'The id of the fact, the factid of its envelopes. The primary key, so a fact that comes again, as the same envelope or as another version of its event, is handled once. The fact of an invocation of a job is made from the job and the time for which it was scheduled.';
 COMMENT ON COLUMN inbox.event_id IS 'The id of the envelope that brought the fact first.';
 COMMENT ON COLUMN inbox.event_type IS 'The type of that envelope, such as facility.RoomRetired.v1, which names the version of the event, or reservation.job.remind-organizers for an invocation of that job.';
-COMMENT ON COLUMN inbox.handled_at IS 'When Reservation handled the fact.';
+COMMENT ON COLUMN inbox.handled_at IS 'When Reservation handled the fact. The consumer deletes the fact of an invocation of a job once it is older than job.InvocationRetention, 29 days, when no delivery of the invocation can come any more (TPL-0036); the facts of events stay.';
