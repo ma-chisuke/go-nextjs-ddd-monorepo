@@ -18,12 +18,12 @@ make up
 1. 手元のシステムのトークンの発行者の鍵ペア。このマシンで一度だけ `backend/` のコマンド `apitoken` で作り、`.cache/api-token/` に置いておく（[トークンを付けて API を呼ぶ](#トークンを付けて-api-を呼ぶ)）。
 2. PostgreSQL 18。`db/bootstrap.sql` と `db/local.sql` を実行し、各文脈の `schema.sql` を適用する（`tools/scripts/db.sh up`）。
 3. AWS Emulator。`infra/local/aws-emulator/Dockerfile` からビルドする（TPL-0017）。
-4. イベントバス `contexts` と、イベントを受け取る各文脈のキュー（デッドレターキューとルールも含む）。Terraform が `infra/local/` からエミュレーターの中に作る（`tools/scripts/aws.sh apply`）。エミュレーターの起動後の最初の適用には、キュー1つにつき25秒ほどかかる。AWS の provider が、キューを1つ作るたびにそれだけ待つからである。変更のない適用は数秒で終わる。
+4. イベントバス `contexts` と、イベントを受け取る各文脈のキュー（デッドレターキューとルールも含む）と、そのキューを通して動くジョブのスケジュール。Terraform が `infra/local/` からエミュレーターの中に作る（`tools/scripts/aws.sh apply`）。エミュレーターの起動後の最初の適用には、キュー1つにつき25秒ほどかかる。AWS の provider が、キューを1つ作るたびにそれだけ待つからである。変更のない適用は数秒で終わる。
 5. Mailpit と、OpenID Connect プロバイダーの代役（`oidc`）と、すべての文脈のすべてのプロセスと、フロントエンド。プロセスは `backend/Dockerfile` から、フロントエンドは `frontend/Dockerfile` からビルドする。`make up` は、それぞれが正常になるまで待つ。
 6. 手順3でエミュレーターが新しく起動した場合は、エミュレーターを呼ぶサービスの再起動。新しい CA を読ませるためである（[AWS Emulator が再起動したとき](#aws-emulator-が再起動したとき)）。
 
 <!-- init:remove:begin -->
-見本では、手順4が Notification と Reservation のキューと、それぞれのデッドレターキューを作り、最初の適用には1分ほどかかる。手順5のプロセスは、Facility と Reservation の API とそれぞれの中継、Reservation の受け取る側、Notification のワーカーである。受け取る側はコマンド `reservation consumer`、ワーカーはコマンド `notification` である。中継は、Facility の `facility relay` と Reservation の `reservation relay` である。
+見本では、手順4が Notification と Reservation のキューと、それぞれのデッドレターキューと、Reservation のジョブ `remind-organizers` のスケジュールを作る。最初の適用には1分ほどかかる。手順5のプロセスは、Facility と Reservation の API とそれぞれの中継、Reservation の受け取る側、Notification のワーカーである。受け取る側はコマンド `reservation consumer`、ワーカーはコマンド `notification` である。中継は、Facility の `facility relay` と Reservation の `reservation relay` である。
 
 <!-- init:remove:end -->
 起動には `make up` を使い、`docker compose up` だけでは起動しない。スキーマと AWS のリソースは、mise が固定した pgschema と Terraform で、ホストから適用する。中継は、自分のバスがなければ起動しない。API は、信頼する発行者の鍵がなければ起動しない。
@@ -217,11 +217,36 @@ aws events list-rules --event-bus-name contexts
 見本のデッドレターキューは、`notification-events-dlq` と `reservation-events-dlq` の2つである。
 
 <!-- init:remove:end -->
+## ジョブを動かす
+
+ジョブは、文脈の定期の処理である（TPL-0036）。AWS では、EventBridge Scheduler のスケジュールが、ジョブの時刻に文脈のキューへメッセージを置き、文脈の受け取る側がジョブを動かす。
+`make up` は、そのスケジュールをエミュレーターの中に作る。使うのは、AWS のユニットと同じモジュールと、同じジョブのファイル（`infra/live/_units/contexts/<context>.jobs.json`）である。ただし、エミュレーターはスケジュールを呼び出さない。そこで、ジョブは手で動かす。
+
+```sh
+make job CONTEXT=<context> JOB=<job>
+```
+
+このターゲットは、ジョブのスケジュールをエミュレーターから読み、そのメッセージにある Scheduler のプレースホルダーを埋める。呼び出しが予定された時刻には、今の時刻を入れる。そして、Scheduler と同じように、メッセージを文脈のキューに置く（`tools/scripts/aws.sh job`）。受け取る側は、すぐにジョブを動かす。
+同じ秒に2回動かしても、呼び出しは1つである。受け取る側は、呼び出しの事実をジョブとその時刻から作るので、受信箱が2回目を捨てる。
+
+実行は、受け取る側のログで追う（`docker compose logs <consumer>`）。ユースケースの行は、呼び出しを示す。`event_type` は `<context>.job.<job>` で、`fact_id` は呼び出しの事実である。続く行 `the job ran` は、`job`、`scheduled_time`、同じ `fact_id` を示す。ジョブのロックがほかの実行に取られていたときは、何もしなかったことをその行に書く。その仕事は次の呼び出しが済ませる。
+
+<!-- init:remove:begin -->
+見本では、Reservation のジョブ `remind-organizers` が、これから30分以内に始まる確定した予約について、主催者にリマインダーを送る。次の次の15分刻みの時刻に始まる予約を作ってから（[API を通して部屋を予約する](#api-を通して部屋を予約する)）、ジョブを動かし、Reservation の受け取る側のログを読む。
+
+```sh
+make job CONTEXT=reservation JOB=remind-organizers
+docker compose logs reservation-consumer
+```
+
+数秒のうちに、件名が `Reservation starts soon` で始まる主催者宛てのメールが、Mailpit に届く。もう一度動かしても、同じ開始時刻について、再びリマインダーを送ることはない。予約を変更すれば、新しい開始時刻についてリマインダーを送る。
+
+<!-- init:remove:end -->
 ## AWS Emulator が再起動したとき
 
 AWS Emulator は状態をメモリにしか持たず、起動のたびに新しい CA を作る。そのコンテナが再起動すると、バスとキューは消え、中継とワーカーはその証明書を信頼しなくなる。中継とワーカーは、証明書やキューがないことについてのエラーをログに書き、試し直し続ける。
 
-1. バスとキューを作り直し、新しい CA を `.cache/aws-emulator/ca.pem` にコピーする。
+1. バスとキューとスケジュールを作り直し、新しい CA を `.cache/aws-emulator/ca.pem` にコピーする。
 
    ```sh
    make aws-apply
@@ -344,7 +369,7 @@ make e2e
 2つのテストはそれぞれ、自分が起動したサービスを止め、前から動いていたサービス（`make up` のサービスなど）は残す。`make check-all` のように2つが同時に動くときは、後のテストが先のテストを待つ。
 
 <!-- init:remove:begin -->
-見本のスモークテストは、HTTP で Facility と Reservation をまたぐ予約を1件通す。そして、すべての応答を2つの API の文書と突き合わせ、その予約の3通のメールを Mailpit で待つ。`make e2e` の主なシナリオでは、人が部屋を登録して予約し、それを変更してから取り消し、3通のメールを受け取り、部屋を廃止する。ほかの3つのシナリオは、フォームが拒むものを送る。送るのは、予約済みの時間帯と、古くなったページからの変更と、入力していないフォームである。もう1つのシナリオは、セッションが終わったあとでフォームを送り、何も登録されないことを確かめる。部屋を廃止するシナリオは2つある。1つ目では、ほかの人が予約した部屋をスタッフが廃止する。部屋は最初の画面から消えて予約を受け付けなくなり、予約はメールとともに取り消される。廃止より前に読み込んだフォームには、画面の言葉が出る。2つ目では、もうスタッフでない人が送った廃止も、セッションが終わった後に送った廃止も、何も廃止しない。
+見本のスモークテストは、HTTP で Facility と Reservation をまたぐ予約を1件通す。そして、すべての応答を2つの API の文書と突き合わせ、その予約の3通のメールを Mailpit で待つ。続いて、まもなく始まる予約を作り、`make job` でジョブ `remind-organizers` を動かし、リマインダーを待つ。`make e2e` の主なシナリオでは、人が部屋を登録して予約し、それを変更してから取り消し、3通のメールを受け取り、部屋を廃止する。ほかの3つのシナリオは、フォームが拒むものを送る。送るのは、予約済みの時間帯と、古くなったページからの変更と、入力していないフォームである。もう1つのシナリオは、セッションが終わったあとでフォームを送り、何も登録されないことを確かめる。部屋を廃止するシナリオは2つある。1つ目では、ほかの人が予約した部屋をスタッフが廃止する。部屋は最初の画面から消えて予約を受け付けなくなり、予約はメールとともに取り消される。廃止より前に読み込んだフォームには、画面の言葉が出る。2つ目では、もうスタッフでない人が送った廃止も、セッションが終わった後に送った廃止も、何も廃止しない。
 
 <!-- init:remove:end -->
 `make down` はすべてのコンテナを止め、PostgreSQL のデータと代役の証明書は残す。AWS Emulator の状態と Mailpit のメールは消える。PostgreSQL のデータを消すのは `make db-down` である。
@@ -357,4 +382,4 @@ AWS Emulator のバージョンを更新する Renovate のルールはまだな
 2. `EMULATOR_VERSION` と、2つのチェックサム `EMULATOR_SHA256_ARM64` と `EMULATOR_SHA256_AMD64` を変える。各パッケージ（`aarch64` 用と `x86_64` 用）のチェックサムは、`curl --location <パッケージの URL> | shasum -a 256` で得る。パッケージの URL は、Dockerfile の `RUN` 命令にある。
 3. `make up` でイメージをビルドしてエミュレーターのコンテナを作り直し、`make test-integration smoke rehearse-infra` を実行する。新しいバージョンがテンプレートの頼る動きを続けているかは、次のものでわかる。エミュレーターを呼ぶ結合テスト（`platform/awsevents` や Amazon SES へのアダプターのものなど）、スモークテスト、リハーサルである。パッケージがチェックサムや AWS の署名に合わなければ、ビルドが失敗する。
 
-<!-- i18n-source: run-locally.md sha256:0c9c18f87c5e900c44021e2ca5e219ac213890c2af140d545a2eaa6b8df547e1 -->
+<!-- i18n-source: run-locally.md sha256:c3d0f534d8c5826af91af85696bee9b3d606f526d19325f0b865a4a29812ce12 -->

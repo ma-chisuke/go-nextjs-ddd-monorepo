@@ -18,12 +18,12 @@ make up
 1. The key pairs of the issuers of tokens of the local system, made once on this machine with the command `apitoken` of `backend/` and kept in `.cache/api-token/` ([Call an API with a token](#call-an-api-with-a-token)).
 2. PostgreSQL 18, with `db/bootstrap.sql`, `db/local.sql`, and the `schema.sql` of each context applied (`tools/scripts/db.sh up`).
 3. AWS Emulator, built from `infra/local/aws-emulator/Dockerfile` (TPL-0017).
-4. The event bus `contexts`, and the queue of each context that consumes events, with its dead-letter queue and its rule, which Terraform creates in the emulator from `infra/local/` (`tools/scripts/aws.sh apply`). The first apply after the emulator starts takes about 25 seconds for each queue, because the AWS provider waits that long after it creates one. An apply without changes takes a few seconds.
+4. The event bus `contexts`, the queue of each context that consumes events, with its dead-letter queue and its rule, and the schedules of the jobs that run through such a queue, which Terraform creates in the emulator from `infra/local/` (`tools/scripts/aws.sh apply`). The first apply after the emulator starts takes about 25 seconds for each queue, because the AWS provider waits that long after it creates one. An apply without changes takes a few seconds.
 5. Mailpit, the stand-in for the provider of OpenID Connect (`oidc`), every process of every context, built from `backend/Dockerfile`, and the frontend, built from `frontend/Dockerfile`. `make up` waits until each one is healthy.
 6. If step 3 started the emulator anew, a restart of the services that call it, so that they read its new CA ([When AWS Emulator restarts](#when-aws-emulator-restarts)).
 
 <!-- init:remove:begin -->
-With the samples, step 4 creates the queues of Notification and of Reservation and their dead-letter queues, and the first apply takes about a minute. The processes of step 5 are the APIs of Facility and Reservation, the relays of Facility (`facility relay`) and of Reservation (`reservation relay`), the consumer of Reservation (`reservation consumer`), and the worker of Notification (`notification`).
+With the samples, step 4 creates the queues of Notification and of Reservation and their dead-letter queues, and the schedule of the job `remind-organizers` of Reservation, and the first apply takes about a minute. The processes of step 5 are the APIs of Facility and Reservation, the relays of Facility (`facility relay`) and of Reservation (`reservation relay`), the consumer of Reservation (`reservation consumer`), and the worker of Notification (`notification`).
 
 <!-- init:remove:end -->
 Start the system with `make up`, not with `docker compose up` alone: the schemas and the AWS resources are applied from the host, with the pgschema and the Terraform that mise pins, a relay refuses to start without its bus, and an API refuses to start without the keys of the issuers that it trusts.
@@ -217,11 +217,36 @@ A message that the worker of a context could not handle five times waits in the 
 With the samples, the dead-letter queues are `notification-events-dlq` and `reservation-events-dlq`.
 
 <!-- init:remove:end -->
+## Run a job
+
+A job is scheduled work of a context (TPL-0036). In AWS, a schedule of EventBridge Scheduler puts a message on the queue of the context at the time of its job, and the consumer of the context runs the job.
+`make up` creates those schedules in the emulator, from the module and the file of jobs that the units in AWS use (`infra/live/_units/contexts/<context>.jobs.json`), but the emulator never invokes a schedule. So you run a job by hand:
+
+```sh
+make job CONTEXT=<context> JOB=<job>
+```
+
+The target reads the schedule of the job from the emulator, fills in the placeholders of Scheduler in its message, with now as the time for which the invocation was scheduled, and puts the message on the queue of the context, as Scheduler would (`tools/scripts/aws.sh job`). The consumer runs the job at once.
+Two runs in the same second are one invocation: the consumer makes the fact of an invocation from the job and that time, and its inbox drops the second.
+
+Follow the run in the log of the consumer, `docker compose logs <consumer>`. The line of the use case names the invocation: `event_type` is `<context>.job.<job>`, and `fact_id` the fact of the invocation. Then the line `the job ran` gives `job`, `scheduled_time`, and the same `fact_id`. A run that found the lock of the job taken writes instead that it did nothing, and the next invocation does the work.
+
+<!-- init:remove:begin -->
+With the samples, the job `remind-organizers` of Reservation reminds the organizer of each confirmed reservation that starts within the next 30 minutes. Book a reservation that starts at the next quarter hour but one ([Book a room through the APIs](#book-a-room-through-the-apis)), then run the job, and read the log of the consumer of Reservation:
+
+```sh
+make job CONTEXT=reservation JOB=remind-organizers
+docker compose logs reservation-consumer
+```
+
+Within a few seconds, Mailpit holds a mail to the organizer whose subject starts with `Reservation starts soon`. Another run reminds nobody of that start again; a reservation that is rescheduled is reminded of its new start.
+
+<!-- init:remove:end -->
 ## When AWS Emulator restarts
 
 AWS Emulator keeps its state in memory, and makes a new CA at every start. After its container restarts, the bus and the queues are gone, and the relays and the workers no longer trust its certificate: they log errors about the certificate or a missing queue, and try again.
 
-1. Create the bus and the queues again, and copy the new CA to `.cache/aws-emulator/ca.pem`:
+1. Create the bus, the queues, and the schedules again, and copy the new CA to `.cache/aws-emulator/ca.pem`:
 
    ```sh
    make aws-apply
@@ -341,7 +366,7 @@ make e2e
 Each of the two tests stops the services that it started, and leaves those that ran before, such as the services of `make up`. When both run at once, as in `make check-all`, the second waits for the first.
 
 <!-- init:remove:begin -->
-With the samples, the smoke test runs one booking across Facility and Reservation over HTTP, checks every response against the two API documents, and waits for the three mails of the booking in Mailpit. In the main scenario of `make e2e`, a person registers a room, books it, reschedules, and cancels, gets the three mails, and retires the room. Three more scenarios send what a form refuses: a period that is booked already, a change from a page that is out of date, and a form that is not filled in. One sends a form after the session ended, and registers nothing. Two retire a room. In the first, staff retire a room that another person booked: the room leaves the first screen and takes no booking, its reservation is cancelled with a mail, and forms loaded before the retirement get the words of the screen. In the second, a retirement sent by a person who is no longer of the staff, or after the session ended, retires nothing.
+With the samples, the smoke test runs one booking across Facility and Reservation over HTTP, checks every response against the two API documents, and waits for the three mails of the booking in Mailpit. It then books a reservation that starts soon, runs the job `remind-organizers` with `make job`, and waits for the reminder. In the main scenario of `make e2e`, a person registers a room, books it, reschedules, and cancels, gets the three mails, and retires the room. Three more scenarios send what a form refuses: a period that is booked already, a change from a page that is out of date, and a form that is not filled in. One sends a form after the session ended, and registers nothing. Two retire a room. In the first, staff retire a room that another person booked: the room leaves the first screen and takes no booking, its reservation is cancelled with a mail, and forms loaded before the retirement get the words of the screen. In the second, a retirement sent by a person who is no longer of the staff, or after the session ended, retires nothing.
 
 <!-- init:remove:end -->
 `make down` stops every container, and keeps the data of PostgreSQL and the certificate of the stand-in. The state of AWS Emulator and the mail in Mailpit are gone. `make db-down` deletes the data of PostgreSQL.

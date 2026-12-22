@@ -8,7 +8,7 @@ STACK := tools/scripts/stack.sh
 
 # What goes into the images or into the system: a change to any of these
 # starts the smoke test and the scan of the images (make/security.mk).
-STACK_SOURCES := "backend" "frontend" "pnpm-lock.yaml" "contracts" "db" "compose.yaml" "infra/local" "infra/modules" "tools/scripts/aws.sh"
+STACK_SOURCES := "backend" "frontend" "pnpm-lock.yaml" "contracts" "db" "compose.yaml" "infra/local" "infra/modules" "infra/live/_units/contexts/*.jobs.json" "tools/scripts/aws.sh"
 
 .PHONY: up down api-token
 

@@ -1,5 +1,6 @@
-# The AWS resources of the local environment (TPL-0017): the event bus, and
-# the queue of each context that consumes events, in AWS Emulator. They come
+# The AWS resources of the local environment (TPL-0017): the event bus, the
+# queue of each context that consumes events, and the schedules of the jobs
+# that run through such a queue (TPL-0036), in AWS Emulator. They come
 # from the modules that the environments in AWS use, so the local queues and
 # rules cannot drift from the real ones. `make up` applies this configuration
 # every time, because the emulator keeps its state in memory
@@ -16,6 +17,8 @@ provider "aws" {
 
   endpoints {
     eventbridge = var.endpoint
+    iam         = var.endpoint
+    scheduler   = var.endpoint
     sqs         = var.endpoint
     sts         = var.endpoint
   }
@@ -64,5 +67,26 @@ module "reservation_events" {
   sources        = local.reservation.sources
   event_types    = local.reservation.event_types
   retention_days = local.reservation.retention_days
+}
+
+# The jobs of Reservation, from the file that its unit reads too. The
+# emulator keeps their schedules and never invokes one: `make job` puts on
+# the queue the message that a schedule holds, as Scheduler would
+# (docs/guides/run-locally.md).
+locals {
+  reservation_jobs = {
+    for name, job in jsondecode(file("${path.module}/../live/_units/contexts/reservation.jobs.json")).jobs :
+    name => { schedule = job.schedule, time_zone = try(job.time_zone, null) }
+    if job.way == "queue"
+  }
+}
+
+module "reservation_jobs" {
+  source = "../modules/job-schedules"
+
+  environment = "local"
+  name        = "reservation"
+  jobs        = local.reservation_jobs
+  queue_arn   = module.reservation_events.queue_arn
 }
 # init:remove:end
