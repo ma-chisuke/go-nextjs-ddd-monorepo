@@ -127,6 +127,8 @@ Use these Japanese terms. The table grows when a new term appears; add the term 
 | room | 部屋 |
 | capacity (of a room) | 定員 |
 | opening hours | 利用時間 |
+| retire (a room), retirement | 廃止する、廃止 |
+| retired room | 廃止された部屋 |
 | time zone | タイムゾーン |
 | time of day | 時刻 |
 | exported (Go) | エクスポートされた |

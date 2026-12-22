@@ -54,7 +54,7 @@ AWS の上で、文脈どうしが統合イベントを確実に発行し受け�
 - AsyncAPI 3.0 の文書でチャネルを記述する。どの文脈がどのイベントを発行し、どの文脈がそれを受け取るかを、この文書に書く。
 - 受け取る側は冪等にする。同じイベントを2回処理しても、効果は1回分になる。受け取る側は、処理したイベントの `factid` を自分の受信箱に記録する（TPL-0031）。
 - ドメインとユースケースは、EventBridge も SQS も知らない。送信箱とキューは、ポートとアダプターを通して使う（TPL-0004）。
-- 見本には `ReservationConfirmed`・`ReservationRescheduled`・`ReservationCancelled` の3つのイベントがある。予約が発行し、通知が受け取る。
+- 見本には4つのイベントがある。`ReservationConfirmed`・`ReservationRescheduled`・`ReservationCancelled` は、予約が発行し、通知が受け取る。`RoomRetired` は施設が発行し、まだどの文脈も受け取らない。
 
 中継はライブラリを使わず、自分たちで書く。中継の仕事は小さく、ライブラリはそれ以上のものを持ち込むからである。
 
@@ -90,9 +90,9 @@ AWS の上で、文脈どうしが統合イベントを確実に発行し受け�
 - `make check` の `lint-events` が、各イベントの JSON Schema を調べる。調べるのは、ファイルの名前、形、オブジェクトが閉じていないこと、例がスキーマに合うこと、文脈の AsyncAPI 文書にスキーマを参照するメッセージがあることである。受け取る操作のそれぞれが、発行側のイベントに行き着くことも調べる。規則は[イベントを変更する](../../guides/event-changes.ja.md)にある。
 - `make check` の `lint-events-breaking` が、各 JSON Schema を `origin/main` とのマージベースにあるバージョンと比べる。そのバージョンを受け取る側が読めなくなる変更と、スキーマのファイルの削除で失敗する。例外は、リポジトリのどの AsyncAPI 文書も受け取らないイベントのスキーマであり、これは削除してよい（TPL-0031）。
 - `lint-contracts` が、Redocly CLI で AsyncAPI 文書を lint する。
-- 発行側のテスト（`adapter/event/events_test.go`）が、Reservation の作る統合イベントをすべて `eventtest.AssertMatchesContract` に通す。これは、イベントをその型の JSON Schema で検証する。詰め替えに case のない種類のイベントがドメインに加わったときにも、このテストは失敗する。
+- 発行側のテスト（`adapter/event/events_test.go`）が、Reservation の作る統合イベントをすべて `eventtest.AssertMatchesContract` に通す。これは、イベントをその型の JSON Schema で検証する。詰め替えに case のない種類のイベントがドメインに加わったときにも、このテストは失敗する。Facility も、自分のイベントについて同じテストを持つ。
 - 受け取る側のテストは、Notification が読む JSON Schema のすべての例を、ユースケースの呼び出しにする（Notification の `internal/adapter/event/events_test.go`）。そのため、Notification の読めない例があれば、テストは失敗する。
-- Reservation の結合テストが、次のことを確かめる。ストアは変更のイベントをその変更と一緒に書き、拒んだ変更のイベントは書かない。2つの中継が同じイベントを取ることはない。読めない行があっても、ほかの行は止まらない。
+- Reservation の結合テストが、次のことを確かめる。ストアは変更のイベントをその変更と一緒に書き、拒んだ変更のイベントは書かない。2つの中継が同じイベントを取ることはない。読めない行があっても、ほかの行は止まらない。Facility の結合テストは、部屋の廃止について同じことを確かめる。1つの部屋を同時に何度も廃止しても、成功するのは1回で、保存されるイベントは1つであることも確かめる。
 - Notification の結合テストは、1つのイベントを2回（同時の2回も含む）配信し、メールが1通であることを確かめる。
 - `platform/awsevents` の結合テストは、発行側と受け取る側を AWS Emulator に対して動かす。イベントはルールとキューを通って受け取る側のハンドラーに届き、ハンドラーが失敗し続けるイベントはデッドレターキューに移る。このテストは `make test-integration` で動き、`make check-all` と CI に含まれる。
 - `infra/modules/context-service` のテストは、2つのことを確かめる。発行側のタスクロールが、そのバスに限ってバスを調べてイベントを載せられること。受け取る側のタスクロールが、自分のキューに限ってメッセージを受け取って消せること。
@@ -136,5 +136,6 @@ AWS の上で、文脈どうしが統合イベントを確実に発行し受け�
 - [CloudEvents 1.0](https://github.com/cloudevents/spec)
 - [AsyncAPI 3.0](https://www.asyncapi.com/docs/reference/specification/v3.0.0)
 - [送信箱のパターン（transactional outbox）](https://microservices.io/patterns/data/transactional-outbox.html)
+- 2026-12-22 に、Facility が見本の2つ目の発行側になった。Facility は部屋を廃止し、自分の送信箱のテーブルと中継（`facility relay`）で `RoomRetired` を発行する。Facility にはドメイン層がない。そのため、ユースケースが事実を名指しし、行がバージョンを持つ。このバージョンが、イベントの `sequence` になる（TPL-0031）。2つの文脈の送信箱と中継は、同じコードの別々の写しであり、共有の `platform/outbox` の上にある。
 
-<!-- i18n-source: TPL-0013-events-with-outbox-cloudevents-eventbridge-sqs.md sha256:e609495c6a2a50a3ce11d2d0dca9827f898360b80d22e1660ef4802eb16e18aa -->
+<!-- i18n-source: TPL-0013-events-with-outbox-cloudevents-eventbridge-sqs.md sha256:b770c79e1c4d9d081dd518a8a6182fd8596cbbf70bad9d540aec80d45f246521 -->
