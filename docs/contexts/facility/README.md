@@ -37,6 +37,10 @@ The store of `internal/adapter/postgres/` writes the event to the outbox of Faci
 A room is retired once, so a room has one such event, and a retirement that is refused publishes none.
 No context receives the event yet.
 
+- The relay runs as a process of its own, `facility relay`: the command of Facility with the argument `relay`, from the image of the API, in the form of the relay of Reservation (TPL-0014). It publishes to the EventBridge bus that `EVENT_BUS_NAME` names, through `platform/awsevents`, and refuses to start when that bus does not exist. `NewRelay` in `module.go` builds it.
+- Delivery is at least once, so a consumer records the `factid` of each event that it handled (TPL-0013).
+- The relay deletes a published event from the outbox after a retention period, seven days by default.
+
 ## Rules
 
 - Only staff, a person with the role `staff`, registers a room, and only staff retires one. The use case checks the role before anything else, and the API answers a person without it, and the process of a context, with forbidden (403). Every person, and the process of a context, reads the rooms.

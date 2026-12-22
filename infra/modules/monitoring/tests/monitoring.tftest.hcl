@@ -61,12 +61,12 @@ mock_provider "aws" {
   }
 }
 
-# The sample system: web, Facility, Reservation with its relay, and
+# The sample system: web, Facility and Reservation, each with its relay, and
 # Notification, which consumes from a queue, on Aurora Serverless v2.
 variables {
   environment  = "test"
   cluster_name = "test"
-  services     = ["web", "facility", "notification-worker", "reservation", "reservation-relay"]
+  services     = ["web", "facility", "facility-relay", "notification-worker", "reservation", "reservation-relay"]
   load_balancer = {
     arn_suffix              = "app/test-web/0123456789abcdef"
     target_group_arn_suffix = "targetgroup/test-web/0123456789abcdef"
@@ -81,7 +81,7 @@ variables {
       rule_name              = "notification-events"
     }
   }
-  relays = ["reservation-relay"]
+  relays = ["facility-relay", "reservation-relay"]
   database = {
     instance_identifiers = ["test-1"]
     serverless           = true
@@ -119,6 +119,8 @@ run "every_alarm_notifies_the_topic" {
       "test-database-1-capacity",
       "test-database-1-connections",
       "test-database-1-cpu",
+      "test-outbox-facility-relay-age",
+      "test-outbox-facility-relay-silent",
       "test-outbox-reservation-relay-age",
       "test-outbox-reservation-relay-silent",
       "test-queue-notification-events-age",
@@ -130,6 +132,7 @@ run "every_alarm_notifies_the_topic" {
       "test-queue-test-deployment-failed-undelivered-messages",
       "test-rule-notification-events-lost-events",
       "test-rule-test-deployment-failed-lost-events",
+      "test-service-facility-relay-tasks",
       "test-service-facility-tasks",
       "test-service-notification-worker-tasks",
       "test-service-reservation-relay-tasks",
@@ -608,7 +611,7 @@ run "the_dashboard_shows_the_environment" {
   }
 
   assert {
-    condition     = length(jsondecode(aws_cloudwatch_dashboard.this.dashboard_body).widgets[0].properties.alarms) == 21
+    condition     = length(jsondecode(aws_cloudwatch_dashboard.this.dashboard_body).widgets[0].properties.alarms) == 24
     error_message = "The widget of the alarms lists every alarm."
   }
 }

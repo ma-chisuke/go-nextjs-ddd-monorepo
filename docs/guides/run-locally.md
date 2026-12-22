@@ -23,7 +23,7 @@ make up
 6. If step 3 started the emulator anew, a restart of the services that call it, so that they read its new CA ([When AWS Emulator restarts](#when-aws-emulator-restarts)).
 
 <!-- init:remove:begin -->
-With the samples, step 4 creates the queue of Notification and its dead-letter queue, and the first apply takes about a minute. The processes of step 5 are the APIs of Facility and Reservation, the relay of Reservation (`reservation relay`), and the worker of Notification (`notification`).
+With the samples, step 4 creates the queue of Notification and its dead-letter queue, and the first apply takes about a minute. The processes of step 5 are the APIs of Facility and Reservation, the relays of Facility (`facility relay`) and of Reservation (`reservation relay`), and the worker of Notification (`notification`).
 
 <!-- init:remove:end -->
 Start the system with `make up`, not with `docker compose up` alone: the schemas and the AWS resources are applied from the host, with the pgschema and the Terraform that mise pins, a relay refuses to start without its bus, and an API refuses to start without the keys of the issuers that it trusts.
@@ -191,7 +191,7 @@ docker compose logs <relay> <worker>
 ```
 
 <!-- init:remove:begin -->
-With the samples, these are the relay of Reservation and the worker of Notification: `docker compose logs reservation-relay notification`.
+With the samples, these are the relay of Reservation and the worker of Notification: `docker compose logs reservation-relay notification`. Facility publishes the retirement of a room, which no context consumes yet, so its relay alone tells that the event left: `docker compose logs facility-relay`.
 
 <!-- init:remove:end -->
 Mailpit keeps the mail on a temporary file system, so the mail is gone when its container stops.
@@ -233,7 +233,7 @@ AWS Emulator keeps its state in memory, and makes a new CA at every start. After
    ```
 
 <!-- init:remove:begin -->
-With the samples, these services are `reservation-relay` and `notification`.
+With the samples, these services are `facility-relay`, `reservation-relay`, and `notification`.
 
 <!-- init:remove:end -->
 `make up` does both steps when it starts the emulator anew. After the emulator restarts in any other way, such as `docker compose restart aws`, run them by hand.
@@ -302,7 +302,7 @@ mise exec -- go run ./cmd/reservation
 ```
 
 The calls of [Book a room through the APIs](#book-a-room-through-the-apis) work against these ports, `8081` and `8082`, as well. The events of these bookings reach Mailpit too, if the relay and the worker of `make up` run: the relay reads the same outbox.
-The relay of the samples is that of Reservation, `go run ./cmd/reservation relay` as the role `reservation_runtime`. The worker of Notification sends mail, so it runs with `make up`.
+The relays of the samples are those of Facility, `go run ./cmd/facility relay` as the role `facility_runtime`, and of Reservation, `go run ./cmd/reservation relay` as the role `reservation_runtime`. The worker of Notification sends mail, so it runs with `make up`.
 
 <!-- init:remove:end -->
 ## Run the frontend from its source

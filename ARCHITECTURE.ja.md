@@ -35,6 +35,7 @@ flowchart LR
     web -- "facility.openapi.yaml" --> facility
     reservation -- "GET /rooms/{roomId}<br/>生成したクライアントで" --> facility
     reservation -- "イベント<br/>送信箱と中継を通して" --> bus
+    facility -- "RoomRetired<br/>送信箱と中継を通して" --> bus
     bus -- "Notification のルール" --> queue
     queue --> notification
     notification -- "SMTP または SES" --> mail
@@ -45,12 +46,13 @@ flowchart LR
 
 | 文脈 | 種類 | 受け持つもの | 契約 |
 |---|---|---|---|
-| [Facility](docs/contexts/facility/README.ja.md) | 補完 | 部屋。その名前・定員・利用時間・タイムゾーン | API：`contracts/http/facility.openapi.yaml` |
+| [Facility](docs/contexts/facility/README.ja.md) | 補完 | 部屋。その名前・定員・利用時間・タイムゾーンと、部屋の廃止 | API：`contracts/http/facility.openapi.yaml`。発行するイベント：`contracts/events/facility.asyncapi.yaml` |
 | [Reservation](docs/contexts/reservation/README.ja.md) | 中核 | 部屋の予約・変更・取り消し。予約が重ならないようにする | API：`contracts/http/reservation.openapi.yaml`。発行するイベント：`contracts/events/reservation.asyncapi.yaml` |
 | [Notification](docs/contexts/notification/README.ja.md) | 補完 | 予約が確定したとき、変更されたとき、取り消されたときの、主催者へのメール | API はない。受け取るイベント：`contracts/events/notification.asyncapi.yaml` |
 
 - Reservation は、予約のたびに部屋の定員・利用時間・タイムゾーンを必要とする。そこで、Facility の API の文書から oapi-codegen が生成したクライアントを使い、HTTP で Facility に問い合わせる。このクライアントが持つのは、設定に並べた1つの操作 `getRoom` だけである。答えはアダプター `adapter/facility` が Reservation 自身の `domain.Room` に変換する。Facility が失敗したとき、または3秒以内に答えないとき、予約はステータス 503 と `Retry-After` ヘッダーで失敗する。Reservation が尋ねるのは、1つのリクエストにつき1回、ユースケースのトランザクションの前である。Reservation から呼ばれる Facility は、どの文脈も呼ばない。
 - Reservation は、統合イベントで Notification に予約・変更・取り消しを知らせる。Reservation は、Notification があることを知らない。予約からメールまでのイベントの道のりは、イベントの流れで追う。
+- Facility は、部屋を廃止したことを統合イベント `facility.RoomRetired.v1` で知らせる。このイベントは、Facility 自身の送信箱と中継を通る。受け取る側の文脈は、まだない。
 - Notification には API がない。自分のキューから自分宛てのイベントを読んでメールを送る、ワーカーである。
 - フロントエンドは、Facility と Reservation を、それぞれに1つの機能を割り当てて見せる。
 
@@ -72,6 +74,7 @@ flowchart LR
 | 文脈 | プロセス | コマンド | `compose.yaml` のサービス | AWS の ECS のサービス |
 |---|---|---|---|---|
 | Facility | API | `facility` | `facility` | `facility` |
+| Facility | 送信箱の中継（ワーカー） | `facility relay` | `facility-relay` | `facility-relay` |
 | Reservation | API | `reservation` | `reservation` | `reservation` |
 | Reservation | 送信箱の中継（ワーカー） | `reservation relay` | `reservation-relay` | `reservation-relay` |
 | Notification | キューからイベントを受け取る側（ワーカー） | `notification` | `notification` | `notification-worker` |
@@ -153,12 +156,16 @@ backend/internal/reservation/    中核：ポートとアダプターを備え�
         └── facility/            Facility の API の文書から生成した getRoom のクライアントと、その上の RoomDirectory
 
 backend/internal/facility/       補完：トランザクションスクリプト
-├── module.go
+├── module.go                    アダプター・ユースケース・ハンドラーと、中継（NewRelay）を組み立てる
 └── internal/
-    ├── app/                     生成したクエリを呼ぶユースケースと、業務エラー
+    ├── app/                     生成したクエリを呼ぶユースケース、それが発行する事実、ポート EventMapping、
+    │                            業務エラー
     └── adapter/
         ├── http/
-        └── postgres/            schema.sql、queries/、sqlc の生成コード
+        ├── postgres/            schema.sql、queries/、sqlc の生成コード、Transactions、変更の封筒を送信箱に
+        │                        書くストア（events.go）、送信箱（outbox.go）
+        └── event/               ユースケースの事実から統合イベントへの詰め替え。ポート EventMapping の裏にあり、
+                                 Facility の公開された契約を知る唯一のコードである
 
 backend/internal/notification/   補完、ワーカー：トランザクションスクリプト
 ├── module.go                    NewHandler が文脈の event.Handler を返す
@@ -177,7 +184,8 @@ Reservation は、この製品が存在する理由である決まりを持ち�
 部屋のタイムゾーンによって時間帯がどの日に属するかが決まり、その日によって利用時間が決まる。重なりは、同時に届いた2つのリクエストの間でも起こりうる。
 そのユースケースは、ドメインが必要とするものをポート `RoomDirectory`・`Clock`・`IDGenerator` を通して読み込む。データベースの処理は、ポート `Transactions` を通して実行する。その関数は、予約・冪等キー・イベントのストアを受け取る。変更のドメインイベントは、ポート `EventMapping` を通して統合イベントに詰め替える。
 
-Facility が確かめる決まりは、部屋が閉まるより前に開くことと、そのタイムゾーンが存在することの2つだけで、あとは行を保存する。
+Facility が確かめる決まりはわずかで、あとは行を保存する。部屋が閉まるより前に開くこと、そのタイムゾーンが存在すること、部屋を廃止するのは一度だけであること、の3つである。
+Facility にはドメイン層がないが、それでもイベントを発行する。TPL-0031 は、トランザクションスクリプトにも発行を認めている。部屋を廃止するユースケースは、その事実 `RoomRetired` を名指しし、部屋の行にバージョンを持たせ、事実をポート `EventMapping` に渡す。イベントのストアは、その封筒を廃止と同じトランザクションで Facility の送信箱に書く。
 
 Notification に固有の決まりは、事実1つにつきメールを1回だけ送ることの1つだけなので、Facility と同じくトランザクションスクリプトで書く。
 メールはポート `Mailer` を通して送るので、テストでは `app/apptest/` の偽物を使う。コマンドは、環境変数からアダプターを選ぶ。手元のシステムのように `SMTP_ADDR` が設定されていれば `adapter/smtp` を、AWS のように設定されていなければ `adapter/ses` を使う。
@@ -369,6 +377,7 @@ Reservation は、`source` を `/contexts/reservation` として、次の3つの
 - `reservation.ReservationCancelled.v1`
 
 Reservation の中継はコマンド `reservation relay` である。
+Facility も同じやり方で、`source` を `/contexts/facility` として、型 `facility.RoomRetired.v1` を発行する。通るのは Facility 自身の送信箱と、中継であるコマンド `facility relay` である。受け取る側の文脈は、まだない。
 Notification のルールは3つの型をキュー `notification-events` に送り、そのデッドレターキューは `notification-events-dlq` である。ルールが届けられないイベントは `notification-events-undelivered` に残る。ワーカーはコマンド `notification` である。
 そのハンドラーは `adapter/event/` にあり、各イベントのデータを読んで `Notifier` のユースケースを呼ぶ。ユースケースは、イベントの事実の ID を Notification の受信箱 `notifications` に記録し、`Mailer` でメールを送る。`notifications` の一意インデックスは2つ目の記録を拒む。
 
@@ -402,7 +411,7 @@ PostgreSQL 18 の1つのデータベースに、すべての文脈が入る（TP
 | スキーマ | `facility` | `reservation` | `notification` |
 | 所有者のロール。スキーマを所有し、pgschema がこのロールで動く | `facility_owner` | `reservation_owner` | `notification_owner` |
 | 実行時のロール。サービスがこのロールで接続する | `facility_runtime` | `reservation_runtime` | `notification_runtime` |
-| テーブル（`schema.sql` が作る） | `rooms` | `reservations`、`idempotency_keys`、`outbox` | `notifications`（受信箱） |
+| テーブル（`schema.sql` が作る） | `rooms`、`outbox` | `reservations`、`idempotency_keys`、`outbox` | `notifications`（受信箱） |
 
 Reservation の排他制約が必要とする拡張 `btree_gist` は、スキーマ `extensions` に置く。
 
@@ -433,6 +442,7 @@ flowchart LR
             web["web<br/>Next.js"]
             facility["facility<br/>API"]
             reservation["reservation<br/>API"]
+            facilityrelay["facility-relay"]
             relay["reservation-relay"]
             worker["notification-worker"]
             endpoints["VPC エンドポイント<br/>ECR、S3、Logs、Secrets Manager、<br/>ECS エージェント、EventBridge、SQS、SES、<br/>X-Ray、CloudWatch"]
@@ -456,8 +466,10 @@ flowchart LR
     reservation -- "http://facility:8080" --> facility
     facility --> aurora
     reservation --> aurora
+    facilityrelay --> aurora
     relay --> aurora
     worker --> aurora
+    facilityrelay -- "PutEvents" --> endpoints
     relay -- "PutEvents" --> endpoints
     worker -- "ReceiveMessage、SendEmail" --> endpoints
     endpoints --> bus
@@ -658,4 +670,4 @@ stg の稼働時間の外では、手順4が各サービスを元の数へ戻す
 - `.trivyignore.yaml` の項目を人が承認していること（TPL-0024）
 - `equivalent-mutants.allow` の行が示す証明を、人が認めていること（TPL-0023）
 
-<!-- i18n-source: ARCHITECTURE.md sha256:1c084ee4c403dd671824afffb0c3d86670264a43590dcaddd8c0669fd27b46d4 -->
+<!-- i18n-source: ARCHITECTURE.md sha256:af5d034afaf2a36d59e478e857cd92e659a1c91733e1a64eb1fa2d2b52a6d46a -->

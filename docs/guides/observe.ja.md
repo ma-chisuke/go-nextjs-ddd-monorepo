@@ -260,7 +260,7 @@ stg はすべてのトレースを残す。prd は 10 分の 1 を残す。X-Ray
 
 | 対象 | 名前 |
 |---|---|
-| スパンのプロセス（`resource.attributes.service.name`） | `facility`、`reservation`、`reservation-relay`、`notification`、`web` のどれか。同じプロセスの行のフィールド `service` と同じである |
+| スパンのプロセス（`resource.attributes.service.name`） | `facility`、`facility-relay`、`reservation`、`reservation-relay`、`notification`、`web` のどれか。同じプロセスの行のフィールド `service` と同じである |
 | スパンのロググループとストリーム | `/<environment>/<context>` と `spans/<process>`（`/stg/reservation` の `spans/relay` など）。Web サーバーは `/<environment>/web` と `spans/web` である |
 | メトリクスの名前空間 | ない。CloudWatch は、OTLP で届いたメトリクスを名前空間なしで保存する。PromQL は、名前とラベルでメトリクスを選ぶ |
 | メトリクスの名前 | [メトリクス](#メトリクス)と[送るもの](#送るもの)の表にある名前（`outbox.oldest_event.age` など）。ドットを含む名前は、波かっこの中で `{"outbox.oldest_event.age"}` のように引用符で囲む |
@@ -367,4 +367,4 @@ AWS が書くフィールドの名前と型は、stg の最初の適用で確か
    - コレクターの変数 `SPANS_LOG_GROUP` と `SPANS_LOG_STREAM`。
 5. メトリクスをほかへ送ると、モジュール `monitoring` の PromQL のアラームと種類 `chart` のウィジェットは、データを見られなくなる。モジュールを新しいバックエンドのアラームで置き換えるか、メトリクスのパイプラインに CloudWatch へのエクスポーターを 2 つ目として残す（[アラームをほかへ送る](alarms.ja.md#アラームをほかへ送る)）。
 
-<!-- i18n-source: observe.md sha256:1ea36bc8b93c7c70a5540339b3e119fd422633563b5f82cd8c553f9e2d0aeee2 -->
+<!-- i18n-source: observe.md sha256:5f4ac49f41e1f46726c806f26fd6d02f4d544d93c4486b58d3ceb4bfd3c75f02 -->

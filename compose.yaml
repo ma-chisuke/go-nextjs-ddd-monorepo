@@ -130,6 +130,30 @@ services:
       postgres:
         condition: service_healthy
 
+  # The relay of the outbox of Facility, in the form of that of Reservation:
+  # the image of the API with another command. It publishes the retirements of
+  # rooms to the bus that `make up` creates in the emulator, and refuses to
+  # start without that bus.
+  facility-relay:
+    <<: *context-service
+    build:
+      context: backend
+      args:
+        CONTEXT: facility
+    image: go-nextjs-ddd-monorepo/facility:local
+    command: [relay]
+    environment:
+      <<: *aws-emulator
+      DATABASE_URL: postgres://facility_runtime:facility_runtime@postgres:5432/app?sslmode=disable
+      EVENT_BUS_NAME: contexts
+    volumes:
+      - aws-emulator:/aws-emulator:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      aws:
+        condition: service_healthy
+
   reservation:
     <<: *context-service
     build:
