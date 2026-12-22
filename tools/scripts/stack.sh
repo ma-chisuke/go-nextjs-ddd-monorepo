@@ -306,8 +306,11 @@ e2e() {
 # service named after the context, its API, or its worker in a context
 # without one. The container gets the environment of that service, with the
 # keys of keys(), and starts no service: it needs the running system, for
-# PostgreSQL and the APIs that the job calls. Compose builds the image first,
-# so the job runs the code of the checkout.
+# PostgreSQL. Here the container has more than the task of the job has in
+# AWS, which gets the secret of the database alone and reaches no API of
+# another context: a job that calls one runs here and fails there
+# (docs/guides/add-a-job.md). Compose builds the image first, so the job runs
+# the code of the checkout.
 job() {
   local context="${1:-}" name="${2:-}" services status=0
   if [ -z "$context" ] || [ -z "$name" ]; then
