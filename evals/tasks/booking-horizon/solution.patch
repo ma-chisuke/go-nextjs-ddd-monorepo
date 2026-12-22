@@ -170,8 +170,8 @@ diff --git a/docs/contexts/reservation/README.ja.md b/docs/contexts/reservation/
  - 部屋が廃止されたことを、画面はこの文脈の写しからではなく Facility から知る。ページが部屋を読み、`app/_compose/` が `room.ts` の `retired` に変える。部屋の廃止より前に読んだページから予約や変更を送ると、room-retired が返る。フォームはそれを専用の文言で表示し、ページは部屋の今の状態を見せる。
  - 人が対処できる problem の種類には、それぞれ専用の文言がある。関係する項目があれば、文言はその項目に出る（`problems.ts`）。ほかの problem は、title と detail をそのまま表示する。
  
--<!-- i18n-source: README.md sha256:41898bd5f144457bb2c0a4483f0b8a3d5730d64ad4ca62e4f95bfbe26d7aec01 -->
-+<!-- i18n-source: README.md sha256:c99fc5cfbc8d5bc41fb6c4cfe8a0a3688f84adda3a06c97c1b6030e7d8513b82 -->
+-<!-- i18n-source: README.md sha256:4a5c280118e7732c6284fc8ed784435d0e859164d9d9fd1ebaaac53b44ee8d9d -->
++<!-- i18n-source: README.md sha256:9f525a8c7ea81bd37c9691fe550d268899a47469765ed9db7ca4f54fe9b1650b -->
 diff --git a/docs/contexts/reservation/README.md b/docs/contexts/reservation/README.md
 --- a/docs/contexts/reservation/README.md
 +++ b/docs/contexts/reservation/README.md

@@ -26,8 +26,8 @@ diff --git a/docs/guides/run-locally.ja.md b/docs/guides/run-locally.ja.md
  2. `EMULATOR_VERSION` と、2つのチェックサム `EMULATOR_SHA256_ARM64` と `EMULATOR_SHA256_AMD64` を変える。各パッケージ（`aarch64` 用と `x86_64` 用）のチェックサムは、`curl --location <パッケージの URL> | shasum -a 256` で得る。パッケージの URL は、Dockerfile の `RUN` 命令にある。
  3. `make up` でイメージをビルドしてエミュレーターのコンテナを作り直し、`make test-integration smoke rehearse-infra` を実行する。新しいバージョンがテンプレートの頼る動きを続けているかは、次のものでわかる。エミュレーターを呼ぶ結合テスト（`platform/awsevents` や Amazon SES へのアダプターのものなど）、スモークテスト、リハーサルである。パッケージがチェックサムや AWS の署名に合わなければ、ビルドが失敗する。
  
--<!-- i18n-source: run-locally.md sha256:c3d0f534d8c5826af91af85696bee9b3d606f526d19325f0b865a4a29812ce12 -->
-+<!-- i18n-source: run-locally.md sha256:35fb8d930d9c7790c64eb52a222478b4865f95808746d8eb98caacf93892b131 -->
+-<!-- i18n-source: run-locally.md sha256:47691eff2583df02fe6b9f0530d9ed7b26598a8c7b8cccf070b70c971d8d484b -->
++<!-- i18n-source: run-locally.md sha256:0324b0f315676d112e9b6acc3e2624e4cb459986c97a51311442c85c1d6e021d -->
 diff --git a/docs/guides/run-locally.md b/docs/guides/run-locally.md
 --- a/docs/guides/run-locally.md
 +++ b/docs/guides/run-locally.md
