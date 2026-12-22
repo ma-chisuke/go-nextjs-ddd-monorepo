@@ -24,57 +24,71 @@ test.beforeEach(async ({ page }) => {
   person = await signIn(page, "/", staff());
 });
 
-test("a person registers a room, books it, reschedules, and cancels, and gets the mails", async ({
-  page,
-  request,
-}) => {
-  const room = unique("E2E room");
-  await registerRoom(page, room);
+// The scenario that a deployment of stg runs too (@deployed, TPL-0035), as
+// the user of the run, who has every role of the user pool. It leaves its
+// room and its cancelled reservation in the environment: no API removes
+// either.
+test(
+  "a person registers a room, books it, reschedules, and cancels, and gets the mails",
+  { tag: "@deployed" },
+  async ({ page, request }) => {
+    const room = unique("E2E room");
+    await test.step("register a room", async () => {
+      await registerRoom(page, room);
+    });
 
-  // Book. The form books in the name of the person, and shows the address
-  // to which the mails go.
-  await expect(page.getByRole("main").getByText(`as ${person}.`)).toBeVisible();
-  await bookTomorrow(page, { start: "10:00", end: "11:00", attendees: 4 });
-  await expect(page).toHaveURL(/\/reservations\/[0-9a-f-]{36}\?booked=1$/);
-  await expect(page.getByText("The room is booked.")).toBeVisible();
-  const main = page.getByRole("main");
-  await expect(main.getByText("Confirmed", { exact: true })).toBeVisible();
-  await expect(main.getByRole("definition").getByText("You", { exact: true })).toBeVisible();
-  await expect(main.getByText(/10:00 to 11:00 \(Asia\/Tokyo\)/)).toBeVisible();
-  await expect(main.getByRole("link", { name: room })).toBeVisible();
+    // Book. The form books in the name of the person, and shows the address
+    // to which the mails go.
+    const main = page.getByRole("main");
+    const reservation = await test.step("book the room", async () => {
+      await expect(main.getByText(`as ${person}.`)).toBeVisible();
+      await bookTomorrow(page, { start: "10:00", end: "11:00", attendees: 4 });
+      await expect(page).toHaveURL(/\/reservations\/[0-9a-f-]{36}\?booked=1$/);
+      await expect(page.getByText("The room is booked.")).toBeVisible();
+      await expect(main.getByText("Confirmed", { exact: true })).toBeVisible();
+      await expect(main.getByRole("definition").getByText("You", { exact: true })).toBeVisible();
+      await expect(main.getByText(/10:00 to 11:00 \(Asia\/Tokyo\)/)).toBeVisible();
+      await expect(main.getByRole("link", { name: room })).toBeVisible();
+      return new URL(page.url()).pathname.split("/").at(-1) ?? "";
+    });
 
-  // Reschedule: the page sends the version that it showed (If-Match), and
-  // then shows the reservation as the API has it now.
-  await field(page, "Start").fill("11:00");
-  await field(page, "End").fill("12:00");
-  await page.getByRole("button", { name: "Reschedule" }).click();
-  await expect(
-    page.getByRole("status").filter({ hasText: "The reservation is rescheduled." }),
-  ).toBeVisible();
-  await expect(main.getByText(/11:00 to 12:00 \(Asia\/Tokyo\)/)).toBeVisible();
+    // Reschedule: the page sends the version that it showed (If-Match), and
+    // then shows the reservation as the API has it now.
+    await test.step("reschedule", async () => {
+      await field(page, "Start").fill("11:00");
+      await field(page, "End").fill("12:00");
+      await page.getByRole("button", { name: "Reschedule" }).click();
+      await expect(
+        page.getByRole("status").filter({ hasText: "The reservation is rescheduled." }),
+      ).toBeVisible();
+      await expect(main.getByText(/11:00 to 12:00 \(Asia\/Tokyo\)/)).toBeVisible();
+    });
 
-  // Cancel, with the version after the rescheduling.
-  await page.getByRole("button", { name: "Cancel the reservation" }).click();
-  await expect(
-    page.getByRole("status").filter({ hasText: "The reservation is cancelled." }),
-  ).toBeVisible();
-  await expect(main.getByText("Cancelled", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Reschedule" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Cancel the reservation" })).toHaveCount(0);
+    // Cancel, with the version after the rescheduling. The room shows the
+    // reservation of that day as cancelled.
+    await test.step("cancel", async () => {
+      await page.getByRole("button", { name: "Cancel the reservation" }).click();
+      await expect(
+        page.getByRole("status").filter({ hasText: "The reservation is cancelled." }),
+      ).toBeVisible();
+      await expect(main.getByText("Cancelled", { exact: true })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Reschedule" })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Cancel the reservation" })).toHaveCount(0);
+      await main.getByRole("link", { name: room }).click();
+      await expect(page.getByRole("heading", { level: 1, name: room })).toBeVisible();
+    });
 
-  // The room shows the reservation of that day as cancelled.
-  await main.getByRole("link", { name: room }).click();
-  await expect(page.getByRole("heading", { level: 1, name: room })).toBeVisible();
-
-  // Each change wrote an event of its own to the outbox of Reservation;
-  // Notification turned each into a mail to the person who booked, which
-  // says what happened.
-  await expectMail(request, person, [
-    "Reservation confirmed",
-    "Reservation rescheduled",
-    "Reservation cancelled",
-  ]);
-});
+    // Each change wrote an event of its own to the outbox of Reservation;
+    // Notification turned each into a mail to the person who booked, which
+    // says what happened.
+    await expectMail(
+      request,
+      person,
+      ["Reservation confirmed", "Reservation rescheduled", "Reservation cancelled"],
+      { context: "notification", about: reservation },
+    );
+  },
+);
 
 test("a second booking of the same period is refused in the words of the screen", async ({
   page,
@@ -204,7 +218,10 @@ test("another person cannot change a booking, and a person of the staff cancels 
 
   // The mails go to the organizer, also the one about the cancellation by
   // the staff.
-  await expectMail(request, organizer, ["Reservation confirmed", "Reservation cancelled"]);
+  await expectMail(request, organizer, ["Reservation confirmed", "Reservation cancelled"], {
+    context: "notification",
+    about: reservationPath.split("/").at(-1) ?? "",
+  });
 });
 
 test("a form that is not filled in says so at its fields", async ({ page }) => {

@@ -1046,6 +1046,20 @@ case_test_infra_hours() {
   passes
 }
 
+case_test_smoke_deployed() {
+  # A wait that counts the mails of every reservation must fail its tests:
+  # the mail of another run, or of another reservation of this one, would
+  # pass for a mail that was never sent.
+  put tools/scripts/smoke-deployed.jq << 'EOF'
+if $ARGS.named.mode == "sent" then
+  ([(.events // [])[] | .message | fromjson? | objects | select(.outcome == "succeeded") | .fact_id] | unique | length), ""
+else empty end
+EOF
+  fails 'FAIL other'
+  run git checkout -q -- tools/scripts/smoke-deployed.jq
+  passes
+}
+
 case_lint_check_groups() {
   # A group that no job of CI runs: its checks would never run there.
   run sed -i.orig -e '/^          - evals$/d' .github/workflows/ci.yml

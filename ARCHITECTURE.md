@@ -492,7 +492,7 @@ The diagram leaves out the task that prepares the database before each deploymen
 
 ### A deployment
 
-The workflow `Deploy` runs `make deploy ENV=stg` after each merge into `main`, then `make deploy ENV=prd` after a reviewer approved the job (TPL-0018). A deployment does five things, in this order (`tools/scripts/infra.sh`):
+The workflow `Deploy` runs `make deploy ENV=stg` and the smoke test of stg after each merge into `main`, then `make deploy ENV=prd` after a reviewer approved the job (TPL-0018). A deployment does five things, in this order (`tools/scripts/infra.sh`):
 
 1. It applies the unit `registry`, then builds and pushes each image whose tag the registry does not hold. The tag is a hash of the files that the image is built from (`tools/scripts/images.sh`).
 2. It applies the units `network`, `database`, and `platform`.
@@ -501,6 +501,8 @@ The workflow `Deploy` runs `make deploy ENV=stg` after each merge into `main`, t
 5. It waits until every service of the cluster is steady on the deployment that step 4 started, for 15 minutes at most, and fails otherwise: also when ECS rolled a service back, which leaves the service quiet on its old tasks (`tools/scripts/infra-steady.sh`, TPL-0035).
 
 Outside the working hours of stg, step 4 sets every service back to its count, so a deployment starts the tasks, and step 5 waits for them; they run until the next end of the hours (TPL-0034).
+
+The smoke test of stg, `make smoke-deployed ENV=stg`, follows (TPL-0035, `tools/scripts/smoke-deployed.sh`): it creates a user in the user pool for the run, runs the scenarios of `frontend/e2e/` tagged `@deployed` in a browser through the public entry of stg as that user, deletes the user, and waits for the line of the log of each context that records the sending of a mail that the scenarios expect. The mails go to the mailbox simulator of Amazon SES. The job of prd needs the job of stg, so prd waits for the smoke test, and then for the approval; prd runs no smoke test ([Deploy to AWS](docs/guides/deploy.md#the-smoke-test)).
 
 On a pull request, the workflow `Plan` runs `make infra-plan` for stg and for prd, as a role that can read and cannot change.
 
@@ -614,11 +616,12 @@ Each rule below holds because a check fails when a change breaks it.
 | Every unit installs the providers that `infra/live/providers.lock.hcl` names (TPL-0024) | `-lockfile=readonly` in `infra/live/root.hcl` | Every Terragrunt run |
 | The image that prepares the database works as a master user that is not a superuser, changes nothing when it runs again, and lets each runtime role read its own schema and no other (TPL-0009, TPL-0016) | `test-db-image`, against the local PostgreSQL | `make check-all` |
 | prd changes only through the workflow, after a reviewer approved the job (TPL-0018) | `tools/scripts/infra.sh`, which refuses prd outside GitHub Actions; the GitHub environment `prd` | Run time |
+| prd is deployed only after the smoke test of stg passed: a scenario did through the site of stg what a person does, and the log of each context names the sending of each mail that it expects (TPL-0035) | `make smoke-deployed ENV=stg` in the job of stg of the workflow `Deploy`, which the job of prd needs; `test-smoke-deployed`, which tries the script with stand-ins of AWS: the refusal of prd, the user deleted after a failed scenario, and the count of the mails about one aggregate | Every deployment of stg, `make check` |
 | Each task of the evaluation of the harness fails on the repository as it is, and passes every criterion with its solution, `make check` included (TPL-0020) | The graders, run without an agent (`test-evals`) | `make check-all` |
 
 <!-- init:remove:begin -->
 In the samples, Reservation is the publisher whose mapping, store, and tests the rules of the events name, and Notification the consumer: it sends the mail of each fact once, under the unique index `notifications_fact_id_key` of its inbox.
-`make smoke` books, reschedules, and cancels a reservation, and waits in Mailpit for three different mails, one for each change; the scenarios of `make e2e` have a person register a room, book it, reschedule, and cancel, and get the same three mails.
+`make smoke` books, reschedules, and cancels a reservation, and waits in Mailpit for three different mails, one for each change; the scenarios of `make e2e` have a person register a room, book it, reschedule, and cancel, and get the same three mails. After each deployment of stg, the first of those scenarios does the same through the site of stg, and the smoke test waits for the line of each of the three mails in the log of Notification.
 These rules belong to the samples alone:
 
 | Rule | What enforces it | Fails in |

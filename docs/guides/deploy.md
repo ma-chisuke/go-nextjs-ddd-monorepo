@@ -65,7 +65,7 @@ With the samples, `env.hcl` holds the address that the mail of Notification come
 <!-- init:remove:end -->
 ## Deploy
 
-After the preparation, a merge into `main` deploys: the workflow `Deploy` runs `make deploy ENV=stg`, and then, after the approval, `make deploy ENV=prd`.
+After the preparation, a merge into `main` deploys: the workflow `Deploy` runs `make deploy ENV=stg` and the smoke test of stg, `make smoke-deployed ENV=stg` ([below](#the-smoke-test)), and then, after the approval, `make deploy ENV=prd`.
 You can run the first deployment of stg from your machine instead, with Docker and with credentials of the account. `make deploy ENV=prd` refuses to run outside the workflow.
 
 A deployment does five things, in this order (`tools/scripts/infra.sh`):
@@ -103,6 +103,66 @@ The AWS provider reads the task definition of a service back from ECS, so the ne
 So nothing is undone by hand: fix the cause in a pull request, or revert the change that broke the service, and the merge deploys again.
 
 The wait is a step of the script, not the attribute `wait_for_steady_state` of each service: the attribute would hold the apply of a unit, and of the units after it, until its service is steady, and would end a failed deployment with an error of the apply that gives the reason of the service deployment alone, where the step checks every service and prints its events and stopped tasks.
+
+### The smoke test
+
+A steady service has started; it may still fail a person.
+So after `make deploy ENV=stg`, the job of stg runs `make smoke-deployed ENV=stg`, which does what a person does through the public entry of stg (TPL-0035, `tools/scripts/smoke-deployed.sh`).
+The job of prd needs the job of stg: prd waits until the smoke test passed, and then for the approval of a person. prd runs no smoke test, and `make smoke-deployed` refuses it, because the test makes a user, and its scenarios make what a person makes.
+
+The test does this, in this order:
+
+1. It reads the address of the site, output `url` of the unit `web`, and the user pool, `user_pool_id` of `identity`.
+2. It asks the site for `/healthz`. When the site does not answer 200, the test fails before it makes anything: outside the working hours, stg runs no task ([below](#run-the-smoke-test-by-hand)).
+3. It deletes each user of the smoke test that is more than an hour old, which a run that died left. Then it creates the user of the run, `success+smoke-<time>-<hex>@simulator.amazonses.com`: confirmed, with a verified address, a permanent password made for the run, and of every group of the user pool, so that a scenario may do what any role may. Amazon Cognito sends it no mail.
+4. It runs the scenarios of `frontend/e2e/` tagged `@deployed` in Chromium against the site, as that user. They sign in at the managed login of Amazon Cognito, and then do what they do against the local system, through the same pages.
+5. It deletes the user, also when a scenario failed.
+6. It waits until the log of each context that sends a mail that a scenario expects names the sending of that mail, for 3 minutes at most. The log group is the output `log_group_name` of the unit `contexts/<context>`.
+
+When no scenario is tagged `@deployed`, the test passes before step 2 and makes nothing; when a file of scenarios does not load, it fails there with the error of Playwright.
+
+<!-- init:remove:begin -->
+With the samples, one scenario is tagged: a person registers a room, books it, reschedules, and cancels, and gets three mails from Notification.
+
+<!-- init:remove:end -->
+The mails go to the mailbox simulator of Amazon SES, which accepts them, and which no one reads; Amazon SES takes them also while the account is in the sandbox ([Using the mailbox simulator manually](https://docs.aws.amazon.com/ses/latest/dg/send-an-email-from-console.html): "You can use the mailbox simulator even if your account is in the Amazon SES sandbox", read on 2026-12-22).
+So the test waits for the record of the sending instead: the line `use case` that the context writes for each change (TPL-0035), with the id of the aggregate that the mail is about in `aggregate_id`, the fact whose mail it is in `fact_id`, and `outcome` `succeeded`.
+The test counts the different facts of the aggregate whose line succeeded, and needs as many as the scenario expects mails: a line about another aggregate never counts, and an event that came twice counts once.
+The comment above `mail_seconds` in `tools/scripts/infra.sh` gives the arithmetic of the 3 minutes: one failed handling of an event and its second try fit in them.
+
+#### When the smoke test fails
+
+The job fails at the step `make smoke-deployed`, and prd is not deployed.
+stg runs the new version all the same: the test reads what the deployment did, and changes nothing back.
+
+- **Look first** at the log of the step. Playwright names the scenario and the step of it that failed, such as `sign in` or `the mails`, with its error; then the line `smoke: what the page showed when the scenario failed` gives the text and the fields of the page at that moment. A wait that ended without a mail names the id of the aggregate, how many of its mails the log names, and the lines that did not succeed; find them with the query on `aggregate_id` of [Find the lines](observe.md#find-the-lines).
+- **Nothing else is kept.** Against AWS, Playwright records no trace and writes no report in HTML: a trace holds the value of every field of each page, the password at the sign-in included. The workflow uploads nothing from the runner (TPL-0018).
+- **Then** fix the cause in a pull request, or revert the change that broke the site, as after [A deployment failed](alarms.md#a-deployment-failed). A failure at the sign-in that the change did not cause, such as a page of managed login that differs from what `frontend/e2e/support.ts` reads, is fixed there.
+
+The password is in no log and no file of the repository: the script makes it on the runner, writes it to a file that only the user of the runner can read, gives the AWS CLI and Playwright the name of that file, and deletes it at the end. GitHub Actions masks it in the log of the job. Playwright types it with an action that writes nothing to its log, and empties the field before it reports a failure at the sign-in, because the snapshot of a failed page holds the value of each field. The script deletes any file of Playwright that holds the password all the same, and fails the run when there was one.
+
+#### Run the smoke test by hand
+
+With credentials of the account of stg, Node.js, and pnpm (`make setup`):
+
+```sh
+make smoke-deployed ENV=stg
+```
+
+Outside the working hours, the tasks of stg are stopped, and the test fails at `/healthz` without making anything. Start stg first with `make infra-start ENV=stg` ([Start or stop stg by hand](#start-or-stop-stg-by-hand)). A run after a deployment of the workflow finds stg running at any hour, because a deployment outside the hours starts the tasks ([A deployment outside the hours](#a-deployment-outside-the-hours)).
+A run by hand while the workflow deploys stg is safe: a run deletes its own user and the users that are more than an hour old, never the user of a run under way.
+
+#### What the smoke test leaves in stg
+
+- **After a run that passed:** what the scenarios made and did not remove. The user is gone.
+- **After a run that failed:** what the scenarios made before the step that failed. The user is gone.
+- **After a run that died,** when the runner stopped before the end: the user too, until a run more than an hour later deletes it. Its password was in a file of that runner alone.
+
+<!-- init:remove:begin -->
+With the samples, each run leaves a room named `E2E room-<uuid>` with a cancelled reservation in it, because no API removes a room or a reservation, so the list of rooms of stg grows by one room a run. A run that failed after the booking leaves the reservation confirmed, for the next day. Notification keeps the record of each mail, with the address of the simulator, as it keeps every record.
+
+<!-- init:remove:end -->
+A run costs little: one monthly active user of Amazon Cognito, free within the 10,000 of an account a month and 0.015 USD each beyond them ([Amazon Cognito pricing](https://aws.amazon.com/cognito/pricing/), Essentials, read on 2026-12-22); the mails to the simulator, charged as other mails, 0.10 USD for each 1,000 ([Amazon SES pricing](https://aws.amazon.com/ses/pricing/), read on 2026-12-22); and the minutes of the job, about five more than the deployment (an inference; the first apply shows them).
 
 ## Working hours
 
@@ -259,6 +319,7 @@ It keeps the alarms and evaluates none, and keeps the topic and sends no mail: t
 It keeps the retry policy and the dead-letter queue of each target, the archive of the bus with the rule that EventBridge adds for it, and the bucket of the access log with its key, its policy, its lifecycle, and the delivery of CloudWatch Logs. No request reaches its load balancer, so it delivers no access log, and the rehearsal sends no event that a rule cannot deliver and replays none. It stores the dashboard with its widgets of type `chart`, and answers that it does not know that type, a message that the AWS provider does not take for an error.
 `make test-db-image` covers the task that prepares the database: it builds the image and runs it against the local PostgreSQL.
 The emulator does not serve the OTLP endpoints of X-Ray and CloudWatch. `make test-collector-image` builds the image of the collector, runs it as a task runs it, and sends it a span and a metric; a stand-in of the two endpoints checks that the collector sends each to its path, in protobuf compressed with gzip, with a valid signature for its service and Region, and the span with the headers that name its log group and stream. It proves what the collector sends, not that AWS takes it.
+The scenarios tagged `@deployed` run in `make e2e` against the local system, every step but two: they sign in at the stand-in provider, not at the managed login, and Mailpit catches their mails, where AWS has a line of the log to wait for. `make test-smoke-deployed` tries the rest of [the smoke test](#the-smoke-test) with stand-ins for the AWS CLI, pnpm, and curl, on answers in the form of the API References of Amazon Cognito and CloudWatch Logs: the refusal of prd, the user deleted also after a failed scenario, the users that runs which died left, a file of Playwright that holds the password, and the count of the mails, in which a line about another aggregate does not count.
 
 ## What the first apply must confirm
 
@@ -301,6 +362,11 @@ The emulator does not serve the OTLP endpoints of X-Ray and CloudWatch. `make te
   - That a deployment that succeeds passes the step: the log of `make deploy` ends with `infra: every service of <cluster> is steady`. Note how long the step waited, from its first line, and how long the job took: the job has 60 minutes (`timeout-minutes` in `.github/workflows/deploy.yml`), and the step may take 15 of them.
   - That a deployment that ECS rolls back fails the step. In a branch, break the container health check of the web server: set its `command` in `infra/modules/web/main.tf` to `["CMD-SHELL", "exit 1"]`. Run `make deploy ENV=stg` from your machine while no run of the workflow is in progress. The new tasks become unhealthy, and the circuit breaker rolls `web` back after 3 failed tasks. Within 15 minutes, the step must fail with the lines of `web`: its service deployment `ROLLBACK_SUCCESSFUL`, and a stopped task of the new deployment with its reason. This is also the first rollback of stg, which shows the mail of `stg-deployment-failed` (below).
   - That the state of Terraform behaves as [The wait for steady services](#the-wait-for-steady-services) infers: after the rollback, `aws ecs describe-services --cluster stg --services web --query 'services[0].taskDefinition'` names the old task definition, and `make infra-plan ENV=stg` from the branch shows the service `web` to be updated to the broken one again. Then deploy `main` from your machine: the step must pass.
+- **The smoke test (TPL-0035).** No run has reached AWS yet ([The smoke test](#the-smoke-test)).
+  - That a scripted browser signs in at the managed login, on the page that `signInAtManagedLogin` of `frontend/e2e/support.ts` reads: a field labeled `Email…`, a field labeled `Password`, and the button `Sign in`, on one page, with no other page after it for a user with a permanent password, a verified address, and no MFA. The labels are an inference from [The login endpoint](https://docs.aws.amazon.com/cognito/latest/developerguide/login-endpoint.html) ("they can enter a user name and password and choose **Sign in**", read on 2026-12-22): the classes of the page are generated, and no check has read the page. When the step `sign in at the managed login of Amazon Cognito` fails, the snapshot of the page in the log shows what the page asks; change the labels in `frontend/e2e/support.ts` to those. A page that asks a robot to prove itself, such as one of AWS WAF, which can protect managed login and which the module `identity` does not add, stops the test: [report it to the template](template-feedback.md).
+  - That a context that sends mail, such as Notification of the samples, sends to the mailbox simulator while the account is in the sandbox of Amazon SES, with the role of its worker, which may send from `mail_identity` alone: the line `use case` of each mail must say `succeeded`. After a line that says `failed`, the line `an event was not handled and comes again` of the same `event_id` gives the error of Amazon SES; an access denied error for `ses:SendEmail` on the identity of the simulator means that the sandbox checks the recipient too ([Controlling access to Amazon SES](https://docs.aws.amazon.com/ses/latest/dg/control-user-access.html) says only that the sandbox may prevent some policies): report it to the template.
+  - How long the wait for the mails took, from the line `smoke: waiting for the mails`, against its limit of 3 minutes, and how long the step took in all: the job has 60 minutes, and the deployment may take 15 of them for the wait for steady services alone.
+  - That a run by hand outside the working hours fails at `/healthz` with the line that names `make infra-start ENV=stg`, and creates no user.
 - **The alarms and their topic (TPL-0035).** No alarm has notified anyone yet ([Alarms](alarms.md)).
   - That a subscriber of `alarm_subscribers` gets the mail of SNS and confirms the subscription by hand, from its link: `aws sns list-subscriptions-by-topic --topic-arn <arn of stg-alarms>` then gives the ARN of the subscription in place of `PendingConfirmation`.
   - That an alarm reaches the subscriber through the encrypted topic. Set one alarm to `ALARM` by hand: CloudWatch notifies the topic, and sets the alarm back at its next evaluation, which notifies `OK`. Both mails must arrive.

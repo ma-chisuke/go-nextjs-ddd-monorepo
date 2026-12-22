@@ -24,14 +24,19 @@
 #        infra.sh stop <env>           stop every service as the end of the
 #                                      working hours does, and wait until
 #                                      each is steady
+#        infra.sh smoke <env>          the smoke test after a deployment: the
+#                                      scenarios tagged @deployed against
+#                                      the site, then the wait for their
+#                                      mails (tools/scripts/smoke-deployed.sh);
+#                                      never prd
 #
 # Run from the root of the repository. Terragrunt copies each unit into
 # .cache/terragrunt/ and runs Terraform there, so the tree in infra/live/
 # holds no working data. The providers come from the cache that every
 # Terraform run of the repository shares (.cache/terraform/plugins).
 #
-# `bootstrap`, `plan`, `deploy`, `start`, and `stop` reach AWS with the
-# credentials of the environment: in a workflow, those of the role that the job assumed
+# `bootstrap`, `plan`, `deploy`, `start`, `stop`, and `smoke` reach AWS with
+# the credentials of the environment: in a workflow, those of the role that the job assumed
 # (TPL-0018). The provider of each unit refuses every account but the one in
 # env.hcl. `deploy` refuses prd outside GitHub Actions: prd changes through
 # the workflow, after a person approved the job.
@@ -443,6 +448,55 @@ hours() {
   tools/scripts/infra-steady.sh wait "$cluster" "$since" "$steady_seconds"
 }
 
+# How long the smoke test waits at most for the record of the sending of the
+# mails, once its scenarios passed: longer than a mail takes from the change
+# that causes it to its line in CloudWatch Logs, with one failed handling of
+# its event. In seconds:
+#   the relay of the outbox reads it every second         1
+#   EventBridge puts the event into the queue              a few (a guess:
+#                                                          AWS gives none)
+#   the worker polls the queue, and gets a message as
+#   soon as one is there                                   0
+#   the handling of the message, the mail included, at
+#   most (HandleTimeout of the worker)                     25
+#   a handling that fails: the message comes again after
+#   the visibility timeout of the queue, and is handled
+#   again                                                  60 + 25
+#   the log driver sends the line every 5 seconds, and
+#   CloudWatch Logs makes it searchable                    5 + 30 (a guess:
+#                                                          AWS gives none)
+# 1 + 25 + 60 + 25 + 35 = 146 and a few, below 180. The first mail of a
+# scenario is due long before its end. Raise the limit with the visibility
+# timeout or HandleTimeout.
+mail_seconds=180
+
+# smoke <environment>: the smoke test after a deployment (TPL-0035). The
+# address of the site, the user pool, and the log group of each context that
+# sends a mail that a scenario expects come from the outputs of the units.
+smoke() {
+  local environment="$1" site pool since context group
+  require_environment "$environment"
+  if [ "$environment" = prd ]; then
+    echo "infra: the smoke test makes a user, and its scenarios make what a person makes, in the environment that it tests, so it never runs against prd (TPL-0035)" >&2
+    exit 1
+  fi
+  AWS_REGION=$(region_of "$environment")
+  export AWS_REGION
+  fill_provider_cache
+  site=$(run_unit aws "$environment" web output -raw url)
+  pool=$(run_unit aws "$environment" identity output -raw user_pool_id)
+  smoke_records=$(mktemp)
+  trap 'rm -f "$smoke_records"' EXIT
+  # A minute earlier, so that a clock of this machine that is ahead of AWS
+  # by less than that still finds the lines.
+  since=$(($(date +%s) - 60))
+  tools/scripts/smoke-deployed.sh scenario "$environment" "$site" "$pool" "$smoke_records" "$PWD/.cache/playwright/smoke"
+  for context in $(jq -r '.context' "$smoke_records" | sort -u); do
+    group=$(run_unit aws "$environment" "contexts/$context" output -raw log_group_name)
+    tools/scripts/smoke-deployed.sh wait "$context" "$group" "$since" "$mail_seconds" "$smoke_records"
+  done
+}
+
 # What an account holds before its first deployment exists in the emulator
 # only if the rehearsal puts it there. The hosted zone of the domain name of
 # stg, once for the life of the emulator; the unit `web` takes its ID in
@@ -717,8 +771,11 @@ case "${1:-}" in
   start | stop)
     hours "$1" "${2:-}"
     ;;
+  smoke)
+    smoke "${2:-}"
+    ;;
   *)
-    echo "usage: infra.sh lint|validate|rehearse|lock|bootstrap <env>|plan <env>|deploy <env>|start <env>|stop <env>" >&2
+    echo "usage: infra.sh lint|validate|rehearse|lock|bootstrap <env>|plan <env>|deploy <env>|start <env>|stop <env>|smoke <env>" >&2
     exit 2
     ;;
 esac

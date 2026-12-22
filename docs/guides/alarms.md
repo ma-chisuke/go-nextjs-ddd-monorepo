@@ -48,6 +48,8 @@ The notification is not an alarm, so it has no state; the next run of the workfl
 - **Usual causes:** the new process stops at its start, for a variable or a secret that it reads and does not get; a web task that does not pass the health check of the load balancer; a task that cannot pull its image or read its secrets, which [Deploy](deploy.md#what-the-first-apply-must-confirm) describes under "What a refused call looks like".
 - **Then** fix the cause in a pull request, or revert the change that broke the service, and let the merge deploy again. Nothing is undone by hand: the state of Terraform still holds the new task definition, so the next deployment updates the service again, to the task definition of the code that it deploys. Running the same deployment again starts the broken version once more.
 
+In stg, the job of the workflow `Deploy` also fails when every service is steady and the smoke test after the deployment fails, under the step `make smoke-deployed`: a scenario in a browser could not do through the site what a person does, or the log did not name the sending of a mail that it caused. No notification comes for it, and prd is not deployed. [The smoke test](deploy.md#when-the-smoke-test-fails) says what to read.
+
 ### Server errors of the site
 
 More than `server_errors_percent` of the requests to the load balancer got a 5xx, in each of five minutes in a row: from the web server (`HTTPCode_Target_5XX_Count`), or from the load balancer itself (`HTTPCode_ELB_5XX_Count`), such as a 503 with no healthy target.
