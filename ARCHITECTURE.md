@@ -28,6 +28,7 @@ flowchart LR
     notification["Notification<br/>supporting subdomain"]
     bus["EventBridge<br/>event bus contexts"]
     queue["SQS queue<br/>notification-events"]
+    reservationqueue["SQS queue<br/>reservation-events"]
     mail["Mail<br/>Mailpit locally, Amazon SES in AWS"]
     db[("PostgreSQL 18<br/>a schema per context")]
     browser -- "pages and Server Functions" --> web
@@ -37,7 +38,9 @@ flowchart LR
     reservation -- "events, through<br/>its outbox and relay" --> bus
     facility -- "RoomRetired, through<br/>its outbox and relay" --> bus
     bus -- "the rule of Notification" --> queue
+    bus -- "the rule of Reservation" --> reservationqueue
     queue --> notification
+    reservationqueue --> reservation
     notification -- "SMTP or SES" --> mail
     reservation -- "as reservation_runtime" --> db
     facility -- "as facility_runtime" --> db
@@ -52,7 +55,7 @@ flowchart LR
 
 - Reservation needs the capacity, the opening hours, and the time zone of a room for each booking. It asks Facility over HTTP, through a client that oapi-codegen generates from Facility's API document, which holds the one operation that its configuration lists, `getRoom`. Its adapter `adapter/facility` translates the answer into Reservation's own `domain.Room`. When Facility fails, or does not answer within 3 seconds, the booking fails with status 503 and a `Retry-After` header. Reservation asks once for each request, before the transaction of the use case, and Facility, which Reservation calls, calls no context.
 - Reservation tells Notification about bookings, reschedules, and cancellations through integration events, and does not know that Notification exists. The path of an event follows one from the booking to the mail.
-- Facility tells when a room is retired through the integration event `facility.RoomRetired.v1`, through an outbox and a relay of its own. No context receives it yet.
+- Facility tells when a room is retired through the integration event `facility.RoomRetired.v1`, through an outbox and a relay of its own. Reservation receives it in a queue of its own, and cancels the reservations of the room that have not ended; their cancellations reach Notification as any other.
 - Notification has no API. It is a worker that reads the events for it from its own queue, and sends mail.
 - The frontend shows Facility and Reservation, with one feature for each.
 
@@ -77,6 +80,7 @@ The processes of the samples:
 | Facility | The relay of its outbox, a worker | `facility relay` | `facility-relay` | `facility-relay` |
 | Reservation | The API | `reservation` | `reservation` | `reservation` |
 | Reservation | The relay of its outbox, a worker | `reservation relay` | `reservation-relay` | `reservation-relay` |
+| Reservation | The consumer of its queue, a worker | `reservation consumer` | `reservation-consumer` | `reservation-consumer` |
 | Notification | The consumer of its queue, a worker | `notification` | `notification` | `notification-worker` |
 
 The frontend reads the base URLs of the two APIs from `FACILITY_API_URL` and `RESERVATION_API_URL`.
@@ -362,9 +366,10 @@ sequenceDiagram
 ```
 
 Reservation publishes the types `reservation.ReservationConfirmed.v1`, `reservation.ReservationRescheduled.v1`, and `reservation.ReservationCancelled.v1`, with the `source` `/contexts/reservation`, and its relay is the command `reservation relay`.
-Facility publishes the type `facility.RoomRetired.v1` in the same way, with the `source` `/contexts/facility`, through its own outbox and its relay, the command `facility relay`; no context receives it yet.
+Facility publishes the type `facility.RoomRetired.v1` in the same way, with the `source` `/contexts/facility`, through its own outbox and its relay, the command `facility relay`.
 The rule of Notification selects the three types into the queue `notification-events`, whose dead-letter queue is `notification-events-dlq`, and keeps what it cannot deliver in `notification-events-undelivered`. The worker is the command `notification`.
 Its handler, in `adapter/event/`, reads the data of each event and calls a use case of `Notifier`. The use case records the fact id of the event in `notifications`, the inbox of Notification, whose unique index refuses a second record, and sends the mail through the `Mailer`.
+The rule of Reservation selects `facility.RoomRetired.v1` into the queue `reservation-events`, with `reservation-events-dlq` and `reservation-events-undelivered`, and the consumer is the command `reservation consumer`. Its handler calls `RetireRoom`, which runs through `HandleFact`: in one transaction, it records the fact id in `inbox`, the inbox of Reservation, records the room in `retired_rooms`, and cancels the reservations of the room, whose events go into the outbox of Reservation and reach Notification by the path above.
 
 <!-- init:remove:end -->
 1. In the function of a change, the use case of the publisher hands the domain events of the change to the mapping, through a port of `app` that `adapter/event/` implements (TPL-0031). The mapping returns the integration events of each domain event: none for a domain event that stays inside the context, which has a case that says so, one, or several, such as two versions of one event. Each is a CloudEvents 1.0 envelope (`platform/event`) whose `type` is `<context>.<Name>.v<N>`, whose `source` is `/contexts/<context>`, and whose `data` matches the JSON Schema of the type in `contracts/events/<context>/`. The envelope carries the version of the aggregate after the change, which the statement of the change returned, as its `sequence`, and the id of the fact that it reports as its `factid`; the envelopes of one domain event share both. The use case hands the envelopes to the store of events (`adapter/postgres/events.go`), which writes them to the table `outbox` in the transaction of the change, with the `subject` and the `sequence` of each in columns of their own. The store writes the `traceparent` of the span of the change into each envelope, so that the event continues the trace of its request; neither the mapping nor the use case touches it (TPL-0035). A domain event for which the mapping has no case fails the change.
@@ -396,7 +401,7 @@ The parts of the samples:
 | Schema | `facility` | `reservation` | `notification` |
 | Owner role: owns the schema; pgschema runs as it | `facility_owner` | `reservation_owner` | `notification_owner` |
 | Runtime role: the service connects as it | `facility_runtime` | `reservation_runtime` | `notification_runtime` |
-| Tables, from `schema.sql` | `rooms`, `outbox` | `reservations`, `idempotency_keys`, `outbox` | `notifications`, its inbox |
+| Tables, from `schema.sql` | `rooms`, `outbox` | `reservations`, `idempotency_keys`, `outbox`, `retired_rooms`, `inbox` | `notifications`, its inbox |
 
 The extension `btree_gist`, which the exclusion constraint of Reservation needs, lives in the schema `extensions`.
 
@@ -429,6 +434,7 @@ flowchart LR
             reservation["reservation<br/>API"]
             facilityrelay["facility-relay"]
             relay["reservation-relay"]
+            consumer["reservation-consumer"]
             worker["notification-worker"]
             endpoints["VPC endpoints<br/>ECR, S3, Logs, Secrets Manager,<br/>ECS agent, EventBridge, SQS, SES,<br/>X-Ray, CloudWatch"]
         end
@@ -438,6 +444,7 @@ flowchart LR
     end
     bus["EventBridge<br/>bus contexts"]
     queue["SQS<br/>notification-events"]
+    reservationqueue["SQS<br/>reservation-events"]
     ses["Amazon SES"]
     telemetry["AWS X-Ray, Amazon CloudWatch<br/>spans and metrics"]
     cognito["Amazon Cognito<br/>user pool, managed login"]
@@ -453,13 +460,17 @@ flowchart LR
     reservation --> aurora
     facilityrelay --> aurora
     relay --> aurora
+    consumer --> aurora
     worker --> aurora
     facilityrelay -- "PutEvents" --> endpoints
     relay -- "PutEvents" --> endpoints
     worker -- "ReceiveMessage, SendEmail" --> endpoints
+    consumer -- "ReceiveMessage" --> endpoints
     endpoints --> bus
     bus -- "the rule of Notification" --> queue
+    bus -- "the rule of Reservation" --> reservationqueue
     endpoints --> queue
+    endpoints --> reservationqueue
     endpoints --> ses
     endpoints --> telemetry
 ```
