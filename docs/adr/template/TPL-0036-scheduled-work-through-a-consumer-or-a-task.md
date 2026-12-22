@@ -93,7 +93,7 @@ The build adds these checks.
 - A check of the repository compares the jobs that the unit of a context names with the jobs that its command knows, and fails when one side lacks a job of the other.
 - The rehearsal applies the schedules of stg to AWS Emulator, which stores them and checks the trust policy of their role.
 - The smoke test of the local system starts the job of the sample through the target of `make`, and waits for its effect.
-- No check in CI proves that a schedule invokes its target. The first apply of stg shows it, and also what the two inferences below must show: the statement that the role of Scheduler needs for `RunTask`, and that a task which failed reaches the topic of the alarms.
+- No check in CI proves that a schedule invokes its target. The first apply of stg shows it. It also shows two things that the documentation leaves open (More Information): the statement that the role of Scheduler needs for `RunTask`, and that a task which failed reaches the topic of the alarms.
 
 ## Pros and Cons of the Options
 
