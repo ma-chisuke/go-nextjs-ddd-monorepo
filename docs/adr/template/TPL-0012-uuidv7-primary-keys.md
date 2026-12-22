@@ -91,6 +91,7 @@ The following guidance comes from the same analysis and applies to every context
 - An id that is hard to guess is not access control. Every request still checks that the caller may use the resource with that id, and an id that the caller may not see gets the same 404 as an id that does not exist.
 - When the creation time of an entity must stay private (an anonymous report, or the sign-up date of a user), expose a separate UUIDv4 in its own column with a unique index, and keep the UUIDv7 primary key internal.
 - A link that grants access by itself, such as a share link, a password reset, or an invitation, uses a separate random token from a cryptographic source, not an id.
+- An id that must come out the same each time it is made is a UUID of version 5, made from a name. The id of the fact of an invocation of a job is one: the consumer makes it from the job and its time (TPL-0036). It is the key of no entity; the inbox of a context holds it next to the ids of the facts of events. Added on 2026-12-23.
 
 References:
 
