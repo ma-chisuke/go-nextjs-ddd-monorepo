@@ -651,8 +651,8 @@ diff --git a/docs/contexts/facility/README.ja.md b/docs/contexts/facility/README
  - 存在しない部屋では、`frontend/src/app/rooms/[roomId]/not-found.tsx` のページを表示する。
  - 部屋を廃止する画面はなく、廃止できるのは API だけである。廃止された部屋は `/` の一覧から消える。そのページ `/rooms/{roomId}` は、廃止されたことを示さずに、前と同じようにその部屋を見せる。
  
--<!-- i18n-source: README.md sha256:87b4dc71af8f35427eef024fdb3b7581b60d42cd93902b14c2b9e68611870e55 -->
-+<!-- i18n-source: README.md sha256:219f9a1f02ad1f83465f5116b7e6a2248edd4c4c803dcf1f4bfa24ce4aa64492 -->
+-<!-- i18n-source: README.md sha256:fd10fb3aded373ec4d34897627ebd2bf61f631a3d80cd74044722161aefaf767 -->
++<!-- i18n-source: README.md sha256:b89ef2682e3cb8296e08de961de7dc99a14a10477854bad738b626c5b25b2249 -->
 diff --git a/docs/contexts/facility/README.md b/docs/contexts/facility/README.md
 --- a/docs/contexts/facility/README.md
 +++ b/docs/contexts/facility/README.md
@@ -739,28 +739,34 @@ diff --git a/docs/contexts/facility/glossary.md b/docs/contexts/facility/glossar
 diff --git a/docs/problems/room-retired.ja.md b/docs/problems/room-retired.ja.md
 --- a/docs/problems/room-retired.ja.md
 +++ b/docs/problems/room-retired.ja.md
-@@ -4,10 +4,10 @@
+@@ -4,8 +4,8 @@
  
  ## 意味
  
--この部屋は、すでに廃止されている。部屋を廃止するのは一度だけで、部屋は最初に廃止した時刻を持ち続ける。その時刻は部屋の `retiredAt` にある。
-+この部屋は、すでに廃止されている。廃止された部屋は、もう変わらない。部屋を廃止するのは一度だけで、部屋は最初に廃止した時刻を持ち続ける。その時刻は部屋の `retiredAt` にある。部屋は名前も持ち続けるので、その名前の変更も拒まれる。
+-この部屋は廃止されており、もう使われることはない。
+-Facility の API は、部屋をもう一度廃止するリクエストにこの problem を返す。部屋を廃止するのは一度だけで、部屋は最初に廃止した時刻を持ち続ける。その時刻は部屋の `retiredAt` にある。
++この部屋は廃止されており、もう使われることはない。廃止された部屋は、もう変わらない。
++Facility の API は、部屋をもう一度廃止するリクエストにこの problem を返す。部屋を廃止するのは一度だけで、部屋は最初に廃止した時刻を持ち続ける。その時刻は部屋の `retiredAt` にある。部屋は名前も持ち続けるので、Facility の API はその名前の変更も拒む。
+ Reservation の API は、この部屋の予約と、この部屋の予約の変更にこの problem を返す。廃止された部屋は予約できない。廃止の時点でまだ終わっていなかった、その部屋の予約は、廃止のすぐ後に Reservation が取り消す。
  
  ## 対処
+@@ -14,4 +14,4 @@
+ 予約するなら、別の部屋を選ぶ。この部屋の予約はもう部屋を押さえておらず、予約がひとりでに別の部屋へ移ることもない。
+ 部屋をまた使うなら、新しい部屋を別の名前で登録する。廃止された部屋は、その名前を持ち続けるからである。
  
- 何もしなくてよい。部屋はすでに使われていない。部屋をまた使うなら、新しい部屋を別の名前で登録する。廃止された部屋は、その名前を持ち続けるからである。
- 
--<!-- i18n-source: room-retired.md sha256:259dc80e5b16aca8235d5b8523b4afd87a9f8b17613662f2f8b67656a7a4811f -->
-+<!-- i18n-source: room-retired.md sha256:0077ea06ee13e2f6a51bd084a8d86695efea9267ff0b4440d1dd8df959517e86 -->
+-<!-- i18n-source: room-retired.md sha256:3b1303d1678b77092efdd6d001a414c5c83c1cdc34812a9723ba699a43ec9a40 -->
++<!-- i18n-source: room-retired.md sha256:69b78e1bcb2523002a0ac0b6ec71519c913a6ee10372a6d3c3b53226cf8921f4 -->
 diff --git a/docs/problems/room-retired.md b/docs/problems/room-retired.md
 --- a/docs/problems/room-retired.md
 +++ b/docs/problems/room-retired.md
-@@ -4,7 +4,7 @@
+@@ -4,8 +4,8 @@
  
  ## What it means
  
--The room was retired already. A room is retired once: the room keeps the moment of its first retirement, which `retiredAt` of the room holds.
-+The room was retired already, and a retired room changes no more. A room is retired once: the room keeps the moment of its first retirement, which `retiredAt` of the room holds. It keeps its name too, so a rename of it is refused as well.
+-The room was retired, and is out of use for good.
+-The Facility API answers with this problem to a request that would retire the room again: a room is retired once, and keeps the moment of its first retirement, which `retiredAt` of the room holds.
++The room was retired, and is out of use for good: a retired room changes no more.
++The Facility API answers with this problem to a request that would retire the room again: a room is retired once, and keeps the moment of its first retirement, which `retiredAt` of the room holds. The room keeps its name too, so the Facility API refuses a rename of it as well.
+ The Reservation API answers with it to a booking of the room, and to a rescheduling of a reservation of the room: a retired room takes no booking, and Reservation cancels the reservations of the room that had not ended at its retirement, moments after it.
  
  ## What to do
- 

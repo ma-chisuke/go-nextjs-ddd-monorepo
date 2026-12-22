@@ -27,6 +27,12 @@ type HoldInput struct {
 type Transactions interface {
 	Run(ctx context.Context, fn func(Stores) error, opts ...func(*Options)) error
 	ReadStale(ctx context.Context, fn func(*ReadStores) error) error
+	HandleFact(ctx context.Context, fact string, fn func(*FactStores) error) (bool, error)
+}
+
+// FactStores are the stores of a transaction that handles a fact.
+type FactStores struct {
+	Bookings Repository
 }
 
 // Options are not stores, though a variadic function takes them.
@@ -166,6 +172,12 @@ func TestCheckTransactions(t *testing.T) {
 			name: "transaction-port fires in a function of ReadStale, which takes a pointer",
 			change: withHolds("\treturn h.tx.ReadStale(ctx, func(st *ReadStores) error {\n" +
 				"\t\t_ = h.mapping.Messages()\n\t\t_, err := st.Bookings.Count(ctx)\n\t\treturn err\n\t})\n"),
+			want: []string{holdsAt(1) + ": [arch/transaction-port]"},
+		},
+		{
+			name: "transaction-port fires in a function of HandleFact, which takes the fact before the function",
+			change: withHolds("\t_, err := h.tx.HandleFact(ctx, room, func(st *FactStores) error {\n" +
+				"\t\t_ = h.mapping.Messages()\n\t\treturn st.Bookings.Save(ctx, domain.Booking{})\n\t})\n\treturn err\n"),
 			want: []string{holdsAt(1) + ": [arch/transaction-port]"},
 		},
 		{

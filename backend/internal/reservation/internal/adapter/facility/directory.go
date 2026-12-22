@@ -125,7 +125,8 @@ func (d *Directory) Room(ctx context.Context, id domain.RoomID) (domain.Room, er
 	return domain.Room{}, fmt.Errorf("%w: get room %s: Facility answered %s", app.ErrRoomsUnavailable, id, res.Status())
 }
 
-// translate turns a room of Facility into a room of Reservation.
+// translate turns a room of Facility into a room of Reservation, retired
+// when Facility says when it was retired.
 func translate(id domain.RoomID, room Room) (domain.Room, error) {
 	opens, err := timeOfDay(room.OpenFrom)
 	if err != nil {
@@ -142,12 +143,16 @@ func translate(id domain.RoomID, room Room) (domain.Room, error) {
 	if room.Capacity < 1 {
 		return domain.Room{}, errors.New("the room holds nobody")
 	}
-	return domain.Room{
+	translated := domain.Room{
 		ID:       id,
 		Capacity: room.Capacity,
 		Hours:    domain.OpeningHours{Opens: opens, Closes: closes},
 		TimeZone: location,
-	}, nil
+	}
+	if room.RetiredAt != nil {
+		translated.RetiredAt = *room.RetiredAt
+	}
+	return translated, nil
 }
 
 // timeOfDay reads a time of day that Facility writes as HH:MM.

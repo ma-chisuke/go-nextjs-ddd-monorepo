@@ -1,6 +1,7 @@
-# The Reservation context: infra/modules/context-service. Two processes, as
-# in compose.yaml: its API, which calls the API of Facility, and the relay
-# of its outbox, which puts its events on the bus (TPL-0013).
+# The Reservation context: infra/modules/context-service. Three processes,
+# as in compose.yaml: its API, which calls the API of Facility; the relay of
+# its outbox, which puts its events on the bus (TPL-0013); and its consumer,
+# which reads the events of Facility from its queue.
 
 locals {
   env   = read_terragrunt_config(find_in_parent_folders("env.hcl")).locals
@@ -118,14 +119,25 @@ inputs = {
   }
 
   # One relay is enough: more of them would only take turns on the outbox. It
-  # calls no API and serves none, so it gets no key.
+  # calls no API and serves none, so it gets no key. The consumer handles the
+  # events of its queue, as many tasks as the API has, as the worker of
+  # Notification does; it calls no API and serves none either.
   workers = {
     relay = {
       command = ["relay"]
     }
+    consumer = {
+      command       = ["consumer"]
+      desired_count = local.env.desired_count
+    }
   }
 
   publishes_events = true
+
+  # The events that contracts/events/reservation.asyncapi.yaml receives.
+  # `make gen` writes the file from that document, and the local system reads
+  # it too (infra/local/main.tf).
+  subscription = jsondecode(file("${get_repo_root()}/infra/subscriptions/${local.name}.gen.json"))
 
   environment_variables = {
     FACILITY_API_URL = dependency.facility.outputs.api_url

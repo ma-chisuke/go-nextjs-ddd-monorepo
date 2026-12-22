@@ -24,6 +24,9 @@ var (
 	cancellationTooLate  = problem.Type{Slug: "cancellation-too-late", Title: "It is too late to cancel the reservation", Status: http.StatusUnprocessableEntity}
 	reservationCancelled = problem.Type{Slug: "reservation-cancelled", Title: "The reservation is cancelled", Status: http.StatusConflict}
 	notTheOrganizer      = problem.Type{Slug: "not-the-organizer", Title: "The caller is not the organizer of the reservation", Status: http.StatusForbidden}
+	// The same problem as in the Facility API, with the same page: the room
+	// is retired, so the request is refused.
+	roomRetired = problem.Type{Slug: "room-retired", Title: "The room is retired", Status: http.StatusConflict}
 
 	// The errors of the use cases.
 	reservationNotFound  = problem.Type{Slug: "reservation-not-found", Title: "The reservation does not exist", Status: http.StatusNotFound}
@@ -60,6 +63,8 @@ func domainProblem(kind domain.Kind) problem.Type {
 		return reservationCancelled
 	case domain.KindNotTheOrganizer:
 		return notTheOrganizer
+	case domain.KindRoomRetired:
+		return roomRetired
 	}
 	return problem.InternalError
 }

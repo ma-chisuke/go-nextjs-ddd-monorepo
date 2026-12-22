@@ -199,3 +199,4 @@ The rules are as follows.
 - TPL-0013 (the path of an event), TPL-0004 (`adapter/event/`), TPL-0005 (the anticorruption layer), TPL-0030 (the actor).
 - The implementation changes the passages of TPL-0004, TPL-0005, and TPL-0013 that describe the code, the guide [Change an event](../../guides/event-changes.md), and `backend/AGENTS.md`.
 - Two sentences pointed to "the record on observability" until 2026-12-19. That record is TPL-0035, and they now say what it decided.
+- Since 2026-12-22 Reservation keeps state from an event: the retirement of a room, from `RoomRetired`. It does not store the sequence with it, because a room is retired once: the first record stays, and a second event of the room changes nothing. A consumer that keeps state which later events change stores the sequence, as this record says.

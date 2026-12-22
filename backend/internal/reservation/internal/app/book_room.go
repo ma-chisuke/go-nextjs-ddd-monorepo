@@ -30,9 +30,11 @@ type BookRoomInput struct {
 // BookRoom books a room. The actor is the organizer of the reservation: a
 // person, with the id and the email address of the token (TPL-0030). The
 // domain applies the rules of a booking to the room as Facility describes
-// it, and the store refuses a period that another confirmed reservation of
-// the room overlaps. The new reservation is stored with its idempotency key
-// and the event ReservationConfirmed, in one transaction.
+// it, or as retired when Reservation recorded its retirement since, and the
+// store refuses a period that another confirmed reservation of the room
+// overlaps. The new reservation is stored with its idempotency key and the
+// event ReservationConfirmed, in one transaction, which holds the room
+// (RoomStore.Hold) before the domain decides.
 //
 // A request whose idempotency key was stored before gets the reservation of
 // that key, provided that it is the same request of the same person; nothing
@@ -63,12 +65,19 @@ func (s *Reservations) BookRoom(ctx context.Context, in BookRoomInput) (Versione
 		return Versioned{}, fmt.Errorf("book room: new id: %w", err)
 	}
 	now := s.clock.Now()
-	r, events, err := domain.Book(id, room, in.Period, in.Attendees, organizer, now)
-	if err != nil {
-		return Versioned{}, err
-	}
 	key := IdempotencyKey{Key: in.IdempotencyKey, Fingerprint: fingerprint, Reservation: id}
 	booked, err := inTransaction(ctx, s.tx, func(st Stores) (Versioned, error) {
+		// The domain decides on the room as it is when the room is held: a
+		// retirement that Reservation recorded since Facility answered
+		// refuses the booking, and none can be recorded before it commits.
+		heldRoom, err := held(ctx, st.Rooms, room)
+		if err != nil {
+			return Versioned{}, err
+		}
+		r, events, err := domain.Book(id, heldRoom, in.Period, in.Attendees, organizer, now)
+		if err != nil {
+			return Versioned{}, err
+		}
 		if err := checkFree(ctx, st.Reservations, r); err != nil {
 			// The reservation in the way may be the first try of this
 			// request, stored after the look above: a client that gave up
@@ -100,7 +109,7 @@ func (s *Reservations) BookRoom(ctx context.Context, in BookRoomInput) (Versione
 		case answered:
 			return v, repeatErr
 		case errors.Is(err, ErrOverlap):
-			return Versioned{}, alreadyBooked(r)
+			return Versioned{}, alreadyBooked(in.Period)
 		}
 	}
 	if err != nil {

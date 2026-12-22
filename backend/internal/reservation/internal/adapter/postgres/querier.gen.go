@@ -15,12 +15,34 @@ type Querier interface {
 	DeletePublishedEvents(ctx context.Context, before time.Time) (int64, error)
 	GetIdempotencyKey(ctx context.Context, key string) (GetIdempotencyKeyRow, error)
 	GetReservation(ctx context.Context, id uuid.UUID) (GetReservationRow, error)
+	GetRoomRetirement(ctx context.Context, roomID uuid.UUID) (time.Time, error)
+	// Hold the room, under the key of its lock, until the end of the
+	// transaction: a booking or a rescheduling of the room holds it before it
+	// reads the retirement of the room and decides. Any number of transactions
+	// hold one room at the same time, and LockRoom waits for them all. It is a
+	// statement of its own, because under read committed a statement reads what
+	// was committed when it began: the read that follows sees a retirement whose
+	// transaction ended while this one waited.
+	HoldRoom(ctx context.Context, lockKey int64) error
 	InsertIdempotencyKey(ctx context.Context, arg InsertIdempotencyKeyParams) error
 	InsertOutboxEvent(ctx context.Context, arg InsertOutboxEventParams) error
 	InsertReservation(ctx context.Context, arg InsertReservationParams) (int32, error)
+	// Record the retirement of the room, unless it is recorded already: a
+	// retirement is final, and the first record stays.
+	InsertRoomRetirement(ctx context.Context, arg InsertRoomRetirementParams) error
 	// One page of reservations in the order of (starts_at, id), after the given
 	// pair. A filter that is null selects every reservation.
 	ListReservations(ctx context.Context, arg ListReservationsParams) ([]ListReservationsRow, error)
+	// The confirmed reservations of the room that end after the instant, in the
+	// order of (starts_at, id), each locked until the end of the transaction. A
+	// reservation that another transaction changes meanwhile is read after that
+	// transaction ends, and left out when it is cancelled by then.
+	ListReservationsHoldingRoom(ctx context.Context, arg ListReservationsHoldingRoomParams) ([]ListReservationsHoldingRoomRow, error)
+	// Lock the room, under the key of its lock, until the end of the
+	// transaction, once no other transaction holds it, and keep every booking
+	// and rescheduling of the room waiting in HoldRoom until then: the
+	// transaction that records the retirement of the room takes it.
+	LockRoom(ctx context.Context, lockKey int64) error
 	// Up to batch_size events that wait, the oldest first, locked until the end
 	// of the transaction. An event is left out while an earlier event of its
 	// subject waits, one with a lower sequence, or with the same sequence and a
@@ -39,6 +61,12 @@ type Querier interface {
 	// The same test as the exclusion constraint reservations_no_overlap, so that
 	// it can use the index of the constraint.
 	Overlaps(ctx context.Context, arg OverlapsParams) (bool, error)
+	// Record a fact in the inbox of Reservation (TPL-0031), unless it is
+	// recorded already: then no row is inserted. When another transaction has
+	// recorded the fact and not ended yet, this waits for it, and inserts only if
+	// that transaction rolls back. The time is that of the transaction, which
+	// the database knows: the use case hands the inbox no clock.
+	RecordFact(ctx context.Context, arg RecordFactParams) (int64, error)
 	// Changes the reservation only if it is still at the version that was read,
 	// and counts the change.
 	UpdateReservation(ctx context.Context, arg UpdateReservationParams) (int32, error)

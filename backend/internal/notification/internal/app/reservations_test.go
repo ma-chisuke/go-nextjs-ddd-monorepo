@@ -55,6 +55,22 @@ func TestTheTextOfEachMail(t *testing.T) {
 			},
 		},
 		{
+			name: "cancellation because the room was retired",
+			got:  cancelledMail(Cancellation{Booking: booking, RoomRetired: true}),
+			want: Message{
+				To:      "organizer@example.com",
+				Subject: "Reservation cancelled: Fri, 20 Nov 2026 01:00 UTC",
+				Body: "Your reservation of a room is cancelled.\n" +
+					"The room was retired and can no longer be booked, so the reservation was cancelled.\n" +
+					"Book another room for this period.\n" +
+					"\n" +
+					"Reservation: 0193a6f0-7b5c-7e2a-9c3d-1f2e3d4c5b6a\n" +
+					"Room:        0193a6f0-1a2b-7c3d-8e4f-5a6b7c8d9e0f\n" +
+					"From:        Fri, 20 Nov 2026 01:00 UTC\n" +
+					"Until:       Fri, 20 Nov 2026 02:00 UTC\n",
+			},
+		},
+		{
 			name: "cancellation",
 			got:  cancelledMail(Cancellation{Booking: booking}),
 			want: Message{

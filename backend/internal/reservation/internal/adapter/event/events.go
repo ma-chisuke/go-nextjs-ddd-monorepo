@@ -1,8 +1,11 @@
-// Package event is the mapping from the domain events of Reservation to its
-// integration events (TPL-0031): the published contract of the context, whose
-// JSON Schemas are in contracts/events/reservation/. A domain event is what
+// Package event holds the integration events of Reservation, both ways
+// (TPL-0031). The mapping turns the domain events of Reservation into its
+// integration events: the published contract of the context, whose JSON
+// Schemas are in contracts/events/reservation/. A domain event is what
 // happened in the words of this context; an integration event is what other
-// contexts read of it.
+// contexts read of it. The handler (NewHandler) reads the events of other
+// contexts that Reservation receives, such as the retirement of a room in
+// Facility, and calls a use case in the words of Reservation.
 //
 // Nothing else in the context sees the shape of an event. A use case hands
 // the domain events of a change to Mapping, through the port
@@ -62,6 +65,27 @@ type reservationCancelledData struct {
 	StartsAt       time.Time `json:"startsAt"`
 	EndsAt         time.Time `json:"endsAt"`
 	OrganizerEmail string    `json:"organizerEmail"`
+	// Reason is reasonRequested or reasonRoomRetired.
+	Reason string `json:"reason"`
+}
+
+// The values of reason in reservation.ReservationCancelled.v1.
+const (
+	reasonRequested   = "requested"
+	reasonRoomRetired = "room-retired"
+)
+
+// cancellationReason returns the value of reason in the contract for the
+// reason of the domain. A reason without a value is an error, as a domain
+// event without a case is: the event would say no reason.
+func cancellationReason(r domain.CancellationReason) (string, error) {
+	switch r {
+	case domain.ReasonRequested:
+		return reasonRequested, nil
+	case domain.ReasonRoomRetired:
+		return reasonRoomRetired, nil
+	}
+	return "", fmt.Errorf("reservation events: the reason of a cancellation %d has no value in the contract", r)
 }
 
 // published is one integration event of a domain event, before it gets its
@@ -104,12 +128,17 @@ func publish(e domain.Event) ([]published, error) {
 			OrganizerEmail: e.Organizer,
 		}), nil
 	case domain.ReservationCancelled:
+		reason, err := cancellationReason(e.Reason)
+		if err != nil {
+			return nil, err
+		}
 		return one(typeReservationCancelled, e.Reservation, e.OccurredAt, reservationCancelledData{
 			ReservationID:  uuid.UUID(e.Reservation),
 			RoomID:         uuid.UUID(e.Room),
 			StartsAt:       e.Period.Start.UTC(),
 			EndsAt:         e.Period.End.UTC(),
 			OrganizerEmail: e.Organizer,
+			Reason:         reason,
 		}), nil
 	}
 	return nil, fmt.Errorf("reservation events: the domain event %T has no case in the mapping", e)

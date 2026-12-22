@@ -51,10 +51,22 @@ type Transactions interface {
 	//
 	// Run runs fn at the isolation level read committed: the versions of the
 	// reservations and the constraints of the schema hold the rules of
-	// Reservation. A use case whose decision rests on rows that it reads and
-	// does not write would need the level serializable, which the platform
-	// offers, through an option of Run that this port does not need yet.
+	// Reservation. A decision that rests on the retirement of a room, which
+	// the use case reads and does not write, holds the room in RoomStore
+	// instead, which keeps the retirement from being recorded until fn ends.
+	// The platform offers the level serializable too, through an option of
+	// Run that this port does not need.
 	Run(ctx context.Context, fn func(Stores) error) error
+	// HandleFact runs fn as Run does, for a fact of an event of another
+	// context: in its transaction, the fact is recorded in the inbox of
+	// Reservation first, and fn is skipped when the inbox holds the fact
+	// already, because an event of the fact was handled before (TPL-0031).
+	// It reports whether fn ran in the transaction that committed. A run
+	// after a conflict records the fact again, because the record of the run
+	// that failed rolled back with it. Two deliveries of one fact at the same
+	// moment run fn once: the record of the second waits for the transaction
+	// of the first.
+	HandleFact(ctx context.Context, fact event.Fact, fn func(Stores) error) (bool, error)
 	// ReadStale runs fn in one read-only transaction, on a reader of the
 	// database when the service has one. What fn reads may lack the changes
 	// of the last moments, so a use case reads there only where that does no
@@ -72,6 +84,9 @@ type Stores struct {
 	// change is: the relay of the outbox publishes them afterwards
 	// (TPL-0013).
 	Events EventStore
+	// Rooms keeps the rooms that were retired, as Reservation learned from
+	// the events of Facility.
+	Rooms RoomStore
 }
 
 // ReadStores are the stores of one transaction of ReadStale. They only
@@ -109,6 +124,34 @@ type ReservationStore interface {
 	// ErrOverlap when another confirmed reservation of the room overlaps the
 	// new period.
 	Update(ctx context.Context, r domain.Reservation, read Version, at time.Time) (Version, error)
+	// Holding returns the confirmed reservations of the room that end after
+	// the instant, with their versions, in the order of their start and then
+	// of their id. Each stays locked until the transaction ends, so that no
+	// other transaction changes it meanwhile.
+	Holding(ctx context.Context, room domain.RoomID, after time.Time) ([]Versioned, error)
+}
+
+// RoomStore keeps the rooms that Facility retired, as Reservation learned
+// from its events, so that a booking and a rescheduling are refused for a
+// retired room even when Facility answered before the retirement. Between
+// the two entries, it closes that gap within the database: a retirement is
+// recorded when no transaction holds the room, and no transaction holds the
+// room while a retirement is being recorded.
+type RoomStore interface {
+	// Hold holds the room until the transaction ends, and then returns when
+	// the room was retired, or the zero time when no retirement of it is
+	// recorded. Any number of transactions hold one room at the same time.
+	// While one holds it, Retire of the room waits; while a transaction
+	// retires it, Hold waits for that transaction, and returns its
+	// retirement once it committed. So a booking or a rescheduling that holds
+	// its room before it decides is never stored next to a retirement that
+	// it did not see.
+	Hold(ctx context.Context, room domain.RoomID) (time.Time, error)
+	// Retire waits until no other transaction holds the room, locks it until
+	// the transaction ends, and records that the room was retired at
+	// retiredAt; at is when Reservation records it. A retirement is final, so
+	// a room that is recorded as retired keeps its first record.
+	Retire(ctx context.Context, room domain.RoomID, retiredAt, at time.Time) error
 }
 
 // KeyStore keeps the idempotency keys of the requests that booked

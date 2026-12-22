@@ -197,7 +197,7 @@ func TestBookRoomIdempotently(t *testing.T) {
 		confirmedEvent(first.Reservation.ID(), on(10, 11)),
 		domain.ReservationCancelled{
 			Reservation: first.Reservation.ID(), Room: roomA.ID, Period: on(10, 11),
-			Organizer: "ann@example.com", OccurredAt: now,
+			Organizer: "ann@example.com", Reason: domain.ReasonRequested, OccurredAt: now,
 		})
 }
 
@@ -280,6 +280,10 @@ type withStores struct {
 
 func (w withStores) Run(ctx context.Context, fn func(app.Stores) error) error {
 	return w.Store.Run(ctx, func(st app.Stores) error { return fn(w.wrap(st)) })
+}
+
+func (w withStores) HandleFact(ctx context.Context, fact event.Fact, fn func(app.Stores) error) (bool, error) {
+	return w.Store.HandleFact(ctx, fact, func(st app.Stores) error { return fn(w.wrap(st)) })
 }
 
 // racing stands for a database in which another request stored its
@@ -397,6 +401,23 @@ func TestBookRoomRepeatedWhileTheFirstTryIsStored(t *testing.T) {
 	_, err = racingUseCases(store, ids, true).BookRoom(t.Context(), booking("k2", on(10, 11)))
 	wantAppKind(t, err, app.KindRoomAlreadyBooked)
 	wantEvents(t, store, confirmedEvent(first.Reservation.ID(), on(10, 11)))
+}
+
+// Facility says that the room is retired: the booking is refused, and so is
+// a rescheduling of a reservation of the room, and nothing is stored.
+func TestARoomThatFacilitySaysIsRetired(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	booked := f.book(t, "k1", on(10, 11))
+	f.rooms.Retire(roomA.ID, now)
+	_, err := f.uc.BookRoom(t.Context(), booking("k2", on(12, 13)))
+	wantDomainKind(t, err, domain.KindRoomRetired)
+	attendees := int32(2)
+	_, err = f.uc.RescheduleReservation(t.Context(), app.RescheduleReservationInput{
+		Actor: ann, Reservation: booked.Reservation.ID(), Read: 1, Attendees: &attendees,
+	})
+	wantDomainKind(t, err, domain.KindRoomRetired)
+	wantEvents(t, f.store, confirmedEvent(booked.Reservation.ID(), on(10, 11)))
 }
 
 func TestBookRoomWhenFacilitySaysNo(t *testing.T) {
@@ -584,7 +605,7 @@ func TestAFunctionRunsAgainAfterAConflict(t *testing.T) {
 		rescheduledEvent(id, on(10, 11), 6),
 		domain.ReservationCancelled{
 			Reservation: id, Room: roomA.ID, Period: on(10, 11),
-			Organizer: "ann@example.com", OccurredAt: now,
+			Organizer: "ann@example.com", Reason: domain.ReasonRequested, OccurredAt: now,
 		})
 }
 
@@ -816,7 +837,7 @@ func TestCancelReservation(t *testing.T) {
 		confirmedEvent(id, on(10, 11)),
 		domain.ReservationCancelled{
 			Reservation: id, Room: roomA.ID, Period: on(10, 11),
-			Organizer: "ann@example.com", OccurredAt: now,
+			Organizer: "ann@example.com", Reason: domain.ReasonRequested, OccurredAt: now,
 		},
 		confirmedEvent(apptest.ID(2), on(10, 11)))
 }
@@ -883,7 +904,7 @@ func TestOnlyTheOrganizerChangesAReservation(t *testing.T) {
 		rescheduledEvent(id, on(10, 11), 2),
 		domain.ReservationCancelled{
 			Reservation: id, Room: roomA.ID, Period: on(10, 11),
-			Organizer: "ann@example.com", OccurredAt: now,
+			Organizer: "ann@example.com", Reason: domain.ReasonRequested, OccurredAt: now,
 		})
 }
 
@@ -916,7 +937,7 @@ func TestAReservationWithoutAnOrganizerID(t *testing.T) {
 	// The mail of the cancellation goes to the address that it holds.
 	wantEvents(t, f.store, domain.ReservationCancelled{
 		Reservation: old.ID(), Room: roomA.ID, Period: on(10, 11),
-		Organizer: "ann@example.com", OccurredAt: now,
+		Organizer: "ann@example.com", Reason: domain.ReasonRequested, OccurredAt: now,
 	})
 }
 

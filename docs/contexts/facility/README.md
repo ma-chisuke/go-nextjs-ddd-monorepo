@@ -35,7 +35,7 @@ The subject of the event is the room, and its sequence is the version of the roo
 Facility has no domain layer, so the use case names the fact, `RoomRetired`, and the mapping of `internal/adapter/event/` turns it into the envelope (TPL-0031).
 The store of `internal/adapter/postgres/` writes the event to the outbox of Facility, the table `outbox`, in the transaction of the retirement, and the relay, `facility relay`, publishes it to the event bus afterwards (TPL-0013).
 A room is retired once, so a room has one such event, and a retirement that is refused publishes none.
-No context receives the event yet.
+Reservation receives the event: it cancels the reservations of the room that have not ended, and refuses the room a booking from then on ([Reservation](../reservation/README.md#events)).
 
 - The relay runs as a process of its own, `facility relay`: the command of Facility with the argument `relay`, from the image of the API, in the form of the relay of Reservation (TPL-0014). It publishes to the EventBridge bus that `EVENT_BUS_NAME` names, through `platform/awsevents`, and refuses to start when that bus does not exist. `NewRelay` in `module.go` builds it.
 - Delivery is at least once, so a consumer records the `factid` of each event that it handled (TPL-0013).

@@ -206,5 +206,6 @@ TPL-0013 は、イベントの運び方を決めた。送信箱、中継、Event
 - TPL-0013（イベントの運び方）、TPL-0004（`adapter/event/`）、TPL-0005（モデル変換装置）、TPL-0030（操作者）。
 - 実装のときに、TPL-0004、TPL-0005、TPL-0013 のうちコードを説明する箇所を変える。ガイド[イベントを変更する](../../guides/event-changes.ja.md)と `backend/AGENTS.md` も変える。
 - 2つの文は、2026-12-19 まで「可観測性の記録」を指していた。その記録は TPL-0035 であり、今はそれが決めた内容を書いている。
+- 2026-12-22 から、Reservation はイベントから得た状態を持つ。`RoomRetired` から得る、部屋の廃止である。Reservation は、この状態に `sequence` を添えて保存しない。部屋が廃止されるのは一度だけだからである。最初の記録が残り、同じ部屋の2つ目のイベントは何も変えない。あとのイベントが変える状態を持つ受け取る側は、この記録のとおり `sequence` を保存する。
 
-<!-- i18n-source: TPL-0031-events-carry-a-sequence-and-a-fact-id.md sha256:6ba927b42cf658f98a1049a3ead8bbe913e68086a8cdc0ecd6bd043247027120 -->
+<!-- i18n-source: TPL-0031-events-carry-a-sequence-and-a-fact-id.md sha256:341517e7712531d42b01d7705d24419719dea1cf787afa669bedd515c0a22c1e -->

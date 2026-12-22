@@ -35,7 +35,7 @@ Facility は、部屋を廃止したときにイベント `facility.RoomRetired.
 Facility にはドメイン層がない。そこで、ユースケースが事実 `RoomRetired` を名指しし、`internal/adapter/event/` の詰め替えがそれを封筒に変える（TPL-0031）。
 `internal/adapter/postgres/` のストアは、廃止と同じトランザクションで、イベントを Facility の送信箱であるテーブル `outbox` に書く。その後で、中継 `facility relay` がイベントをイベントバスに発行する（TPL-0013）。
 部屋を廃止するのは一度だけなので、1つの部屋にこのイベントは1つしかない。拒まれた廃止は、イベントを発行しない。
-このイベントを受け取る側の文脈は、まだない。
+このイベントは Reservation が受け取る。Reservation は、まだ終わっていない、その部屋の予約を取り消し、それ以降はその部屋の予約を拒む（[Reservation](../reservation/README.ja.md#イベント)）。
 
 - 中継は、専用のプロセス `facility relay` として動く。これは Facility のコマンドに引数 `relay` を付けたもので、API のイメージから動く。形は Reservation の中継と同じである（TPL-0014）。`platform/awsevents` を通して `EVENT_BUS_NAME` が名指す EventBridge のバスに発行し、そのバスがなければ起動しない。組み立てるのは `module.go` の `NewRelay` である。
 - 配送は少なくとも1回なので、受け取る側は、扱った各イベントの `factid` を記録する（TPL-0013）。
@@ -71,4 +71,4 @@ Facility にはドメイン層がない。そこで、ユースケースが事�
 - 存在しない部屋では、`frontend/src/app/rooms/[roomId]/not-found.tsx` のページを表示する。
 - 部屋を廃止する画面はなく、廃止できるのは API だけである。廃止された部屋は `/` の一覧から消える。そのページ `/rooms/{roomId}` は、廃止されたことを示さずに、前と同じようにその部屋を見せる。
 
-<!-- i18n-source: README.md sha256:87b4dc71af8f35427eef024fdb3b7581b60d42cd93902b14c2b9e68611870e55 -->
+<!-- i18n-source: README.md sha256:fd10fb3aded373ec4d34897627ebd2bf61f631a3d80cd74044722161aefaf767 -->

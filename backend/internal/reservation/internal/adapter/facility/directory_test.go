@@ -161,6 +161,24 @@ func TestRoom(t *testing.T) {
 		room.Hours.Closes.String() != "18:00" || room.TimeZone.String() != "Asia/Tokyo" {
 		t.Errorf("got %+v, want room Aoba for 8 people, open from 09:00 to 18:00 in Asia/Tokyo", room)
 	}
+	if room.Retired() {
+		t.Errorf("got the room retired at %v, want it in use", room.RetiredAt)
+	}
+}
+
+// Facility says when a room was retired, and the room of Reservation is
+// retired at that instant.
+func TestRetiredRoom(t *testing.T) {
+	t.Parallel()
+	retired := strings.Replace(aoba, `"retiredAt": null`, `"retiredAt": "2026-11-20T03:00:00Z"`, 1)
+	d := newDirectory(t, newFacility(t, answer{http.StatusOK, "application/json", retired}))
+	room, err := d.Room(t.Context(), roomID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := time.Date(2026, time.November, 20, 3, 0, 0, 0, time.UTC); !room.RetiredAt.Equal(want) || room.Capacity != 8 {
+		t.Errorf("got %+v, want room Aoba retired at %v", room, want)
+	}
 }
 
 func TestRoomFailures(t *testing.T) {

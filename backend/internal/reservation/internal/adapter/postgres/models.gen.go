@@ -22,6 +22,18 @@ type IdempotencyKey struct {
 	CreatedAt time.Time
 }
 
+// The facts of the events of other contexts that Reservation handled: its inbox (TPL-0031). A fact is handled in the transaction that records it, so an event that comes again changes nothing.
+type Inbox struct {
+	// The id of the fact, the factid of its envelopes. The primary key, so a fact that comes again, as the same envelope or as another version of its event, is handled once.
+	FactID uuid.UUID
+	// The id of the envelope that brought the fact first.
+	EventID uuid.UUID
+	// The type of that envelope, such as facility.RoomRetired.v1, which names the version of the event.
+	EventType string
+	// When Reservation handled the fact.
+	HandledAt time.Time
+}
+
 // The integration events of Reservation, stored with the change that they report, until the relay has published them and some time after (TPL-0013).
 type OutboxRow struct {
 	// The id of the event, a UUID version 7, as in its envelope. The relay takes the events that wait in the order of their id, and those of one subject in the order of their sequence.
@@ -64,4 +76,14 @@ type Reservation struct {
 	UpdatedAt time.Time
 	// The id of the person who booked the room, as the provider with which people sign in gives it. Null for a reservation booked before people signed in to book, which only staff cancels (TPL-0030).
 	OrganizerID *string
+}
+
+// The rooms that Facility retired, from its event facility.RoomRetired.v1. A retired room takes no booking, and no reservation of it is rescheduled. The row never changes: a retirement is final.
+type RetiredRoom struct {
+	// The id of the room in the Facility context. No foreign key: the room lives in another context (TPL-0005).
+	RoomID uuid.UUID
+	// When Facility retired the room, as the event says. The confirmed reservations of the room that ended after it were cancelled with the row.
+	RetiredAt time.Time
+	// When Reservation recorded the retirement.
+	RecordedAt time.Time
 }

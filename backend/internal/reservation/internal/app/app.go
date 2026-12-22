@@ -35,18 +35,25 @@ type Versioned struct {
 	Version     Version
 }
 
-// Reservations holds the use cases of the context.
+// Reservations holds the use cases of the context that its API runs.
 type Reservations struct {
-	tx      Transactions
-	mapping EventMapping
-	rooms   RoomDirectory
-	clock   Clock
-	ids     IDGenerator
+	changes
+
+	tx    Transactions
+	rooms RoomDirectory
+	clock Clock
+	ids   IDGenerator
 }
 
 // New returns the use cases over the given ports.
 func New(tx Transactions, mapping EventMapping, rooms RoomDirectory, clock Clock, ids IDGenerator) *Reservations {
-	return &Reservations{tx: tx, mapping: mapping, rooms: rooms, clock: clock, ids: ids}
+	return &Reservations{changes: changes{mapping: mapping}, tx: tx, rooms: rooms, clock: clock, ids: ids}
+}
+
+// changes stores the changes of reservations, each with its integration
+// events, for the use cases that make them.
+type changes struct {
+	mapping EventMapping
 }
 
 // inTransaction runs fn through Run, and returns what its last run returned:
@@ -68,6 +75,23 @@ func inTransaction[T any](ctx context.Context, tx Transactions, fn func(Stores) 
 		}
 	}
 	return result, err
+}
+
+// held holds the room in the transaction of rooms (RoomStore.Hold), and
+// returns the room as the domain decides on it: room is what Facility said
+// of it before the transaction, and the retirement that Reservation recorded
+// since takes the place of what Facility said. A use case decides on the
+// room after it holds the room, and stores what it decided in the same
+// transaction, so that no retirement of the room comes in between unseen.
+func held(ctx context.Context, rooms RoomStore, room domain.Room) (domain.Room, error) {
+	retiredAt, err := rooms.Hold(ctx, room.ID)
+	if err != nil {
+		return domain.Room{}, fmt.Errorf("hold room %s: %w", room.ID, err)
+	}
+	if !retiredAt.IsZero() {
+		room.RetiredAt = retiredAt
+	}
+	return room, nil
 }
 
 // room asks the directory for the room with the id.
@@ -98,15 +122,15 @@ func checkFree(ctx context.Context, reservations ReservationReader, r domain.Res
 		return fmt.Errorf("overlap: %w", err)
 	}
 	if taken {
-		return alreadyBooked(r)
+		return alreadyBooked(r.Period())
 	}
 	return nil
 }
 
-func alreadyBooked(r domain.Reservation) *Error {
+func alreadyBooked(period domain.Period) *Error {
 	return newError(KindRoomAlreadyBooked, fmt.Sprintf(
 		"Another reservation of the room overlaps the period from %s to %s.",
-		r.Period().Start.UTC().Format(time.RFC3339), r.Period().End.UTC().Format(time.RFC3339)))
+		period.Start.UTC().Format(time.RFC3339), period.End.UTC().Format(time.RFC3339)))
 }
 
 // get reads the reservation with the id.
@@ -148,15 +172,15 @@ func load(ctx context.Context, reservations ReservationReader, id domain.Reserva
 // reservation since the function read it, the store answers with a
 // conflict, which goes back to Run as it is, so that the function runs
 // again.
-func (s *Reservations) update(ctx context.Context, st Stores, r domain.Reservation, events []domain.Event, read Version, now time.Time) (Versioned, error) {
+func (c changes) update(ctx context.Context, st Stores, r domain.Reservation, events []domain.Event, read Version, now time.Time) (Versioned, error) {
 	version, err := st.Reservations.Update(ctx, r, read, now)
 	switch {
 	case errors.Is(err, ErrOverlap):
-		return Versioned{}, alreadyBooked(r)
+		return Versioned{}, alreadyBooked(r.Period())
 	case err != nil:
 		return Versioned{}, fmt.Errorf("update %s: %w", r.ID(), err)
 	}
-	if err := s.publish(ctx, st, events, version, now); err != nil {
+	if err := c.publish(ctx, st, events, version, now); err != nil {
 		return Versioned{}, fmt.Errorf("update %s: events: %w", r.ID(), err)
 	}
 	return Versioned{Reservation: r, Version: version}, nil
@@ -166,8 +190,8 @@ func (s *Reservations) update(ctx context.Context, st Stores, r domain.Reservati
 // through the mapping, and stores them in the transaction of the change.
 // version is the version that the statement of the change returned, so the
 // sequence of each event is the version that the row holds (TPL-0031).
-func (s *Reservations) publish(ctx context.Context, st Stores, events []domain.Event, version Version, now time.Time) error {
-	envelopes, err := s.mapping.Envelopes(events, version)
+func (c changes) publish(ctx context.Context, st Stores, events []domain.Event, version Version, now time.Time) error {
+	envelopes, err := c.mapping.Envelopes(events, version)
 	if err != nil {
 		return err
 	}

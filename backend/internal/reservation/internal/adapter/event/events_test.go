@@ -69,12 +69,13 @@ var eventSamples = map[string]struct {
 	"ReservationCancelled": {
 		event: domain.ReservationCancelled{
 			Reservation: sampleReservation, Room: sampleRoom, Period: samplePeriod,
-			Organizer: "organizer@example.com", OccurredAt: sampleTime,
+			Organizer: "organizer@example.com", Reason: domain.ReasonRequested, OccurredAt: sampleTime,
 		},
 		published: []integration{{
 			"reservation.ReservationCancelled.v1",
 			`{"reservationId":"0193a6f0-7b5c-7e2a-9c3d-1f2e3d4c5b6a","roomId":"0193a6f0-1a2b-7c3d-8e4f-5a6b7c8d9e0f",` +
-				`"startsAt":"2026-11-20T01:00:00Z","endsAt":"2026-11-20T02:00:00Z","organizerEmail":"organizer@example.com"}`,
+				`"startsAt":"2026-11-20T01:00:00Z","endsAt":"2026-11-20T02:00:00Z","organizerEmail":"organizer@example.com",` +
+				`"reason":"requested"}`,
 		}},
 	},
 }
@@ -135,6 +136,44 @@ func TestIntegrationEventsMatchTheirContracts(t *testing.T) {
 				!parsed.Time.Equal(e.Time) || string(parsed.Data) != string(e.Data) {
 				t.Errorf("%s: got %+v back from the outbox, want %+v", name, parsed, e)
 			}
+		}
+	}
+}
+
+// The event of a cancellation says why: requested when a person asked for
+// it, and room-retired when the room was retired. Both match the contract. A
+// reason that the contract has no value for fails the change, as a domain
+// event without a case does: the event would say no reason.
+func TestTheReasonOfACancellation(t *testing.T) {
+	t.Parallel()
+	cancelled, ok := eventSamples["ReservationCancelled"].event.(domain.ReservationCancelled)
+	if !ok {
+		t.Fatal("the sample of ReservationCancelled is of another type")
+	}
+	for reason, want := range map[domain.CancellationReason]string{
+		domain.ReasonRequested:   "requested",
+		domain.ReasonRoomRetired: "room-retired",
+	} {
+		cancelled.Reason = reason
+		envelopes, err := NewMapping().Envelopes([]domain.Event{cancelled}, 2)
+		if err != nil || len(envelopes) != 1 {
+			t.Fatalf("got %v and %v, want one envelope", envelopes, err)
+		}
+		eventtest.AssertMatchesContract(t, envelopes[0])
+		var data struct {
+			Reason *string `json:"reason"`
+		}
+		if err := json.Unmarshal(envelopes[0].Data, &data); err != nil {
+			t.Fatal(err)
+		}
+		if data.Reason == nil || *data.Reason != want {
+			t.Errorf("the reason %d became %v, want %q", reason, data.Reason, want)
+		}
+	}
+	for _, reason := range []domain.CancellationReason{0, domain.ReasonRoomRetired + 1} {
+		cancelled.Reason = reason
+		if envelopes, err := NewMapping().Envelopes([]domain.Event{cancelled}, 2); err == nil {
+			t.Errorf("the reason %d became %+v, want an error", reason, envelopes)
 		}
 	}
 }

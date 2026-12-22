@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "ReservationCancelled",
-  "description": "The data of the event reservation.ReservationCancelled.v1: a reservation was cancelled, and its room is free for its period. A consumer ignores the properties that it does not know.",
+  "description": "The data of the event reservation.ReservationCancelled.v1: a reservation was cancelled, and holds its room no more. The room is free for its period, unless it was retired, which reason says. A consumer ignores the properties that it does not know.",
   "type": "object",
   "required": ["reservationId", "roomId", "startsAt", "endsAt", "organizerEmail"],
   "properties": {
@@ -31,6 +31,10 @@
       "type": "string",
       "minLength": 3,
       "maxLength": 254
+    },
+    "reason": {
+      "description": "Why the reservation was cancelled: `requested` when a person asked for it, the organizer or staff, and `room-retired` when Facility retired the room, and Reservation cancelled the reservation itself, also one that had started or was about to. Reservation writes it in every event, but an event of an older publisher has none, and a later version of Reservation may write a value that is not listed here: a consumer reads a missing or unknown value as no stated reason.",
+      "type": "string"
     }
   },
   "examples": [
@@ -39,7 +43,16 @@
       "roomId": "0193a6f0-1a2b-7c3d-8e4f-5a6b7c8d9e0f",
       "startsAt": "2026-11-20T01:00:00Z",
       "endsAt": "2026-11-20T02:00:00Z",
-      "organizerEmail": "organizer@example.com"
+      "organizerEmail": "organizer@example.com",
+      "reason": "requested"
+    },
+    {
+      "reservationId": "0193a6f0-7b5c-7e2a-9c3d-1f2e3d4c5b6b",
+      "roomId": "0193a6f0-1a2b-7c3d-8e4f-5a6b7c8d9e0f",
+      "startsAt": "2026-11-21T01:00:00Z",
+      "endsAt": "2026-11-21T02:00:00Z",
+      "organizerEmail": "organizer@example.com",
+      "reason": "room-retired"
     }
   ]
 }

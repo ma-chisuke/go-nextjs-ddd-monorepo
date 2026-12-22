@@ -160,6 +160,67 @@ func (q *Queries) ListReservations(ctx context.Context, arg ListReservationsPara
 	return items, nil
 }
 
+const listReservationsHoldingRoom = `-- name: ListReservationsHoldingRoom :many
+SELECT id, room_id, starts_at, ends_at, attendees, organizer_id, organizer_email, status, version
+FROM reservations
+WHERE room_id = $1
+    AND status = 'confirmed'
+    AND ends_at > $2::timestamptz
+ORDER BY starts_at, id
+FOR UPDATE
+`
+
+type ListReservationsHoldingRoomParams struct {
+	RoomID uuid.UUID
+	After  time.Time
+}
+
+type ListReservationsHoldingRoomRow struct {
+	ID             uuid.UUID
+	RoomID         uuid.UUID
+	StartsAt       time.Time
+	EndsAt         time.Time
+	Attendees      int32
+	OrganizerID    *string
+	OrganizerEmail string
+	Status         string
+	Version        int32
+}
+
+// The confirmed reservations of the room that end after the instant, in the
+// order of (starts_at, id), each locked until the end of the transaction. A
+// reservation that another transaction changes meanwhile is read after that
+// transaction ends, and left out when it is cancelled by then.
+func (q *Queries) ListReservationsHoldingRoom(ctx context.Context, arg ListReservationsHoldingRoomParams) ([]ListReservationsHoldingRoomRow, error) {
+	rows, err := q.db.Query(ctx, listReservationsHoldingRoom, arg.RoomID, arg.After)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListReservationsHoldingRoomRow{}
+	for rows.Next() {
+		var i ListReservationsHoldingRoomRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.RoomID,
+			&i.StartsAt,
+			&i.EndsAt,
+			&i.Attendees,
+			&i.OrganizerID,
+			&i.OrganizerEmail,
+			&i.Status,
+			&i.Version,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const overlaps = `-- name: Overlaps :one
 SELECT EXISTS (
     SELECT 1

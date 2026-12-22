@@ -389,8 +389,8 @@ diff --git a/docs/contexts/facility/README.ja.md b/docs/contexts/facility/README
  - 存在しない部屋では、`frontend/src/app/rooms/[roomId]/not-found.tsx` のページを表示する。
  - 部屋を廃止する画面はなく、廃止できるのは API だけである。廃止された部屋は `/` の一覧から消える。そのページ `/rooms/{roomId}` は、廃止されたことを示さずに、前と同じようにその部屋を見せる。
  
--<!-- i18n-source: README.md sha256:87b4dc71af8f35427eef024fdb3b7581b60d42cd93902b14c2b9e68611870e55 -->
-+<!-- i18n-source: README.md sha256:469a1d592616594bf778632bd716fa132a123f1ffb018d02b0cbceb97b0831ae -->
+-<!-- i18n-source: README.md sha256:fd10fb3aded373ec4d34897627ebd2bf61f631a3d80cd74044722161aefaf767 -->
++<!-- i18n-source: README.md sha256:c7412b990a91aa5b04f3e5534e11376752539f1415fdb6377297f040d156ad16 -->
 diff --git a/docs/contexts/facility/README.md b/docs/contexts/facility/README.md
 --- a/docs/contexts/facility/README.md
 +++ b/docs/contexts/facility/README.md

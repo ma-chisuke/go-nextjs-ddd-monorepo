@@ -45,4 +45,24 @@ module "notification_events" {
   event_types    = local.notification.event_types
   retention_days = local.notification.retention_days
 }
+
+# Reservation cancels the reservations of a room that Facility retires. `make
+# gen` writes what it subscribes to from
+# contracts/events/reservation.asyncapi.yaml, and its unit
+# infra/live/_units/contexts/reservation.hcl reads the same file. The events
+# hold no personal data, so the document declares no retention, and the queues
+# keep a message for the default of the module.
+locals {
+  reservation = jsondecode(file("${path.module}/../subscriptions/reservation.gen.json"))
+}
+
+module "reservation_events" {
+  source = "../modules/event-subscription"
+
+  name           = "reservation"
+  event_bus_name = module.event_bus.name
+  sources        = local.reservation.sources
+  event_types    = local.reservation.event_types
+  retention_days = local.reservation.retention_days
+}
 # init:remove:end

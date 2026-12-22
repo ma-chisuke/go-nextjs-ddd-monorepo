@@ -201,6 +201,32 @@ services:
       aws:
         condition: service_healthy
 
+  # The consumer of Reservation: the image of the API with another command,
+  # as a third ECS service runs it in AWS. It reads the queue of Reservation
+  # that `make up` creates in the emulator, which receives the retirements of
+  # rooms from Facility, and cancels the reservations of each retired room.
+  reservation-consumer:
+    <<: *context-service
+    build:
+      context: backend
+      args:
+        CONTEXT: reservation
+    image: go-nextjs-ddd-monorepo/reservation:local
+    command: [consumer]
+    environment:
+      <<: *aws-emulator
+      DATABASE_URL: postgres://reservation_runtime:reservation_runtime@postgres:5432/app?sslmode=disable
+      # The emulator names its queues as AWS does, and answers for that name
+      # on its own endpoint. 000000000000 is its account.
+      EVENTS_QUEUE_URL: https://sqs.us-east-1.amazonaws.com/000000000000/reservation-events
+    volumes:
+      - aws-emulator:/aws-emulator:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      aws:
+        condition: service_healthy
+
   # The worker of Notification: it reads the queue that `make up` creates in
   # the emulator, and sends its mail to Mailpit.
   notification:

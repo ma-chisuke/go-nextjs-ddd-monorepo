@@ -315,6 +315,28 @@ func TestBookRoomThatIsBooked(t *testing.T) {
 	e.book(t, "k3", "12:00", "13:00")
 }
 
+// A retired room takes no booking, and no reservation of it is rescheduled:
+// the API answers 409 with the problem room-retired, as the Facility API
+// does for a change of a retired room. A cancellation is still taken.
+func TestARetiredRoom(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	r, etag := e.book(t, "k1", "10:00", "11:00")
+	e.rooms.Retire(domain.RoomID(roomID), now)
+	res := e.client.Do(http.MethodPost, "/reservations", newReservation("12:00", "13:00"), key("k2"))
+	p := wantProblem(t, res, "room-retired", http.StatusConflict)
+	if p.Title != "The room is retired" {
+		t.Errorf("got the title %q, want that of Facility", p.Title)
+	}
+	target := "/reservations/" + r.Id.String()
+	res = e.client.Do(http.MethodPatch, target, map[string]any{"attendees": 2}, ifMatch(etag))
+	wantProblem(t, res, "room-retired", http.StatusConflict)
+	res = e.client.Do(http.MethodPost, target+"/cancellation", nil, ifMatch(etag))
+	if res.Status != http.StatusOK {
+		t.Errorf("got status %d, want 200 for the cancellation\n%s", res.Status, res.Body)
+	}
+}
+
 func TestBookRoomWhenFacilityDoesNotAnswer(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)

@@ -72,11 +72,35 @@ CREATE INDEX outbox_unpublished_subject_idx ON outbox (subject, sequence, id) WH
 -- The relay deletes the events that were published long ago.
 CREATE INDEX outbox_published_at_idx ON outbox (published_at) WHERE (published_at IS NOT NULL);
 
+-- The rooms that Facility retired, as Reservation learned from the event
+-- facility.RoomRetired.v1: a retired room takes no booking, and no
+-- reservation of it is rescheduled. A room has one row at most, which never
+-- changes, because a retirement is final.
+CREATE TABLE retired_rooms (
+    room_id uuid NOT NULL,
+    retired_at timestamptz NOT NULL,
+    recorded_at timestamptz NOT NULL,
+    CONSTRAINT retired_rooms_pkey PRIMARY KEY (room_id)
+);
+
+-- The inbox of Reservation (TPL-0031): one row for each fact of another
+-- context that it handled, unique on the fact id, however often and in
+-- whichever version the event of the fact is delivered.
+CREATE TABLE inbox (
+    fact_id uuid NOT NULL,
+    event_id uuid NOT NULL,
+    event_type text NOT NULL,
+    handled_at timestamptz NOT NULL,
+    CONSTRAINT inbox_pkey PRIMARY KEY (fact_id)
+);
+
 -- The runtime role reads and writes rows, and nothing else. pgschema manages
 -- privileges, so each table states its own.
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE reservations TO reservation_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE idempotency_keys TO reservation_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE outbox TO reservation_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE retired_rooms TO reservation_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE inbox TO reservation_runtime;
 
 COMMENT ON TABLE reservations IS 'Reservations of rooms, confirmed and cancelled.';
 COMMENT ON COLUMN reservations.id IS 'The id of the reservation, a UUID version 7.';
@@ -105,3 +129,14 @@ COMMENT ON COLUMN outbox.created_at IS 'When the change that the event reports w
 COMMENT ON COLUMN outbox.published_at IS 'When the relay published the event. Null while the event waits.';
 COMMENT ON COLUMN outbox.subject IS 'The subject of the envelope: the id of the reservation that the event is about. The relay publishes no event while an earlier event of its subject waits (TPL-0031). Null only for an event written before the column existed, which waits for no other event and holds up none.';
 COMMENT ON COLUMN outbox.sequence IS 'The sequence of the envelope, as a number: the version of the reservation after the change. It orders the events of one subject, and the id orders those with the same sequence.';
+
+COMMENT ON TABLE retired_rooms IS 'The rooms that Facility retired, from its event facility.RoomRetired.v1. A retired room takes no booking, and no reservation of it is rescheduled. The row never changes: a retirement is final.';
+COMMENT ON COLUMN retired_rooms.room_id IS 'The id of the room in the Facility context. No foreign key: the room lives in another context (TPL-0005).';
+COMMENT ON COLUMN retired_rooms.retired_at IS 'When Facility retired the room, as the event says. The confirmed reservations of the room that ended after it were cancelled with the row.';
+COMMENT ON COLUMN retired_rooms.recorded_at IS 'When Reservation recorded the retirement.';
+
+COMMENT ON TABLE inbox IS 'The facts of the events of other contexts that Reservation handled: its inbox (TPL-0031). A fact is handled in the transaction that records it, so an event that comes again changes nothing.';
+COMMENT ON COLUMN inbox.fact_id IS 'The id of the fact, the factid of its envelopes. The primary key, so a fact that comes again, as the same envelope or as another version of its event, is handled once.';
+COMMENT ON COLUMN inbox.event_id IS 'The id of the envelope that brought the fact first.';
+COMMENT ON COLUMN inbox.event_type IS 'The type of that envelope, such as facility.RoomRetired.v1, which names the version of the event.';
+COMMENT ON COLUMN inbox.handled_at IS 'When Reservation handled the fact.';

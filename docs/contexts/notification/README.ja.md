@@ -23,7 +23,7 @@ Notification はイベントを発行しない。受け取るのは、[`contract
 |---|---|---|
 | `reservation.ReservationConfirmed.v1` | [`ReservationConfirmed.v1.json`](../../../contracts/events/reservation/ReservationConfirmed.v1.json) | 予約が確定したことを、時間帯と参加人数を添えて、メールで主催者に知らせる。Reservation は、部屋を予約したときにこのイベントを発行する。 |
 | `reservation.ReservationRescheduled.v1` | [`ReservationRescheduled.v1.json`](../../../contracts/events/reservation/ReservationRescheduled.v1.json) | 予約が変更されたことを、新しい時間帯と参加人数を添えて、メールで主催者に知らせる。新しい値は、それまでの値に代わるものである。 |
-| `reservation.ReservationCancelled.v1` | [`ReservationCancelled.v1.json`](../../../contracts/events/reservation/ReservationCancelled.v1.json) | 予約が取り消されたことを、メールで主催者に知らせる。 |
+| `reservation.ReservationCancelled.v1` | [`ReservationCancelled.v1.json`](../../../contracts/events/reservation/ReservationCancelled.v1.json) | 予約が取り消されたことを、メールで主催者に知らせる。`reason` が `room-retired` なら、部屋が廃止されたことを伝え、別の部屋を予約するよう主催者に勧める。`requested` のときと、`reason` がないとき、Notification の知らない値のときは、部屋がまた空いたことを伝える。 |
 
 ワーカーは、コマンド `notification` である（TPL-0014）。ワーカーは、`EVENTS_QUEUE_URL` が指す SQS のキュー `notification-events` からイベントを読む。このキューには、Notification のルールが、この3種類のイベントをイベントバスから選んで送る。モジュール `infra/modules/event-subscription` は、キューと、そのデッドレターキュー `notification-events-dlq` と、ルールを作る。ルールのターゲットのデッドレターキュー `notification-events-undelivered` も作る。このキューは、バスがキューに届けられなかったイベントを持つ。手元では `infra/local/main.tf` がこのモジュールを呼び、AWS ではユニット `infra/live/_units/contexts/notification.hcl` が呼ぶ。どちらも、発行元と種類を `infra/subscriptions/notification.gen.json` から読む。このファイルは、`internal/adapter/event/` のハンドラーが分岐に使う定数とともに、`make gen` が AsyncAPI 文書から書く（TPL-0031）。
 
@@ -73,4 +73,4 @@ AWS では、SDK は既定のエンドポイントで SES に接続する。タ�
 - Facility からは何も必要としない。
 - メールサーバーが要る。[メールの送り方](#メールの送り方)が説明するとおり、手元の環境では SMTP サーバー、AWS では Amazon SES である。
 
-<!-- i18n-source: README.md sha256:0e5604217ee2d67c7201ed743f9847c04346b97982e27ef56e781979feb7fc51 -->
+<!-- i18n-source: README.md sha256:117b93c9b5d5319113bc4f33523b78d312cbb078e6e644c03ee5c500fb566d40 -->

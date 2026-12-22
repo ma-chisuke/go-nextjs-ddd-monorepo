@@ -4,9 +4,12 @@ info:
   title: Reservation events
   version: 0.1.0
   description: |
-    The integration events that the Reservation context publishes. Another
-    context reads them to act on a booking without asking Reservation, as
-    Notification does to send mail to the organizer.
+    The integration events that the Reservation context publishes, and those
+    of other contexts that it receives. Another context reads the events of
+    Reservation to act on a booking without asking Reservation, as
+    Notification does to send mail to the organizer. Reservation receives
+    the retirement of a room from Facility, and cancels the reservations of
+    the room that have not ended.
 
     Every event is a CloudEvents 1.0 envelope in JSON. Its `type` names the
     event and its version, such as `reservation.ReservationConfirmed.v1`, and
@@ -22,6 +25,15 @@ info:
     one reservation: a consumer that keeps state compares it, and drops an
     event whose `sequence` is lower than the one that it holds. The `time` is
     for a person who reads the event, and no rule compares two of them.
+
+    The receive operations below refer to the channel and the messages of
+    `./facility.asyncapi.yaml`, where Facility defines them; in AWS, a rule of
+    the infrastructure unit of Reservation selects these events into its SQS
+    queue (TPL-0013). Reservation records the `factid` of each event that it
+    handled in its inbox, in the transaction of what it does, and does it
+    once for each fact (TPL-0031). It answers an event of a type that it does
+    not receive here with an error, and an event whose `data` breaks its
+    contract too, so that both end in its dead-letter queue.
   license:
     name: MIT No Attribution
     url: https://spdx.org/licenses/MIT-0.html
@@ -42,6 +54,8 @@ channels:
         $ref: "#/components/messages/reservationRescheduled"
       reservationCancelled:
         $ref: "#/components/messages/reservationCancelled"
+  facilityEvents:
+    $ref: ./facility.asyncapi.yaml#/channels/facilityEvents
 operations:
   publishReservationConfirmed:
     action: send
@@ -67,6 +81,17 @@ operations:
       $ref: "#/channels/reservationEvents"
     messages:
       - $ref: "#/channels/reservationEvents/messages/reservationCancelled"
+  receiveRoomRetired:
+    action: receive
+    title: Receive RoomRetired
+    summary: >-
+      Record that the room is retired, and cancel each confirmed reservation
+      of the room that ends after the retirement, with the reason
+      room-retired.
+    channel:
+      $ref: "#/channels/facilityEvents"
+    messages:
+      - $ref: "#/channels/facilityEvents/messages/roomRetired"
 components:
   messages:
     reservationConfirmed:
@@ -100,7 +125,7 @@ components:
     reservationCancelled:
       name: reservation.ReservationCancelled.v1
       title: ReservationCancelled, version 1
-      summary: A reservation was cancelled, and its room is free for its period.
+      summary: A reservation was cancelled, for a reason, and holds its room no more.
       contentType: application/cloudevents+json
       payload:
         allOf:

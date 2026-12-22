@@ -53,7 +53,7 @@ operations:
   receiveReservationCancelled:
     action: receive
     title: Receive ReservationCancelled
-    summary: Mail the organizer that the reservation is cancelled.
+    summary: Mail the organizer that the reservation is cancelled, and that its room was retired when its reason says so.
     channel:
       $ref: "#/channels/reservationEvents"
     messages:

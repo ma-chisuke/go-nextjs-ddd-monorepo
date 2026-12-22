@@ -28,6 +28,7 @@ flowchart LR
     notification["Notification<br/>補完の業務領域"]
     bus["EventBridge<br/>イベントバス contexts"]
     queue["SQS のキュー<br/>notification-events"]
+    reservationqueue["SQS のキュー<br/>reservation-events"]
     mail["メール<br/>手元では Mailpit、AWS では Amazon SES"]
     db[("PostgreSQL 18<br/>文脈ごとのスキーマ")]
     browser -- "ページとサーバー関数" --> web
@@ -37,7 +38,9 @@ flowchart LR
     reservation -- "イベント<br/>送信箱と中継を通して" --> bus
     facility -- "RoomRetired<br/>送信箱と中継を通して" --> bus
     bus -- "Notification のルール" --> queue
+    bus -- "Reservation のルール" --> reservationqueue
     queue --> notification
+    reservationqueue --> reservation
     notification -- "SMTP または SES" --> mail
     reservation -- "reservation_runtime として" --> db
     facility -- "facility_runtime として" --> db
@@ -52,7 +55,7 @@ flowchart LR
 
 - Reservation は、予約のたびに部屋の定員・利用時間・タイムゾーンを必要とする。そこで、Facility の API の文書から oapi-codegen が生成したクライアントを使い、HTTP で Facility に問い合わせる。このクライアントが持つのは、設定に並べた1つの操作 `getRoom` だけである。答えはアダプター `adapter/facility` が Reservation 自身の `domain.Room` に変換する。Facility が失敗したとき、または3秒以内に答えないとき、予約はステータス 503 と `Retry-After` ヘッダーで失敗する。Reservation が尋ねるのは、1つのリクエストにつき1回、ユースケースのトランザクションの前である。Reservation から呼ばれる Facility は、どの文脈も呼ばない。
 - Reservation は、統合イベントで Notification に予約・変更・取り消しを知らせる。Reservation は、Notification があることを知らない。予約からメールまでのイベントの道のりは、イベントの流れで追う。
-- Facility は、部屋を廃止したことを統合イベント `facility.RoomRetired.v1` で知らせる。このイベントは、Facility 自身の送信箱と中継を通る。受け取る側の文脈は、まだない。
+- Facility は、部屋を廃止したことを統合イベント `facility.RoomRetired.v1` で知らせる。このイベントは、Facility 自身の送信箱と中継を通る。Reservation がこのイベントを自分のキューで受け取り、まだ終わっていない、その部屋の予約を取り消す。その取り消しは、ほかの取り消しと同じく Notification に届く。
 - Notification には API がない。自分のキューから自分宛てのイベントを読んでメールを送る、ワーカーである。
 - フロントエンドは、Facility と Reservation を、それぞれに1つの機能を割り当てて見せる。
 
@@ -77,6 +80,7 @@ flowchart LR
 | Facility | 送信箱の中継（ワーカー） | `facility relay` | `facility-relay` | `facility-relay` |
 | Reservation | API | `reservation` | `reservation` | `reservation` |
 | Reservation | 送信箱の中継（ワーカー） | `reservation relay` | `reservation-relay` | `reservation-relay` |
+| Reservation | キューからイベントを受け取る側（ワーカー） | `reservation consumer` | `reservation-consumer` | `reservation-consumer` |
 | Notification | キューからイベントを受け取る側（ワーカー） | `notification` | `notification` | `notification-worker` |
 
 フロントエンドは、2つの API のベース URL を `FACILITY_API_URL` と `RESERVATION_API_URL` から読む。
@@ -377,9 +381,10 @@ Reservation は、`source` を `/contexts/reservation` として、次の3つの
 - `reservation.ReservationCancelled.v1`
 
 Reservation の中継はコマンド `reservation relay` である。
-Facility も同じやり方で、`source` を `/contexts/facility` として、型 `facility.RoomRetired.v1` を発行する。通るのは Facility 自身の送信箱と、中継であるコマンド `facility relay` である。受け取る側の文脈は、まだない。
+Facility も同じやり方で、`source` を `/contexts/facility` として、型 `facility.RoomRetired.v1` を発行する。通るのは Facility 自身の送信箱と、中継であるコマンド `facility relay` である。
 Notification のルールは3つの型をキュー `notification-events` に送り、そのデッドレターキューは `notification-events-dlq` である。ルールが届けられないイベントは `notification-events-undelivered` に残る。ワーカーはコマンド `notification` である。
 そのハンドラーは `adapter/event/` にあり、各イベントのデータを読んで `Notifier` のユースケースを呼ぶ。ユースケースは、イベントの事実の ID を Notification の受信箱 `notifications` に記録し、`Mailer` でメールを送る。`notifications` の一意インデックスは2つ目の記録を拒む。
+Reservation のルールは `facility.RoomRetired.v1` をキュー `reservation-events` に送る。そのデッドレターキューは `reservation-events-dlq` であり、届けられないイベントは `reservation-events-undelivered` に残る。受け取る側はコマンド `reservation consumer` である。そのハンドラーが呼ぶ `RetireRoom` は、`HandleFact` を通して動く。1つのトランザクションで、事実の ID を Reservation の受信箱 `inbox` に記録し、部屋を `retired_rooms` に記録し、その部屋の予約を取り消す。取り消しのイベントは Reservation の送信箱に入り、上の道のりで Notification に届く。
 
 <!-- init:remove:end -->
 1. 発行側のユースケースは、変更の関数の中で、その変更のドメインイベントを詰め替えに渡す。詰め替えは `app` のポートの裏にあり、`adapter/event/` が実装する（TPL-0031）。詰め替えは、各ドメインイベントの統合イベントを返す。文脈の中にとどまるドメインイベントには、それを示す case があり、統合イベントを返さない。1つのイベントの2つのバージョンのように、複数を返すこともある。統合イベントは CloudEvents 1.0 の封筒（`platform/event`）である。その `type` は `<context>.<Name>.v<N>`、`source` は `/contexts/<context>` である。`data` は、`contracts/events/<context>/` にあるその型の JSON Schema に合う。封筒は、変更の SQL 文が返した、変更のあとの集約のバージョンを `sequence` として持つ。伝える事実の ID は `factid` として持つ。1つのドメインイベントの封筒は、どれも同じ `sequence` と `factid` を持つ。ユースケースは封筒をイベントのストア（`adapter/postgres/events.go`）に渡す。ストアは、変更のトランザクションの中で封筒をテーブル `outbox` に書く。各封筒の `subject` と `sequence` は、それぞれ専用の列にも書く。ストアは、変更のスパンの `traceparent` を各封筒に書き込み、イベントがリクエストのトレースを引き継ぐようにする。詰め替えもユースケースも、これには触れない（TPL-0035）。詰め替えに case のないドメインイベントがあれば、変更は失敗する。
@@ -411,7 +416,7 @@ PostgreSQL 18 の1つのデータベースに、すべての文脈が入る（TP
 | スキーマ | `facility` | `reservation` | `notification` |
 | 所有者のロール。スキーマを所有し、pgschema がこのロールで動く | `facility_owner` | `reservation_owner` | `notification_owner` |
 | 実行時のロール。サービスがこのロールで接続する | `facility_runtime` | `reservation_runtime` | `notification_runtime` |
-| テーブル（`schema.sql` が作る） | `rooms`、`outbox` | `reservations`、`idempotency_keys`、`outbox` | `notifications`（受信箱） |
+| テーブル（`schema.sql` が作る） | `rooms`、`outbox` | `reservations`、`idempotency_keys`、`outbox`、`retired_rooms`、`inbox` | `notifications`（受信箱） |
 
 Reservation の排他制約が必要とする拡張 `btree_gist` は、スキーマ `extensions` に置く。
 
@@ -444,6 +449,7 @@ flowchart LR
             reservation["reservation<br/>API"]
             facilityrelay["facility-relay"]
             relay["reservation-relay"]
+            consumer["reservation-consumer"]
             worker["notification-worker"]
             endpoints["VPC エンドポイント<br/>ECR、S3、Logs、Secrets Manager、<br/>ECS エージェント、EventBridge、SQS、SES、<br/>X-Ray、CloudWatch"]
         end
@@ -453,6 +459,7 @@ flowchart LR
     end
     bus["EventBridge<br/>バス contexts"]
     queue["SQS<br/>notification-events"]
+    reservationqueue["SQS<br/>reservation-events"]
     ses["Amazon SES"]
     telemetry["AWS X-Ray、Amazon CloudWatch<br/>スパンとメトリクス"]
     cognito["Amazon Cognito<br/>ユーザープール、マネージドログイン"]
@@ -468,13 +475,17 @@ flowchart LR
     reservation --> aurora
     facilityrelay --> aurora
     relay --> aurora
+    consumer --> aurora
     worker --> aurora
     facilityrelay -- "PutEvents" --> endpoints
     relay -- "PutEvents" --> endpoints
     worker -- "ReceiveMessage、SendEmail" --> endpoints
+    consumer -- "ReceiveMessage" --> endpoints
     endpoints --> bus
     bus -- "Notification のルール" --> queue
+    bus -- "Reservation のルール" --> reservationqueue
     endpoints --> queue
+    endpoints --> reservationqueue
     endpoints --> ses
     endpoints --> telemetry
 ```
@@ -670,4 +681,4 @@ stg の稼働時間の外では、手順4が各サービスを元の数へ戻す
 - `.trivyignore.yaml` の項目を人が承認していること（TPL-0024）
 - `equivalent-mutants.allow` の行が示す証明を、人が認めていること（TPL-0023）
 
-<!-- i18n-source: ARCHITECTURE.md sha256:98583196a13cc421935a8ab0be82f8d714e81366ff21d481e67b421ff69fe9b6 -->
+<!-- i18n-source: ARCHITECTURE.md sha256:74fb58c8603826fe0d75eb030585d0e2ace88999f512556610363d62bc98c794 -->

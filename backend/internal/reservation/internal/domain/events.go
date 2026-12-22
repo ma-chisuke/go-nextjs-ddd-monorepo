@@ -40,8 +40,9 @@ type ReservationRescheduled struct {
 	OccurredAt time.Time
 }
 
-// ReservationCancelled says that a reservation was cancelled, and that its
-// room is free for its period.
+// ReservationCancelled says that a reservation was cancelled, and that it
+// holds its room no more: the room is free for its period, unless the room
+// was retired.
 type ReservationCancelled struct {
 	Reservation ReservationID
 	Room        RoomID
@@ -49,9 +50,27 @@ type ReservationCancelled struct {
 	// Organizer is the email address of the organizer at the time of the
 	// booking, to which a notice goes; the events do not name the id.
 	Organizer string
+	// Reason says why the reservation was cancelled.
+	Reason CancellationReason
 	// OccurredAt is when the reservation was cancelled.
 	OccurredAt time.Time
 }
+
+// CancellationReason says why a reservation was cancelled.
+type CancellationReason int
+
+// The reasons of a cancellation. The zero value is no reason, which no
+// cancellation has.
+const (
+	_ CancellationReason = iota
+	// ReasonRequested: a person asked for the cancellation, the organizer or
+	// staff (Reservation.Cancel).
+	ReasonRequested
+	// ReasonRoomRetired: the room of the reservation was retired, and
+	// Reservation cancelled the reservation itself
+	// (Reservation.CancelForRetiredRoom).
+	ReasonRoomRetired
+)
 
 func (ReservationConfirmed) event() {}
 
