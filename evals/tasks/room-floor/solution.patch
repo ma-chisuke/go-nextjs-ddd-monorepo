@@ -385,12 +385,12 @@ diff --git a/docs/contexts/facility/README.ja.md b/docs/contexts/facility/README
  
  ## ほかの文脈から必要とするもの
  
-@@ -71,4 +72,4 @@
- - 存在しない部屋では、`frontend/src/app/rooms/[roomId]/not-found.tsx` のページを表示する。
- - 部屋を廃止する画面はなく、廃止できるのは API だけである。廃止された部屋は `/` の一覧から消える。そのページ `/rooms/{roomId}` は、廃止されたことを示さずに、前と同じようにその部屋を見せる。
+@@ -73,4 +74,4 @@
+ - 廃止された部屋は `/` の一覧から消える。そのページは、部屋のタイムゾーンで廃止された日時を示し、選んだ日付の予約をそれまでどおり見せる。Reservation の画面は、その部屋を予約するフォームを出さない。
+ - ページを読んだ後にほかの人が廃止した部屋を廃止すると、room-retired が返る。ページはそれを専用の文言で表示し、部屋の今の状態を見せる（`retirement.ts`）。
  
--<!-- i18n-source: README.md sha256:fd10fb3aded373ec4d34897627ebd2bf61f631a3d80cd74044722161aefaf767 -->
-+<!-- i18n-source: README.md sha256:c7412b990a91aa5b04f3e5534e11376752539f1415fdb6377297f040d156ad16 -->
+-<!-- i18n-source: README.md sha256:7d9995efcaa0a8ca47af26007d58f7995943267751bb490ea28ec40cfb70c1f0 -->
++<!-- i18n-source: README.md sha256:32d249fa40b52cec4675b9226392a39178940a9af2bc843e5ae1b022b49abb63 -->
 diff --git a/docs/contexts/facility/README.md b/docs/contexts/facility/README.md
 --- a/docs/contexts/facility/README.md
 +++ b/docs/contexts/facility/README.md

@@ -166,12 +166,12 @@ diff --git a/docs/contexts/reservation/README.ja.md b/docs/contexts/reservation/
  - 参加人数は1人以上で、部屋の定員に収まる。
  - 時間帯は、部屋のタイムゾーンで読んだ、ある1日の利用時間の中に収まる。
  - 廃止された部屋は、時間帯と参加人数にかかわらず予約できず、その部屋の予約も変更できない。ドメインは、時間帯と参加人数を見る前に room-retired で拒む。部屋がいつ廃止されたかは Facility が伝える。Reservation がイベントを処理したあとは、`retired_rooms` の記録も伝える。この記録は、Facility が廃止の前に答えていたときにも、リクエストを拒む。すでに取り消した予約なら、そのことを先に伝える。
-@@ -109,4 +109,4 @@
- - 変更するフォームと取り消すフォームは、ページが表示したバージョンを `If-Match` で送る。precondition-failed か reservation-cancelled のときは、ページがメッセージと予約の今の状態を表示する（`changes.ts`）。
+@@ -110,4 +110,4 @@
+ - 部屋が廃止されたことを、画面はこの文脈の写しからではなく Facility から知る。ページが部屋を読み、`app/_compose/` が `room.ts` の `retired` に変える。部屋の廃止より前に読んだページから予約や変更を送ると、room-retired が返る。フォームはそれを専用の文言で表示し、ページは部屋の今の状態を見せる。
  - 人が対処できる problem の種類には、それぞれ専用の文言がある。関係する項目があれば、文言はその項目に出る（`problems.ts`）。ほかの problem は、title と detail をそのまま表示する。
  
--<!-- i18n-source: README.md sha256:89b13ad62c76c61bd61f1ddeb710df6a2592922a518504f191fe3064396b4ceb -->
-+<!-- i18n-source: README.md sha256:e8fc6595bb1dfbf745fbf1c18edcd5982bae3d3823362250bbb6051725869bc0 -->
+-<!-- i18n-source: README.md sha256:ae82c4c260de4471025371c8c8eada59a3b1edae060b9af0f144d22eb3bbea6a -->
++<!-- i18n-source: README.md sha256:680828a4f82112365b76969bc4e29522890371f8c3afe70d5331c6a8eb67b71d -->
 diff --git a/docs/contexts/reservation/README.md b/docs/contexts/reservation/README.md
 --- a/docs/contexts/reservation/README.md
 +++ b/docs/contexts/reservation/README.md
@@ -230,7 +230,7 @@ new file mode 100644
 diff --git a/frontend/src/features/reservation/problems.test.ts b/frontend/src/features/reservation/problems.test.ts
 --- a/frontend/src/features/reservation/problems.test.ts
 +++ b/frontend/src/features/reservation/problems.test.ts
-@@ -221,3 +221,9 @@
+@@ -246,3 +246,9 @@
    );
    assert.equal(unknown.notice?.title, "Title of validation-error");
  });
@@ -243,7 +243,7 @@ diff --git a/frontend/src/features/reservation/problems.test.ts b/frontend/src/f
 diff --git a/frontend/src/features/reservation/problems.ts b/frontend/src/features/reservation/problems.ts
 --- a/frontend/src/features/reservation/problems.ts
 +++ b/frontend/src/features/reservation/problems.ts
-@@ -105,6 +105,14 @@
+@@ -106,6 +106,14 @@
              },
              ["start"],
            );
