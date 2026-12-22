@@ -113,15 +113,17 @@ From then on, the commit messages on `main` decide the next version:
 
 ## Set up the environments of the deployment
 
-The workflows `Plan` and `Deploy` reach the AWS accounts of stg and prd (TPL-0018). They need two GitHub environments and five repository variables, which the script neither sets nor compares. Set them by hand once the accounts are prepared, as [Deploy to AWS](deploy.md#prepare-an-account) describes; until the variable of a role is set, the jobs that need it are skipped.
+The workflows `Plan` and `Deploy` reach the AWS accounts of stg and prd (TPL-0018). They need three GitHub environments and six repository variables, which the script neither sets nor compares. Set them by hand once the accounts are prepared, as [Deploy to AWS](deploy.md#prepare-an-account) describes; until the variable of a role is set, the jobs that need it are skipped.
 
 | Setting | Value | Why |
 |---|---|---|
 | Environment `stg` | Deployment branches: `main` only | The role `github-deploy` of stg trusts a job of this environment alone, so only a merge into `main` deploys. |
+| Environment `stg-smoke` | Deployment branches: `main` only | The job of the smoke test of stg runs in it, apart from the job that deploys: the role `github-smoke` trusts a job of this environment alone, and `github-deploy` does not trust it ([Deploy to AWS](deploy.md#the-smoke-test)). |
 | Environment `prd` | Deployment branches: `main` only. Required reviewers: at least one person | The job of prd waits until that person approves it. |
 | Variable `AWS_REGION` | The Region of the environments, such as `ap-northeast-1` | Every job signs in to AWS there. |
 | Variables `AWS_PLAN_ROLE_ARN_STG` and `AWS_PLAN_ROLE_ARN_PRD` | The ARN of the role `github-plan` of each account, which `make infra-bootstrap` prints | The jobs of `Plan` assume it. |
 | Variables `AWS_DEPLOY_ROLE_ARN_STG` and `AWS_DEPLOY_ROLE_ARN_PRD` | The ARN of the role `github-deploy` of each account | The jobs of `Deploy` assume it. |
+| Variable `AWS_SMOKE_ROLE_ARN_STG` | The ARN of the role `github-smoke` of stg, which `make infra-bootstrap` prints | The job of the smoke test assumes it. Until it is set, that job is skipped, and the job of prd with it. |
 
 Create the environments in **Settings** > **Environments**, and set the variables with `gh`:
 
@@ -129,6 +131,7 @@ Create the environments in **Settings** > **Environments**, and set the variable
 gh variable set AWS_REGION --body ap-northeast-1
 gh variable set AWS_PLAN_ROLE_ARN_STG --body '<ARN of github-plan in stg>'
 gh variable set AWS_DEPLOY_ROLE_ARN_STG --body '<ARN of github-deploy in stg>'
+gh variable set AWS_SMOKE_ROLE_ARN_STG --body '<ARN of github-smoke in stg>'
 ```
 
 The variables are not secrets: an ARN grants nothing, and the trust policy of each role decides which jobs may assume it.

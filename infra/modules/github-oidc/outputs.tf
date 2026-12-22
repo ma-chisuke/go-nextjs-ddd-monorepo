@@ -17,3 +17,13 @@ output "deploy_subject" {
   description = "The subject that a token must have to assume the role that applies changes."
   value       = local.deploy_subject
 }
+
+output "smoke_role_arn" {
+  description = "The ARN of the role of the smoke test, for the job of the workflow that runs it; null without `smoke_environment`."
+  value       = one(aws_iam_role.smoke[*].arn)
+}
+
+output "smoke_subject" {
+  description = "The subject that a token must have to assume the role of the smoke test; null without `smoke_environment`."
+  value       = local.smoke_subject
+}

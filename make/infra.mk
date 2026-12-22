@@ -85,7 +85,7 @@ LIVE_SOURCES := "infra/live/*" "infra/modules/*" "contracts/events/*" "contracts
 	"tools/scripts/infra-collector.sh" "tools/scripts/infra-alarms.sh" "tools/scripts/infra-hours.sh" \
 	"tools/scripts/infra-hours.jq" "frontend/src/lib/session/cookies.ts"
 
-.PHONY: infra-lock infra-bootstrap infra-plan deploy infra-start infra-stop smoke-deployed
+.PHONY: infra-lock infra-bootstrap infra-plan deploy infra-start infra-stop smoke-inputs smoke-deployed
 
 # The shape of the tree: every environment has the same units, every unit has
 # a definition, and every bounded context has a unit.
@@ -228,7 +228,14 @@ infra-stop: ## Stop every service until the next start of the working hours, and
 # frontend/e2e/ tagged @deployed, against the site of the environment, as a
 # user of its user pool for the run alone, and the wait for the record of
 # the sending of their mails. The workflow Deploy runs it after `make deploy
-# ENV=stg`; it refuses prd. See docs/guides/deploy.md#the-smoke-test.
+# ENV=stg`, in a job of its own, as the role github-smoke, which may do what
+# the test does and nothing else: the job of the deployment hands it the
+# address of the site, the user pool, and the log groups (`make
+# smoke-inputs`), because that role reads no state. It refuses prd. See
+# docs/guides/deploy.md#the-smoke-test.
+
+smoke-inputs: ## Print the address of the site, the user pool, and the log groups that the smoke test needs (ENV=stg)
+	@$(INFRA) smoke-inputs "$(ENV)"
 
 smoke-deployed: ## Run the scenarios tagged @deployed against the site of an environment, and wait for their mails (ENV=stg)
 	@$(INFRA) smoke "$(ENV)"

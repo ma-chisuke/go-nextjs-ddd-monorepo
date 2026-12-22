@@ -46,7 +46,10 @@
 # (AWS_REGION). The role needs cognito-idp:ListUsers, ListGroups,
 # AdminCreateUser, AdminSetUserPassword, AdminAddUserToGroup, and
 # AdminDeleteUser on the user pool, and logs:FilterLogEvents on the log
-# groups of the contexts that send mail.
+# groups of the contexts that send mail: what the role github-smoke may do,
+# and nothing else (infra/modules/github-oidc). The AWS CLI alone gets the
+# credentials. pnpm, Playwright, and the browser run code that nobody of this
+# repository wrote, and need none of them, so they start without (frontend).
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -61,6 +64,19 @@ refuse_prd() {
   fi
 }
 
+# frontend <arguments of pnpm>...: pnpm, and through it Playwright and the
+# browser, without the credentials of AWS and without what a job of GitHub
+# Actions asks a new token with. It keeps a mistake or a curious dependency
+# away from them; it is no wall, because a process of the same user can read
+# the environment of this script. The wall is the role, which can do no more
+# than the test does.
+frontend() {
+  env -u AWS_ACCESS_KEY_ID -u AWS_SECRET_ACCESS_KEY -u AWS_SESSION_TOKEN -u AWS_PROFILE \
+    -u AWS_ROLE_ARN -u AWS_WEB_IDENTITY_TOKEN_FILE -u AWS_CONTAINER_CREDENTIALS_FULL_URI \
+    -u AWS_CONTAINER_AUTHORIZATION_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_URL \
+    pnpm "$@"
+}
+
 # The number of scenarios tagged @deployed: those that the configuration of
 # Playwright selects when SMOKE_USER is set. Playwright fails a listing that
 # finds no test (seen locally with 1.66.1), and a project that make init
@@ -68,7 +84,7 @@ refuse_prd() {
 # scenarios that does not load still fails the listing: the run says why.
 tagged() {
   local listing="$1"
-  if ! SMOKE_USER=listing pnpm --dir frontend exec playwright test --list --pass-with-no-tests --reporter=json \
+  if ! SMOKE_USER=listing frontend --dir frontend exec playwright test --list --pass-with-no-tests --reporter=json \
     > "$listing"; then
     jq -r '.errors[]? | .message // tostring' "$listing" >&2 || true
     echo "smoke: Playwright could not list the scenarios of frontend/e2e/, so none ran" >&2
@@ -165,7 +181,7 @@ scenario() {
   work=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/smoke.XXXXXX")
   trap finish EXIT
   trap 'exit 130' INT TERM
-  [ -x frontend/node_modules/.bin/playwright ] || pnpm install --frozen-lockfile
+  [ -x frontend/node_modules/.bin/playwright ] || frontend install --frozen-lockfile
   count=$(tagged "$work/listing")
   if [ "$count" -eq 0 ]; then
     echo "smoke: no scenario of frontend/e2e/ is tagged @deployed, so nothing runs against $environment"
@@ -173,7 +189,7 @@ scenario() {
   fi
   answers "$site" "$environment"
   export PLAYWRIGHT_BROWSERS_PATH="$PWD/.cache/ms-playwright"
-  pnpm --dir frontend exec playwright install --no-shell chromium > /dev/null
+  frontend --dir frontend exec playwright install --no-shell chromium > /dev/null
 
   secret="$work/password"
   {
@@ -190,7 +206,7 @@ scenario() {
 
   echo "smoke: running $count scenario(s) tagged @deployed against $site"
   SMOKE_USER="$address" SMOKE_PASSWORD_FILE="$secret" SMOKE_RECORDS="$records" WEB_URL="$site" \
-    pnpm --dir frontend exec playwright test --output "$results" || status=$?
+    frontend --dir frontend exec playwright test --output "$results" || status=$?
   scrub "$secret" "$results" || status=1
   finish
   trap - EXIT

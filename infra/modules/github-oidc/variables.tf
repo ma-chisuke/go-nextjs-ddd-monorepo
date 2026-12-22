@@ -8,6 +8,22 @@ variable "environment" {
   }
 }
 
+variable "smoke_environment" {
+  description = "The name of the GitHub Environment of the job that runs the smoke test of this environment, such as `stg-smoke`; it differs from `environment`, so that a token of that job cannot assume the role that deploys. With it, the module creates the role `github-smoke`, which may create and delete users in the user pools of the account and read the log groups of the environment, and nothing else. `null` creates no such role: an environment that no smoke test runs against, such as prd."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.smoke_environment == null || can(regex("^[a-z0-9-]+$", var.smoke_environment))
+    error_message = "The name of the GitHub Environment of the smoke test holds lowercase letters, digits, and hyphens only."
+  }
+
+  validation {
+    condition     = var.smoke_environment == null || var.smoke_environment != var.environment
+    error_message = "The smoke test needs a GitHub Environment of its own: with the one of the deployment, its job could assume the role that deploys."
+  }
+}
+
 variable "repository" {
   description = "The repository whose workflows may assume the roles, written as GitHub writes it in the subject of its tokens. For a repository created before July 15, 2026 that is `owner/name`. A repository created later, renamed, or transferred uses the immutable form with both IDs, `owner@owner-id/name@repository-id`; `gh api repos/OWNER/NAME --jq '\"\\(.owner.login)@\\(.owner.id)/\\(.name)@\\(.id)\"'` prints it."
   type        = string

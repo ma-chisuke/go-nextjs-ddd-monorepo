@@ -39,6 +39,13 @@ locals {
   # deleted.
   deletion_protection = false
 
+  # Whether the workflow runs a smoke test in this environment after a
+  # deployment (TPL-0035, docs/guides/deploy.md). The test makes a user, and
+  # its scenarios make what a person makes, so it is for an environment whose
+  # data are those of tests. With it, the unit `ci` creates the role
+  # `github-smoke` for the jobs of the GitHub Environment `stg-smoke`.
+  smoke_test = true
+
   # How many tasks each service runs.
   desired_count = 1
 
