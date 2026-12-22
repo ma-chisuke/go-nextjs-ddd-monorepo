@@ -91,7 +91,7 @@ A service that wants no task runs as many as it wants, so the alarm stays quiet 
 The oldest message in the queue of a consumer, `<context>-events`, was older than `queue_age_seconds`, 15 minutes by default, for five minutes in a row.
 A message that fails comes back five times, a visibility timeout apart, and then moves to the dead-letter queue, and SQS leaves out of this metric a message that was received three times. So an old message here is one that nobody receives, not one that fails.
 
-- **Look first** at the tasks of the service that consumes, such as `notification-worker`, and at its log.
+- **Look first** at the tasks of the service that consumes, such as `notification-worker` or `reservation-consumer`, and at its log.
 - **Usual causes:** the worker runs no task; the worker cannot reach SQS; more events than the worker handles.
 
 Outside the working hours, an event that the relay published after the end stopped the worker waits until the start, and may fire the alarm in the evening ([Outside the working hours](#outside-the-working-hours)).

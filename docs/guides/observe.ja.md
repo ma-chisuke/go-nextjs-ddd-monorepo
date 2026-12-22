@@ -109,7 +109,7 @@ docker compose logs --no-log-prefix reservation notification | jq -c 'select(.ag
 |---|---|---|---|
 | `http.server.request.duration`（ヒストグラム） | `s` | `http.request.method`、`http.response.status_code`、API の文書にルートがあるときの `http.route`、`url.scheme`、`network.protocol.name`、`network.protocol.version` | 各 API |
 | `http.client.request.duration`（ヒストグラム） | `s` | `http.request.method`、`http.response.status_code`、`server.address`、`server.port`、呼び出しが失敗したときの `error.type` | Reservation の API のように、`telemetry.Client` を通してほかの API を呼ぶ各プロセス |
-| `messaging.process.duration`（ヒストグラム） | `s` | `messaging.operation.name`（`process`）、`messaging.system.name`（`aws.sqs`）、キューの名前である `messaging.destination.name`、`cloudevents.event_type`、ハンドラーが失敗したときの `error.type` | `notification` のように、キューを受け取る各ワーカー |
+| `messaging.process.duration`（ヒストグラム） | `s` | `messaging.operation.name`（`process`）、`messaging.system.name`（`aws.sqs`）、キューの名前である `messaging.destination.name`、`cloudevents.event_type`、ハンドラーが失敗したときの `error.type` | `notification` や `reservation-consumer` のように、キューを受け取る各ワーカー |
 | `outbox.oldest_event.age`（ゲージ） | `s` | なし | `reservation-relay` のような各中継 |
 
 どのメトリクスも、人・集約・イベントの ID やパスを持たない。値ごとに別の系列ができてしまうからである。
@@ -243,7 +243,7 @@ AWS では、どのタスクも、プロセスの隣で OpenTelemetry のコレ�
 ログの行はコレクターを通らない。これまでどおり、ECS が各コンテナの出力を CloudWatch Logs に送る。
 コレクター自身が行を書くのは、何かが失敗したときだけである。たとえば、X-Ray や CloudWatch が要求を拒んだときである。その行は、サービスのロググループの `<process>-collector/` のストリームに入る。
 
-X-Ray は、プロセスのスパンを 1 つずつログイベントとして、サービスのロググループに書く。ストリームは、モジュールが作る次のものである。`/<environment>/<context>` では `spans/api`、`spans/relay`、`spans/worker` のどれかで、`/<environment>/web` では `spans/web` である。
+X-Ray は、プロセスのスパンを 1 つずつログイベントとして、サービスのロググループに書く。ストリームは、モジュールが作る次のものである。`/<environment>/<context>` では `spans/api` か、ユニットでのワーカーのキーを付けた `spans/<worker>` である。後者は `spans/relay`・`spans/consumer`・`spans/worker` などである。`/<environment>/web` では `spans/web` である。
 スパンはロググループの保持期間に従う。CloudWatch Logs Insights では、1 つのリクエストの行とスパンが並んで見つかる。
 
 ### トレースを残す割合
@@ -367,4 +367,4 @@ AWS が書くフィールドの名前と型は、stg の最初の適用で確か
    - コレクターの変数 `SPANS_LOG_GROUP` と `SPANS_LOG_STREAM`。
 5. メトリクスをほかへ送ると、モジュール `monitoring` の PromQL のアラームと種類 `chart` のウィジェットは、データを見られなくなる。モジュールを新しいバックエンドのアラームで置き換えるか、メトリクスのパイプラインに CloudWatch へのエクスポーターを 2 つ目として残す（[アラームをほかへ送る](alarms.ja.md#アラームをほかへ送る)）。
 
-<!-- i18n-source: observe.md sha256:4d608338a62d74e4fb04c3bc730a7a83741ccbba74acbf71e5ef1dfbca8e0dc7 -->
+<!-- i18n-source: observe.md sha256:9a03d4201ccc80d6934ed0cb0111c0f790d215a54ca84ad331e1ccf7a5449aed -->
