@@ -47,3 +47,4 @@ None yet.
 | [TPL-0033](template/TPL-0033-an-api-names-its-callers.md) | An API names its callers, a caller names the operations that it uses, and a synchronous call goes one step deep | accepted | 2026-12-10 |
 | [TPL-0034](template/TPL-0034-stg-stops-its-tasks-outside-working-hours.md) | stg stops its tasks outside its working hours, so that its database can pause | accepted | 2026-12-10 |
 | [TPL-0035](template/TPL-0035-processes-speak-opentelemetry.md) | Every process speaks OpenTelemetry to a collector in its task, and one module owns the alarms | accepted | 2026-12-10 |
+| [TPL-0036](template/TPL-0036-scheduled-work-through-a-consumer-or-a-task.md) | Scheduled work goes through the consumer of its context, or runs as a task of its own | accepted | 2026-12-22 |
