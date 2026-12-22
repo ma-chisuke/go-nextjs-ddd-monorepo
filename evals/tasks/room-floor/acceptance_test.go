@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/facility/internal/adapter/event"
 	facilityhttp "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/facility/internal/adapter/http"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/facility/internal/adapter/postgres/postgrestest"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/facility/internal/app"
@@ -57,7 +58,7 @@ func evalUseCases[T any](t *testing.T, from any) T {
 // their database work through tx.
 func evalClientOver(t *testing.T, tx app.Transactions) *apitest.Client {
 	t.Helper()
-	rooms := app.NewRooms(tx, func() time.Time { return time.Date(2026, time.November, 18, 9, 0, 0, 0, time.UTC) })
+	rooms := app.NewRooms(tx, event.NewMapping(), func() time.Time { return time.Date(2026, time.November, 18, 9, 0, 0, 0, time.UTC) })
 	handler, err := facilityhttp.NewHandler(evalUseCases[facilityhttp.UseCases](t, rooms), apitest.PublicKeys(t), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
