@@ -3,6 +3,10 @@
 # content changed, prepares the database, applies every unit, and waits until
 # every service is steady, failing the job when one is not (TPL-0035); a
 # context whose image did not change is left running (tools/scripts/infra.sh).
+# In stg, `make smoke-deployed` then runs the scenarios tagged @deployed
+# through the site, as a user that it creates for the run and deletes, and
+# waits for the record of the sending of their mails (TPL-0035): the job of
+# prd needs that to pass.
 #
 # A job signs in to the AWS account of its environment through the OIDC
 # provider of GitHub, as the role `github-deploy`, whose trust policy names
@@ -28,6 +32,8 @@ on:
       - tools/scripts/infra.sh
       - tools/scripts/infra-steady.sh
       - tools/scripts/infra-steady.jq
+      - tools/scripts/smoke-deployed.sh
+      - tools/scripts/smoke-deployed.jq
       - tools/scripts/images.sh
       - tools/scripts/terraform-init.sh
       - make/infra.mk
@@ -53,7 +59,9 @@ jobs:
     if: vars.AWS_DEPLOY_ROLE_ARN_STG != ''
     runs-on: ubuntu-24.04
     # The wait for steady services takes 15 minutes of it at most
-    # (steady_seconds in tools/scripts/infra.sh).
+    # (steady_seconds in tools/scripts/infra.sh), and the smoke test a few:
+    # the dependencies of the frontend and the browser, the scenario, and
+    # the wait for the mails, 3 minutes at most (mail_seconds).
     timeout-minutes: 60
     environment: stg
     permissions:
@@ -64,11 +72,13 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install Terraform, Terragrunt, and the AWS CLI
+      - name: Install Terraform, Terragrunt, the AWS CLI, Node.js, and pnpm
         uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           version: ${{ env.MISE_VERSION }}
-          install_args: terraform terragrunt aws-cli jq
+          # Node.js and pnpm for the smoke test, which installs the
+          # dependencies of the frontend and runs Playwright.
+          install_args: terraform terragrunt aws-cli jq node pnpm
       - name: Sign in to the account of stg as the role that deploys
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
@@ -76,9 +86,12 @@ jobs:
           aws-region: ${{ vars.AWS_REGION }}
       - name: make deploy
         run: make deploy ENV=stg
+      - name: make smoke-deployed
+        run: make smoke-deployed ENV=stg
 
-  # prd gets what stg got: the same commit, after stg succeeded and a
-  # reviewer of the Environment approved.
+  # prd gets what stg got: the same commit, after stg succeeded, its smoke
+  # test included, and a reviewer of the Environment approved. prd runs no
+  # smoke test: it would leave a user, a room, and a reservation there.
   prd:
     name: deploy prd
     needs: stg
