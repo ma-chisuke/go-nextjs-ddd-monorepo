@@ -73,15 +73,15 @@ diff --git a/backend/internal/notification/internal/adapter/event/events.go b/ba
 +}
 +
  // cancellation is the data of reservation.ReservationCancelled.v1: the
- // reservation is cancelled, and its room is free for its period.
+ // reservation is cancelled, and holds its room no more.
  type cancellation struct {
 diff --git a/backend/internal/notification/internal/adapter/event/events_test.go b/backend/internal/notification/internal/adapter/event/events_test.go
 --- a/backend/internal/notification/internal/adapter/event/events_test.go
 +++ b/backend/internal/notification/internal/adapter/event/events_test.go
-@@ -46,6 +46,16 @@
- 	booking app.Booking
- 	// attendees is those of a confirmation or a rescheduling.
+@@ -48,6 +48,16 @@
  	attendees int
+ 	// roomRetired is that of a cancellation.
+ 	roomRetired bool
 +	// timeZone is the name of the time zone of a confirmation or a
 +	// rescheduling, empty for none.
 +	timeZone string
@@ -95,7 +95,7 @@ diff --git a/backend/internal/notification/internal/adapter/event/events_test.go
  }
  
  // notifier records the calls of the use cases, and answers each with err.
-@@ -92,11 +102,11 @@
+@@ -94,11 +104,11 @@
  }
  
  func (n *notifier) NotifyConfirmation(_ context.Context, in app.NotifyConfirmationInput) error {
@@ -109,7 +109,7 @@ diff --git a/backend/internal/notification/internal/adapter/event/events_test.go
  }
  
  func (n *notifier) NotifyCancellation(_ context.Context, in app.NotifyCancellationInput) error {
-@@ -137,16 +147,39 @@
+@@ -142,16 +152,39 @@
  		Organizer:   "organizer@example.com",
  	}
  	tests := []struct {
@@ -153,7 +153,7 @@ diff --git a/backend/internal/notification/internal/adapter/event/events_test.go
  			t.Parallel()
  			e := envelope(t, tt.eventType, tt.data)
  			calls, err := handle(t, e)
-@@ -158,7 +191,7 @@
+@@ -163,7 +196,7 @@
  			if !got.actor.IsProcess() || got.actor.ID() != "notification" {
  				t.Errorf("the use case runs as %+v, want the process of notification", got.actor)
  			}
@@ -162,7 +162,7 @@ diff --git a/backend/internal/notification/internal/adapter/event/events_test.go
  				got.booking.Reservation != want.booking.Reservation || got.booking.Room != want.booking.Room ||
  				!got.booking.Start.Equal(want.booking.Start) || !got.booking.End.Equal(want.booking.End) ||
  				got.booking.Organizer != want.booking.Organizer {
-@@ -200,6 +233,7 @@
+@@ -237,6 +270,7 @@
  				RoomID         uuid.UUID `json:"roomId"`
  				StartsAt       time.Time `json:"startsAt"`
  				OrganizerEmail string    `json:"organizerEmail"`
@@ -170,7 +170,7 @@ diff --git a/backend/internal/notification/internal/adapter/event/events_test.go
  			}
  			if err := json.Unmarshal(example, &want); err != nil {
  				t.Fatal(err)
-@@ -214,6 +248,9 @@
+@@ -251,6 +285,9 @@
  				!got.Start.Equal(want.StartsAt) {
  				t.Errorf("%s, example %d: the handler passed %+v, want the reservation, the room, the start, and the organizer of the example", eventType, i, got)
  			}
@@ -204,9 +204,9 @@ diff --git a/backend/internal/notification/internal/app/reservations.go b/backen
 +	TimeZone *time.Location
  }
  
- // Cancellation tells that a reservation is cancelled, and that its room is
-@@ -49,34 +57,49 @@
- 	Booking
+ // Cancellation tells that a reservation is cancelled. Its room is free for
+@@ -55,34 +63,49 @@
+ 	RoomRetired bool
  }
  
 -// The texts of the mails. An event names the room only by its id and carries
@@ -266,14 +266,14 @@ diff --git a/backend/internal/notification/internal/app/reservations.go b/backen
  			fmt.Sprintf("Attendees:   %d\n", r.Attendees),
  	}
  }
-@@ -84,14 +107,14 @@
- func cancelledMail(c Cancellation) Message {
+@@ -95,14 +118,14 @@
+ 	}
  	return Message{
  		To:      c.Organizer,
 -		Subject: "Reservation cancelled: " + instant(c.Start),
 +		Subject: "Reservation cancelled: " + instant(c.Start, time.UTC),
  		Body: "Your reservation of a room is cancelled.\n" +
- 			"The room is free again for this period.\n\n" +
+ 			why + "\n" +
 -			details(c.Booking),
 +			details(c.Booking, time.UTC),
  	}
@@ -392,12 +392,29 @@ diff --git a/backend/internal/notification/internal/app/reservations_test.go b/b
 +			want: rescheduledIn("UTC", "Fri, 20 Nov 2026 01:00", "Fri, 20 Nov 2026 02:00"),
  		},
  		{
+-			name: "cancellation because the room was retired",
++			name: "a cancellation because the room was retired",
+ 			got:  cancelledMail(Cancellation{Booking: booking, RoomRetired: true}),
+ 			want: Message{
+ 				To:      "organizer@example.com",
+@@ -64,14 +93,11 @@
+ 					"The room was retired and can no longer be booked, so the reservation was cancelled.\n" +
+ 					"Book another room for this period.\n" +
+ 					"\n" +
+-					"Reservation: 0193a6f0-7b5c-7e2a-9c3d-1f2e3d4c5b6a\n" +
+-					"Room:        0193a6f0-1a2b-7c3d-8e4f-5a6b7c8d9e0f\n" +
+-					"From:        Fri, 20 Nov 2026 01:00 UTC\n" +
+-					"Until:       Fri, 20 Nov 2026 02:00 UTC\n",
++					details("UTC", "Fri, 20 Nov 2026 01:00", "Fri, 20 Nov 2026 02:00"),
+ 			},
+ 		},
+ 		{
 -			name: "cancellation",
 +			name: "a cancellation, whose event carries no time zone",
  			got:  cancelledMail(Cancellation{Booking: booking}),
  			want: Message{
  				To:      "organizer@example.com",
-@@ -63,10 +92,7 @@
+@@ -79,10 +105,7 @@
  				Body: "Your reservation of a room is cancelled.\n" +
  					"The room is free again for this period.\n" +
  					"\n" +
@@ -412,7 +429,7 @@ diff --git a/backend/internal/notification/internal/app/reservations_test.go b/b
 diff --git a/backend/internal/reservation/internal/adapter/event/events.go b/backend/internal/reservation/internal/adapter/event/events.go
 --- a/backend/internal/reservation/internal/adapter/event/events.go
 +++ b/backend/internal/reservation/internal/adapter/event/events.go
-@@ -42,6 +42,9 @@
+@@ -45,6 +45,9 @@
  	EndsAt         time.Time `json:"endsAt"`
  	Attendees      int32     `json:"attendees"`
  	OrganizerEmail string    `json:"organizerEmail"`
@@ -422,7 +439,7 @@ diff --git a/backend/internal/reservation/internal/adapter/event/events.go b/bac
  }
  
  // reservationRescheduledData is the data of
-@@ -53,6 +56,9 @@
+@@ -56,6 +59,9 @@
  	EndsAt         time.Time `json:"endsAt"`
  	Attendees      int32     `json:"attendees"`
  	OrganizerEmail string    `json:"organizerEmail"`
@@ -432,7 +449,7 @@ diff --git a/backend/internal/reservation/internal/adapter/event/events.go b/bac
  }
  
  // reservationCancelledData is the data of reservation.ReservationCancelled.v1.
-@@ -93,6 +99,7 @@
+@@ -117,6 +123,7 @@
  			EndsAt:         e.Period.End.UTC(),
  			Attendees:      e.Attendees,
  			OrganizerEmail: e.Organizer,
@@ -440,14 +457,14 @@ diff --git a/backend/internal/reservation/internal/adapter/event/events.go b/bac
  		}), nil
  	case domain.ReservationRescheduled:
  		return one(typeReservationRescheduled, e.Reservation, e.OccurredAt, reservationRescheduledData{
-@@ -102,6 +109,7 @@
+@@ -126,6 +133,7 @@
  			EndsAt:         e.Period.End.UTC(),
  			Attendees:      e.Attendees,
  			OrganizerEmail: e.Organizer,
 +			TimeZone:       e.TimeZone.String(),
  		}), nil
  	case domain.ReservationCancelled:
- 		return one(typeReservationCancelled, e.Reservation, e.OccurredAt, reservationCancelledData{
+ 		reason, err := cancellationReason(e.Reason)
 diff --git a/backend/internal/reservation/internal/adapter/event/events_test.go b/backend/internal/reservation/internal/adapter/event/events_test.go
 --- a/backend/internal/reservation/internal/adapter/event/events_test.go
 +++ b/backend/internal/reservation/internal/adapter/event/events_test.go
@@ -552,7 +569,7 @@ diff --git a/backend/internal/reservation/internal/domain/events.go b/backend/in
 diff --git a/backend/internal/reservation/internal/domain/reservation.go b/backend/internal/reservation/internal/domain/reservation.go
 --- a/backend/internal/reservation/internal/domain/reservation.go
 +++ b/backend/internal/reservation/internal/domain/reservation.go
-@@ -88,6 +88,7 @@
+@@ -93,6 +93,7 @@
  		Period:      r.period,
  		Attendees:   r.attendees,
  		Organizer:   r.organizer.email,
@@ -560,7 +577,7 @@ diff --git a/backend/internal/reservation/internal/domain/reservation.go b/backe
  		OccurredAt:  now,
  	}}, nil
  }
-@@ -114,6 +115,7 @@
+@@ -124,6 +125,7 @@
  		Period:      changed.period,
  		Attendees:   changed.attendees,
  		Organizer:   changed.organizer.email,
@@ -571,7 +588,7 @@ diff --git a/backend/internal/reservation/internal/domain/reservation.go b/backe
 diff --git a/backend/internal/reservation/internal/domain/reservation_test.go b/backend/internal/reservation/internal/domain/reservation_test.go
 --- a/backend/internal/reservation/internal/domain/reservation_test.go
 +++ b/backend/internal/reservation/internal/domain/reservation_test.go
-@@ -120,9 +120,15 @@
+@@ -131,9 +131,15 @@
  				r.Attendees() != tt.attendees || r.Organizer() != ann || r.Status() != domain.StatusConfirmed {
  				t.Errorf("the reservation is not the one that was booked: %+v", r)
  			}
@@ -588,7 +605,7 @@ diff --git a/backend/internal/reservation/internal/domain/reservation_test.go b/
  			}
  			if len(events) != 1 || events[0] != want {
  				t.Errorf("got the events %+v, want one %+v", events, want)
-@@ -149,7 +155,7 @@
+@@ -160,7 +166,7 @@
  	// carries the whole reservation after the change.
  	want := domain.ReservationRescheduled{
  		Reservation: reservationID, Room: roomID, Period: on(20, 14, 0, 16, 0),
@@ -687,8 +704,8 @@ diff --git a/docs/contexts/notification/README.ja.md b/docs/contexts/notificatio
  - Facility からは何も必要としない。
  - メールサーバーが要る。[メールの送り方](#メールの送り方)が説明するとおり、手元の環境では SMTP サーバー、AWS では Amazon SES である。
  
--<!-- i18n-source: README.md sha256:0e5604217ee2d67c7201ed743f9847c04346b97982e27ef56e781979feb7fc51 -->
-+<!-- i18n-source: README.md sha256:1b08496c1bb01de90f5d43740c585cab2e16aad859f05b92b934adcd94fb64ec -->
+-<!-- i18n-source: README.md sha256:117b93c9b5d5319113bc4f33523b78d312cbb078e6e644c03ee5c500fb566d40 -->
++<!-- i18n-source: README.md sha256:694d3296492f0c5da9d617e3afc53b56e8ffa688c73e66aff08a12eaf9acb47b -->
 diff --git a/docs/contexts/notification/README.md b/docs/contexts/notification/README.md
 --- a/docs/contexts/notification/README.md
 +++ b/docs/contexts/notification/README.md
@@ -721,7 +738,7 @@ diff --git a/docs/contexts/notification/glossary.ja.md b/docs/contexts/notificat
 +| `Confirmation.TimeZone` | タイムゾーン | 部屋のタイムゾーン。人はその時計で時間帯を読む。Reservation がこれを加える前のイベントは、タイムゾーンを示さない。そのときメールは時間帯を UTC で書く。 |
  | `Rescheduling` | 変更 | 予約が変更されたこと。予約は、新しい時間帯に部屋を押さえる。参加人数も持つ。新しい値は、それまでの値に代わる。 |
 +| `Rescheduling.TimeZone` | タイムゾーン | 部屋のタイムゾーン。確定と同じである。 |
- | `Cancellation` | 取り消し | 予約が取り消され、その時間帯の部屋が空いたこと。 |
+ | `Cancellation` | 取り消し | 予約が取り消されたこと。部屋が廃止されて予約が取り消されたのでなければ、その時間帯の部屋は空く。 |
  | `Message` | メール | 1人に宛てた、プレーンテキストのメッセージ。 |
  | `Message.To` | 宛先 | メールを届けるメールアドレス。予約の主催者のアドレスである。 |
  | `Message.Subject` | 件名 | メールが何についてのものかを示す1行。予約の確定とその開始時刻などを書く。 |
@@ -730,8 +747,8 @@ diff --git a/docs/contexts/notification/glossary.ja.md b/docs/contexts/notificat
  | `Mailer` | メーラー | メールをメールサーバーに渡すもの。手元の環境では SMTP で Mailpit に送り、AWS では Amazon SES を呼ぶ。 |
  | `Mailer.Send` | メールを送る | メールをメールサーバーに渡す。サーバーが受け取ったときに限り、メールは送ったことになる。 |
  
--<!-- i18n-source: glossary.md sha256:84bd2ecb57c79caca2c4614563348ac0ea30b65e6deb6c2620c64c846c603de4 -->
-+<!-- i18n-source: glossary.md sha256:cee7584360b5ce27eae39c0a942e04a5340d3e08514472e867a064687ed1397e -->
+-<!-- i18n-source: glossary.md sha256:ad9d69ed29f811fb9d7cf4c76e820e6fdf08a24184e4d50fab17666bfe569122 -->
++<!-- i18n-source: glossary.md sha256:8a07b33284f5b5258052003d95751478a82044a010d7a0f636578f03a112c0fb -->
 diff --git a/docs/contexts/notification/glossary.md b/docs/contexts/notification/glossary.md
 --- a/docs/contexts/notification/glossary.md
 +++ b/docs/contexts/notification/glossary.md
@@ -742,7 +759,7 @@ diff --git a/docs/contexts/notification/glossary.md b/docs/contexts/notification
 +| `Confirmation.TimeZone` | time zone | The time zone of the room, on whose clock people read the period. An event of before Reservation added it names none, and the mail then shows the period in UTC. |
  | `Rescheduling` | rescheduling | A reservation was rescheduled: it holds its room for its new period, with this many attendees, which replace the ones before. |
 +| `Rescheduling.TimeZone` | time zone | The time zone of the room, as in a confirmation. |
- | `Cancellation` | cancellation | A reservation is cancelled, and its room is free for its period. |
+ | `Cancellation` | cancellation | A reservation is cancelled. Its room is free for its period, unless the room was retired, which cancelled the reservation. |
  | `Message` | mail | A message in plain text to one person. |
  | `Message.To` | recipient | The email address that a mail goes to: the organizer of the reservation. |
  | `Message.Subject` | subject | The one line that names what a mail is about, such as the confirmation of a reservation and when it starts. |
@@ -761,15 +778,15 @@ diff --git a/docs/contexts/reservation/glossary.ja.md b/docs/contexts/reservatio
 -| `ReservationRescheduled` | 予約の変更 | 確定している予約が変更されたこと。予約は、新しい時間帯と参加人数で部屋を押さえる。 |
 +| `ReservationConfirmed` | 予約の確定 | 部屋が予約されたこと。新しい予約が、その時間帯と参加人数で部屋を押さえる。人が時間帯を読むときの時計として、部屋のタイムゾーンを示す。 |
 +| `ReservationRescheduled` | 予約の変更 | 確定している予約が変更されたこと。予約は、新しい時間帯と参加人数で部屋を押さえる。人が時間帯を読むときの時計として、部屋のタイムゾーンを示す。 |
- | `ReservationCancelled` | 予約の取り消し | 予約が取り消され、その時間帯の部屋が空いたこと。 |
+ | `ReservationCancelled` | 予約の取り消し | 予約がある理由で取り消され、もう部屋を押さえていないこと。部屋が廃止されたのでなければ、その時間帯の部屋は空く。 |
+ | `CancellationReason` | 取り消しの理由 | 予約を取り消した理由。主催者かスタッフが求めたか、部屋が廃止されて Reservation 自身が予約を取り消したかのどちらかである。 |
  | `Kind` | 業務エラーの種類 | リクエストが、予約のどの決まりに反するか。 |
- | `Error` | 業務エラー | 予約の決まりがリクエストを拒むこと。 |
-@@ -23,4 +23,4 @@
+@@ -24,4 +24,4 @@
  | `Organizer` | 主催者 | 予約を取った人。人がサインインするプロバイダーがその人に与える ID と、予約を取った時点のメールアドレスからなる。予約についてのメールは、このアドレスに届く。人がサインインして予約するようになる前の予約は、アドレスだけを持つ。予約を変更できるのは主催者だけであり、取り消せるのは主催者とスタッフである。 |
  | `RoleStaff` | スタッフ | 部屋を運営する人の役割。スタッフは、ほかの人が取った予約も取り消せる。ただし、変更できるのは、自分が主催者である予約だけである。 |
  
--<!-- i18n-source: glossary.md sha256:683edc70b0388c929a2a0f16062aeda39f6da9e37ec15f335b2b42e656b746b4 -->
-+<!-- i18n-source: glossary.md sha256:46e0a3400f7bb96af6e3747d92c2532c55c05256fa694af96c016ad61cd4c60e -->
+-<!-- i18n-source: glossary.md sha256:44134f2e17fa4fb1d64b9628940d48bde774d253fe7b5061c0e8935bf87cd307 -->
++<!-- i18n-source: glossary.md sha256:173eb4b327d5b26f26b4d60e1a5cdb9b7e0222636893507e0b8db7f4f34daf89 -->
 diff --git a/docs/contexts/reservation/glossary.md b/docs/contexts/reservation/glossary.md
 --- a/docs/contexts/reservation/glossary.md
 +++ b/docs/contexts/reservation/glossary.md
@@ -781,6 +798,6 @@ diff --git a/docs/contexts/reservation/glossary.md b/docs/contexts/reservation/g
 -| `ReservationRescheduled` | reservation rescheduled | A confirmed reservation was rescheduled: it holds its room for its new period, with its new attendees. |
 +| `ReservationConfirmed` | reservation confirmed | A room was booked: the new reservation holds its room for its period, with its attendees. It names the time zone of the room, on whose clock people read the period. |
 +| `ReservationRescheduled` | reservation rescheduled | A confirmed reservation was rescheduled: it holds its room for its new period, with its new attendees. It names the time zone of the room, on whose clock people read the period. |
- | `ReservationCancelled` | reservation cancelled | A reservation was cancelled, and its room is free for its period. |
+ | `ReservationCancelled` | reservation cancelled | A reservation was cancelled, for a reason, and holds its room no more: the room is free for its period, unless it was retired. |
+ | `CancellationReason` | reason of a cancellation | Why a reservation was cancelled: a person asked for it, the organizer or staff, or the room was retired, and Reservation cancelled the reservation itself. |
  | `Kind` | kind of business error | Which rule of reservations a request breaks. |
- | `Error` | business error | A rule of reservations rejects the request. |

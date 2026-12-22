@@ -1,7 +1,7 @@
 diff --git a/docs/contexts/reservation/README.ja.md b/docs/contexts/reservation/README.ja.md
 --- a/docs/contexts/reservation/README.ja.md
 +++ b/docs/contexts/reservation/README.ja.md
-@@ -85,14 +85,14 @@
+@@ -99,14 +99,14 @@
  
  | ページ | 見せるもの | 操作 |
  |---|---|---|
@@ -17,12 +17,12 @@ diff --git a/docs/contexts/reservation/README.ja.md b/docs/contexts/reservation/
  - 変更するフォームと取り消すフォームは、ページが表示したバージョンを `If-Match` で送る。precondition-failed か reservation-cancelled のときは、ページがメッセージと予約の今の状態を表示する（`changes.ts`）。
  - 人が対処できる problem の種類には、それぞれ専用の文言がある。関係する項目があれば、文言はその項目に出る（`problems.ts`）。ほかの problem は、title と detail をそのまま表示する。
  
--<!-- i18n-source: README.md sha256:eb0e05752085ef2b4cd7687d3b4f55dd3c2072c8aa398cb3d77222fa66da61e2 -->
-+<!-- i18n-source: README.md sha256:ffac5be178cc8bcd148f9ae1cccf10b9a86447b30e77d74c0f49f62d3de934e7 -->
+-<!-- i18n-source: README.md sha256:89b13ad62c76c61bd61f1ddeb710df6a2592922a518504f191fe3064396b4ceb -->
++<!-- i18n-source: README.md sha256:952b0386d9a1614ab6029a5b12d8304464ddd3e9cf1322ac7917652b5e411dfc -->
 diff --git a/docs/contexts/reservation/README.md b/docs/contexts/reservation/README.md
 --- a/docs/contexts/reservation/README.md
 +++ b/docs/contexts/reservation/README.md
-@@ -85,10 +85,10 @@
+@@ -99,10 +99,10 @@
  
  | Page | What it shows | Operations |
  |---|---|---|
@@ -38,7 +38,7 @@ diff --git a/docs/contexts/reservation/README.md b/docs/contexts/reservation/REA
 diff --git a/frontend/e2e/booking.spec.ts b/frontend/e2e/booking.spec.ts
 --- a/frontend/e2e/booking.spec.ts
 +++ b/frontend/e2e/booking.spec.ts
-@@ -105,6 +105,20 @@
+@@ -119,6 +119,20 @@
    await expect(page.getByRole("link", { name: "13:30 to 14:30" })).toHaveCount(0);
  });
  
@@ -62,7 +62,7 @@ diff --git a/frontend/e2e/booking.spec.ts b/frontend/e2e/booking.spec.ts
 diff --git a/frontend/src/app/globals.css b/frontend/src/app/globals.css
 --- a/frontend/src/app/globals.css
 +++ b/frontend/src/app/globals.css
-@@ -287,6 +287,11 @@
+@@ -302,6 +302,11 @@
    text-decoration: line-through;
  }
  
