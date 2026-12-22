@@ -160,6 +160,18 @@ export async function registerRoom(page: Page, name: string): Promise<void> {
   await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
 }
 
+/**
+ * On the page of a room, retires it in the two steps of the screen, and ends
+ * on the page of the room, which says that the room is retired. The person
+ * who signed in is of the staff (staff()).
+ */
+export async function retireRoom(page: Page): Promise<void> {
+  await page.getByRole("link", { name: "Retire this room" }).click();
+  await expect(page.getByText("A retirement cannot be undone", { exact: false })).toBeVisible();
+  await page.getByRole("button", { name: "Retire the room" }).click();
+  await expect(page.getByRole("main").getByText(/^This room was retired on /)).toBeVisible();
+}
+
 // init:remove:end
 /**
  * The field with the label, on the page that a person sees. Next.js keeps the
