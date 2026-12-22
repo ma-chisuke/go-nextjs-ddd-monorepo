@@ -132,7 +132,7 @@ The test does this, in this order:
 When no scenario is tagged `@deployed`, the test passes before step 2 and makes nothing; when a file of scenarios does not load, it fails there with the error of Playwright.
 
 <!-- init:remove:begin -->
-With the samples, one scenario is tagged: a person registers a room, books it, reschedules, and cancels, and gets three mails from Notification.
+With the samples, one scenario is tagged: a person registers a room, books it, reschedules, and cancels, gets three mails from Notification, and retires the room. The reservation is cancelled by then, so the retirement sends no mail.
 
 <!-- init:remove:end -->
 The mails go to the mailbox simulator of Amazon SES, which accepts them, and which no one reads; Amazon SES takes them also while the account is in the sandbox ([Using the mailbox simulator manually](https://docs.aws.amazon.com/ses/latest/dg/send-an-email-from-console.html): "You can use the mailbox simulator even if your account is in the Amazon SES sandbox", read on 2026-12-22).
@@ -170,7 +170,7 @@ A run by hand while the workflow deploys stg is safe: a run deletes its own user
 - **After a run that died,** when the runner stopped before the end: the user too, until a run more than an hour later deletes it. Its password was in a file of that runner alone.
 
 <!-- init:remove:begin -->
-With the samples, each run leaves a room named `E2E room-<uuid>` with a cancelled reservation in it, because no API removes a room or a reservation, so the list of rooms of stg grows by one room a run. A run that failed after the booking leaves the reservation confirmed, for the next day. Notification keeps the record of each mail, with the address of the simulator, as it keeps every record.
+With the samples, each run retires its room as its last step, so the room leaves the list of rooms of stg. The room, retired, and its cancelled reservation stay, because no API removes a room or a reservation, and no new room can take the name `E2E room-<uuid>`. A run that failed before the retirement leaves its room in the list, and a run that failed after the booking leaves the reservation confirmed, for the next day. Notification keeps the record of each mail, with the address of the simulator, as it keeps every record.
 
 <!-- init:remove:end -->
 A run costs little: one monthly active user of Amazon Cognito, free within the 10,000 of an account a month and 0.015 USD each beyond them ([Amazon Cognito pricing](https://aws.amazon.com/cognito/pricing/), Essentials, read on 2026-12-22); the mails to the simulator, charged as other mails, 0.10 USD for each 1,000 ([Amazon SES pricing](https://aws.amazon.com/ses/pricing/), read on 2026-12-22); and the minutes of the job, about five more than the deployment (an inference; the first apply shows them).
