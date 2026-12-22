@@ -128,6 +128,7 @@ var sampleDirectories = []string{
 	"docs/generated/db/notification",
 	"docs/generated/db/reservation",
 	"frontend/e2e/booking.spec.ts",
+	"frontend/e2e/retirement.spec.ts",
 	"frontend/e2e/rooms.spec.ts",
 	"frontend/src/app/_compose",
 	"frontend/src/app/reservations",
