@@ -20,6 +20,7 @@ const room = {
   openUntil: "20:00",
   timeZone: "Asia/Tokyo",
   createdAt: "2026-11-01T00:00:00Z",
+  retiredAt: null,
 };
 
 const reservation = (n, startsAt, endsAt) => ({
