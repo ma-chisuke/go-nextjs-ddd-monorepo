@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -29,6 +30,7 @@ import (
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/awsconfig/awstest"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/awsevents"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/event"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/job"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/telemetry/telemetrytest"
 )
 
@@ -365,6 +367,54 @@ func TestAMessageThatIsNoEventMovesToTheDeadLetterQueue(t *testing.T) {
 	if len(handled) != 0 {
 		t.Errorf("the handler was called for the bad message")
 	}
+}
+
+// A schedule of a job sends its message straight to the queue of the
+// context, not through the bus (TPL-0036). The consumer reads it as the
+// envelope of the invocation, whose fact the message does not carry, and a
+// second delivery of the invocation carries the same fact. The emulator runs
+// no schedule, so the test sends what the input of a schedule holds, from
+// the template of the module job-schedules.
+func TestTheMessageOfAScheduleReachesTheHandlerAsTheEnvelopeOfItsInvocation(t *testing.T) {
+	cfg := awstest.Config(t)
+	sub := subscribe(t, cfg)
+	template, err := os.ReadFile("../../../../infra/modules/job-schedules/message.json.tftpl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := strings.NewReplacer("${context}", "reservation", "${job}", "remind-organizers",
+		"<aws.scheduler.scheduled-time>", "2026-12-23T01:05:00Z").Replace(string(template))
+	for range 2 {
+		if _, err := sqs.NewFromConfig(cfg).SendMessage(t.Context(), &sqs.SendMessageInput{
+			QueueUrl: aws.String(sub.queueURL), MessageBody: aws.String(body),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	handled := make(chan event.Envelope, 10)
+	consume(t, cfg, sub.queueURL, func(_ context.Context, e event.Envelope) error {
+		handled <- e
+		return nil
+	})
+
+	var facts []uuid.UUID
+	for range 2 {
+		select {
+		case e := <-handled:
+			inv, ok := job.InvocationOf(e)
+			if !ok || inv.Job != "remind-organizers" || !inv.ScheduledTime.Equal(time.Date(2026, 12, 23, 1, 5, 0, 0, time.UTC)) {
+				t.Errorf("the handler got %+v, want the invocation of remind-organizers for 01:05", e)
+			}
+			facts = append(facts, e.FactID)
+		case <-time.After(30 * time.Second):
+			t.Fatal("the message of the schedule was not handled")
+		}
+	}
+	if facts[0] == uuid.Nil || facts[0] != facts[1] {
+		t.Errorf("the two deliveries carry the facts %v, want one fact", facts)
+	}
+	eventually(t, "the queue is empty", func() bool { return messages(t, cfg, sub.queueURL) == 0 })
 }
 
 func TestPublishFailsWhenEventBridgeRefusesTheEntry(t *testing.T) {

@@ -12,6 +12,7 @@ import (
 	"go.opentelemetry.io/otel/codes"
 
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/event"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/job"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/logging"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/telemetry"
 )
@@ -121,14 +122,18 @@ func (c *Consumer) receive(ctx context.Context) []types.Message {
 }
 
 // handle hands one message to the handler, and deletes it when the handler
-// took it. The event is handled in a span that continues the trace of its
-// envelope (TPL-0035), and the lines of the log about it carry its ids.
+// took it. The message is the envelope of an event, or the message of a job
+// that a schedule sent to the queue, which job.Parse completes into the
+// envelope of its invocation (TPL-0036). The event is handled in a span that
+// continues the trace of its envelope (TPL-0035), or in a new trace for an
+// envelope without one, such as that of a job, and the lines of the log
+// about it carry its ids.
 func (c *Consumer) handle(ctx context.Context, message types.Message, handle event.Handler, handling *telemetry.Handling) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), c.config.HandleTimeout)
 	defer cancel()
 	messageID := slog.String("message_id", aws.ToString(message.MessageId))
 
-	e, err := event.Parse([]byte(aws.ToString(message.Body)))
+	e, err := job.Parse([]byte(aws.ToString(message.Body)))
 	if err != nil {
 		c.logger.ErrorContext(ctx, "a message of the queue is no event; it stays for the dead-letter queue",
 			messageID, slog.Any("error", err))
