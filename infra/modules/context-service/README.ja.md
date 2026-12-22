@@ -1,6 +1,6 @@
 # context-service
 
-1 つの区切られた文脈を ECS で動かすためのものをすべて作るモジュールである（TPL-0014）。API があればその API のサービス、ワーカーごとのサービス、タスクのロール、ログ、セキュリティグループ、イベントの購読（TPL-0013）を作る。
+1 つの区切られた文脈を ECS で動かすためのものをすべて作るモジュールである（TPL-0014）。API があればその API のサービス、ワーカーごとのサービス、タスクのロール、ログ、セキュリティグループ、イベントの購読（TPL-0013）、ジョブのスケジュール（TPL-0036）を作る。
 動かすプロセスは `compose.yaml` のものと同じで、同じイメージを同じコマンドで動かす。AWS では、各プロセスの隣で OpenTelemetry のコレクターが動く（[コレクター](#コレクター)）。
 
 | プロセス | ECS のサービス | コマンド | 呼ぶときのアドレス |
@@ -10,11 +10,11 @@
 
 テンプレートの 3 つの文脈では、次のようになる。
 
-| 文脈 | `api` | `workers` | `publishes_events` | `subscription` | `calls` |
-|---|---|---|---|---|---|
-| Facility | `{ secrets = <web と Reservation の公開鍵> }` | | | | |
-| Reservation | `{ secrets = <自身の秘密鍵と web の公開鍵> }` | `{ relay = { command = ["relay"] } }` | `true` | | `facility` |
-| Notification | | `{ worker = { command = [] } }` | | `/contexts/reservation` の、予約の確定と取り消し | |
+| 文脈 | `api` | `workers` | `publishes_events` | `subscription` | `calls` | `jobs` |
+|---|---|---|---|---|---|---|
+| Facility | `{ secrets = <web と Reservation の公開鍵> }` | `{ relay = { command = ["relay"] } }` | `true` | | | |
+| Reservation | `{ secrets = <自身の秘密鍵と web の公開鍵> }` | `{ relay = { command = ["relay"] }, consumer = { command = ["consumer"] } }` | `true` | `/contexts/facility` の、部屋の廃止 | `facility` | `remind-organizers`。5分ごとに、自身のキューを通して動く |
+| Notification | | `{ worker = { command = [] } }` | | `/contexts/reservation` の、予約の確定・変更・取り消しとリマインダー | | |
 
 ## 外から届かない作り
 
@@ -67,6 +67,16 @@
 - タスクが正常にならないデプロイは止まり、ロールバックする（デプロイのサーキットブレーカー）。ECS Exec は使えない。
 - Service Connect のプロキシは、各タスクの中でプロセスと並んで動き、CPU とメモリをプロセスと分け合う。AWS は、プロキシのために CPU を 256 ユニット、メモリを 64 MiB 以上足すよう勧めている。既定の 256 CPU ユニットと 512 MiB では、プロキシは小さなタスクの一部を分けてもらうだけになる。
 
+## ジョブ
+
+入力 `jobs` は、文脈の定期の処理（TPL-0036）を、ジョブの名前ごとに示す。中身は、`schedule`（`rate(...)` か `cron(...)`）、cron の式のための `time_zone`、`way` である。
+ユニットは、これを `infra/live/_units/contexts/<name>.jobs.json` から読む。lint-arch は、このファイルを文脈のコマンドが持つジョブの一覧と比べる（ルール `arch/job-list`）。そのため、片方にしかないジョブがあると `make check` が失敗する。
+
+- 方式 `queue` は、TPL-0036 の1つ目の方式である。このジョブについて、モジュール [job-schedules](../job-schedules/README.ja.md) が、スケジュールグループ `<name>` に EventBridge Scheduler のスケジュールを作る。スケジュールは購読のキューにメッセージを置き、文脈の受け取る側がジョブを動かす。スケジュールは、再試行のポリシーを自分で決め、Scheduler が渡せなかったものを `<name>-jobs-undelivered` に残す。このキューは、モジュール [monitoring](../monitoring/README.ja.md) が見張る。送るときのロールは `<environment>-<name>-scheduler` で、文脈のキューとこのデッドレターキューにだけ送れる。購読かワーカーのない文脈では、モジュールがこの方式のジョブを拒む。
+- 方式 `task`（ジョブ専用のタスク）は、まだ作っていない。モジュールはこれを拒む。
+
+ジョブは、タスクのロールに何も足さない。受け取る側は、呼び出しをイベントと同じように受け取るからである。ジョブのない文脈には、スケジュールも、スケジュールのデッドレターキューも、Scheduler のロールもない。
+
 ## 稼働時間
 
 環境は、`env.hcl` に稼働時間を書ける（TPL-0034）。ユニットはそれを `working_hours` として渡し、`null` のときはサービスが常に動く。
@@ -97,8 +107,8 @@
 
 AWS にはまだ適用していない。AWS Emulator は、モジュール network、registry、platform と組み合わせた 3 つの文脈分のこのモジュールを受け付けたが、タスクを 1 つも起動しない。リハーサルは、どのサービスのタスク定義もコレクターを動かし、プロセスがそこへ送ることを確かめる（`tools/scripts/infra-collector.sh`）。タスクがイメージをプルできること、シークレットを読めること、別の文脈に名前で届くこと、スパンとメトリクスが X-Ray と CloudWatch に届くことは、初めて AWS で動かすときに確かめる。
 
-`tests/` のテストは、AWS provider のモックに対してモジュールを plan する。そのため、`make check-all` は AWS のアカウントなしでテストを実行する（`validate-terraform`）。テストは、稼働時間があればすべてのサービスにターゲットと 2 つのアクションがあり、その時刻とタイムゾーンが稼働時間のものであることも確かめる。稼働時間がなければ、どのサービスにもないことも確かめる。
+`tests/` のテストは、AWS provider のモックに対してモジュールを plan する。そのため、`make check-all` は AWS のアカウントなしでテストを実行する（`validate-terraform`）。テストは、稼働時間があればすべてのサービスにターゲットと 2 つのアクションがあり、その時刻とタイムゾーンが稼働時間のものであることも確かめる。稼働時間がなければ、どのサービスにもないことも確かめる。方式 `queue` のジョブには、スケジュール、再試行のポリシー、デッドレターキュー、文脈のキューにだけ送れるロールがあることも確かめる。ジョブのない文脈には、そのどれもないことも確かめる。
 
 入力、出力、リソースの一覧は、terraform-docs がコードから[英語版](README.md)に書き出す。コードの中の説明は英語なので、一覧は英語版だけにある。
 
-<!-- i18n-source: README.md sha256:4cdc90d002000bc450632a353a45856f14827459d4d3ac5435609d485936b547 -->
+<!-- i18n-source: README.md sha256:52d1e9caa9588110c0027f4034ca07065349e9e644e891bba0d9498802faa118 -->

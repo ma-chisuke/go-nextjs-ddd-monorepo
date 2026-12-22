@@ -43,6 +43,16 @@ variable "subscriptions" {
   default = {}
 }
 
+variable "jobs" {
+  description = "The jobs of each context that run through its queue, by context (output `jobs` of infra/modules/context-service, TPL-0036): the dead-letter queue of their schedules, the queue to which they send, and their schedule group, by name. The dead-letter queue gets an alarm on a message in it and one on its age, as the dead-letter queues of a subscription do. With `tasks_stop_outside_working_hours`, the queue to which they send gets no alarm on the age of its oldest message: the schedule puts an invocation on it all night, while its worker runs no task, so the alarm would fire every evening."
+  type = map(object({
+    undelivered_queue_name = string
+    queue_name             = string
+    schedule_group_name    = string
+  }))
+  default = {}
+}
+
 variable "relays" {
   description = "The names of the services that relay an outbox to the bus (output `relays` of infra/modules/context-service), such as `reservation-relay`. Each reports the gauge `outbox.oldest_event.age` over OTLP under that name as `@resource.service.name`, and gets a PromQL alarm on its value and one on its absence."
   type        = list(string)
@@ -80,7 +90,7 @@ variable "subscribers" {
 }
 
 variable "tasks_stop_outside_working_hours" {
-  description = "Whether the services of the environment run no task outside its working hours (TPL-0034): the unit sets it from `working_hours` of env.hcl. When true, the module leaves out the alarms on a relay that reports nothing, which cannot tell a relay that the schedule stopped from one that stopped reporting. The other alarms follow the hours by themselves: a service that wants no task runs as many as it wants, the 5xx of the site count for nothing while the service of the web tasks wants none, a target group without a task reports no unhealthy target, and a relay that does not run reports no age."
+  description = "Whether the services of the environment run no task outside its working hours (TPL-0034): the unit sets it from `working_hours` of env.hcl. When true, the module leaves out the alarms on a relay that reports nothing, which cannot tell a relay that the schedule stopped from one that stopped reporting, and the alarm on the age of the queue to which a job sends (`jobs`), which cannot tell the invocations of a night from a worker that stopped receiving. The other alarms follow the hours by themselves: a service that wants no task runs as many as it wants, the 5xx of the site count for nothing while the service of the web tasks wants none, a target group without a task reports no unhealthy target, and a relay that does not run reports no age."
   type        = bool
   default     = false
 }

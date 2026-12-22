@@ -293,6 +293,31 @@ module "subscription" {
   retention_days = var.subscription.retention_days
 }
 
+# Jobs ----------------------------------------------------------------------
+
+locals {
+  # The jobs that run through the queue of the context: the first way of
+  # TPL-0036.
+  queue_jobs = {
+    for name, job in var.jobs : name => { schedule = job.schedule, time_zone = job.time_zone }
+    if job.way == "queue"
+  }
+}
+
+# The schedules of those jobs, which put their invocations on the queue of
+# the subscription, from which the consumer of the context reads its events.
+# A context with such a job and without a subscription is refused by the
+# validation of the input jobs.
+module "jobs" {
+  source = "../job-schedules"
+  count  = length(local.queue_jobs) > 0 && var.subscription != null ? 1 : 0
+
+  environment = var.environment
+  name        = var.name
+  jobs        = local.queue_jobs
+  queue_arn   = module.subscription[0].queue_arn
+}
+
 # Network -------------------------------------------------------------------
 
 # The group of the context, which its API and its workers share: what its

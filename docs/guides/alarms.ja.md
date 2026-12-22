@@ -95,6 +95,7 @@ Web のタスクが、ロードバランサーのヘルスチェック（`/healt
 - **よくある原因：** ワーカーのタスクが動いていない。ワーカーが SQS に届かない。ワーカーが処理できるより多くのイベントが来ている。
 
 稼働時間の外では、終わりの時刻がワーカーを止めたあとに、中継がイベントを発行することがある。そのイベントは始まりの時刻まで待ち、夜のうちにこのアラームを鳴らしうる（[稼働時間の外](#稼働時間の外)）。
+稼働時間のある環境では、ジョブが通るキューを持つ文脈に、このアラームはない。ジョブのスケジュールは、夜の間も呼び出しをそのキューに置くからである（TPL-0036）。
 
 ### A message in a dead-letter queue
 
@@ -108,7 +109,7 @@ Web のタスクが、ロードバランサーのヘルスチェック（`/healt
     --visibility-timeout 0 --attribute-names All --max-number-of-messages 10
   ```
 
-- **よくある原因：** 受け取る側のコードが扱わない型のイベントである。そのルールとコードが食い違っている（[イベントを変える](event-changes.ja.md)）。データが契約に反している。ワーカーが呼ぶサービス（メールサーバーなど）が拒否した。
+- **よくある原因：** 受け取る側のコードが扱わない型のイベントである。そのルールとコードが食い違っている（[イベントを変える](event-changes.ja.md)）。データが契約に反している。ワーカーが呼ぶサービス（メールサーバーなど）が拒否した。ジョブを持つ文脈のキュー（TPL-0036）では、メッセージが型 `<context>.job.<job>` のジョブの呼び出しのこともある。その原因は2つある。1つは、受け取る側のコマンドがそのジョブを一覧に持たないことで、`make check` がこれを防ぐ（ルール `arch/job-list`）。もう1つは、ジョブの実行が5回失敗したことで、そのエラーは受け取る側のログがジョブの名前とともに示す。
 - **そのあと**原因を直し、メッセージをキューに戻す。ワーカーはそれをもう一度処理する。イベントをもう効かせないなら、メッセージを削除する。コマンドと、処理済みのイベントを受け取る側の受信箱がどう扱うかは、[イベントを送り直す](redeliver-events.ja.md#受け取る側のデッドレターキューから)が示す。
 
 ### A message in the queue of the undelivered events
@@ -120,6 +121,22 @@ Web のタスクが、ロードバランサーのヘルスチェック（`/healt
 - **最初に見る**のは、メッセージの属性である。属性は、ルール、ターゲット、エラーコード、エラーメッセージを示す（[イベントを送り直す](redeliver-events.ja.md#メッセージがそこにある理由を読む)）。
 - **よくある原因：** `NO_PERMISSIONS` は、誰かが Terraform の外で、キューかトピックのポリシー、またはトピックのキーのポリシーを変えたことを示す。`NO_RESOURCE` は、誰かがキューを削除したか作り直したことを示す。`THROTTLING` か `INTERNAL_ERROR` は、SQS か SNS の障害が、再試行の 1 日のあいだ続いたことを示す。
 - **そのあと**原因を直し、イベントを送り直す。送り直す元は、アーカイブか手作業である（[イベントを送り直す](redeliver-events.ja.md#届かなかったイベントのキューから)）。デプロイの失敗の通知は送り直さない。読んでから、キューを空にする。
+
+### An invocation that a schedule could not hand over
+
+文脈のジョブのスケジュール（TPL-0036）は、文脈のキューに渡せなかったものを、専用のデッドレターキュー `<context>-jobs-undelivered` に残す。
+`<environment>-queue-<context>-jobs-undelivered-messages` は、そこに最初のメッセージが入ると鳴る。`<environment>-queue-<context>-jobs-undelivered-age` は、メッセージがそこで `dead_letter_age_seconds` 待つと、もう一度鳴る。
+このメッセージは、キューに届かなかった呼び出しである。Scheduler は1時間再試行した（`infra/modules/job-schedules` の `retry_maximum_event_age_seconds`）。再試行で直らないエラーなら、再試行はしていない。ジョブのその回の実行は起きていない。次の呼び出しはいつもどおりジョブを動かす。この方式のジョブは時計を見て処理を決めるので、失われた回の仕事も済ませる。
+
+- **最初に見る**のは、メッセージの属性である。`ERROR_CODE` と `ERROR_MESSAGE` は SQS の答えを、`SCHEDULE_ARN` はスケジュールを、`SCHEDULED_TIME` は呼び出しの時刻を示す。`EXHAUSTED_RETRY_CONDITION` は、再試行のポリシーのどの上限で試行が終わったかを示す。
+
+  ```sh
+  aws sqs receive-message --queue-url <url of the queue> \
+    --visibility-timeout 0 --attribute-names All --message-attribute-names All --max-number-of-messages 10
+  ```
+
+- **よくある原因：** 誰かが Terraform の外で、ロール `<environment>-<context>-scheduler` のポリシーを変えた。誰かが文脈のキューを削除したか、作り直した。SQS か Scheduler の障害が、再試行の1時間のあいだ続いた。
+- **そのあと**原因を直し、メッセージを削除する。呼び出しは送り直さない。次の呼び出しがその仕事を済ませるからである。削除を忘れても、古さのアラームが知らせる。
 
 ### Events that a rule lost
 
@@ -186,8 +203,8 @@ stg には稼働時間があり、prd にはない。stg の夜に、各アラ�
 | [Server errors of the site](#server-errors-of-the-site) | 鳴らない。ロードバランサーは 503 を返すが、Web のタスクのサービスがタスクを求めないあいだ、割合は何も数えない。Container Insights が数を報告しない分は、昼と同じに数える。報告が一晩なければ、サイトを 5 分再読み込みした人がアラームを鳴らす。 |
 | [Unhealthy targets](#unhealthy-targets) | 鳴らない。ロードバランサーは、ターゲットが登録されているときだけ `UnHealthyHostCount` を報告する。データのない期間は、しきい値より下として数える。 |
 | [Fewer tasks than wanted](#fewer-tasks-than-wanted) | Container Insights が、求めるタスクと動くタスクを 0 として報告すれば鳴らない。タスクのないサービスについて何も報告しない場合、データのない期間は違反として数える。Container Insights の文書は、どちらなのかを書いていない。報告しない場合は、各サービスのアラームが毎晩鳴り、始まりの時刻に `OK` へ戻る。どちらかは、stg の最初の適用で分かる（[AWS にデプロイする](deploy.ja.md#最初の適用で確かめること)）。 |
-| [Old messages in a queue](#old-messages-in-a-queue) | たいていの夜は鳴らない。終わりのアクションは、サービスのあいだで順序を保たない。そのため、中継が最後のイベントを発行する前に、ワーカーが止まることがある。そのイベントは始まりの時刻までキューで待ち、`queue_age_seconds` のあとでアラームを鳴らす。始まりの時刻にワーカーがそれを受け取ると、アラームは `OK` へ戻る。 |
-| [A message in a dead-letter queue](#a-message-in-a-dead-letter-queue)、[A message in the queue of the undelivered events](#a-message-in-the-queue-of-the-undelivered-events)、[Events that a rule lost](#events-that-a-rule-lost) | 昼と同じ。EventBridge は、ワーカーの有無によらず受け取る側のキューへ届ける。タスクのないワーカーは、メッセージをデッドレターキューへ移さない。 |
+| [Old messages in a queue](#old-messages-in-a-queue) | たいていの夜は鳴らない。終わりのアクションは、サービスのあいだで順序を保たない。そのため、中継が最後のイベントを発行する前に、ワーカーが止まることがある。そのイベントは始まりの時刻までキューで待ち、`queue_age_seconds` のあとでアラームを鳴らす。始まりの時刻にワーカーがそれを受け取ると、アラームは `OK` へ戻る。ジョブが通るキューを持つ文脈では作られない。スケジュールは夜の間も呼び出しをそのキューに置き、受け取る側は始まりの時刻に、夜の呼び出しを1つずつ動かす。 |
+| [A message in a dead-letter queue](#a-message-in-a-dead-letter-queue)、[A message in the queue of the undelivered events](#a-message-in-the-queue-of-the-undelivered-events)、[An invocation that a schedule could not hand over](#an-invocation-that-a-schedule-could-not-hand-over)、[Events that a rule lost](#events-that-a-rule-lost) | 昼と同じ。EventBridge と Scheduler は、ワーカーの有無によらず受け取る側のキューへ届ける。タスクのないワーカーは、メッセージをデッドレターキューへ移さない。 |
 | [Old events in an outbox](#old-events-in-an-outbox) | 鳴らない。タスクのない中継は経過時間を報告せず、止まった系列は違反にならない。送信箱で待つイベントは、始まりの時刻に発行される。 |
 | [A silent relay](#a-silent-relay) | 作られない。昼のあいだ、タスクのない中継は、中継のタスクのアラームが知らせる。動いているのに経過時間を報告しない中継を知らせるものは、何もない。 |
 | [Database CPU](#database-cpu)、[Database connections](#database-connections)、[Database capacity](#database-capacity) | 鳴らない。一時停止したインスタンスは、`CPUUtilization` と `ACUUtilization` を 0 として報告し、接続を報告しない。データのない期間は、しきい値より下として数える。 |
@@ -229,4 +246,4 @@ stg には稼働時間があり、prd にはない。stg の夜に、各アラ�
 
 アラームが見るものを名指す、ほかのモジュールの出力は残る。新しいモジュールもそれを読める。
 
-<!-- i18n-source: alarms.md sha256:5392178e7a73519031b990a3d02c6acda716dc5a896ae2eee2cac502fc3599a8 -->
+<!-- i18n-source: alarms.md sha256:4ab87f90f4de15835414f07b5d66943eab67bc5862bf0ced44e58ed844c51efe -->

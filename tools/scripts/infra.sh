@@ -72,7 +72,9 @@
 # checks that the task definition of every service runs the collector of
 # OpenTelemetry beside its process, which sends to it (TPL-0035). It checks
 # that every service, dead-letter queue, and rule of the events has an alarm,
-# and that every alarm and the rule of a failed deployment may notify the
+# that every schedule of a job keeps what it cannot hand over in a queue
+# with an alarm (TPL-0036), and that every alarm and the rule of a failed
+# deployment may notify the
 # encrypted topic of the alarms (TPL-0035), and that every service has the
 # two scheduled actions of the working hours of stg (TPL-0034). It then plans
 # prd there, which checks the values of prd/env.hcl against the validations
@@ -719,6 +721,16 @@ verify_alarms() {
           + "\t" + ((.OKActions // []) | join(",") | if . == "" then "-" else . end)),
           ((.Dimensions // []) + [(.Metrics // [])[] | .MetricStat.Metric.Dimensions // [] | .[]]
             | .[] | "watches\t" + $name + "\t" + .Name + "=" + .Value)'
+    # The schedules of the jobs (TPL-0036), with what Scheduler does with an
+    # invocation that it cannot hand over.
+    aws scheduler list-schedules --region "$region" --output json \
+      | jq -r '.Schedules[] | [.GroupName, .Name] | @tsv' \
+      | while IFS="$(printf '\t')" read -r group name; do
+        aws scheduler get-schedule --region "$region" --group-name "$group" --name "$name" --output json \
+          | jq -r '["schedule", .GroupName, .Name, .Target.Arn, (.Target.DeadLetterConfig.Arn // "-"),
+              (if .Target.RetryPolicy then "\(.Target.RetryPolicy.MaximumEventAgeInSeconds // "-")/\(.Target.RetryPolicy.MaximumRetryAttempts // "-")" else "-" end)]
+            | @tsv'
+      done
     aws events list-rules --region "$region" --event-bus-name default --output json \
       | jq -r '.Rules[] | select((.EventPattern // "") | contains("SERVICE_DEPLOYMENT_FAILED")) | .Name' \
       | while IFS= read -r rule; do

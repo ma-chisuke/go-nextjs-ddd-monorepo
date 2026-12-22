@@ -38,6 +38,15 @@ output "subscription" {
   }
 }
 
+output "jobs" {
+  description = "What an alarm watches of the jobs of the context that run through its queue (infra/modules/monitoring): the name of the dead-letter queue of their schedules, which holds the invocations that Scheduler could not hand over, the name of the queue that they send to, and the name of their schedule group; null for a context without such a job."
+  value = length(module.jobs) == 0 ? null : {
+    undelivered_queue_name = module.jobs[0].undelivered_queue_name
+    queue_name             = module.subscription[0].queue_name
+    schedule_group_name    = module.jobs[0].schedule_group_name
+  }
+}
+
 output "relays" {
   description = "The names of the ECS services that relay the outbox of the context to the bus: the workers whose command is `relay`, when the context publishes events. Each reports the gauge `outbox.oldest_event.age` under the name of its service, `<name>-relay`, as backend/cmd names the process, for the alarms on the outbox (infra/modules/monitoring, TPL-0035)."
   value = sort([
