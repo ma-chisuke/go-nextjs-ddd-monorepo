@@ -13,14 +13,16 @@ export interface paths {
         };
         /**
          * List rooms
-         * @description Lists rooms in the order of their names, one page at a time. It needs
+         * @description Lists the rooms in use in the order of their names, one page at a
+         *     time. A retired room is in no page; `getRoom` still gives it. It needs
          *     no role: every person, and the process of a context, lists the rooms.
          */
         get: operations["listRooms"];
         put?: never;
         /**
          * Register a room
-         * @description Registers a room. The name of a room is unique.
+         * @description Registers a room. The name of a room is unique: no other room has it,
+         *     and a retired room keeps its name.
          *
          *     Only a person with the role `staff` registers a room. The API answers
          *     anyone else, a person without the role or the process of a context,
@@ -42,8 +44,9 @@ export interface paths {
         };
         /**
          * Get a room
-         * @description Returns one room. It needs no role: every person, and the process of a
-         *     context, reads a room.
+         * @description Returns one room, a retired one too, with the moment of its retirement
+         *     in `retiredAt`: the reservations of the past name it. It needs no
+         *     role: every person, and the process of a context, reads a room.
          */
         get: operations["getRoom"];
         put?: never;
@@ -80,7 +83,7 @@ export interface components {
              */
             timeZone: string;
         };
-        /** @description A room. */
+        /** @description A room, in use or retired. */
         Room: {
             /**
              * Format: uuid
@@ -103,6 +106,11 @@ export interface components {
              * @description When the room was registered.
              */
             createdAt: string;
+            /**
+             * Format: date-time
+             * @description When the room was retired, or null for a room in use.
+             */
+            retiredAt: string | null;
         };
         /** @description One page of rooms. */
         RoomPage: {

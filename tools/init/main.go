@@ -175,6 +175,7 @@ var sampleProblems = []string{
 	"room-already-booked",
 	"room-name-taken",
 	"room-not-found",
+	"room-retired",
 	"unknown-room",
 	"unknown-time-zone",
 }

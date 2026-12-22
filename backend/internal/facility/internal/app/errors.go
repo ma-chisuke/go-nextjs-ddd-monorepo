@@ -23,13 +23,16 @@ const (
 	// KindForbidden: the actor may not run the use case, such as a person
 	// without the role staff who registers a room (TPL-0030).
 	KindForbidden
+	// KindRoomRetired: the room was retired already, and a room is retired
+	// once.
+	KindRoomRetired
 )
 
 // Kinds lists every Kind, for tests that must cover all of them.
 func Kinds() []Kind {
 	return []Kind{
 		KindRoomNotFound, KindRoomNameTaken, KindInvalidOpeningHours, KindUnknownTimeZone, KindInvalidCursor,
-		KindTooManyConflicts, KindForbidden,
+		KindTooManyConflicts, KindForbidden, KindRoomRetired,
 	}
 }
 
@@ -51,7 +54,8 @@ func (e *Error) Error() string {
 // the switch does not know, fall through to false.
 func (e *Error) Refused() bool {
 	switch e.Kind {
-	case KindRoomNotFound, KindRoomNameTaken, KindInvalidOpeningHours, KindUnknownTimeZone, KindInvalidCursor, KindForbidden:
+	case KindRoomNotFound, KindRoomNameTaken, KindInvalidOpeningHours, KindUnknownTimeZone, KindInvalidCursor, KindForbidden,
+		KindRoomRetired:
 		return true
 	case KindTooManyConflicts:
 	}

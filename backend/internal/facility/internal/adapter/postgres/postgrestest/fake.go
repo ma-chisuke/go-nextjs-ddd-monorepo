@@ -1,9 +1,10 @@
 // Package postgrestest provides an in-memory stand-in for the generated
 // queries of the Facility context and for the transactions that run them,
 // for tests that must run without a database. It keeps the rules of the
-// schema that the use cases rely on: the unique name, and the order of a
-// listing. The tests against a real database (build tag integration) check
-// the queries and the transactions themselves.
+// schema and of the queries that the use cases rely on: the unique name, the
+// order of a listing without the retired rooms, and a retirement that changes
+// no room that is retired already. The tests against a real database (build
+// tag integration) check the queries and the transactions themselves.
 package postgrestest
 
 import (
@@ -59,9 +60,28 @@ func (f *Fake) InsertRoom(_ context.Context, arg postgres.InsertRoomParams) (pos
 			return postgres.Room{}, &pgconn.PgError{Code: "23505", ConstraintName: "rooms_name_key"}
 		}
 	}
-	room := postgres.Room(arg)
+	room := postgres.Room{
+		ID: arg.ID, Name: arg.Name, Capacity: arg.Capacity, OpenFrom: arg.OpenFrom, OpenUntil: arg.OpenUntil,
+		TimeZone: arg.TimeZone, CreatedAt: arg.CreatedAt,
+	}
 	f.rooms = append(f.rooms, room)
 	return room, nil
+}
+
+// RetireRoom retires the room with the id at the instant, and returns
+// pgx.ErrNoRows, as the database does, for a room that does not exist or
+// that is retired already.
+func (f *Fake) RetireRoom(_ context.Context, arg postgres.RetireRoomParams) (postgres.Room, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for i, room := range f.rooms {
+		if room.ID == arg.ID && room.RetiredAt == nil {
+			at := arg.RetiredAt
+			f.rooms[i].RetiredAt = &at
+			return f.rooms[i], nil
+		}
+	}
+	return postgres.Room{}, pgx.ErrNoRows
 }
 
 // GetRoom returns the room with the id, or pgx.ErrNoRows.
@@ -76,8 +96,8 @@ func (f *Fake) GetRoom(_ context.Context, id uuid.UUID) (postgres.Room, error) {
 	return postgres.Room{}, pgx.ErrNoRows
 }
 
-// ListRooms returns the rooms after (AfterName, AfterID) in the order of
-// (name, id), at most PageSize of them.
+// ListRooms returns the rooms in use after (AfterName, AfterID) in the order
+// of (name, id), at most PageSize of them.
 func (f *Fake) ListRooms(_ context.Context, arg postgres.ListRoomsParams) ([]postgres.Room, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -88,7 +108,7 @@ func (f *Fake) ListRooms(_ context.Context, arg postgres.ListRoomsParams) ([]pos
 	page := []postgres.Room{}
 	for _, room := range sorted {
 		after := cmp.Or(cmp.Compare(room.Name, arg.AfterName), cmp.Compare(room.ID.String(), arg.AfterID.String())) > 0
-		if after && len(page) < int(arg.PageSize) {
+		if after && room.RetiredAt == nil && len(page) < int(arg.PageSize) {
 			page = append(page, room)
 		}
 	}

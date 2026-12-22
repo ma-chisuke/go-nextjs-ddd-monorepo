@@ -11,11 +11,11 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-// Rooms that can be booked.
+// The rooms: those in use, which can be booked, and those that were retired.
 type Room struct {
 	// The id of the room, a UUID version 7.
 	ID uuid.UUID
-	// The name that people use for the room. Unique.
+	// The name that people use for the room. Unique, among the retired rooms too.
 	Name string
 	// The largest number of people the room holds.
 	Capacity int32
@@ -27,4 +27,6 @@ type Room struct {
 	TimeZone string
 	// When the room was registered.
 	CreatedAt time.Time
+	// When the room was retired, after which it is out of use for good. Null for a room in use. A room is retired once, and keeps the moment.
+	RetiredAt *time.Time
 }

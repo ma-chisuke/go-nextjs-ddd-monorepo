@@ -1,12 +1,12 @@
 # Facility
 
-Facility is responsible for the rooms that people can book: their names, capacities, opening hours, and time zones.
+Facility is responsible for the rooms that people can book: their names, capacities, opening hours, and time zones, and the retirement of a room that is no longer in use.
 It is not responsible for whether a room is free at a given time, or for who booked it: Reservation is.
 The words below are those of the [glossary](glossary.md).
 
 ## Kind of subdomain
 
-Supporting. A room is data that someone enters once and others read, under two rules, and nothing here sets the product apart from others.
+Supporting. A room is data that someone enters once, retires at most once, and others read, under a few rules, and nothing here sets the product apart from others.
 So Facility is a transaction script (TPL-0003): it has no `domain` package, and its use cases in `internal/app/` check their input and call the queries that sqlc generates, in a function that runs in one transaction (TPL-0032).
 The list of rooms reads on a reader of the database when the service has one, so it may lack a room that was registered a moment ago.
 If its rules grow, for example opening hours that differ by weekday, the context moves to a domain model like Reservation's.
@@ -18,8 +18,9 @@ If its rules grow, for example opening hours that differ by weekday, the context
 | Operation | What it does | Problems of its own |
 |---|---|---|
 | `POST /rooms` (`registerRoom`) | Registers a room, and answers 201 with its URL in `Location`. Only staff may | [forbidden](../../problems/forbidden.md), [room-name-taken](../../problems/room-name-taken.md), [invalid-opening-hours](../../problems/invalid-opening-hours.md), [unknown-time-zone](../../problems/unknown-time-zone.md) |
-| `GET /rooms` (`listRooms`) | Lists the rooms in the order of their names, a page at a time | [invalid-cursor](../../problems/invalid-cursor.md) |
-| `GET /rooms/{roomId}` (`getRoom`) | Returns one room | [room-not-found](../../problems/room-not-found.md) |
+| `GET /rooms` (`listRooms`) | Lists the rooms in use in the order of their names, a page at a time. A retired room is in no page | [invalid-cursor](../../problems/invalid-cursor.md) |
+| `GET /rooms/{roomId}` (`getRoom`) | Returns one room, a retired one too, with the moment of its retirement in `retiredAt` | [room-not-found](../../problems/room-not-found.md) |
+| `POST /rooms/{roomId}/retirement` (`retireRoom`) | Retires a room, and answers 200 with the room. Only staff may | [forbidden](../../problems/forbidden.md), [room-not-found](../../problems/room-not-found.md), [room-retired](../../problems/room-retired.md), [too-many-conflicts](../../problems/too-many-conflicts.md) |
 
 Every operation can also answer with the problems that every API shares: [unauthenticated](../../problems/unauthenticated.md), [malformed-request](../../problems/malformed-request.md), [validation-error](../../problems/validation-error.md), [unsupported-media-type](../../problems/unsupported-media-type.md), [not-found](../../problems/not-found.md), [method-not-allowed](../../problems/method-not-allowed.md), and [internal-error](../../problems/internal-error.md).
 Only the private network reaches the API (TPL-0014), and every operation needs a token that says who calls (TPL-0030). The API trusts the callers that `x-callers` of its document names: web, which speaks for people, and Reservation, whose process asks for rooms (TPL-0033). It holds the public key of each in `API_TOKEN_PUBLIC_KEY_1_<ISSUER>`, and one more in `API_TOKEN_PUBLIC_KEY_2_<ISSUER>` while a key is replaced. It answers any other request, a token of another issuer included, with 401.
@@ -31,13 +32,14 @@ Facility publishes no event and subscribes to none.
 
 ## Rules
 
-- Only staff, a person with the role `staff`, registers a room. The use case checks the role before anything else, and the API answers a person without it, and the process of a context, with forbidden (403). Every person, and the process of a context, reads the rooms.
-- A room has a name that no other room has.
+- Only staff, a person with the role `staff`, registers a room, and only staff retires one. The use case checks the role before anything else, and the API answers a person without it, and the process of a context, with forbidden (403). Every person, and the process of a context, reads the rooms.
+- A room has a name that no other room has. A retired room keeps its name, so no new room takes the name of a retired room.
+- A room is retired once, and the retirement cannot be undone. A second retirement is refused with room-retired (409), and the room keeps the moment of its first retirement. A retired room is in no list of rooms, and its own page still shows it, because the reservations of the past name it.
 - Its capacity is a whole number from 1 to 1000.
 - Its opening time is earlier than its closing time, so no room is open across midnight.
 - Its time zone is an IANA time zone, in which its opening and closing times are read.
 
-The database holds the first three rules as constraints of `rooms` as well. Only the use case checks the time zone.
+The database holds the name, the capacity, and the opening hours as constraints of `rooms` as well: the unique constraint of the name holds the names of the retired rooms too, so a retirement changes no constraint and no index. The statement that retires a room changes only a room in use, so of two retirements at the same moment, the second finds the room retired. Only the use case checks the time zone.
 
 ## What Facility needs from other contexts
 
@@ -56,3 +58,4 @@ The frontend shows rooms with the feature `frontend/src/features/facility/`, whi
 - The screens read the roles of the person who signed in from the session (`currentPerson()`), and the rule from `registration.ts`; the API decides all the same. A refusal of the API, forbidden, shows the words with which the page explains why it has no form.
 - The form shows room-name-taken as a notice about the name, invalid-opening-hours at the closing time, and unknown-time-zone at the time zone (`registration.ts`). Any other problem shows its title and detail as they are.
 - A room that does not exist shows the page of `frontend/src/app/rooms/[roomId]/not-found.tsx`.
+- No screen retires a room: only the API does. A retired room leaves the list of `/`, and its page `/rooms/{roomId}` shows it as before, without saying that it is retired.

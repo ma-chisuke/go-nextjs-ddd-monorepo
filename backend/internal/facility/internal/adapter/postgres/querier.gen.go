@@ -11,10 +11,18 @@ import (
 )
 
 type Querier interface {
+	// The room with the id, in use or retired.
 	GetRoom(ctx context.Context, id uuid.UUID) (Room, error)
 	InsertRoom(ctx context.Context, arg InsertRoomParams) (Room, error)
-	// One page of rooms in the order of (name, id), after the given pair.
+	// One page of the rooms in use in the order of (name, id), after the given
+	// pair. A retired room is in no page.
 	ListRooms(ctx context.Context, arg ListRoomsParams) ([]Room, error)
+	// Retires the room at the instant, unless it is retired already: a room is
+	// retired once, and keeps the moment. No row comes back for a room that is
+	// retired already, or that does not exist. Of two retirements at the same
+	// moment, the second waits for the lock of the row, finds the room retired
+	// when the first commits, and changes nothing.
+	RetireRoom(ctx context.Context, arg RetireRoomParams) (Room, error)
 }
 
 var _ Querier = (*Queries)(nil)

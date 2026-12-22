@@ -22,7 +22,7 @@ import (
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/facility/internal/adapter/postgres"
 )
 
-// Room is a room that can be booked.
+// Room is a room: one in use, which can be booked, or one that was retired.
 type Room struct {
 	ID   uuid.UUID
 	Name string
@@ -36,6 +36,14 @@ type Room struct {
 	// TimeZone is the name of an IANA time zone.
 	TimeZone  string
 	CreatedAt time.Time
+	// RetiredAt is when the room was retired, and the zero time for a room in
+	// use. A room is retired once, and keeps the moment.
+	RetiredAt time.Time
+}
+
+// Retired reports whether the room was retired.
+func (r Room) Retired() bool {
+	return !r.RetiredAt.IsZero()
 }
 
 // Rooms holds the use cases about rooms.
@@ -112,9 +120,9 @@ type GetRoomInput struct {
 	Room uuid.UUID
 }
 
-// GetRoom returns the room with the given id. It reads on the writer: the
-// room may have been registered a moment ago, and Reservation asks for it to
-// book it.
+// GetRoom returns the room with the given id, a retired room too. It reads
+// on the writer: the room may have been registered a moment ago, and
+// Reservation asks for it to book it.
 func (r *Rooms) GetRoom(ctx context.Context, in GetRoomInput) (Room, error) {
 	var row postgres.Room
 	err := r.tx.Run(ctx, func(q postgres.Querier) error {
@@ -149,9 +157,10 @@ type ListRoomsInput struct {
 	Cursor string
 }
 
-// ListRooms returns at most Limit rooms after Cursor, in the order of their
-// names, and the cursor of the next page. The next cursor is empty on the
-// last page. An empty cursor asks for the first page.
+// ListRooms returns at most Limit rooms in use after Cursor, in the order of
+// their names, and the cursor of the next page. A retired room is in no page.
+// The next cursor is empty on the last page. An empty cursor asks for the
+// first page.
 //
 // It reads through ReadStale, on a reader when the service has one: the list
 // may lack a room that was registered a moment ago (TPL-0032).
@@ -195,8 +204,59 @@ func (r *Rooms) ListRooms(ctx context.Context, in ListRoomsInput) (rooms []Room,
 	return rooms, next, nil
 }
 
+// RetireRoomInput is what RetireRoom needs.
+type RetireRoomInput struct {
+	// Actor is who retires the room: a person of the staff.
+	Actor Actor
+	// Room is the id of the room.
+	Room uuid.UUID
+}
+
+// RetireRoom retires a room at the current time: from then on, ListRooms
+// leaves it out, and GetRoom gives it with the moment of its retirement. Only
+// staff retires a room. A room is retired once: RetireRoom refuses a room that
+// is retired already, which keeps the moment of its retirement. A retirement
+// cannot be undone, and the room keeps its name, which no other room takes.
+//
+// The update changes no room that is retired already, so of two retirements
+// at the same moment, the second finds the room retired, and is refused.
+func (r *Rooms) RetireRoom(ctx context.Context, in RetireRoomInput) (Room, error) {
+	if err := mayRetireRoom(in.Actor); err != nil {
+		return Room{}, err
+	}
+	params := postgres.RetireRoomParams{ID: in.Room, RetiredAt: r.now()}
+	var row postgres.Room
+	err := r.tx.Run(ctx, func(q postgres.Querier) error {
+		var err error
+		row, err = retire(ctx, q, params)
+		return err
+	})
+	if err != nil {
+		return Room{}, fmt.Errorf("retire room: %w", conflicts(err))
+	}
+	return roomFrom(row), nil
+}
+
+// retire retires the room through the queries of one transaction, and tells
+// a room that does not exist from one that is retired already.
+func retire(ctx context.Context, q postgres.Querier, params postgres.RetireRoomParams) (postgres.Room, error) {
+	row, err := q.RetireRoom(ctx, params)
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return row, err
+	}
+	current, err := q.GetRoom(ctx, params.ID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return postgres.Room{}, newError(KindRoomNotFound, fmt.Sprintf("no room has the id %s", params.ID))
+	}
+	if err != nil {
+		return postgres.Room{}, err
+	}
+	return postgres.Room{}, newError(KindRoomRetired, fmt.Sprintf("the room %s was retired already, at %s",
+		params.ID, roomFrom(current).RetiredAt.Format(time.RFC3339)))
+}
+
 func roomFrom(row postgres.Room) Room {
-	return Room{
+	room := Room{
 		ID:        row.ID,
 		Name:      row.Name,
 		Capacity:  row.Capacity,
@@ -205,6 +265,10 @@ func roomFrom(row postgres.Room) Room {
 		TimeZone:  row.TimeZone,
 		CreatedAt: row.CreatedAt.UTC(),
 	}
+	if row.RetiredAt != nil {
+		room.RetiredAt = row.RetiredAt.UTC()
+	}
+	return room
 }
 
 // TimeOfDay is a time of day in minutes after midnight.

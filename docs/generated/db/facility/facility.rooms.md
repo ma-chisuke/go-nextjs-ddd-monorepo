@@ -2,19 +2,20 @@
 
 ## Description
 
-Rooms that can be booked.
+The rooms: those in use, which can be booked, and those that were retired.
 
 ## Columns
 
 | Name | Type | Default | Nullable | Children | Parents | Comment |
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
 | id | uuid | uuidv7() | false |  |  | The id of the room, a UUID version 7. |
-| name | text |  | false |  |  | The name that people use for the room. Unique. |
+| name | text |  | false |  |  | The name that people use for the room. Unique, among the retired rooms too. |
 | capacity | integer |  | false |  |  | The largest number of people the room holds. |
 | open_from | time without time zone |  | false |  |  | The time of day from which the room can be used, in time_zone. |
 | open_until | time without time zone |  | false |  |  | The time of day until which the room can be used, in time_zone. |
 | time_zone | text |  | false |  |  | The IANA time zone in which open_from and open_until are read. |
 | created_at | timestamp with time zone |  | false |  |  | When the room was registered. |
+| retired_at | timestamp with time zone |  | true |  |  | When the room was retired, after which it is out of use for good. Null for a room in use. A room is retired once, and keeps the moment. |
 
 ## Constraints
 
@@ -53,6 +54,7 @@ erDiagram
   time_without_time_zone open_until
   text time_zone
   timestamp_with_time_zone created_at
+  timestamp_with_time_zone retired_at
 }
 ```
 

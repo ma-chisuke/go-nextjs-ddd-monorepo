@@ -37,7 +37,8 @@ const aoba = `{
 	"openFrom": "09:00",
 	"openUntil": "18:00",
 	"timeZone": "Asia/Tokyo",
-	"createdAt": "2026-11-18T09:00:00Z"
+	"createdAt": "2026-11-18T09:00:00Z",
+	"retiredAt": null
 }`
 
 func facilityProblem(slug string, status string) string {

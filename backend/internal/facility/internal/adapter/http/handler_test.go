@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -16,6 +17,26 @@ import (
 )
 
 var registeredAt = time.Date(2026, 11, 18, 9, 0, 0, 0, time.UTC)
+
+// clock is the time of the use cases of a test, which the test moves.
+type clock struct {
+	mu  sync.Mutex
+	now time.Time
+}
+
+// Now returns the time that the test set last.
+func (c *clock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+// Set moves the clock to now.
+func (c *clock) Set(now time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = now
+}
 
 // staffID is the id of the person of the staff in whose name the clients of
 // the tests call: only staff registers a room.
@@ -33,14 +54,23 @@ func newClient(t *testing.T) *apitest.Client {
 // tests read the answers, and the tests of module.go the lines of the use
 // cases.
 func useCases(rooms *app.Rooms) facilityhttp.UseCases {
-	return facilityhttp.UseCases{RegisterRoom: rooms.RegisterRoom, GetRoom: rooms.GetRoom, ListRooms: rooms.ListRooms}
+	return facilityhttp.UseCases{
+		RegisterRoom: rooms.RegisterRoom, GetRoom: rooms.GetRoom, ListRooms: rooms.ListRooms, RetireRoom: rooms.RetireRoom,
+	}
 }
 
 // newClientOver returns a client of the Facility API over fake, in the name
-// of a person of the staff.
+// of a person of the staff, at the moment registeredAt.
 func newClientOver(t *testing.T, fake *postgrestest.Fake) *apitest.Client {
 	t.Helper()
-	rooms := app.NewRooms(fake, func() time.Time { return registeredAt })
+	return newClientAt(t, fake, &clock{now: registeredAt})
+}
+
+// newClientAt returns a client of the Facility API over fake, in the name of
+// a person of the staff, whose use cases read the time from the clock.
+func newClientAt(t *testing.T, fake *postgrestest.Fake, clock *clock) *apitest.Client {
+	t.Helper()
+	rooms := app.NewRooms(fake, clock.Now)
 	handler, err := facilityhttp.NewHandler(useCases(rooms), apitest.PublicKeys(t), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
@@ -248,14 +278,117 @@ func TestListRoomsRejections(t *testing.T) {
 	wantProblem(t, client.Do(http.MethodGet, "/rooms?cursor=not-a-cursor", nil), "invalid-cursor", http.StatusUnprocessableEntity)
 }
 
+// register registers a room of the name, and returns it.
+func register(t *testing.T, client *apitest.Client, name string) facilityhttp.Room {
+	t.Helper()
+	res := client.Do(http.MethodPost, "/rooms", newRoom(name))
+	if res.Status != http.StatusCreated {
+		t.Fatalf("got status %d for the registration of %s, want 201\n%s", res.Status, name, res.Body)
+	}
+	var room facilityhttp.Room
+	res.JSON(t, &room)
+	if room.RetiredAt != nil {
+		t.Errorf("a new room is retired at %s, want null", room.RetiredAt)
+	}
+	return room
+}
+
+// listedNames returns the names of the rooms that the first page lists.
+func listedNames(t *testing.T, client *apitest.Client) string {
+	t.Helper()
+	res := client.Do(http.MethodGet, "/rooms", nil)
+	if res.Status != http.StatusOK {
+		t.Fatalf("got status %d, want 200\n%s", res.Status, res.Body)
+	}
+	var page facilityhttp.RoomPage
+	res.JSON(t, &page)
+	names := make([]string, 0, len(page.Items))
+	for _, room := range page.Items {
+		names = append(names, room.Name)
+	}
+	return strings.Join(names, ",")
+}
+
+// wantRetired checks that res is the room, retired at at, and otherwise as
+// it was registered.
+func wantRetired(t *testing.T, what string, res apitest.Response, registered facilityhttp.Room, at time.Time) {
+	t.Helper()
+	if res.Status != http.StatusOK {
+		t.Fatalf("%s: got status %d, want 200\n%s", what, res.Status, res.Body)
+	}
+	var got facilityhttp.Room
+	res.JSON(t, &got)
+	if got.RetiredAt == nil || !got.RetiredAt.Equal(at) {
+		t.Errorf("%s: got retiredAt %v, want %s", what, got.RetiredAt, at)
+	}
+	got.RetiredAt = nil
+	if got != registered {
+		t.Errorf("%s: got %+v, want the registered room %+v", what, got, registered)
+	}
+}
+
+// A retired room leaves the list and stays readable, with the moment of its
+// retirement; it is retired once, and keeps its name.
+func TestRetireRoom(t *testing.T) {
+	t.Parallel()
+	now := &clock{now: registeredAt}
+	client := newClientAt(t, &postgrestest.Fake{}, now)
+	aoba := register(t, client, "Aoba")
+	register(t, client, "Birch")
+	target := "/rooms/" + aoba.Id.String() + "/retirement"
+
+	retiredAt := registeredAt.Add(48 * time.Hour)
+	now.Set(retiredAt)
+	wantRetired(t, "the retirement", client.Do(http.MethodPost, target, nil), aoba, retiredAt)
+	wantRetired(t, "the retired room", client.Do(http.MethodGet, "/rooms/"+aoba.Id.String(), nil), aoba, retiredAt)
+	if got, want := listedNames(t, client), "Birch"; got != want {
+		t.Errorf("the list holds %s, want %s: a retired room is in no page", got, want)
+	}
+
+	// A room is retired once, and keeps the moment of its first retirement.
+	now.Set(retiredAt.Add(time.Hour))
+	p := wantProblem(t, client.Do(http.MethodPost, target, nil), "room-retired", http.StatusConflict)
+	if !strings.Contains(p.Detail, retiredAt.Format(time.RFC3339)) {
+		t.Errorf("got the detail %q, want the moment of the retirement", p.Detail)
+	}
+	wantRetired(t, "the room after a second retirement", client.Do(http.MethodGet, "/rooms/"+aoba.Id.String(), nil), aoba, retiredAt)
+
+	// The retired room keeps its name: no new room takes it.
+	wantProblem(t, client.Do(http.MethodPost, "/rooms", newRoom("Aoba")), "room-name-taken", http.StatusConflict)
+	if got, want := listedNames(t, client), "Birch"; got != want {
+		t.Errorf("the list holds %s, want %s", got, want)
+	}
+}
+
+func TestRetireRoomRejections(t *testing.T) {
+	t.Parallel()
+	client := newClient(t)
+	wantProblem(t, client.Do(http.MethodPost, "/rooms/0193a6f0-7b5c-7e2a-9c3d-1f2e3d4c5b6a/retirement", nil),
+		"room-not-found", http.StatusNotFound)
+	wantProblem(t, client.Do(http.MethodPost, "/rooms/not-a-uuid/retirement", nil), "validation-error", http.StatusUnprocessableEntity)
+}
+
+func TestRetireRoomAfterTooManyConflicts(t *testing.T) {
+	t.Parallel()
+	res := newClientOver(t, &postgrestest.Fake{TooManyConflicts: true}).
+		Do(http.MethodPost, "/rooms/0193a6f0-7b5c-7e2a-9c3d-1f2e3d4c5b6a/retirement", nil)
+	wantProblem(t, res, "too-many-conflicts", http.StatusConflict)
+}
+
 func TestRequestsOutsideTheDocument(t *testing.T) {
 	t.Parallel()
 	client := newClient(t)
 	wantProblem(t, client.Do(http.MethodGet, "/room-booking", nil), "not-found", http.StatusNotFound)
-	res := client.Do(http.MethodDelete, "/rooms", nil)
-	wantProblem(t, res, "method-not-allowed", http.StatusMethodNotAllowed)
-	if got, want := res.Header.Get("Allow"), "GET, POST"; got != want {
-		t.Errorf("got Allow %q, want %q", got, want)
+	tests := []struct{ method, path, allow string }{
+		{http.MethodDelete, "/rooms", "GET, POST"},
+		{http.MethodDelete, "/rooms/0193a6f0-7b5c-7e2a-9c3d-1f2e3d4c5b6a/retirement", "POST"},
+	}
+	for _, tt := range tests {
+		res := client.Do(tt.method, tt.path, nil)
+		wantProblem(t, res, "method-not-allowed", http.StatusMethodNotAllowed)
+		if got := res.Header.Get("Allow"); got != tt.allow {
+			t.Errorf("%s %s: got Allow %q, want %q", tt.method, tt.path, got, tt.allow)
+		}
 	}
 }
 
@@ -271,6 +404,7 @@ func everyOperation() []operation {
 		{http.MethodPost, "/rooms", newRoom("Aoba")},
 		{http.MethodGet, "/rooms", nil},
 		{http.MethodGet, "/rooms/0193a6f0-7b5c-7e2a-9c3d-000000000001", nil},
+		{http.MethodPost, "/rooms/0193a6f0-7b5c-7e2a-9c3d-000000000001/retirement", nil},
 	}
 }
 
@@ -363,6 +497,44 @@ func TestOnlyStaffRegistersARoom(t *testing.T) {
 		if res := other.client.Do(http.MethodGet, "/rooms", nil, other.options...); res.Status != http.StatusOK {
 			t.Errorf("%s lists the rooms: got status %d, want 200\n%s", other.name, res.Status, res.Body)
 		}
+	}
+}
+
+// Only staff retires a room (TPL-0030). The API refuses anyone else with the
+// problem forbidden, which names the role, before it looks at the room: a
+// room that does not exist is refused the same way. The room stays in use.
+func TestOnlyStaffRetiresARoom(t *testing.T) {
+	t.Parallel()
+	staff := newClient(t)
+	process, err := apitest.Signer(t, "reservation").Process("facility", apitoken.Lifetime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	others := []struct {
+		name    string
+		client  *apitest.Client
+		options []apitest.Option
+	}{
+		{"a person without a role", staff.As(apitest.PersonID), nil},
+		{"a person with another role", staff.As("apitest-auditor", "auditor"), nil},
+		{"the process of Reservation", staff, []apitest.Option{apitest.Bearer(process)}},
+	}
+	aoba := register(t, staff, "Aoba")
+	for _, other := range others {
+		for _, room := range []string{aoba.Id.String(), "0193a6f0-7b5c-7e2a-9c3d-1f2e3d4c5b6a"} {
+			res := other.client.Do(http.MethodPost, "/rooms/"+room+"/retirement", nil, other.options...)
+			p := wantProblem(t, res, "forbidden", http.StatusForbidden)
+			if p.Detail != "Retiring a room needs the role staff." {
+				t.Errorf("%s: got the detail %q, want the role that the operation needs", other.name, p.Detail)
+			}
+		}
+	}
+	if got := listedNames(t, staff); got != "Aoba" {
+		t.Errorf("the list holds %q, want Aoba: no retirement was allowed", got)
+	}
+	res := staff.Do(http.MethodPost, "/rooms/"+aoba.Id.String()+"/retirement", nil)
+	if res.Status != http.StatusOK {
+		t.Errorf("staff: got status %d, want 200\n%s", res.Status, res.Body)
 	}
 }
 

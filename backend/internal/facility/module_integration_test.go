@@ -41,3 +41,30 @@ func TestTheLineOfARegistrationNamesTheRoom(t *testing.T) {
 		t.Errorf("the line of a refused registration names a room: %v", line)
 	}
 }
+
+// Over the database, a retirement names the room that it retired, and so does
+// a second one, which the rules refuse.
+func TestTheLineOfARetirementNamesTheRoom(t *testing.T) {
+	t.Parallel()
+	client, log := newAPI(t, platformpostgres.NewDB(postgrestest.Open(t, "facility")))
+	staff := client.As(staffID, "staff")
+	res := staff.Do(http.MethodPost, "/rooms", newRoom("Room "+uuid.NewString()))
+	if res.Status != http.StatusCreated {
+		t.Fatalf("got status %d, want 201\n%s", res.Status, res.Body)
+	}
+	room := strings.TrimPrefix(res.Header.Get("Location"), "/rooms/")
+
+	for _, want := range []struct {
+		status  int
+		outcome string
+	}{{http.StatusOK, logging.OutcomeSucceeded}, {http.StatusConflict, logging.OutcomeRefused}} {
+		log.Reset()
+		if res := staff.Do(http.MethodPost, "/rooms/"+room+"/retirement", nil); res.Status != want.status {
+			t.Fatalf("got status %d, want %d\n%s", res.Status, want.status, res.Body)
+		}
+		wantLine(t, log, map[string]any{
+			logging.UseCaseKey: "RetireRoom", logging.ActorKindKey: logging.ActorPerson, logging.ActorIDKey: staffID,
+			logging.AggregateIDKey: room, logging.OutcomeKey: want.outcome,
+		})
+	}
+}

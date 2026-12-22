@@ -90,9 +90,9 @@ func unreachable(t *testing.T) *platformpostgres.DB {
 	return platformpostgres.NewDB(pool)
 }
 
-// The registration of a room writes the line of who did what: refused for a
-// person without the role staff, failed when the database does not answer.
-// A use case that reads writes none.
+// The registration and the retirement of a room write the line of who did
+// what: refused for a person without the role staff, failed when the
+// database does not answer. A use case that reads writes none.
 func TestTheUseCasesWriteTheirLines(t *testing.T) {
 	t.Parallel()
 	t.Run("refused", func(t *testing.T) {
@@ -123,6 +123,30 @@ func TestTheUseCasesWriteTheirLines(t *testing.T) {
 		if !strings.Contains(log.String(), `"level":"ERROR","msg":"operation failed"`) {
 			t.Errorf("the error has no line of its own:\n%s", log.String())
 		}
+	})
+	t.Run("retirement refused", func(t *testing.T) {
+		t.Parallel()
+		client, log := newAPI(t, unreachable(t))
+		room := "0193a6f0-7b5c-7e2a-9c3d-1f2e3d4c5b6a"
+		if res := client.As("guest-1").Do(http.MethodPost, "/rooms/"+room+"/retirement", nil); res.Status != http.StatusForbidden {
+			t.Fatalf("got status %d, want 403\n%s", res.Status, res.Body)
+		}
+		wantLine(t, log, map[string]any{
+			logging.UseCaseKey: "RetireRoom", logging.ActorKindKey: logging.ActorPerson, logging.ActorIDKey: "guest-1",
+			logging.AggregateIDKey: room, logging.OutcomeKey: logging.OutcomeRefused, "level": "INFO",
+		})
+	})
+	t.Run("retirement failed", func(t *testing.T) {
+		t.Parallel()
+		client, log := newAPI(t, unreachable(t))
+		room := "0193a6f0-7b5c-7e2a-9c3d-1f2e3d4c5b6a"
+		if res := client.As(staffID, "staff").Do(http.MethodPost, "/rooms/"+room+"/retirement", nil); res.Status != http.StatusInternalServerError {
+			t.Fatalf("got status %d, want 500\n%s", res.Status, res.Body)
+		}
+		wantLine(t, log, map[string]any{
+			logging.UseCaseKey: "RetireRoom", logging.ActorKindKey: logging.ActorPerson, logging.ActorIDKey: staffID,
+			logging.AggregateIDKey: room, logging.OutcomeKey: logging.OutcomeFailed, "level": "INFO",
+		})
 	})
 	t.Run("reading", func(t *testing.T) {
 		t.Parallel()

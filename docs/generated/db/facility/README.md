@@ -4,7 +4,7 @@
 
 | Name | Columns | Comment | Type |
 | ---- | ------- | ------- | ---- |
-| [facility.rooms](facility.rooms.md) | 7 | Rooms that can be booked. | BASE TABLE |
+| [facility.rooms](facility.rooms.md) | 8 | The rooms: those in use, which can be booked, and those that were retired. | BASE TABLE |
 
 ## Relations
 
@@ -20,6 +20,7 @@ erDiagram
   time_without_time_zone open_until
   text time_zone
   timestamp_with_time_zone created_at
+  timestamp_with_time_zone retired_at
 }
 ```
 

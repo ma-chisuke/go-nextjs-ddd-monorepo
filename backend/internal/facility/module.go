@@ -47,5 +47,9 @@ func NewHandler(deps Deps) (http.Handler, error) {
 			}),
 		GetRoom:   usecase.Read(rooms.GetRoom),
 		ListRooms: usecase.Read(rooms.ListRooms),
+		RetireRoom: usecase.Change(deps.Logger, "RetireRoom", rooms.RetireRoom,
+			func(in app.RetireRoomInput, _ app.Room) usecase.Changed {
+				return usecase.Changed{AggregateID: usecase.ID(in.Room)}
+			}),
 	}, deps.PublicKeys, deps.Logger)
 }

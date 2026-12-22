@@ -1,12 +1,12 @@
 # Facility
 
-Facility は、人が予約できる部屋を受け持つ。部屋の名前・定員・利用時間・タイムゾーンである。
+Facility は、人が予約できる部屋を受け持つ。部屋の名前・定員・利用時間・タイムゾーンと、使わなくなった部屋の廃止である。
 ある時刻に部屋が空いているかや、誰が予約したかは受け持たない。それは Reservation が受け持つ。
 以下の言葉は[用語集](glossary.ja.md)の言葉である。
 
 ## 業務領域の種類
 
-補完の業務領域である。部屋は、誰かが一度登録してほかの人が読むデータであり、決まりは2つしかない。製品をほかと分ける要素はここにない。
+補完の業務領域である。部屋は、誰かが一度登録して多くても一度廃止し、ほかの人が読むデータであり、決まりはわずかしかない。製品をほかと分ける要素はここにない。
 そこで Facility はトランザクションスクリプトで書く（TPL-0003）。`domain` パッケージを持たず、`internal/app/` のユースケースが入力を確かめて、sqlc が生成したクエリを1つのトランザクションで動く関数の中で呼ぶ（TPL-0032）。
 サービスにデータベースのリーダーがあれば、部屋の一覧はリーダーで読む。そのため、登録した直後の部屋は一覧に載らないことがある。
 曜日ごとに違う利用時間のように決まりが増えたら、そのときこの文脈は Reservation と同じようなドメインモデルに移す。
@@ -18,8 +18,9 @@ Facility は、人が予約できる部屋を受け持つ。部屋の名前・�
 | 操作 | すること | この操作に固有の problem |
 |---|---|---|
 | `POST /rooms`（`registerRoom`） | 部屋を登録し、201 と、`Location` に入れたその URL で答える。登録できるのはスタッフだけである | [forbidden](../../problems/forbidden.ja.md)、[room-name-taken](../../problems/room-name-taken.ja.md)、[invalid-opening-hours](../../problems/invalid-opening-hours.ja.md)、[unknown-time-zone](../../problems/unknown-time-zone.ja.md) |
-| `GET /rooms`（`listRooms`） | 部屋を名前の順に、1ページずつ一覧する | [invalid-cursor](../../problems/invalid-cursor.ja.md) |
-| `GET /rooms/{roomId}`（`getRoom`） | 1つの部屋を返す | [room-not-found](../../problems/room-not-found.ja.md) |
+| `GET /rooms`（`listRooms`） | 使われている部屋を名前の順に、1ページずつ一覧する。廃止された部屋はどのページにも載らない | [invalid-cursor](../../problems/invalid-cursor.ja.md) |
+| `GET /rooms/{roomId}`（`getRoom`） | 1つの部屋を返す。廃止された部屋も返し、廃止した時刻を `retiredAt` に入れる | [room-not-found](../../problems/room-not-found.ja.md) |
+| `POST /rooms/{roomId}/retirement`（`retireRoom`） | 部屋を廃止し、200 とその部屋で答える。廃止できるのはスタッフだけである | [forbidden](../../problems/forbidden.ja.md)、[room-not-found](../../problems/room-not-found.ja.md)、[room-retired](../../problems/room-retired.ja.md)、[too-many-conflicts](../../problems/too-many-conflicts.ja.md) |
 
 どの操作も、すべての API に共通する problem で答えることもある。有効なトークンのないリクエストには [unauthenticated](../../problems/unauthenticated.ja.md) で答える。ほかは [malformed-request](../../problems/malformed-request.ja.md)・[validation-error](../../problems/validation-error.ja.md)・[unsupported-media-type](../../problems/unsupported-media-type.ja.md)・[not-found](../../problems/not-found.ja.md)・[method-not-allowed](../../problems/method-not-allowed.ja.md)・[internal-error](../../problems/internal-error.ja.md) である。
 この API に届くのはプライベートなネットワークからだけであり（TPL-0014）、どの操作も、誰が呼ぶかを示すトークンを必要とする（TPL-0030）。API は、文書の `x-callers` が名指す呼び出し元を信頼する。呼び出し元は、人の代わりに呼ぶ web と、部屋を問い合わせるプロセスとしての Reservation である（TPL-0033）。API は、それぞれの公開鍵を `API_TOKEN_PUBLIC_KEY_1_<ISSUER>` に持ち、鍵を入れ替える間はもう1つを `API_TOKEN_PUBLIC_KEY_2_<ISSUER>` に持つ。ほかの発行者のトークンを含め、ほかのリクエストには 401 で答える。
@@ -31,13 +32,14 @@ Facility はイベントを発行せず、購読もしない。
 
 ## 決まり
 
-- 部屋を登録するのは、スタッフ（役割 `staff` を持つ人）だけである。ユースケースはほかの何よりも先に役割を確かめ、API は、役割を持たない人と文脈のプロセスに forbidden（403）で答える。部屋を読むことは、どの人にも、文脈のプロセスにもできる。
-- 部屋には、ほかのどの部屋とも違う名前がある。
+- 部屋を登録するのも廃止するのも、スタッフ（役割 `staff` を持つ人）だけである。ユースケースはほかの何よりも先に役割を確かめ、API は、役割を持たない人と文脈のプロセスに forbidden（403）で答える。部屋を読むことは、どの人にも、文脈のプロセスにもできる。
+- 部屋には、ほかのどの部屋とも違う名前がある。廃止された部屋も名前を持ち続けるので、廃止された部屋の名前を新しい部屋に付けることはできない。
+- 部屋を廃止するのは一度だけで、廃止は取り消せない。2度目の廃止は room-retired（409）で拒まれ、部屋は最初に廃止した時刻を持ち続ける。廃止された部屋は部屋の一覧に載らない。それでも過去の予約がその部屋を指すので、部屋のページはその部屋を見せる。
 - 定員は 1 から 1000 までの整数である。
 - 開く時刻は閉まる時刻より早い。そのため、日付をまたいで開いている部屋はない。
 - タイムゾーンは IANA のタイムゾーンであり、開く時刻と閉まる時刻はこのタイムゾーンで読む。
 
-最初の3つの決まりは、データベースも `rooms` の制約として持つ。タイムゾーンを確かめるのはユースケースだけである。
+名前・定員・利用時間の決まりは、データベースも `rooms` の制約として持つ。名前の一意制約は廃止された部屋の名前も含むので、廃止のために変えた制約やインデックスはない。部屋を廃止する文は使われている部屋だけを変える。そのため、同じ時に2つの廃止が来ると、2つ目は部屋がすでに廃止されているのを見る。タイムゾーンを確かめるのはユースケースだけである。
 
 ## ほかの文脈から必要とするもの
 
@@ -56,5 +58,6 @@ Facility はイベントを発行せず、購読もしない。
 - 画面は、サインインした人の役割をセッションから読み（`currentPerson()`）、決まりを `registration.ts` から読む。それでも決めるのは API である。API が forbidden で拒んだときは、フォームがない理由をページが説明するときと同じ言葉を表示する。
 - フォームは、room-name-taken を名前についてのメッセージとして表示する。invalid-opening-hours は閉まる時刻の項目に、unknown-time-zone はタイムゾーンの項目に表示する（`registration.ts`）。ほかの problem は、title と detail をそのまま表示する。
 - 存在しない部屋では、`frontend/src/app/rooms/[roomId]/not-found.tsx` のページを表示する。
+- 部屋を廃止する画面はなく、廃止できるのは API だけである。廃止された部屋は `/` の一覧から消える。そのページ `/rooms/{roomId}` は、廃止されたことを示さずに、前と同じようにその部屋を見せる。
 
-<!-- i18n-source: README.md sha256:a202260a8902fd4da44a557ea339604a4fbaad0fd9e009a17c401df99c8eae23 -->
+<!-- i18n-source: README.md sha256:8f8b06ab528be3e8e03fdc1a64d3a209325a4f95da92519c5087d4553d78869b -->
