@@ -327,4 +327,14 @@ button:disabled {
 .details {
   margin-bottom: var(--space);
 }
+
+/* A retired room says so under its facts, in words, with a border that does
+   not rest on its color alone. */
+.retired {
+  margin: var(--space) 0;
+  padding: 0.75rem var(--space);
+  border-left: 4px solid var(--muted);
+  background: var(--surface);
+  font-weight: 600;
+}
 /* init:remove:end */

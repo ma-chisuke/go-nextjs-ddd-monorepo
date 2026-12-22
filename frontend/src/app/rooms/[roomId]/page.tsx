@@ -5,6 +5,8 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 
 import { RoomFacts } from "@/features/facility/components/room-facts";
+import { RoomRetired } from "@/features/facility/components/room-retired";
+import { RoomRetirement } from "@/features/facility/components/room-retirement";
 import { getRoom } from "@/features/facility/server/rooms";
 import { BookingSection } from "@/features/reservation/components/booking-section";
 import { DayReservations } from "@/features/reservation/components/day-reservations";
@@ -26,10 +28,13 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 
 /**
- * The page of a room: what the room is (Facility), and its reservations on
- * one date with a form to book it (Reservation). The date comes from the
- * search parameter `date`, and is today in the time zone of the room without
- * it.
+ * The page of a room: what the room is, and whether it is retired
+ * (Facility); its reservations on one date with a form to book it
+ * (Reservation); and, for staff, the action that retires it (Facility). The
+ * date comes from the search parameter `date`, and is today in the time zone
+ * of the room without it. The search parameter `retire=1` asks for the
+ * second step of a retirement. A retired room shows its reservations, which
+ * are its history, and no form to book it.
  */
 export default function RoomPage({ params, searchParams }: Props) {
   return (
@@ -62,13 +67,16 @@ async function RoomScreen({ params, searchParams }: Pick<Props, "params" | "sear
       </>
     );
   }
+  const { date: asked, retire } = await searchParams;
   const room = reservationRoom(found.value);
   const heading = (
     <>
       <h1>{found.value.name}</h1>
       <RoomFacts room={found.value} />
+      <RoomRetired room={found.value} />
     </>
   );
+  const retirement = <RoomRetirement room={found.value} asked={retire === "1"} />;
   if (room === undefined) {
     return (
       <>
@@ -79,10 +87,10 @@ async function RoomScreen({ params, searchParams }: Pick<Props, "params" | "sear
             detail: `This server cannot read times in ${found.value.timeZone}, so it shows no reservations.`,
           }}
         />
+        {retirement}
       </>
     );
   }
-  const { date: asked } = await searchParams;
   // Today depends on the moment of the request, never on the build.
   await connection();
   const today = dateIn(room.timeZone, new Date());
@@ -92,6 +100,7 @@ async function RoomScreen({ params, searchParams }: Pick<Props, "params" | "sear
       {heading}
       <DayReservations room={room} date={date} today={today} />
       <BookingSection room={room} date={date} today={today} />
+      {retirement}
     </>
   );
 }
