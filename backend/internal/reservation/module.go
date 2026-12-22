@@ -3,10 +3,11 @@
 //
 // Reservation is the core subdomain, so it has a domain model with ports and
 // adapters (TPL-0003, TPL-0004). This package wires the adapters, the mapping
-// of its events, the use cases, the HTTP handler, and the relay of the outbox
-// together, and only cmd/reservation uses it. Other contexts reach
-// Reservation through its HTTP API and its integration events, never through
-// this package or its database schema (TPL-0005).
+// of its events, the use cases, the HTTP handler, the relay of the outbox, and
+// the handler of the events that it receives together, and only
+// cmd/reservation uses it. Other contexts reach Reservation through its HTTP
+// API and its integration events, never through this package or its database
+// schema (TPL-0005).
 package reservation
 
 import (
@@ -18,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/apitoken"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/event"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/outbox"
 	platformpostgres "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/postgres"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/usecase"
@@ -106,6 +108,34 @@ type RelayDeps struct {
 func NewRelay(deps RelayDeps, publisher outbox.Publisher) *outbox.Relay {
 	source := postgres.NewOutbox(deps.Pool, deps.Now, deps.Logger)
 	return outbox.NewRelay(source, publisher, deps.Logger, deps.Now, deps.Config)
+}
+
+// ConsumerDeps is what the consumer of Reservation, which handles the events
+// of other contexts, needs from the process that runs it.
+type ConsumerDeps struct {
+	// DB is the database of Reservation, connected as its runtime role. A
+	// consumer of events uses the writer alone (TPL-0032).
+	DB *platformpostgres.DB
+	// Logger receives what the context did with each event, and the line of
+	// each use case.
+	Logger *slog.Logger
+	// Now gives the current time.
+	Now func() time.Time
+}
+
+// NewEventHandler returns the handler of the events that Reservation
+// receives: the handler of adapter/event over the use case RetireRoom, which
+// writes the line of who did what, with the envelope of its event and the
+// room that was retired (TPL-0035). The consumer of the process hands it each
+// event of the queue of Reservation.
+func NewEventHandler(deps ConsumerDeps) (event.Handler, error) {
+	retirements := app.NewRetirements(postgres.NewTransactions(deps.DB), eventadapter.NewMapping(), app.ClockFunc(deps.Now))
+	return eventadapter.NewHandler(eventadapter.UseCases{
+		RetireRoom: usecase.Change(deps.Logger, "RetireRoom", retirements.RetireRoom,
+			func(in app.RetireRoomInput, _ app.RoomRetirement) usecase.Changed {
+				return usecase.Changed{AggregateID: usecase.ID(in.Room), Fact: in.Fact}
+			}),
+	}, deps.Logger)
 }
 
 // newReservationID makes the id of a new reservation: a UUID version 7

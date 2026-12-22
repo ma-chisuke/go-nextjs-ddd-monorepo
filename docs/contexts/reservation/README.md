@@ -1,7 +1,7 @@
 # Reservation
 
 Reservation is responsible for the bookings of rooms: it books a room for a period, reschedules a reservation, and cancels it, and it never lets two confirmed reservations of one room overlap.
-It is not responsible for the rooms themselves: it asks Facility about a room each time it needs one, and keeps no copy. Telling the organizer about a booking belongs to Notification, which learns of it from the events of Reservation.
+It is not responsible for the rooms themselves: it asks Facility about a room each time it needs one, and keeps no copy, except the record that a room was retired, which it learns from an event of Facility and which cancels the reservations of the room. Telling the organizer about a booking belongs to Notification, which learns of it from the events of Reservation.
 The words below are those of the [glossary](glossary.md).
 
 ## Kind of subdomain
@@ -37,7 +37,7 @@ Reservation publishes three integration events. [`contracts/events/reservation.a
 |---|---|
 | `reservation.ReservationConfirmed.v1` | When a room is booked |
 | `reservation.ReservationRescheduled.v1` | Each time a reservation is rescheduled, with the new period and attendees and the rest of the reservation |
-| `reservation.ReservationCancelled.v1` | When a reservation is cancelled |
+| `reservation.ReservationCancelled.v1` | When a reservation is cancelled: because a person asked for it, or because its room was retired, which `reason` says |
 
 - Each change of the domain returns its domain event: `ReservationConfirmed`, `ReservationRescheduled`, or `ReservationCancelled`. In the function of the change, the use case hands the domain events to the mapping, through the port `app.EventMapping`, with the version of the reservation after the change, which the statement of the change returned. The mapping, in `internal/adapter/event/`, is the only code that knows the published contract (TPL-0031). It returns the integration events of each domain event, none, one, or several: CloudEvents envelopes whose `subject` is the id of the reservation, whose `sequence` is that version, and whose `factid` is a new id of the fact, the same in every envelope of one domain event. The use case hands the envelopes to the store of events, which writes them to the table `outbox` in the transaction of the change (TPL-0013). So an event is stored if and only if its change commits. A refused change stores no event, and neither does a booking that comes again with its idempotency key.
 - The relay of the platform (`internal/platform/outbox`) reads the outbox in the order of the event ids, which is close to the order of the changes, hands each event to the broker, and then marks it as published. It keeps the order of each reservation: an event waits while an earlier event of its reservation, one with a lower `sequence`, waits in the outbox, and the events of other reservations go on (TPL-0031). The outbox holds the `subject` and the `sequence` of each event in columns of their own for that. `NewRelay` in `module.go` builds it for a broker. Several relays can run at once, and each event goes to the one that takes it first.
@@ -47,7 +47,18 @@ Reservation publishes three integration events. [`contracts/events/reservation.a
 - No event is dropped silently. A domain event for which the mapping has no case fails the change; a domain event that stays inside the context has a case that publishes nothing. An event of the outbox that cannot be read stays there and is logged as an error, and an event that the broker refuses stays there with a warning. Either holds up the later events of its reservation, and the relay goes on with the other events.
 - The tests of the mapping check every integration event that it makes against the JSON Schema of its type, and fail for a type of domain event without a case.
 
-Reservation subscribes to no event.
+Reservation receives one event of another context, which a receive operation of the same AsyncAPI document names. A rule of the unit of Reservation in AWS selects it from the bus into the SQS queue of Reservation, and `make gen` writes what the queue receives into `infra/subscriptions/reservation.gen.json` (TPL-0031).
+
+| Event | What Reservation does |
+|---|---|
+| `facility.RoomRetired.v1` | Records that the room was retired, and cancels each confirmed reservation of the room that ends after the retirement (`RetireRoom`) |
+
+- The consumer runs as a process of its own, `reservation consumer`: the command of Reservation with the argument `consumer`, from the image of the API. It reads the queue that `EVENTS_QUEUE_URL` names, through `platform/awsevents`, and continues the trace of the request that retired the room (TPL-0035).
+- The handler in `internal/adapter/event/` is the anticorruption layer: it reads the data of the event, ignores the properties that it does not read, and hands `RetireRoom` the room and the instant of its retirement, as the process of Reservation (TPL-0030). An event of another type, and one whose data breaks its contract, is an error, and ends in the dead-letter queue.
+- `RetireRoom` does its work in one transaction, through `Transactions.HandleFact`, over `HandleFact` of `platform/postgres`. The transaction records the `factid` in the table `inbox`, and the retirement in the table `retired_rooms`. It then cancels each reservation with `Reservation.CancelForRetiredRoom`, which stores the event `ReservationCancelled` with the reason `room-retired` in the outbox. A fact that the inbox holds changes nothing and stores no event; two deliveries of one fact at the same moment have one effect. When one cancellation fails, nothing of the transaction is stored, the fact included, and the event comes again.
+- It selects the reservations by the instant of the event, not by the clock: a reservation that ended after the retirement, but before the consumer handled the event, is cancelled too.
+- The line of the use case names the room in `aggregate_id`, with the envelope of the event: one line for the event, whatever it cancelled. The handler logs a line for each reservation that it cancelled, with `reservation_id`, and a line when the fact was handled before.
+- The events of Facility hold no personal data, so the document declares no retention: the queues keep a message for 14 days, and nothing deletes the rows of `inbox` and `retired_rooms`.
 
 ## Rules
 
@@ -58,7 +69,9 @@ Reservation subscribes to no event.
 - A period ends after it starts, starts and ends on a quarter hour, lasts at most 4 hours, and does not start in the past. It includes its start and excludes its end, so one reservation may end when the next one starts.
 - At least 1 person attends, and the attendees fit the capacity of the room.
 - The period lies inside the opening hours of the room on one day, read in the time zone of the room.
-- A retired room takes no booking, and no reservation of it is rescheduled, whatever the period and the attendees: the domain refuses with room-retired before it looks at them. Facility says when a room was retired. A reservation that is cancelled already says so first.
+- A retired room takes no booking, and no reservation of it is rescheduled, whatever the period and the attendees: the domain refuses with room-retired before it looks at them. Facility says when a room was retired, and so does the record of `retired_rooms` once Reservation handled the event, which refuses also when Facility answered before the retirement. A reservation that is cancelled already says so first.
+- When Facility retires a room, Reservation cancels each confirmed reservation of the room that ends after the retirement, also one that has started or starts within 30 minutes: nobody asks for the cancellation, so no notice applies. Its event says why, and the room is not free afterwards. A reservation that ended by the retirement, and a cancelled one, stay as they are.
+- A booking or a rescheduling and the retirement of its room never pass each other. The use case holds the room (`RoomStore.Hold`, an advisory lock of the transaction, shared, on a key of the room) before it reads the record of the room and decides. `RetireRoom` locks the room (`RoomStore.Retire`, the same lock, exclusive) before it records the retirement and selects the reservations. So once the retirement committed, no confirmed reservation of the room ends after it, and no booking or rescheduling stores one later. Bookings of one room hold it at the same time, and wait only for a retirement of the room.
 - Two confirmed reservations of one room never overlap. The use case checks first, and the exclusion constraint `reservations_no_overlap` decides between two requests that store at the same moment.
 - A rescheduled reservation follows the same rules as a new one. A cancelled reservation is neither rescheduled nor cancelled again.
 - A reservation can be cancelled until 30 minutes before it starts. Once it is cancelled, its room is free for its period.

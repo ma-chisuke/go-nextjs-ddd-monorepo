@@ -1,8 +1,11 @@
-// Package event is the mapping from the domain events of Reservation to its
-// integration events (TPL-0031): the published contract of the context, whose
-// JSON Schemas are in contracts/events/reservation/. A domain event is what
+// Package event holds the integration events of Reservation, both ways
+// (TPL-0031). The mapping turns the domain events of Reservation into its
+// integration events: the published contract of the context, whose JSON
+// Schemas are in contracts/events/reservation/. A domain event is what
 // happened in the words of this context; an integration event is what other
-// contexts read of it.
+// contexts read of it. The handler (NewHandler) reads the events of other
+// contexts that Reservation receives, such as the retirement of a room in
+// Facility, and calls a use case in the words of Reservation.
 //
 // Nothing else in the context sees the shape of an event. A use case hands
 // the domain events of a change to Mapping, through the port

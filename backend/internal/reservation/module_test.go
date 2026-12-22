@@ -3,18 +3,22 @@ package reservation
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/apitest"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/event"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/logging"
 	platformpostgres "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/postgres"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/usecase"
+	eventadapter "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/adapter/event"
 	reservationhttp "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/adapter/http"
 )
 
@@ -144,5 +148,56 @@ func TestTheUseCasesWriteTheirLines(t *testing.T) {
 		if lines := useCaseLines(t, log); len(lines) != 0 {
 			t.Errorf("the use cases that read wrote %v", lines)
 		}
+	})
+}
+
+// The handler that NewEventHandler wires is the handler of adapter/event: it
+// answers an event of a type that Reservation does not receive with its
+// error, before the database is needed.
+func TestTheEventHandlerHandlesEvents(t *testing.T) {
+	t.Parallel()
+	handler, err := NewEventHandler(ConsumerDeps{Logger: slog.New(slog.DiscardHandler), Now: time.Now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := event.New(uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7()), event.Source("facility"), "facility.RoomRegistered.v1",
+		"0193a6f0-1a2b-7c3d-8e4f-5a6b7c8d9e0f", event.Sequence(1), time.Now(), json.RawMessage(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := handler(t.Context(), e); !errors.Is(err, eventadapter.ErrUnknownType) {
+		t.Errorf("the handler = %v, want eventadapter.ErrUnknownType", err)
+	}
+}
+
+// RetireRoom writes its line as the process of Reservation, with the
+// envelope of its event and the room that was retired: one line for the
+// event, however many reservations it cancels. The database is not there, so
+// it fails.
+func TestTheLineOfARetirement(t *testing.T) {
+	t.Parallel()
+	pool, err := pgxpool.New(t.Context(), "postgres://nobody@127.0.0.1:1/none?connect_timeout=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	var log bytes.Buffer
+	handler, err := NewEventHandler(ConsumerDeps{DB: platformpostgres.NewDB(pool), Logger: slog.New(slog.NewJSONHandler(&log, nil)), Now: time.Now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const room = "0193a6f0-1a2b-7c3d-8e4f-5a6b7c8d9e0f"
+	e, err := event.New(uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7()), event.Source("facility"), "facility.RoomRetired.v1", room,
+		event.Sequence(2), time.Now(), json.RawMessage(`{"roomId": "`+room+`", "retiredAt": "2026-11-20T00:00:00Z"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := handler(t.Context(), e); err == nil {
+		t.Fatal("the handler retired the room without a database")
+	}
+	wantLine(t, &log, map[string]any{
+		logging.UseCaseKey: "RetireRoom", logging.ActorKindKey: logging.ActorProcess, logging.ActorIDKey: "reservation",
+		logging.EventIDKey: e.ID.String(), logging.EventTypeKey: "facility.RoomRetired.v1", logging.FactIDKey: e.FactID.String(),
+		logging.AggregateIDKey: room, logging.OutcomeKey: logging.OutcomeFailed,
 	})
 }
