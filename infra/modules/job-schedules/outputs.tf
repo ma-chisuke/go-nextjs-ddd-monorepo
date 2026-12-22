@@ -1,5 +1,5 @@
 output "schedule_group_name" {
-  description = "The name of the schedule group that holds the schedule of each job of the context: the name of the context."
+  description = "The name of the schedule group that holds the schedule of each job of the context: `<environment>-<name>`."
   value       = aws_scheduler_schedule_group.this.name
 }
 

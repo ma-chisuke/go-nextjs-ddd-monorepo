@@ -869,7 +869,7 @@ run "a_consumer_with_a_job_through_its_queue" {
     condition = (
       length(module.jobs) == 1
       && keys(module.jobs[0].schedules) == ["remind-organizers"]
-      && module.jobs[0].schedules["remind-organizers"].group_name == "reservation"
+      && module.jobs[0].schedules["remind-organizers"].group_name == "test-reservation"
       && module.jobs[0].schedules["remind-organizers"].expression == "rate(5 minutes)"
       && module.jobs[0].schedules["remind-organizers"].target_arn == module.subscription[0].queue_arn
     )
@@ -906,7 +906,7 @@ run "a_consumer_with_a_job_through_its_queue" {
     condition = output.jobs == {
       undelivered_queue_name = "reservation-jobs-undelivered"
       queue_name             = "reservation-events"
-      schedule_group_name    = "reservation"
+      schedule_group_name    = "test-reservation"
     }
     error_message = "The alarms watch the dead-letter queue of the schedules, and know the queue to which the jobs send."
   }

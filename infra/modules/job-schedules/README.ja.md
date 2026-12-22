@@ -1,12 +1,12 @@
 # job-schedules
 
 文脈1つのジョブのうち、その文脈のキューを通して動くもののスケジュールを作るモジュールである。TPL-0036 の1つ目の方式にあたる。
-Amazon EventBridge Scheduler は、文脈の名前を付けたスケジュールグループに、ジョブごとのスケジュールを持つ。呼び出しのたびに、文脈の受け取る側がイベントを読むキューへ、メッセージを直接置く。イベントバスは通らない。
+Amazon EventBridge Scheduler は、環境と文脈の名前を付けたスケジュールグループに、ジョブごとのスケジュールを持つ。呼び出しのたびに、文脈の受け取る側がイベントを読むキューへ、メッセージを直接置く。イベントバスは通らない。
 モジュール [context-service](../context-service/README.ja.md) は、入力 `jobs` のうち方式が `queue` のジョブについて、このモジュールを呼ぶ。
 
 | リソース | 中身 |
 |---|---|
-| スケジュールグループ `<name>` | 文脈のスケジュール。ジョブごとに1つあり、ジョブの名前が付く |
+| スケジュールグループ `<environment>-<name>` | 文脈のスケジュール。ジョブごとに1つあり、ジョブの名前が付く |
 | キュー `<name>-jobs-undelivered` | Scheduler がポリシーどおりに再試行しても文脈のキューに渡せなかった呼び出し。エラーはメッセージの属性になる |
 | ロール `<environment>-<name>-scheduler` | Scheduler が送るときに引き受けるロール。文脈のキューと `<name>-jobs-undelivered` への `sqs:SendMessage` だけを許す |
 
@@ -25,4 +25,4 @@ Amazon EventBridge Scheduler は、文脈の名前を付けたスケジュール
 
 入力、出力、リソースの一覧は、terraform-docs がコードから[英語版](README.md)に書き出す。コードの中の説明は英語なので、一覧は英語版だけにある。
 
-<!-- i18n-source: README.md sha256:c891997bb1dd8ea4f63d5f725af5864bab01868b266c57b82ad7941afb7fa338 -->
+<!-- i18n-source: README.md sha256:a76d0b9f6da6145ce18805630d6cb15df69c4323e77b6a9c084d9f4d941e77f7 -->

@@ -144,8 +144,10 @@ job() {
     exit 2
   fi
   eval "$(environment)"
-  if ! schedule=$(aws scheduler get-schedule --group-name "$context" --name "$name" --output json 2>&1); then
-    echo "aws: AWS Emulator holds no schedule $name in the group $context: name a job of the way queue in infra/live/_units/contexts/$context.jobs.json, and start the system with \`make up\` or apply it with \`make aws-apply\`" >&2
+  # infra/local applies the schedules as the environment local, which names
+  # their group (infra/modules/job-schedules).
+  if ! schedule=$(aws scheduler get-schedule --group-name "local-$context" --name "$name" --output json 2>&1); then
+    echo "aws: AWS Emulator holds no schedule $name in the group local-$context: name a job of the way queue in infra/live/_units/contexts/$context.jobs.json, and start the system with \`make up\` or apply it with \`make aws-apply\`" >&2
     exit 1
   fi
   target=$(jq -r '.Target.Arn' <<< "$schedule")

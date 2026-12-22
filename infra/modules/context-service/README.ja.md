@@ -72,7 +72,7 @@
 入力 `jobs` は、文脈の定期の処理（TPL-0036）を、ジョブの名前ごとに示す。中身は、`schedule`（`rate(...)` か `cron(...)`）、cron の式のための `time_zone`、`way` である。
 ユニットは、これを `infra/live/_units/contexts/<name>.jobs.json` から読む。lint-arch は、このファイルを文脈のコマンドが持つジョブの一覧と比べる（ルール `arch/job-list`）。そのため、片方にしかないジョブがあると `make check` が失敗する。
 
-- 方式 `queue` は、TPL-0036 の1つ目の方式である。このジョブについて、モジュール [job-schedules](../job-schedules/README.ja.md) が、スケジュールグループ `<name>` に EventBridge Scheduler のスケジュールを作る。スケジュールは購読のキューにメッセージを置き、文脈の受け取る側がジョブを動かす。スケジュールは、再試行のポリシーを自分で決め、Scheduler が渡せなかったものを `<name>-jobs-undelivered` に残す。このキューは、モジュール [monitoring](../monitoring/README.ja.md) が見張る。送るときのロールは `<environment>-<name>-scheduler` で、文脈のキューとこのデッドレターキューにだけ送れる。購読かワーカーのない文脈では、モジュールがこの方式のジョブを拒む。
+- 方式 `queue` は、TPL-0036 の1つ目の方式である。このジョブについて、モジュール [job-schedules](../job-schedules/README.ja.md) が、スケジュールグループ `<environment>-<name>` に EventBridge Scheduler のスケジュールを作る。スケジュールは購読のキューにメッセージを置き、文脈の受け取る側がジョブを動かす。スケジュールは、再試行のポリシーを自分で決め、Scheduler が渡せなかったものを `<name>-jobs-undelivered` に残す。このキューは、モジュール [monitoring](../monitoring/README.ja.md) が見張る。送るときのロールは `<environment>-<name>-scheduler` で、文脈のキューとこのデッドレターキューにだけ送れる。購読かワーカーのない文脈では、モジュールがこの方式のジョブを拒む。
 - 方式 `task`（ジョブ専用のタスク）は、まだ作っていない。モジュールはこれを拒む。
 
 ジョブは、タスクのロールに何も足さない。受け取る側は、呼び出しをイベントと同じように受け取るからである。ジョブのない文脈には、スケジュールも、スケジュールのデッドレターキューも、Scheduler のロールもない。
@@ -111,4 +111,4 @@ AWS にはまだ適用していない。AWS Emulator は、モジュール netwo
 
 入力、出力、リソースの一覧は、terraform-docs がコードから[英語版](README.md)に書き出す。コードの中の説明は英語なので、一覧は英語版だけにある。
 
-<!-- i18n-source: README.md sha256:52d1e9caa9588110c0027f4034ca07065349e9e644e891bba0d9498802faa118 -->
+<!-- i18n-source: README.md sha256:b51ce67de2598793aed193651101b34c3ed1e73dbea886970d954adcc8b29a5b -->

@@ -103,7 +103,7 @@ alarm stg-web-unhealthy-targets $topic $topic
 watches stg-web-unhealthy-targets TargetGroup=targetgroup/stg-web/29e6a0e2a7b808d2
 watches stg-web-unhealthy-targets LoadBalancer=app/stg-web/84d24bff356c6c7f
 deployment stg-deployment-failed $topic
-schedule reservation remind-organizers $sqs:reservation-events $sqs:reservation-jobs-undelivered 3600/185
+schedule stg-reservation remind-organizers $sqs:reservation-events $sqs:reservation-jobs-undelivered 3600/185
 alarm stg-queue-reservation-jobs-undelivered-age $topic $topic
 watches stg-queue-reservation-jobs-undelivered-age QueueName=reservation-jobs-undelivered
 alarm stg-queue-reservation-jobs-undelivered-messages $topic $topic
@@ -165,11 +165,11 @@ EOF
 # A schedule of a job without a dead-letter queue and without a retry
 # policy, and one whose dead-letter queue has no alarm (TPL-0036).
 expect schedule "$(grep -v -e 'QueueName=reservation-jobs-undelivered$' <<< "$facts")
-schedule reservation close-the-day $sqs:reservation-events - -" "$(
+schedule stg-reservation close-the-day $sqs:reservation-events - -" "$(
   cat << EOF
 $at: [rehearse/alarms] the dead-letter queue reservation-jobs-undelivered of the schedule remind-organizers has no alarm: a message there is an invocation of a job that Scheduler could not hand over (infra/modules/monitoring, TPL-0036)
-$at: [rehearse/alarms] the schedule close-the-day of the group reservation has no dead-letter queue: an invocation of its job that Scheduler cannot hand over is lost (infra/modules/job-schedules, TPL-0036)
-$at: [rehearse/alarms] the schedule close-the-day of the group reservation has no retry policy of its own: the module names one, so that a change of the defaults of Scheduler changes nothing (infra/modules/job-schedules, TPL-0036)
+$at: [rehearse/alarms] the schedule close-the-day of the group stg-reservation has no dead-letter queue: an invocation of its job that Scheduler cannot hand over is lost (infra/modules/job-schedules, TPL-0036)
+$at: [rehearse/alarms] the schedule close-the-day of the group stg-reservation has no retry policy of its own: the module names one, so that a change of the defaults of Scheduler changes nothing (infra/modules/job-schedules, TPL-0036)
 EOF
 )" 1
 

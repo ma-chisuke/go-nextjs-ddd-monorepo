@@ -74,12 +74,12 @@ run "each_job_has_a_schedule_on_the_queue_of_the_context" {
   assert {
     condition = alltrue([
       for job, schedule in aws_scheduler_schedule.this :
-      schedule.name == job && schedule.group_name == "cleaning"
+      schedule.name == job && schedule.group_name == "stg-cleaning"
       && schedule.flexible_time_window[0].mode == "OFF"
       && schedule.target[0].arn == "arn:aws:sqs:ap-northeast-1:123456789012:cleaning-events"
       && schedule.target[0].role_arn == "arn:aws:iam::123456789012:role/stg-cleaning-scheduler"
     ])
-    error_message = "The schedule of each job is named after the job, in the group cleaning, at its exact time, and sends to the queue cleaning-events with the role of the module."
+    error_message = "The schedule of each job is named after the job, in the group stg-cleaning, at its exact time, and sends to the queue cleaning-events with the role of the module."
   }
 
   assert {
@@ -93,8 +93,8 @@ run "each_job_has_a_schedule_on_the_queue_of_the_context" {
   }
 
   assert {
-    condition     = aws_scheduler_schedule_group.this.name == "cleaning" && aws_iam_role.scheduler.name == "stg-cleaning-scheduler"
-    error_message = "The group has the name of the context, and the role the names of the environment and of the context."
+    condition     = aws_scheduler_schedule_group.this.name == "stg-cleaning" && aws_iam_role.scheduler.name == "stg-cleaning-scheduler"
+    error_message = "The group and the role have the names of the environment and of the context."
   }
 }
 
@@ -213,9 +213,9 @@ run "scheduler_assumes_the_role_for_the_group_of_the_context" {
       for c in data.aws_iam_policy_document.assume.statement[0].condition : c.variable => "${c.test} ${join(" ", c.values)}"
       } == {
       "aws:SourceAccount" = "StringEquals 123456789012"
-      "aws:SourceArn"     = "ArnEquals arn:aws:scheduler:ap-northeast-1:123456789012:schedule-group/cleaning"
+      "aws:SourceArn"     = "ArnEquals arn:aws:scheduler:ap-northeast-1:123456789012:schedule-group/stg-cleaning"
     }
-    error_message = "Scheduler assumes the role for the schedule group cleaning of the account alone."
+    error_message = "Scheduler assumes the role for the schedule group stg-cleaning of the account alone."
   }
 }
 

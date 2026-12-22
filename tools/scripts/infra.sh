@@ -722,9 +722,12 @@ verify_alarms() {
           ((.Dimensions // []) + [(.Metrics // [])[] | .MetricStat.Metric.Dimensions // [] | .[]]
             | .[] | "watches\t" + $name + "\t" + .Name + "=" + .Value)'
     # The schedules of the jobs (TPL-0036), with what Scheduler does with an
-    # invocation that it cannot hand over.
+    # invocation that it cannot hand over. Those of the region alone:
+    # Scheduler of AWS Emulator lists the schedules of every region, those of
+    # the local system included.
     aws scheduler list-schedules --region "$region" --output json \
-      | jq -r '.Schedules[] | [.GroupName, .Name] | @tsv' \
+      | jq -r --arg region "$region" '.Schedules[] | select(.Arn | contains(":scheduler:" + $region + ":"))
+        | [.GroupName, .Name] | @tsv' \
       | while IFS="$(printf '\t')" read -r group name; do
         aws scheduler get-schedule --region "$region" --group-name "$group" --name "$name" --output json \
           | jq -r '["schedule", .GroupName, .Name, .Target.Arn, (.Target.DeadLetterConfig.Arn // "-"),

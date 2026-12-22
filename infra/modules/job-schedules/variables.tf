@@ -1,10 +1,10 @@
 variable "environment" {
-  description = "The name of the environment, such as `stg`, which starts the name of the role of Scheduler, as it starts the names of the other roles of the context."
+  description = "The name of the environment, such as `stg`, which starts the names of the schedule group and of the role of Scheduler, as it starts the names of the other roles of the context."
   type        = string
 }
 
 variable "name" {
-  description = "The name of the context, such as `reservation`. The schedule group of its jobs has this name, its dead-letter queue is `<name>-jobs-undelivered`, and the role with which Scheduler sends is `<environment>-<name>-scheduler`."
+  description = "The name of the context, such as `reservation`. The schedule group of its jobs is `<environment>-<name>`, its dead-letter queue is `<name>-jobs-undelivered`, and the role with which Scheduler sends is `<environment>-<name>-scheduler`."
   type        = string
 }
 

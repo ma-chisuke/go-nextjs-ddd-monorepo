@@ -508,7 +508,7 @@ run "the_dead_letter_queue_of_the_schedules_has_its_alarms" {
       reservation = {
         undelivered_queue_name = "reservation-jobs-undelivered"
         queue_name             = "reservation-events"
-        schedule_group_name    = "reservation"
+        schedule_group_name    = "stg-reservation"
       }
     }
   }
@@ -561,7 +561,7 @@ run "a_schedule_that_stops_the_workers_leaves_out_the_age_of_a_queue_of_jobs" {
       reservation = {
         undelivered_queue_name = "reservation-jobs-undelivered"
         queue_name             = "reservation-events"
-        schedule_group_name    = "reservation"
+        schedule_group_name    = "stg-reservation"
       }
     }
   }

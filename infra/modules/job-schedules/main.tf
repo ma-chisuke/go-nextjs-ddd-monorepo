@@ -20,12 +20,17 @@
 
 locals {
   undelivered_name = "${var.name}-jobs-undelivered"
+  # The group is named as the roles of the context are, after the environment
+  # and the context. An account holds one environment, but Scheduler of AWS
+  # Emulator keeps the groups of every region together, where the schedules of
+  # the local system (infra/local) and those of the rehearsal of stg meet.
+  group_name = "${var.environment}-${var.name}"
 
   # The ARNs that the role and its trust policy name, spelled out, as the
   # module event-subscription spells out those of its queues.
   arn_prefix      = "arn:${data.aws_partition.current.partition}:sqs:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}"
   undelivered_arn = "${local.arn_prefix}:${local.undelivered_name}"
-  group_arn       = "arn:${data.aws_partition.current.partition}:scheduler:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:schedule-group/${var.name}"
+  group_arn       = "arn:${data.aws_partition.current.partition}:scheduler:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:schedule-group/${local.group_name}"
 
   # What the role of Scheduler may do: send the invocations to the queue of
   # the context, and nowhere else (TPL-0036), and keep what it cannot send in
@@ -63,7 +68,7 @@ data "aws_partition" "current" {}
 # The schedules of the context, in a group of their own: the trust policy of
 # the role names the group, and a person finds the jobs of the context there.
 resource "aws_scheduler_schedule_group" "this" {
-  name = var.name
+  name = local.group_name
 }
 
 # An invocation that Scheduler could not hand to the queue waits here, with
