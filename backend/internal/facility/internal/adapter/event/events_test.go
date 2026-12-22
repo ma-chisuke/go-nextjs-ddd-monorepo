@@ -242,6 +242,21 @@ func TestTheMappingNeedsIDs(t *testing.T) {
 	}
 }
 
+// An envelope whose data does not encode fails the change with the cause,
+// and returns no envelope.
+func TestAnEnvelopeThatCannotBeBuiltFails(t *testing.T) {
+	t.Parallel()
+	retired := app.RoomRetired{Room: sampleRoom, RetiredAt: sampleTime}
+	m := &Mapping{newID: uuid.NewV7, publish: func(app.Event) ([]published, error) {
+		return one(typeRoomRetired, retired.Room, retired.RetiredAt, make(chan int)), nil
+	}}
+	got, err := m.Envelopes([]app.Event{retired}, 2)
+	var unsupported *json.UnsupportedTypeError
+	if !errors.As(err, &unsupported) || got != nil {
+		t.Errorf("got %+v and %v, want the error of the encoding", got, err)
+	}
+}
+
 // factTypes returns the names of the types that implement app.Event, in
 // order: those with the method event, which only the package app can
 // declare.
