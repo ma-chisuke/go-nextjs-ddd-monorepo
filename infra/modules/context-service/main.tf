@@ -103,7 +103,11 @@ locals {
   # (backend/internal/platform/job). No service runs it, so it has no
   # desired count, and the working hours do not stop it: it runs at the time
   # of its schedule, and wakes the database if it pauses (TPL-0034). Each
-  # gets the secrets of the jobs beyond that of the database.
+  # gets the secret of the database alone, and calls no API: ECS Service
+  # Connect serves only the tasks that services create, so a task that
+  # Scheduler starts cannot resolve the names at which the APIs answer
+  # ("Only the tasks that services create are supported.", Amazon ECS
+  # Service Connect components, read on 2026-12-23).
   job_processes = {
     for name, job in var.jobs : "${var.name}-job-${name}" => {
       log_prefix    = "job-${name}"
@@ -112,7 +116,7 @@ locals {
       cpu           = coalesce(job.cpu, 256)
       memory        = coalesce(job.memory, 512)
       serves        = false
-      secrets       = var.job_secrets
+      secrets       = {}
     }
     if job.way == "task"
   }

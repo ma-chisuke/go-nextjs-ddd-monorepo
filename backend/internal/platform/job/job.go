@@ -50,7 +50,13 @@ const (
 	Queue Way = "queue"
 	// Task: Scheduler starts a task of ECS of its own for each run, whose
 	// command is the mode job of the command of the context (RunTask), for
-	// work that takes long or runs rarely, such as once a day.
+	// work that takes long or runs rarely, such as once a day. Such a job
+	// calls no API of another context: the contexts call each other by the
+	// names of ECS Service Connect, which serves only the tasks that services
+	// create, and a task that Scheduler starts belongs to no service
+	// ("Service Connect doesn't support the following: ... Standalone tasks",
+	// Amazon ECS Service Connect components, read on 2026-12-23). A job that
+	// calls one takes the way Queue, whose consumer is a task of a service.
 	Task Way = "task"
 )
 

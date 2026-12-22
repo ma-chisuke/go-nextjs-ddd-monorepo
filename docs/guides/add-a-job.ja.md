@@ -17,10 +17,11 @@ Scheduler は少なくとも1回届けるので、どのジョブも2回動い�
 | 頻度 | 数分ごとから1時間ごとまで | 1時間ごとか、それより少なく。毎晩1回などである |
 | 遅れた実行や失われた実行の損失 | 小さい。ジョブは時計を見て決めるので、数分後の次の呼び出しが、遅れた呼び出しや届かなかった呼び出しの仕事を済ませる | 大きい。次の実行は、次の夜などのジョブの次の時刻まで来ない。Scheduler は1時間タスクの起動を再試行し、そのあと呼び出しをデッドレターキューに残す。ジョブは自分のデータを見て決めるので、次の実行が失われた実行の仕事を済ませる |
 | 稼働時間（TPL-0034） | 稼働時間の外では、受け取る側がタスクを動かさない。夜の呼び出しはキューで待ち、朝の最初の実行が仕事をする。残りの呼び出しには、もう仕事が残っていない | 稼働時間の外でも、その時刻に動く。実行のためにデータベースを再開させる |
+| ほかの文脈の API の呼び出し | できる。受け取る側はサービスのタスクなので、サービスのどのプロセスとも同じく、ECS Service Connect を通して `http://<context>:8080` を解決する | できない。ジョブのタスクはどのサービスにも属さず、ECS Service Connect が扱うのはサービスが作るタスクだけである（「Service Connect doesn't support the following: … Standalone tasks」、[Amazon ECS Service Connect components](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/service-connect-concepts-deploy.html)、2026-12-23 に読んだ） |
 | 足されるもの | 受け取る側を持つ文脈なら、一覧の1行。持たない文脈には、先に受け取る側が要る | タスク定義、それを起動するスケジュール、失敗したジョブのルールでの自分の分、実行ごとの Fargate のタスク |
 
-実行が数秒で終わり、遅れても害がないなら、方式 `queue` を選ぶ。
-実行が長いとき、専用のメモリーが要るとき、稼働時間の外でもその時刻に動く必要があるときは、方式 `task` を選ぶ。文脈が受け取る側を持たず、それが要らないときも同じである。
+実行が数秒で終わり、遅れても害がないなら、方式 `queue` を選ぶ。ほかの文脈の API を呼ぶジョブも、すべてこの方式にする。
+実行が長いとき、専用のメモリーが要るとき、稼働時間の外でもその時刻に動く必要があるときは、方式 `task` を選ぶ。文脈が受け取る側を持たず、それが要らないときも同じである。ただし、どれもジョブが API を呼ばない場合に限る。そのジョブが相手にするものは、文脈のデータベースにある。
 
 ## 両方の方式に共通の手順
 
@@ -122,11 +123,11 @@ Scheduler は少なくとも1回届けるので、どのジョブも2回動い�
    }
    ```
 
-   `ConsumerDeps` のない文脈は、ジョブの依存の型を Reservation から取る。1つのジョブの一覧は、1つの依存の型を持つ。ほかの文脈の API を呼ぶジョブは、Reservation の API と同じように、`apitoken.ReadSigner` で `API_TOKEN_SIGNING_KEY` も読む。
+   `ConsumerDeps` のない文脈は、ジョブの依存の型を Reservation から取る。1つのジョブの一覧は、1つの依存の型を持つ。この方式のジョブは API を呼ばないので、モードは API のトークンの鍵を読まない。
 
    確認：`make check` が `arch/job-list` を通る。方式 `task` のジョブを挙げ、`platform/job` の `RunTask` を呼ばないコマンドがあると、`lint-arch`（`arch/job-lock`）で失敗する。
 
-5. ユニットには、`<context>.jobs.json` のジョブの行のほかに何も要らない。モジュール `context-service` が、ジョブのタスク定義とスケジュールを作る。タスク定義は文脈のイメージを使い、コマンドは `job <job>` である。スケジュールはそのタスクをクラスターで起動し、起動先は文脈のサービスと同じサブネットとセキュリティグループである（[context-service の README](../../infra/modules/context-service/README.ja.md#ジョブ)）。API を呼ぶジョブは、ユニットの入力 `job_secrets` を通して文脈の秘密鍵を受け取る。ワーカーが `secrets` で受け取るのと同じで、`job_secrets = dependency.keys.outputs.signing_secrets[local.name]` と書く。
+5. ユニットには、`<context>.jobs.json` のジョブの行のほかに何も要らない。モジュール `context-service` が、ジョブのタスク定義とスケジュールを作る。タスク定義は文脈のイメージを使い、コマンドは `job <job>` である。スケジュールはそのタスクをクラスターで起動し、起動先は文脈のサービスと同じサブネットとセキュリティグループである（[context-service の README](../../infra/modules/context-service/README.ja.md#ジョブ)）。タスクが受け取るシークレットは、データベースのものだけである。
 
    確認：`make validate-live`。モジュールを変えたら `make validate-terraform` も実行する。
 
@@ -154,4 +155,4 @@ Scheduler は少なくとも1回届けるので、どのジョブも2回動い�
 - `docs/contexts/<context>/` の文脈の README とその翻訳が、Reservation と同じように節「ジョブ」を持つこと。その節は、ジョブ、そのスケジュールと方式、することを示す。
 - `make job` で、ジョブがローカルのシステムで動くこと。
 
-<!-- i18n-source: add-a-job.md sha256:515dc42a76a5a5872c27b4c2ed122b6d1eb1fdb2820eb59d43840de4ff51bc20 -->
+<!-- i18n-source: add-a-job.md sha256:35e042798e03c497553d505d958a41d09cdef0d30261db8a36e7cefd0962187c -->

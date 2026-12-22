@@ -17,10 +17,11 @@ The models named here belong to the sample contexts of the template; in a reposi
 | How often | Every few minutes to every hour | Every hour or more rarely, such as once a night |
 | What a late or lost run costs | Little: the job decides by the clock, so the next invocation, minutes later, does the work of one that came late or not at all | More: the next run comes at the next time of the job, such as the next night. Scheduler tries to start the task for an hour, and then keeps the invocation in a dead-letter queue; the job decides by its data, so the next run does what a lost one did not |
 | Working hours (TPL-0034) | Outside them, the consumer runs no task: the invocations of the night wait in the queue, the first run of the morning does the work, and the others find nothing left | It runs at its time, also outside the hours, and wakes the database for its run |
+| A call of the API of another context | Possible: the consumer is a task of a service, so it resolves `http://<context>:8080` through ECS Service Connect, as every process of a service does | Not possible: a task of a job belongs to no service, and ECS Service Connect serves only the tasks that services create ("Service Connect doesn't support the following: … Standalone tasks", [Amazon ECS Service Connect components](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/service-connect-concepts-deploy.html), read on 2026-12-23) |
 | What it adds | A line in a list, for a context that has a consumer; a context without one needs a consumer first | A task definition, a schedule that starts it, its share of the rule of the failed jobs, and a task of Fargate for each run |
 
-Take the way `queue` when a run ends in seconds and a late run does no harm.
-Take the way `task` when a run is long or needs memory of its own, when it must run at its time also outside the working hours, or when the context has no consumer and needs none.
+Take the way `queue` when a run ends in seconds and a late run does no harm, and for every job that calls the API of another context.
+Take the way `task` when a run is long or needs memory of its own, when it must run at its time also outside the working hours, or when the context has no consumer and needs none, if the job calls no API: what it works on is in the database of its context.
 
 ## Steps for both ways
 
@@ -122,11 +123,11 @@ Then follow the steps of the way that you chose.
    }
    ```
 
-   A context without `ConsumerDeps` takes the type of the deps of its jobs from Reservation; one list of jobs has one type of deps. A job that calls the API of another context also reads `API_TOKEN_SIGNING_KEY` with `apitoken.ReadSigner`, as the API of Reservation does.
+   A context without `ConsumerDeps` takes the type of the deps of its jobs from Reservation; one list of jobs has one type of deps. The mode reads no key of the API tokens, because a job of this way calls no API.
 
    Check: `make check` passes `arch/job-list`, and fails in `lint-arch` (`arch/job-lock`) on a command that lists a job of the way `task` and calls no `RunTask` of `platform/job`.
 
-5. The unit needs nothing beyond the line of the job in `<context>.jobs.json`: the module `context-service` creates the task definition of the job, from the image of the context with the command `job <job>`, and its schedule, which starts a task of it on the cluster, in the subnets and the security groups of the services of the context ([README of context-service](../../infra/modules/context-service/README.md#jobs)). A job that calls an API gets the private key of the context through the input `job_secrets` of the unit, as a worker gets its `secrets`: `job_secrets = dependency.keys.outputs.signing_secrets[local.name]`.
+5. The unit needs nothing beyond the line of the job in `<context>.jobs.json`: the module `context-service` creates the task definition of the job, from the image of the context with the command `job <job>`, and its schedule, which starts a task of it on the cluster, in the subnets and the security groups of the services of the context ([README of context-service](../../infra/modules/context-service/README.md#jobs)). The task gets the secret of the database, and no other.
 
    Check: `make validate-live`, and `make validate-terraform` after a change of a module.
 

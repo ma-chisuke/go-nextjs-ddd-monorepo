@@ -287,23 +287,6 @@ variable "jobs" {
   }
 }
 
-variable "job_secrets" {
-  description = "The secrets of every job of the way task beyond that of the database, as for a worker: the private key of the context, from the module keys, for a job that calls an API (TPL-0030). A job that calls none gets none, the default."
-  type        = map(string)
-  default     = {}
-  nullable    = false
-
-  validation {
-    condition     = alltrue([for name, value_from in var.job_secrets : can(regex(local.secret_name_pattern, name)) && can(regex(local.secret_value_pattern, value_from))])
-    error_message = "Name each secret of the jobs as the variable that it reads, in uppercase letters, digits, and underscores, such as API_TOKEN_SIGNING_KEY, and give the ARN of a secret of Secrets Manager, or <ARN>:<key>:: for one key of a JSON secret: the execution role may read nothing else."
-  }
-
-  validation {
-    condition     = length(setintersection(keys(var.job_secrets), concat(local.module_variables, keys(var.environment_variables)))) == 0
-    error_message = "A secret of the jobs has the name of a variable that the module sets or that environment_variables holds: ${join(", ", sort(setintersection(keys(var.job_secrets), concat(local.module_variables, keys(var.environment_variables)))))}."
-  }
-}
-
 variable "working_hours" {
   description = <<-EOT
     The working hours of the environment (TPL-0034), or null for an environment whose services run all the time. The unit passes `working_hours` of env.hcl, and the variable has no default, so that no unit leaves it out.

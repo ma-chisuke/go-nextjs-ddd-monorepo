@@ -1001,9 +1001,6 @@ run "a_job_of_the_way_task_runs_as_a_task_of_its_own" {
         memory    = 1024
       }
     }
-    job_secrets = {
-      API_TOKEN_SIGNING_KEY = "arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:test/keys/api-token/reservation/1/private-AbCdEf"
-    }
     working_hours = {
       days      = ["MON", "TUE", "WED", "THU", "FRI"]
       start     = "09:00"
@@ -1042,13 +1039,11 @@ run "a_job_of_the_way_task_runs_as_a_task_of_its_own" {
   assert {
     condition = (
       { for secret in local.containers["reservation-job-close-the-day"].secrets : secret.name => secret.valueFrom } == {
-        DATABASE_URL          = "arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:test/reservation-AbCdEf:url::"
-        API_TOKEN_SIGNING_KEY = "arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:test/keys/api-token/reservation/1/private-AbCdEf"
+        DATABASE_URL = "arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:test/reservation-AbCdEf:url::"
       }
-      && !contains([for secret in local.containers["reservation-consumer"].secrets : secret.name], "API_TOKEN_SIGNING_KEY")
-      && contains(local.execution_statements[3].resources, "arn:aws:secretsmanager:ap-northeast-1:123456789012:secret:test/keys/api-token/reservation/1/private-AbCdEf")
+      && contains([for secret in local.containers["reservation"].secrets : secret.name], "API_TOKEN_SIGNING_KEY")
     )
-    error_message = "The job gets the database and the secrets of the jobs, which the execution role may read; the consumer does not get them."
+    error_message = "The job gets the secret of the database alone, and not the key that the API of the context gets: a task that no service runs cannot resolve the name of an API, so it calls none."
   }
 
   assert {
@@ -1247,18 +1242,6 @@ run "a_worker_named_after_a_job_of_the_way_task_is_rejected" {
   }
 
   expect_failures = [var.jobs]
-}
-
-run "a_plain_secret_of_the_jobs_is_rejected" {
-  command = plan
-
-  variables {
-    job_secrets = {
-      API_TOKEN_SIGNING_KEY = "-----BEGIN PRIVATE KEY-----"
-    }
-  }
-
-  expect_failures = [var.job_secrets]
 }
 
 # Facility: an API alone, which neither publishes nor consumes.
