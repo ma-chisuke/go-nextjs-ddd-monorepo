@@ -6,8 +6,8 @@ Every threshold is a guess until an environment has run under its load: [Tune a 
 
 ## Receive the notifications
 
-Every alarm notifies the topic `<environment>-alarms` when it goes to `ALARM` and when it goes back to `OK`, and so does the rule of a failed deployment.
-A notification of that rule that the topic refuses waits in the queue `<environment>-deployment-failed-undelivered`, whose alarms notify the same topic ([A message in the queue of the undelivered events](#a-message-in-the-queue-of-the-undelivered-events)).
+Every alarm notifies the topic `<environment>-alarms` when it goes to `ALARM` and when it goes back to `OK`, and so do the rule of a failed deployment and the rule of a failed job.
+A notification of one of those rules that the topic refuses waits in the queue `<environment>-deployment-failed-undelivered` or `<environment>-job-failed-undelivered`, whose alarms notify the same topic ([A message in the queue of the undelivered events](#a-message-in-the-queue-of-the-undelivered-events)).
 `alarm_subscribers` of `infra/live/<environment>/env.hcl` names who receives them: a protocol of Amazon SNS and an endpoint each.
 Both environments start with an empty list, so the alarms and the dashboard exist and nobody is told.
 
@@ -20,7 +20,7 @@ alarm_subscribers = [{ protocol = "email", endpoint = "team@example.com" }]
 3. Fire one alarm on purpose to see a notification arrive ([Deploy](deploy.md#what-the-first-apply-must-confirm) shows how).
 
 Name an address that a team reads, not that of one person: the list is part of the repository.
-A notification of an alarm is the JSON of the alarm, with its name, its description, and the reason of the change. A PromQL alarm notifies for each series that breaches and gives no reason. The rule of a failed deployment sends its own JSON: the service, the reason that ECS gave, the time, and what to do next.
+A notification of an alarm is the JSON of the alarm, with its name, its description, and the reason of the change. A PromQL alarm notifies for each series that breaches and gives no reason. The rule of a failed deployment sends its own JSON: the service, the reason that ECS gave, the time, and what to do next. The rule of a failed job sends the task, its task definition, the code and the reason that ECS gave, the time, and what to do next.
 
 The template has one topic, and no severity, paging, or chat.
 To page someone for some alarms, add a second topic to the module, with its own subscribers in `env.hcl`, and give those alarms both topics in `alarm_actions`; the policies of the topic and of its key must let CloudWatch publish to the new topic too, as those of the first one do.
@@ -114,13 +114,13 @@ The message is an event that the worker failed to handle five times. SQS deletes
 
 ### A message in the queue of the undelivered events
 
-The target of each rule keeps what it cannot deliver in a dead-letter queue of its own, beside the dead-letter queue of the consumer: `<context>-events-undelivered` for the rule of a subscription, and `<environment>-deployment-failed-undelivered` for the rule of a failed deployment.
+The target of each rule keeps what it cannot deliver in a dead-letter queue of its own, beside the dead-letter queue of the consumer: `<context>-events-undelivered` for the rule of a subscription, `<environment>-deployment-failed-undelivered` for the rule of a failed deployment, and `<environment>-job-failed-undelivered` for the rule of a failed job.
 `<environment>-queue-<queue>-messages` fires on the first message there, and `<environment>-queue-<queue>-age` again when a message has waited there for `dead_letter_age_seconds`.
 The message is an event that never reached the queue of the consumer, or a notification that never reached the topic. EventBridge tried again for up to a day (`retry_maximum_event_age_seconds` of the module that created the rule), or not at all, for an error that no retry cures.
 
 - **Look first** at the attributes of a message, which name the rule, the target, the error code, and its message ([Send events again](redeliver-events.md#read-why-a-message-is-there)).
 - **Usual causes:** `NO_PERMISSIONS`, a policy of the queue or of the topic, or of the key of the topic, that someone changed outside Terraform; `NO_RESOURCE`, a queue that someone deleted or created again; `THROTTLING` or `INTERNAL_ERROR`, a fault of SQS or of SNS that lasted the whole day of the retries.
-- **Then** fix the cause, and send the events again, from the archive or by hand ([Send events again](redeliver-events.md#from-the-queue-of-the-undelivered-events)). A notification of a failed deployment is not sent again: read it, and purge the queue.
+- **Then** fix the cause, and send the events again, from the archive or by hand ([Send events again](redeliver-events.md#from-the-queue-of-the-undelivered-events)). A notification of a failed deployment or of a failed job is not sent again: read it, and purge the queue.
 
 ### An invocation that a schedule could not hand over
 
@@ -137,6 +137,21 @@ The message is an invocation that never reached the queue: Scheduler tried again
 
 - **Usual causes:** a policy of the role `<environment>-<context>-scheduler` that someone changed outside Terraform; a queue of the context that someone deleted or created again; a fault of SQS or of Scheduler that lasted the hour of the retries.
 - **Then** fix the cause, and delete the messages: an invocation is not sent again, because the next one does its work. The alarm on the age reminds a person who forgets.
+
+### A job failed
+
+The rule `<environment>-job-failed` of the default bus sends to the topic each task of a job of the way `task` (TPL-0036) that stopped with a status other than 0, or that could not start its container: the run of the job failed, or never began. A run that found the lock of the job taken ends with 0, and sends nothing. An environment without a job of the way `task` has no such rule.
+The notification is not an alarm, so it has no state: each failed run sends one. Such a job decides by its data, so its next run, at its time, does what the failed one did not.
+
+- **Look first** at the notification: `task` is the ARN of the task, `taskDefinition` names the job, `<environment>-<context>-job-<job>`, and `stopCode` and `reason` say why ECS stopped it. Then at the log group `/<environment>/<context>`, in the streams that start with `job-<job>/`: the line `the job failed` gives the error, with `job` and `scheduled_time` ([Observe](observe.md#the-fields-of-a-log)). While ECS still lists the stopped task, it gives the status and the reason of each container:
+
+  ```sh
+  aws ecs describe-tasks --cluster stg --tasks <arn> \
+    --query 'tasks[].[stopCode,stoppedReason,containers[].[name,exitCode,reason]]'
+  ```
+
+- **Usual causes:** an error of the work, which the line `the job failed` names; a database that did not answer within the three tries of the lock, 15 seconds apart, such as one that took longer to resume after a pause; a variable or a secret that the mode reads and does not get; a task that could not pull its image or read its secrets (`TaskFailedToStart`), which [Deploy](deploy.md#what-the-first-apply-must-confirm) describes under "What a refused call looks like". A collector that stops with a status other than 0 after the job has worked sends the task too: the line `the job ran` of the same task shows it.
+- **Then** fix the cause in a pull request, or revert the change that broke the job. To do the work before the next time of the job, start a task of its task definition by hand, as [Add a scheduled job](add-a-job.md#the-way-task) shows with `aws ecs run-task`; a run while another holds the lock does nothing.
 
 ### Events that a rule lost
 
@@ -205,6 +220,7 @@ stg has working hours, and prd has none. On an evening of stg, a person sees thi
 | [Fewer tasks than wanted](#fewer-tasks-than-wanted) | Quiet while Container Insights reports 0 tasks wanted and 0 running. If it reports nothing for a service without a task, which its documentation does not say, a period without data counts as breaching: the alarm of every service then fires each evening, and goes back to `OK` at the start. The first apply of stg shows which ([Deploy](deploy.md#what-the-first-apply-must-confirm)). |
 | [Old messages in a queue](#old-messages-in-a-queue) | Quiet on most evenings. The actions at the end keep no order between services, so the worker may stop before the relay publishes its last events. Such an event waits in the queue until the start, and fires the alarm after `queue_age_seconds`; the worker takes it at the start, and the alarm goes back to `OK`. Left out for the queue of a context with a job that runs through it: the schedule puts an invocation there all night, and the consumer runs the invocations of the night at the start, one after the other. |
 | [A message in a dead-letter queue](#a-message-in-a-dead-letter-queue), [A message in the queue of the undelivered events](#a-message-in-the-queue-of-the-undelivered-events), [An invocation that a schedule could not hand over](#an-invocation-that-a-schedule-could-not-hand-over), [Events that a rule lost](#events-that-a-rule-lost) | As by day. EventBridge and Scheduler deliver to the queue of a consumer whether its worker runs or not, and no worker moves a message to its dead-letter queue while it runs no task. |
+| [A job failed](#a-job-failed) | As by day. A job of the way `task` runs at its time, also outside the hours, and its run wakes the paused database: a run that the database answers too late fails, and notifies. |
 | [Old events in an outbox](#old-events-in-an-outbox) | Quiet. A relay without a task reports no age, and a series that stops does not breach. An event that waits in the outbox is published at the start. |
 | [A silent relay](#a-silent-relay) | Left out. By day, the alarm on the tasks of the relay tells a relay without a task, and nothing tells a relay that runs and reports no age. |
 | [Database CPU](#database-cpu), [Database connections](#database-connections), [Database capacity](#database-capacity) | Quiet. A paused instance reports 0 for `CPUUtilization` and `ACUUtilization`, and no connections; a period without data counts as below the threshold. |

@@ -27,7 +27,7 @@
 | `frontend/` | Next.js。文脈ごとに `src/features/<context>/` を置く。変える前に [frontend/AGENTS.ja.md](frontend/AGENTS.ja.md) を読む。 |
 | `contracts/` | `http/` に OpenAPI の文書、`events/` に AsyncAPI の文書と各イベントの JSON Schema。生成コードと契約のテストの元になる。 |
 | `db/` | データベースの初期設定。 |
-| `infra/` | Terraform。`modules/`、Terragrunt が実行する stg と prd のユニットを置く `live/`（[ガイド](docs/guides/deploy.ja.md)）、ローカルのシステムのためにモジュールを AWS Emulator に適用する `local/`、各文脈が受け取るイベントを `contracts/events/` から生成して置く `subscriptions/`。 |
+| `infra/` | Terraform。`modules/`、Terragrunt が実行する stg と prd のユニットを置く `live/`（[ガイド](docs/guides/deploy.ja.md)。各文脈の定期の処理のジョブを書く `live/_units/contexts/<context>.jobs.json` もここにある。[ガイド](docs/guides/add-a-job.ja.md)）、ローカルのシステムのためにモジュールを AWS Emulator に適用する `local/`、各文脈が受け取るイベントを `contracts/events/` から生成して置く `subscriptions/`。 |
 | `tools/` | このリポジトリのチェックと生成器（Go のモジュールとスクリプト）。 |
 | `make/` | make のターゲット。分野ごとに1ファイル。 |
 | `docs/adr/` | 決定の記録。`template/` はテンプレートのもの。 |
@@ -54,4 +54,4 @@
 - **環境。** `infra/live/stg/` と `infra/live/prd/` の違いは `env.hcl` だけである。ユニットは `infra/live/_units/` で、両方の環境について変える。（TPL-0015）
 - **禁止。** `.env` を読まない。force push をしない。`main` に push しない。prd にインフラを適用しない。
 
-<!-- i18n-source: AGENTS.md sha256:ece6023e2345e0fd9b4a801245492375b06116cc708a227049169d0abbf33788 -->
+<!-- i18n-source: AGENTS.md sha256:962dc6ae376d54aa22df397e46d0036ed764c127780a91039d73e0e5404bdc34 -->
