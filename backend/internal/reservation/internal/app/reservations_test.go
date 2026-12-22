@@ -282,6 +282,10 @@ func (w withStores) Run(ctx context.Context, fn func(app.Stores) error) error {
 	return w.Store.Run(ctx, func(st app.Stores) error { return fn(w.wrap(st)) })
 }
 
+func (w withStores) HandleFact(ctx context.Context, fact event.Fact, fn func(app.Stores) error) (bool, error) {
+	return w.Store.HandleFact(ctx, fact, func(st app.Stores) error { return fn(w.wrap(st)) })
+}
+
 // racing stands for a database in which another request stored its
 // reservation after the use case looked for the key, and before it wrote:
 // the first look for the key and the check of overlaps see nothing, and the
