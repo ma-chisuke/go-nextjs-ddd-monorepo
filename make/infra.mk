@@ -66,7 +66,7 @@ validate-terraform:
 # each, for stg and prd (TPL-0015). The steps are in tools/scripts/infra.sh.
 
 CHECK_TARGETS += lint-infra-live test-infra-findings test-infra-callers test-infra-egress test-infra-collector \
-	test-infra-alarms test-infra-steady test-infra-hours
+	test-infra-alarms test-infra-steady test-infra-hours test-smoke-deployed
 CHECK_ALL_TARGETS += validate-live rehearse-infra test-collector-image
 
 # The checks that run Terraform share a runner in CI (Makefile).
@@ -85,7 +85,7 @@ LIVE_SOURCES := "infra/live/*" "infra/modules/*" "contracts/events/*" "contracts
 	"tools/scripts/infra-collector.sh" "tools/scripts/infra-alarms.sh" "tools/scripts/infra-hours.sh" \
 	"tools/scripts/infra-hours.jq" "frontend/src/lib/session/cookies.ts"
 
-.PHONY: infra-lock infra-bootstrap infra-plan deploy infra-start infra-stop
+.PHONY: infra-lock infra-bootstrap infra-plan deploy infra-start infra-stop smoke-deployed
 
 # The shape of the tree: every environment has the same units, every unit has
 # a definition, and every bounded context has a unit.
@@ -154,6 +154,16 @@ test-infra-steady:
 test-infra-hours:
 	@$(TASK) $@ 'if [ -n "$$($(FILES) "tools/scripts/infra-hours.sh" "tools/scripts/infra-hours.jq" "tools/scripts/infra.sh" "tools/tests/infra_hours_test.sh")" ]; then tools/tests/infra_hours_test.sh; fi'
 
+# The smoke test of an environment in AWS (TPL-0035), tried with stand-ins
+# for the AWS CLI, pnpm, Playwright, and curl, on answers in the form of the
+# API References of Amazon Cognito and CloudWatch Logs: the refusal of prd,
+# the user of the run, deleted also when a scenario fails, the users that
+# runs which died left, a file of Playwright that holds the password, and the
+# wait for the record of the sending of each mail, which counts no line of
+# another reservation and no line that did not succeed.
+test-smoke-deployed:
+	@$(TASK) $@ 'if [ -n "$$($(FILES) "tools/scripts/smoke-deployed.sh" "tools/scripts/smoke-deployed.jq" "tools/scripts/infra.sh" "tools/tests/smoke_deployed_test.sh")" ]; then tools/tests/smoke_deployed_test.sh; fi'
+
 # The image of the collector of OpenTelemetry (infra/collector, TPL-0035):
 # built as images.sh builds it, which checks that the collector accepts its
 # configuration, then run as a task runs it, with one span and one metric
@@ -213,3 +223,12 @@ infra-start: ## Start every service outside the working hours, until their next 
 
 infra-stop: ## Stop every service until the next start of the working hours, and wait until each is steady (ENV=stg)
 	@$(INFRA) stop "$(ENV)"
+
+# The smoke test after a deployment (TPL-0035): the scenarios of
+# frontend/e2e/ tagged @deployed, against the site of the environment, as a
+# user of its user pool for the run alone, and the wait for the record of
+# the sending of their mails. The workflow Deploy runs it after `make deploy
+# ENV=stg`; it refuses prd. See docs/guides/deploy.md#the-smoke-test.
+
+smoke-deployed: ## Run the scenarios tagged @deployed against the site of an environment, and wait for their mails (ENV=stg)
+	@$(INFRA) smoke "$(ENV)"
