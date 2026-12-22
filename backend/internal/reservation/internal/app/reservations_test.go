@@ -399,6 +399,23 @@ func TestBookRoomRepeatedWhileTheFirstTryIsStored(t *testing.T) {
 	wantEvents(t, store, confirmedEvent(first.Reservation.ID(), on(10, 11)))
 }
 
+// Facility says that the room is retired: the booking is refused, and so is
+// a rescheduling of a reservation of the room, and nothing is stored.
+func TestARoomThatFacilitySaysIsRetired(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	booked := f.book(t, "k1", on(10, 11))
+	f.rooms.Retire(roomA.ID, now)
+	_, err := f.uc.BookRoom(t.Context(), booking("k2", on(12, 13)))
+	wantDomainKind(t, err, domain.KindRoomRetired)
+	attendees := int32(2)
+	_, err = f.uc.RescheduleReservation(t.Context(), app.RescheduleReservationInput{
+		Actor: ann, Reservation: booked.Reservation.ID(), Read: 1, Attendees: &attendees,
+	})
+	wantDomainKind(t, err, domain.KindRoomRetired)
+	wantEvents(t, f.store, confirmedEvent(booked.Reservation.ID(), on(10, 11)))
+}
+
 func TestBookRoomWhenFacilitySaysNo(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

@@ -16,10 +16,10 @@ Reservation は、部屋の予約を受け持つ。ある時間帯に部屋を�
 
 | 操作 | すること | この操作に固有の problem |
 |---|---|---|
-| `POST /reservations`（`bookRoom`） | 呼び出した人の名前で部屋を予約し、201 で予約を返す。`Location` にはその URL が、`ETag` にはそのバージョンが入る。`Idempotency-Key` が要る。同じキーと同じ本文で繰り返したリクエストは、最初のリクエストが作った予約を受け取る | 予約の決まり（下記）、[unknown-room](../../problems/unknown-room.ja.md)、[room-already-booked](../../problems/room-already-booked.ja.md)、[idempotency-key-reused](../../problems/idempotency-key-reused.ja.md)、[facility-unavailable](../../problems/facility-unavailable.ja.md) |
+| `POST /reservations`（`bookRoom`） | 呼び出した人の名前で部屋を予約し、201 で予約を返す。`Location` にはその URL が、`ETag` にはそのバージョンが入る。`Idempotency-Key` が要る。同じキーと同じ本文で繰り返したリクエストは、最初のリクエストが作った予約を受け取る | 予約の決まり（下記）、[unknown-room](../../problems/unknown-room.ja.md)、[room-retired](../../problems/room-retired.ja.md)、[room-already-booked](../../problems/room-already-booked.ja.md)、[idempotency-key-reused](../../problems/idempotency-key-reused.ja.md)、[facility-unavailable](../../problems/facility-unavailable.ja.md) |
 | `GET /reservations`（`listReservations`） | 確定した予約と取り消された予約を、始まりの順に1ページずつ一覧する。1つの部屋か、ある期間で絞り込める | [invalid-cursor](../../problems/invalid-cursor.ja.md) |
 | `GET /reservations/{reservationId}`（`getReservation`） | 1つの予約を、`ETag` に入れたそのバージョンとともに返す | [reservation-not-found](../../problems/reservation-not-found.ja.md) |
-| `PATCH /reservations/{reservationId}`（`rescheduleReservation`） | 確定した予約の時間帯か参加人数を変える。変えられるのは予約の主催者だけである。クライアントが読んだバージョンを `If-Match` に入れる必要がある | 予約の決まり、[not-the-organizer](../../problems/not-the-organizer.ja.md)、[reservation-cancelled](../../problems/reservation-cancelled.ja.md)、[reservation-not-found](../../problems/reservation-not-found.ja.md)、[unknown-room](../../problems/unknown-room.ja.md)、[room-already-booked](../../problems/room-already-booked.ja.md)、[facility-unavailable](../../problems/facility-unavailable.ja.md)、[precondition-required](../../problems/precondition-required.ja.md)、[precondition-failed](../../problems/precondition-failed.ja.md) |
+| `PATCH /reservations/{reservationId}`（`rescheduleReservation`） | 確定した予約の時間帯か参加人数を変える。変えられるのは予約の主催者だけである。クライアントが読んだバージョンを `If-Match` に入れる必要がある | 予約の決まり、[not-the-organizer](../../problems/not-the-organizer.ja.md)、[reservation-cancelled](../../problems/reservation-cancelled.ja.md)、[reservation-not-found](../../problems/reservation-not-found.ja.md)、[unknown-room](../../problems/unknown-room.ja.md)、[room-retired](../../problems/room-retired.ja.md)、[room-already-booked](../../problems/room-already-booked.ja.md)、[facility-unavailable](../../problems/facility-unavailable.ja.md)、[precondition-required](../../problems/precondition-required.ja.md)、[precondition-failed](../../problems/precondition-failed.ja.md) |
 | `POST /reservations/{reservationId}/cancellation`（`cancelReservation`） | 確定した予約を取り消す。取り消せるのは、予約の主催者とスタッフである。`If-Match` が要る | [not-the-organizer](../../problems/not-the-organizer.ja.md)、[cancellation-too-late](../../problems/cancellation-too-late.ja.md)、[reservation-cancelled](../../problems/reservation-cancelled.ja.md)、[reservation-not-found](../../problems/reservation-not-found.ja.md)、[precondition-required](../../problems/precondition-required.ja.md)、[precondition-failed](../../problems/precondition-failed.ja.md) |
 
 予約の決まりのうち時間帯の決まりに反すると、[period-out-of-order](../../problems/period-out-of-order.ja.md)・[period-misaligned](../../problems/period-misaligned.ja.md)・[period-too-long](../../problems/period-too-long.ja.md)・[period-in-past](../../problems/period-in-past.ja.md) のどれかで答える。参加人数と部屋の決まりに反すると、[no-attendees](../../problems/no-attendees.ja.md)・[over-capacity](../../problems/over-capacity.ja.md)・[outside-opening-hours](../../problems/outside-opening-hours.ja.md) のどれかで答える。
@@ -58,6 +58,7 @@ Reservation はどのイベントも購読しない。
 - 時間帯は始まりより後に終わり、15分刻みの時刻に始まって終わり、長くても4時間で、過去には始まらない。始まりを含み終わりを含まないので、ある予約が終わる時刻に次の予約を始められる。
 - 参加人数は1人以上で、部屋の定員に収まる。
 - 時間帯は、部屋のタイムゾーンで読んだ、ある1日の利用時間の中に収まる。
+- 廃止された部屋は、時間帯と参加人数にかかわらず予約できず、その部屋の予約も変更できない。ドメインは、時間帯と参加人数を見る前に room-retired で拒む。部屋がいつ廃止されたかは Facility が伝える。すでに取り消した予約なら、そのことを先に伝える。
 - 1つの部屋の確定した予約どうしは重ならない。まずユースケースが確かめ、同じ瞬間に保存しようとした2つのリクエストの間では、排他制約 `reservations_no_overlap` が決める。
 - 変更した予約は、新しい予約と同じ決まりに従う。取り消した予約は、変更も、もう一度の取り消しもできない。
 - 予約は、始まる30分前まで取り消せる。取り消した時点から、その時間帯の部屋は空く。
@@ -69,10 +70,10 @@ Reservation はどのイベントも購読しない。
 
 ## ほかの文脈から必要とするもの
 
-Reservation は、予約と変更のたびに、部屋の定員・利用時間・タイムゾーンを必要とする。これらは Facility が持つ。
+Reservation は、予約と変更のたびに、部屋の定員・利用時間・タイムゾーンと、部屋が廃止されたかどうかを必要とする。これらは Facility が持つ。
 
 - `internal/app/` のポート `RoomDirectory` が、Reservation に必要なものを Reservation 自身の言葉で表す。
-- アダプター `internal/adapter/facility/` がこのポートを実装する。`contracts/http/facility.openapi.yaml` から oapi-codegen が生成したクライアントで、`GET /rooms/{roomId}` を呼ぶ。Facility の部屋は `domain.Room` に変換するので、Facility の型がアダプターの外に出ることはない（TPL-0005）。
+- アダプター `internal/adapter/facility/` がこのポートを実装する。`contracts/http/facility.openapi.yaml` から oapi-codegen が生成したクライアントで、`GET /rooms/{roomId}` を呼ぶ。Facility の部屋は `domain.Room` に変換する。Facility が部屋を廃止していれば、`retiredAt` の時刻も移す。そのため、Facility の型がアダプターの外に出ることはない（TPL-0005）。
 - Facility の problem である room-not-found は [unknown-room](../../problems/unknown-room.ja.md) になる。Facility の失敗、使えない答え、3秒以内に答えがないことは、`Retry-After` 付きの [facility-unavailable](../../problems/facility-unavailable.ja.md) になる。
 - ユースケースが尋ねるのは、1つのリクエストにつき1回、トランザクションの関数の前である。この関数は、競合のあとでやり直す（TPL-0032）。予約のリクエストが冪等キーを付けて再び来たときは、尋ねない。呼び出しのタイムアウトは、サーバーがリクエストに応答のために与える時間（`httpserver.WriteTimeout`、30秒）の半分以下である。`NewDirectory` はそれより長いタイムアウトを拒む。そのため、Facility が答えなくても、リクエストには 503 を返す時間が残る（TPL-0033）。
 - Reservation が Facility を呼んでよいのは、自分の API の文書が web だけを名指すからである。別の文脈から呼ばれる文脈は、自分では文脈を呼ばない（TPL-0033、`arch/one-step`）。
@@ -95,4 +96,4 @@ Reservation は、予約と変更のたびに、部屋の定員・利用時間�
 - 変更するフォームと取り消すフォームは、ページが表示したバージョンを `If-Match` で送る。precondition-failed か reservation-cancelled のときは、ページがメッセージと予約の今の状態を表示する（`changes.ts`）。
 - 人が対処できる problem の種類には、それぞれ専用の文言がある。関係する項目があれば、文言はその項目に出る（`problems.ts`）。ほかの problem は、title と detail をそのまま表示する。
 
-<!-- i18n-source: README.md sha256:eb0e05752085ef2b4cd7687d3b4f55dd3c2072c8aa398cb3d77222fa66da61e2 -->
+<!-- i18n-source: README.md sha256:a85667905ad6e10650bf2ad15522cce904cd0fcbdb8b0d088cc98ceb66a5932c -->

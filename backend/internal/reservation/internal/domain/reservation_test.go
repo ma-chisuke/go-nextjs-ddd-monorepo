@@ -61,6 +61,12 @@ func TestBook(t *testing.T) {
 	// A room without a time zone reads its opening hours in UTC.
 	utcRoom := room
 	utcRoom.TimeZone = nil
+	// A room that was retired a day ago takes no booking, whatever the
+	// terms, and so does a room retired one nanosecond after the zero time.
+	retiredRoom := room
+	retiredRoom.RetiredAt = at(17, 10, 0)
+	barelyRetired := room
+	barelyRetired.RetiredAt = time.Time{}.Add(time.Nanosecond)
 
 	tests := []struct {
 		name      string
@@ -101,6 +107,11 @@ func TestBook(t *testing.T) {
 			4, 0,
 		},
 		{"inside the opening hours in Tokyo, before them in UTC", utcRoom, on(20, 10, 0, 11, 0), 4, domain.KindOutsideOpeningHours},
+		{"a retired room", retiredRoom, on(20, 10, 0, 11, 0), 4, domain.KindRoomRetired},
+		{"a room retired just after the zero time", barelyRetired, on(20, 10, 0, 11, 0), 4, domain.KindRoomRetired},
+		// The retirement comes before every rule of the terms: no other
+		// period or number of attendees books a retired room.
+		{"a retired room for terms that break a rule", retiredRoom, on(18, 9, 45, 11, 0), 9, domain.KindRoomRetired},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -162,6 +173,21 @@ func TestReschedule(t *testing.T) {
 	wantKind(t, err, domain.KindOverCapacity)
 	_, _, err = original.Reschedule(room, on(18, 9, 45, 11, 0), 4, now)
 	wantKind(t, err, domain.KindPeriodInPast)
+
+	// No reservation of a retired room is rescheduled, whatever the terms,
+	// and a cancelled one says first that it is cancelled.
+	retired := room
+	retired.RetiredAt = at(18, 9, 0)
+	_, _, err = original.Reschedule(retired, on(20, 14, 0, 16, 0), 6, now)
+	wantKind(t, err, domain.KindRoomRetired)
+	_, _, err = original.Reschedule(retired, on(18, 9, 45, 11, 0), 9, now)
+	wantKind(t, err, domain.KindRoomRetired)
+	cancelled, _, err := original.Cancel(now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = cancelled.Reschedule(retired, on(20, 14, 0, 16, 0), 6, now)
+	wantKind(t, err, domain.KindReservationCancelled)
 
 	// The room cannot change.
 	other := room
@@ -237,6 +263,10 @@ func TestErrorDetails(t *testing.T) {
 	}
 	_, _, cancelledAgain := cancelled.Cancel(now)
 	_, _, rescheduledCancelled := cancelled.Reschedule(room, on(20, 14, 0, 15, 0), 4, now)
+	// Retired at 09:00 in Tokyo, which is midnight in UTC.
+	retired := room
+	retired.RetiredAt = at(18, 9, 0)
+	_, _, rescheduledRetired := booked.Reschedule(retired, on(20, 14, 0, 15, 0), 4, now)
 
 	tests := []struct {
 		name string
@@ -263,6 +293,11 @@ func TestErrorDetails(t *testing.T) {
 		},
 		{"cancelled again", cancelledAgain, "The reservation is cancelled already."},
 		{"rescheduled after its cancellation", rescheduledCancelled, "The reservation is cancelled, so it cannot be rescheduled."},
+		{"a retired room", refused(retired, on(20, 10, 0, 11, 0), 4), "The room was retired at 2026-11-18T00:00:00Z, so it can no longer be booked."},
+		{
+			"rescheduled in a retired room", rescheduledRetired,
+			"The room was retired at 2026-11-18T00:00:00Z, so its reservations can no longer be rescheduled.",
+		},
 	}
 	for _, tt := range tests {
 		var business *domain.Error
@@ -346,7 +381,7 @@ func TestKinds(t *testing.T) {
 	}
 	// The list ends with the last kind. A new kind goes after it, and takes
 	// its place here.
-	if last := domain.KindNotTheOrganizer; len(kinds) != int(last) {
+	if last := domain.KindRoomRetired; len(kinds) != int(last) {
 		t.Errorf("Kinds() lists %d kinds, want every kind up to %d", len(kinds), last)
 	}
 }

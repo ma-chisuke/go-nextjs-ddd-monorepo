@@ -26,7 +26,9 @@ export interface paths {
          *     hour, lasts at most 4 hours, does not start in the past, and lies
          *     inside the opening hours of the room on one day, read in the time zone
          *     of the room. The attendees fit the capacity of the room, and no other
-         *     confirmed reservation of the room overlaps the period.
+         *     confirmed reservation of the room overlaps the period. A retired room
+         *     takes no booking: the API answers with 409 and the problem
+         *     `room-retired`, whatever the period and the attendees.
          *
          *     The person of the token books the room, and is the organizer of the
          *     reservation. The API answers the process of a context, which books
@@ -65,8 +67,10 @@ export interface paths {
          * Reschedule a reservation
          * @description Changes the period or the number of attendees of a confirmed
          *     reservation. A property that the body leaves out keeps its value. The
-         *     changed reservation follows the same rules as a new one. The request
-         *     names the version that it read in `If-Match`.
+         *     changed reservation follows the same rules as a new one, so no
+         *     reservation of a retired room is rescheduled: the API answers with 409
+         *     and the problem `room-retired`. The request names the version that it
+         *     read in `If-Match`.
          *
          *     Only the organizer of the reservation, the person who booked it,
          *     reschedules it. The API answers anyone else, a person with the role

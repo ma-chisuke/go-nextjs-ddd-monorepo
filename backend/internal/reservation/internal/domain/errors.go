@@ -32,6 +32,9 @@ const (
 	// reservation, and may not change it: only the organizer reschedules a
 	// reservation, and only the organizer or staff cancels it.
 	KindNotTheOrganizer
+	// KindRoomRetired: the room was retired, so it takes no booking, and no
+	// reservation of it is rescheduled.
+	KindRoomRetired
 )
 
 // Kinds lists every Kind, for the tests that must cover all of them.
@@ -39,7 +42,7 @@ func Kinds() []Kind {
 	return []Kind{
 		KindPeriodOutOfOrder, KindPeriodMisaligned, KindPeriodTooLong, KindPeriodInPast,
 		KindNoAttendees, KindOverCapacity, KindOutsideOpeningHours,
-		KindCancellationTooLate, KindReservationCancelled, KindNotTheOrganizer,
+		KindCancellationTooLate, KindReservationCancelled, KindNotTheOrganizer, KindRoomRetired,
 	}
 }
 

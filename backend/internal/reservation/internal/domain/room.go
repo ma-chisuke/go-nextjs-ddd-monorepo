@@ -19,6 +19,15 @@ type Room struct {
 	// TimeZone is where the room is. Its clock reads the opening hours, and
 	// it decides on which day a period falls. Nil means UTC.
 	TimeZone *time.Location
+	// RetiredAt is when Facility retired the room, which is out of use for
+	// good from then on: it takes no booking, and no reservation of it is
+	// rescheduled. The zero time while the room is in use.
+	RetiredAt time.Time
+}
+
+// Retired reports whether the room was retired.
+func (r Room) Retired() bool {
+	return !r.RetiredAt.IsZero()
 }
 
 // OpeningHours are the times of day between which a room can be used, every

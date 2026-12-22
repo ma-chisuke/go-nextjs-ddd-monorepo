@@ -409,6 +409,16 @@ func NewRooms(rooms ...domain.Room) *Rooms {
 	return d
 }
 
+// Retire makes the directory answer for the room from now on as Facility
+// answers for a room that was retired at the instant.
+func (d *Rooms) Retire(id domain.RoomID, at time.Time) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	room := d.rooms[id]
+	room.RetiredAt = at
+	d.rooms[id] = room
+}
+
 // Fail makes every lookup from now on return err; nil ends the failure.
 func (d *Rooms) Fail(err error) {
 	d.mu.Lock()

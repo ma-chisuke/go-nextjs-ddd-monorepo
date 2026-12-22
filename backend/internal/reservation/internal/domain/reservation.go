@@ -66,11 +66,16 @@ func (r Reservation) Status() Status { return r.status }
 // the person who books. id is the id of the new reservation, and now is the
 // current time.
 //
-// The period starts and ends on a quarter hour, lasts at most LongestPeriod,
-// and does not start before now. The attendees fit the capacity of the room,
-// and the room is open for the whole period. Book does not know the other
+// A retired room takes no booking, whatever the terms. Otherwise the period
+// starts and ends on a quarter hour, lasts at most LongestPeriod, and does
+// not start before now; the attendees fit the capacity of the room, and the
+// room is open for the whole period. Book does not know the other
 // reservations of the room; the use case checks that none overlaps.
 func Book(id ReservationID, room Room, period Period, attendees int32, organizer Organizer, now time.Time) (Reservation, []Event, error) {
+	if room.Retired() {
+		return Reservation{}, nil, newError(KindRoomRetired, fmt.Sprintf(
+			"The room was retired at %s, so it can no longer be booked.", room.RetiredAt.UTC().Format(time.RFC3339)))
+	}
 	if err := checkTerms(room, period, attendees, now); err != nil {
 		return Reservation{}, nil, err
 	}
@@ -94,13 +99,18 @@ func Book(id ReservationID, room Room, period Period, attendees int32, organizer
 
 // Reschedule moves the reservation to period and changes the number of its
 // attendees, under the same rules as Book. room is the room of the
-// reservation. A cancelled reservation cannot be rescheduled.
+// reservation. A cancelled reservation cannot be rescheduled, and neither
+// can a reservation of a retired room.
 func (r Reservation) Reschedule(room Room, period Period, attendees int32, now time.Time) (Reservation, []Event, error) {
 	if r.status == StatusCancelled {
 		return Reservation{}, nil, newError(KindReservationCancelled, "The reservation is cancelled, so it cannot be rescheduled.")
 	}
 	if room.ID != r.room {
 		return Reservation{}, nil, errors.New("domain: reschedule: the room is not the room of the reservation")
+	}
+	if room.Retired() {
+		return Reservation{}, nil, newError(KindRoomRetired, fmt.Sprintf(
+			"The room was retired at %s, so its reservations can no longer be rescheduled.", room.RetiredAt.UTC().Format(time.RFC3339)))
 	}
 	if err := checkTerms(room, period, attendees, now); err != nil {
 		return Reservation{}, nil, err

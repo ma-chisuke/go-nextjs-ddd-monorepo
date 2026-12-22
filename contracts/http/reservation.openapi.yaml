@@ -2,12 +2,13 @@
 openapi: 3.1.0
 info:
   title: Reservation API
-  version: 0.4.1
+  version: 0.5.0
   summary: Bookings of rooms.
   description: |
     The Reservation context books rooms, reschedules the bookings, and
     cancels them. It asks the Facility API what a room holds and when it is
-    open, and it never lets two confirmed reservations of one room overlap.
+    open, and whether the room was retired. It never lets two confirmed
+    reservations of one room overlap.
 
     Every instant is an RFC 3339 date-time. A period starts at `startsAt` and
     ends just before `endsAt`, so one reservation may end when the next starts.
@@ -48,7 +49,9 @@ paths:
         hour, lasts at most 4 hours, does not start in the past, and lies
         inside the opening hours of the room on one day, read in the time zone
         of the room. The attendees fit the capacity of the room, and no other
-        confirmed reservation of the room overlaps the period.
+        confirmed reservation of the room overlaps the period. A retired room
+        takes no booking: the API answers with 409 and the problem
+        `room-retired`, whatever the period and the attendees.
 
         The person of the token books the room, and is the organizer of the
         reservation. The API answers the process of a context, which books
@@ -186,8 +189,10 @@ paths:
       description: |
         Changes the period or the number of attendees of a confirmed
         reservation. A property that the body leaves out keeps its value. The
-        changed reservation follows the same rules as a new one. The request
-        names the version that it read in `If-Match`.
+        changed reservation follows the same rules as a new one, so no
+        reservation of a retired room is rescheduled: the API answers with 409
+        and the problem `room-retired`. The request names the version that it
+        read in `If-Match`.
 
         Only the organizer of the reservation, the person who booked it,
         reschedules it. The API answers anyone else, a person with the role

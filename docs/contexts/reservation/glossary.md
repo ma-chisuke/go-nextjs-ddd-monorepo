@@ -8,7 +8,7 @@ Each row names an exported type of the package `backend/internal/reservation/int
 | `Reservation` | reservation | The booking of a room for a period, for a number of attendees, made by an organizer. It is confirmed or cancelled. |
 | `ReservationID` | reservation id | What identifies a reservation: a UUID version 7, made when the room is booked. |
 | `RoomID` | room id | What identifies a room. The Facility context gives rooms their ids. |
-| `Room` | room | A room as far as a reservation needs to know it: its capacity, its opening hours, and its time zone. |
+| `Room` | room | A room as far as a reservation needs to know it: its capacity, its opening hours, its time zone, and when it was retired, if it was. A retired room takes no booking, and no reservation of it is rescheduled. |
 | `OpeningHours` | opening hours | The times of day between which a room can be used, every day, read in the time zone of the room. |
 | `TimeOfDay` | time of day | A time on a 24-hour clock, such as 09:00. |
 | `Period` | period | The time during which a reservation holds a room. It includes its start and excludes its end, so one reservation may end when the next starts. |
