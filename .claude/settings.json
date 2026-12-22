@@ -18,6 +18,7 @@
     ],
     "ask": [
       "Bash(make init *)",
+      "Bash(make template-update *)",
       "Bash(terraform *apply*)",
       "Bash(terraform *destroy*)",
       "Bash(terragrunt *apply*)",
