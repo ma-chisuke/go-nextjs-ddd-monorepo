@@ -56,7 +56,7 @@ The rules are as follows.
 - Bad, because stg answers with an error of the load balancer outside its hours.
 - Bad, because the first request of a morning waits for the tasks and for the database, which resumes in about 15 seconds, and in 30 seconds or more after a pause of more than a day.
 - Bad, because the NAT gateway (TPL-0030), the load balancer, the VPC endpoints, and the storage of the database are charged in every hour.
-- Bad, because messages that arrive outside the hours wait in their queues, and a scheduled job of that time does not run.
+- Bad, because messages that arrive outside the hours wait in their queues, and scheduled work that goes through a consumer waits with them (TPL-0036).
 - Bad, because an alarm on running tasks must know the hours, or it fires every evening.
 
 ### Confirmation
@@ -98,3 +98,4 @@ The rules are as follows.
 - TPL-0013 (the relay), TPL-0015 (`env.hcl`), TPL-0016 (the cluster).
 - The implementation corrected the sentences on cost in TPL-0016 and in `infra/live/stg/env.hcl` on 2026-12-22.
 - On 2026-12-22 the text was aligned with what is built. The key of `env.hcl` is `working_hours`, an object with `days`, `start`, `end`, and `time_zone`, and `null` in an environment without hours; stg names Monday to Friday, 08:00 to 20:00, Asia/Tokyo. Each service has a scalable target whose minimum and maximum are its number of tasks, an action at the end that sets both to zero, and one at the start that sets them back. The documentation of Application Auto Scaling says that a scheduled action sets the minimum and the maximum, that the capacity is moved into the new range, and that a service of Amazon ECS may have a minimum of zero (read on 2026-12-21). The alarm on the share of 5xx of the site counts nothing while the service of the web tasks wants no task: outside the hours the load balancer answers every request with 503. By the price list of Asia Pacific (Tokyo) of that day, the hours save about 71 dollars of about 291 a month in stg: the tasks and the capacity of the database. About 180 dollars are charged in every hour, 102 of them for the ten interface endpoints. The first apply of stg must show that the actions run, that the database pauses, that Container Insights reports a service without tasks, that CloudWatch takes the expression of the alarm, and what the action at the end does while a deployment is in progress.
+- On 2026-12-22, TPL-0036 decided how scheduled work runs, and the consequence on scheduled work was made exact: work that goes through a consumer waits in the queue outside the hours, and a job that is a task of its own runs then as well.

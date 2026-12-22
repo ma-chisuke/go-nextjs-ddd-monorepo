@@ -47,5 +47,6 @@
 | [TPL-0033](template/TPL-0033-an-api-names-its-callers.ja.md) | API は呼び出し元を名指し、呼び出し元は使う操作を名指し、同期の呼び出しは1段までとする | accepted | 2026-12-10 |
 | [TPL-0034](template/TPL-0034-stg-stops-its-tasks-outside-working-hours.ja.md) | stg は稼働時間の外でタスクを止め、データベースが休止できるようにする | accepted | 2026-12-10 |
 | [TPL-0035](template/TPL-0035-processes-speak-opentelemetry.ja.md) | すべてのプロセスは、タスクの中のコレクターに OpenTelemetry で話し、アラームは1つのモジュールが持つ | accepted | 2026-12-10 |
+| [TPL-0036](template/TPL-0036-scheduled-work-through-a-consumer-or-a-task.ja.md) | 定期の処理は、文脈の受け取る側を通すか、専用のタスクとして実行する | accepted | 2026-12-22 |
 
-<!-- i18n-source: README.md sha256:6065da4166799b4e5b2f71b552949ace895d49496014c3d3c7e46a060ec8c3eb -->
+<!-- i18n-source: README.md sha256:c3fd7f77d8f4a43b1ef2c6d6de025df2618851be961508f665d4955623d6cab8 -->
