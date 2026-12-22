@@ -5,6 +5,10 @@
 // behind them, and then the events of the scenario on their way to the
 // organizer: from the outbox of Reservation through its relay, the event bus
 // and the queue in AWS Emulator, and the worker of Notification, to Mailpit.
+// At its end, staff retires the room: the event of Facility goes through the
+// relay of Facility and the queue of Reservation to the consumer of
+// Reservation, which cancels the reservation of the room, and the mail of
+// that cancellation says why.
 // `make smoke` starts the system and runs this test, which fails when the
 // system is not up.
 //
@@ -163,11 +167,51 @@ func TestBookARoomAcrossTheServices(t *testing.T) {
 	// the mail of the cancellation goes to the organizer, though staff
 	// cancelled.
 	want := []string{"Reservation cancelled", "Reservation confirmed", "Reservation rescheduled"}
-	got := openMailbox(t).mailTo(t, organizer, len(want))
+	mail := openMailbox(t)
+	got := mail.mailTo(t, organizer, len(want))
 	if strings.Join(got, "; ") != strings.Join(want, "; ") {
 		t.Fatalf("the organizer got the mails %q, want %q", got, want)
 	}
 	t.Logf("ok: the organizer got %d mails through the outbox, the event bus, the queue, and Notification", len(got))
+
+	// The organizer books the room once more, and staff retires the room.
+	// Facility publishes the retirement, and the consumer of Reservation
+	// cancels the reservation, which has not ended: the organizer gets its
+	// confirmation, and then a cancellation that says that the room was
+	// retired.
+	again := map[string]any{"roomId": room.ID, "startsAt": at(13), "endsAt": at(14), "attendees": 2}
+	res = booker.Do(http.MethodPost, "/reservations", again, apitest.Header("Idempotency-Key", "smoke-"+run+"-retired"))
+	status(t, "book the room again", res, http.StatusCreated)
+	var doomed reservation
+	res.JSON(t, &doomed)
+	res = facility.As("smoke-staff-"+run, "staff").Do(http.MethodPost, "/rooms/"+room.ID+"/retirement", nil)
+	status(t, "retire the room in Facility as a person of the staff", res, http.StatusOK)
+
+	want = []string{"Reservation cancelled", "Reservation cancelled", "Reservation confirmed", "Reservation confirmed", "Reservation rescheduled"}
+	got = mail.mailTo(t, organizer, len(want))
+	if strings.Join(got, "; ") != strings.Join(want, "; ") {
+		t.Fatalf("the organizer got the mails %q, want %q", got, want)
+	}
+	const retiredText = "The room was retired and can no longer be booked, so the reservation was cancelled."
+	if texts := mail.textsTo(t, organizer, retiredText); len(texts) != 1 || !strings.Contains(texts[0], at(13)[:10]) {
+		t.Fatalf("%d mails to the organizer say %q, want one, about the reservation of %s:\n%s",
+			len(texts), retiredText, at(13), strings.Join(texts, "\n---\n"))
+	}
+	res = reservations.Do(http.MethodGet, "/reservations/"+doomed.ID, nil)
+	status(t, "read the reservation of the retired room", res, http.StatusOK)
+	res.JSON(t, &doomed)
+	if doomed.Status != "cancelled" {
+		t.Fatalf("the reservation of the retired room has the status %q, want cancelled", doomed.Status)
+	}
+
+	// The room takes no booking any more.
+	res = booker.Do(http.MethodPost, "/reservations", again, apitest.Header("Idempotency-Key", "smoke-"+run+"-after"))
+	status(t, "book the retired room", res, http.StatusConflict)
+	res.JSON(t, &refusal)
+	if !strings.HasSuffix(refusal.Type, "/room-retired.md") {
+		t.Fatalf("the refusal is the problem %q, want room-retired\n%s", refusal.Type, res.Body)
+	}
+	t.Logf("ok: the retirement of the room went through Facility, the event bus, the queue, and Reservation to the organizer")
 }
 
 // mailbox is Mailpit, which catches the mail of the local system.
@@ -232,6 +276,60 @@ func (m *mailbox) mailTo(t *testing.T, address string, n int) []string {
 	}
 	sort.Strings(subjects)
 	return subjects
+}
+
+// textsTo returns the texts of the mails to the address that hold the
+// phrase.
+func (m *mailbox) textsTo(t *testing.T, address, phrase string) []string {
+	t.Helper()
+	search := m.base.JoinPath("api", "v1", "search")
+	search.RawQuery = url.Values{"query": {`to:"` + address + `"`}}.Encode()
+	var found struct {
+		Messages []struct {
+			ID string `json:"ID"`
+		} `json:"messages"`
+	}
+	if err := m.getJSON(t, search, &found); err != nil {
+		t.Fatalf("smoke: %v", err)
+	}
+	var texts []string
+	for _, message := range found.Messages {
+		var full struct {
+			Text string `json:"Text"`
+		}
+		if err := m.getJSON(t, m.base.JoinPath("api", "v1", "message", url.PathEscape(message.ID)), &full); err != nil {
+			t.Fatalf("smoke: %v", err)
+		}
+		if strings.Contains(full.Text, phrase) {
+			texts = append(texts, full.Text)
+		}
+	}
+	return texts
+}
+
+// getJSON reads the answer of Mailpit to a GET of u into v.
+func (m *mailbox) getJSON(t *testing.T, u *url.URL, v any) error {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, u.String(), nil)
+	if err != nil {
+		return err
+	}
+	res, err := m.client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = res.Body.Close() }()
+	body, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	if err != nil {
+		return err
+	}
+	if res.StatusCode != http.StatusOK {
+		return fmt.Errorf("GET %s answered %s: %s", u, res.Status, body)
+	}
+	if err := json.Unmarshal(body, v); err != nil {
+		return fmt.Errorf("GET %s: %w", u, err)
+	}
+	return nil
 }
 
 // subjects returns the subjects of the mails that a search of Mailpit finds.
