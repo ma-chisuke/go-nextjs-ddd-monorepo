@@ -16,7 +16,8 @@ TPL-0035 の表の名前は、`logging.ActorIDKey` のような `platform/loggin
 |---|---|---|
 | `trace_id`、`span_id` | 行を書いたトレースとスパン | スパンのコンテキストで書いたすべての行 |
 | `service` | プロセス。`reservation`・`reservation-relay`・`notification` など | すべての行 |
-| `event_id`、`event_type`、`fact_id` | 発行する封筒、または処理する封筒（TPL-0031） | イベントについての中継と受け取る側の行、イベントを処理するユースケースの行、メールについての Notification の行 |
+| `event_id`、`event_type`、`fact_id` | 発行する封筒、または処理する封筒（TPL-0031）。ジョブの呼び出しでは、`event_type` は `<context>.job.<job>` である（TPL-0036） | イベントについての中継と受け取る側の行、イベントを処理するかジョブを動かすユースケースの行、ジョブの実行の行、メールについての Notification の行 |
+| `job`、`scheduled_time` | ジョブと、その呼び出しが予定された時刻（TPL-0036） | 受け取る側が書く、ジョブの実行の行。`the job ran` か、呼び出しを処理済みだったことを示す行か、ほかの実行がジョブのロックを持っていたことを示す行 |
 | `actor_kind`、`actor_id` | 誰が操作したか。`person` とサインインのプロバイダーが与える ID、または `process` と文脈の名前（TPL-0030） | ユースケースの行と、有効なトークンを持つリクエストの行 `request` |
 | `use_case`、`outcome` | ユースケース（メソッドか関数の名前）と、その結果。結果は `succeeded`・`refused`・`failed` のどれかである | ユースケースの行 |
 | `aggregate_id` | ユースケースが変えたものの ID。拒否された予約のように、ID を持つものを何も変えなかったときは書かない | ユースケースの行 |
@@ -26,7 +27,7 @@ TPL-0035 の表の名前は、`logging.ActorIDKey` のような `platform/loggin
 | `reason` | トークンを拒んだ理由 | 行 `the request has no valid token` |
 | `message_id`、`queue` | SQS のメッセージと、キューの URL | 受け取る側の行 |
 | `interval`、`batch`、`events` | 中継のペース（間隔と1回の件数）と、中継が消したイベントの数 | 中継の行 |
-| `retention`、`rows` | 文脈がデータを保持する期間と、ジョブが削除した行の数 | 古いデータを削除するジョブの行 |
+| `retention`、`rows` | 文脈がデータを保持する期間と、古いデータの削除で消した行の数 | 古いデータの削除の行。受け取る側がキューと並べて動かす |
 | `addr`、`endpoint`、`variables`、`mailer`、`smtp_addr`、`region` | プロセスの設定 | プロセスが起動するときに書く行 |
 
 表の外のフィールドは、TPL-0035 より前の名前のままである。`status` に対する `http.response.status_code` のように、OpenTelemetry のセマンティック規約に別の名前がある場合も変えていない。
@@ -46,7 +47,7 @@ TPL-0035 の表の名前は、`logging.ActorIDKey` のような `platform/loggin
 - `failed`：それ以外のエラー。ほかの文脈が応答しないといったシステムの失敗を表す業務エラー、取り消されたリクエスト、パニックがこれにあたる。
 
 行のレベルは、3つの結果のどれでも info である。失敗には、`error` を持つレベル error の行が別にある。
-ワーカーがイベントのために実行するユースケースは、文脈のプロセスを操作者とし、封筒の ID を書く。
+ワーカーがイベントのために実行するユースケースは、文脈のプロセスを操作者とし、封筒の ID を書く。ジョブを動かすユースケースも同じで、呼び出しの封筒の ID を書く。
 
 ```json
 {"time":"2026-12-19T09:03:31.213599+09:00","level":"INFO","msg":"use case","service":"reservation","trace_id":"2fe2b672737043b4839b529ea5d6426b","span_id":"d5f4650f5602c4b9","use_case":"BookRoom","actor_kind":"person","actor_id":"0199a3e4-5f1c-7d2e-9a7b-3c4d5e6f7a8b","aggregate_id":"0199a3e5-1111-7222-8333-444455556666","outcome":"succeeded"}
@@ -367,4 +368,4 @@ AWS が書くフィールドの名前と型は、stg の最初の適用で確か
    - コレクターの変数 `SPANS_LOG_GROUP` と `SPANS_LOG_STREAM`。
 5. メトリクスをほかへ送ると、モジュール `monitoring` の PromQL のアラームと種類 `chart` のウィジェットは、データを見られなくなる。モジュールを新しいバックエンドのアラームで置き換えるか、メトリクスのパイプラインに CloudWatch へのエクスポーターを 2 つ目として残す（[アラームをほかへ送る](alarms.ja.md#アラームをほかへ送る)）。
 
-<!-- i18n-source: observe.md sha256:9a03d4201ccc80d6934ed0cb0111c0f790d215a54ca84ad331e1ccf7a5449aed -->
+<!-- i18n-source: observe.md sha256:3fb40f7c0786b1f99d8b8934e3d2cb68ac60633e4a315996ec4255bf54efd262 -->

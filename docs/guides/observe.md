@@ -10,7 +10,8 @@ Every process of the backend, and the web server, writes its log as lines of JSO
 |---|---|---|
 | `trace_id`, `span_id` | The trace and the span in which the line was written | Every line written with the context of a span |
 | `service` | The process, such as `reservation`, `reservation-relay`, or `notification` | Every line |
-| `event_id`, `event_type`, `fact_id` | The envelope that is published or handled (TPL-0031) | The lines of a relay and of a consumer about an event, the line of a use case that handles an event, and the lines of Notification about a mail |
+| `event_id`, `event_type`, `fact_id` | The envelope that is published or handled (TPL-0031); for the invocation of a job, `event_type` is `<context>.job.<job>` (TPL-0036) | The lines of a relay and of a consumer about an event, the line of a use case that handles an event or runs a job, the line of a run of a job, and the lines of Notification about a mail |
+| `job`, `scheduled_time` | The job, and the time for which its invocation was scheduled (TPL-0036) | The line of a run of a job in a consumer: `the job ran`, or the line that says that the invocation was handled before, or that another run held the lock of the job |
 | `actor_kind`, `actor_id` | Who acts: `person` and the id that the provider of sign-in gives, or `process` and the name of the context (TPL-0030) | The line of a use case, and the line `request` of a request with a valid token |
 | `use_case`, `outcome` | The use case, by the name of its method or function, and how it ended: `succeeded`, `refused`, or `failed` | The line of a use case |
 | `aggregate_id` | The id of what the use case changed; left out when the use case changed nothing that has an id, such as a booking that was refused | The line of a use case |
@@ -20,7 +21,7 @@ Every process of the backend, and the web server, writes its log as lines of JSO
 | `reason` | Why a token was refused | The line `the request has no valid token` |
 | `message_id`, `queue` | The message of SQS, and the URL of the queue | The lines of a consumer |
 | `interval`, `batch`, `events` | The pace of a relay, and the number of events that it removed | The lines of a relay |
-| `retention`, `rows` | How long a context keeps data, and the number of rows that a job deleted | The lines of the job that deletes old data |
+| `retention`, `rows` | How long a context keeps data, and the number of rows that the deletion of old data deleted | The lines of the deletion of old data, which the consumer runs beside its queue |
 | `addr`, `endpoint`, `variables`, `mailer`, `smtp_addr`, `region` | The setup of a process | The lines that a process writes as it starts |
 
 The fields outside the table keep the names that the backend had before TPL-0035, even where the semantic conventions of OpenTelemetry have another name, such as `http.response.status_code` for `status`: the searches of a project may already use them.
@@ -35,7 +36,7 @@ The outcome comes from the error that the use case returned:
 - `refused`: a business error whose method `Refused` says true, a rule of the domain or of a role that said no, or a request that the caller must change, such as a stale version;
 - `failed`: any other error, a business error of a failure of the system such as another context that does not answer, a canceled request, or a panic.
 
-The line is at the level info for all three outcomes: a failure also has its own line at the level error, with its `error`. A use case that a worker runs for an event names the process of the context as its actor, and the ids of the envelope.
+The line is at the level info for all three outcomes: a failure also has its own line at the level error, with its `error`. A use case that a worker runs for an event names the process of the context as its actor, and the ids of the envelope; so does a use case that runs a job, with the ids of the envelope of its invocation.
 
 ```json
 {"time":"2026-12-19T09:03:31.213599+09:00","level":"INFO","msg":"use case","service":"reservation","trace_id":"2fe2b672737043b4839b529ea5d6426b","span_id":"d5f4650f5602c4b9","use_case":"BookRoom","actor_kind":"person","actor_id":"0199a3e4-5f1c-7d2e-9a7b-3c4d5e6f7a8b","aggregate_id":"0199a3e5-1111-7222-8333-444455556666","outcome":"succeeded"}

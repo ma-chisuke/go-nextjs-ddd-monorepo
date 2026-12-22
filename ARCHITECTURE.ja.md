@@ -399,6 +399,11 @@ Reservation のルールは `facility.RoomRetired.v1` をキュー `reservation-
 配信は少なくとも1回であり、イベントは順序が入れ替わって届くこともある。そのため、受け取る側はどれも冪等である（TPL-0013）。状態を保つ受け取る側は、1つの `subject` のイベントの `sequence` を比べる。封筒の `time` は、読む人のためのものである（TPL-0031）。
 AWS では、バスとキューは手元と同じモジュールから、ユニット `platform` と、受け取る各文脈のユニット `contexts/<context>` が作る（[インフラ](#インフラ)）。手元の環境では、Terraform がそれらを AWS Emulator に適用する（`infra/local/`、TPL-0015、TPL-0017）。
 
+定期の処理は、手順5から同じ道をたどる（TPL-0036）。ジョブの時刻になると、Amazon EventBridge Scheduler のスケジュールが、型 `<context>.job.<job>` の呼び出しの封筒を、その文脈のキューに置く。スケジュールは、自分の再試行のポリシーと、デッドレターキュー `<context>-jobs-undelivered` を持つ（`infra/modules/job-schedules`）。受け取る側は、`cmd/<context>` がジョブの一覧（`platform/job`）に挙げたジョブのハンドラーに、それを渡す。一覧にないジョブの呼び出しにはエラーで答え、デッドレターキューに行かせる。ハンドラーは、文脈のプロセスとしてユースケースを動かす。ユースケースは、1つのトランザクションの中で、呼び出しの事実を記録し、ジョブのロックを取る（`platform/postgres.RunJob`）。そのため、同じ呼び出しが2回届いても2回目は何もしない。ほかの実行がロックを持っていれば、その実行はすぐに終わり、そのことをログに書く。各ジョブのスケジュールは、ファイル `infra/live/_units/contexts/<context>.jobs.json` が決め、ユニットも手元のシステムもこれを読む。手元では、エミュレーターはスケジュールを保存するが、呼び出しはしない。`make job` が、スケジュールのメッセージをキューに置く（[サービスを手元で動かす](docs/guides/run-locally.ja.md#ジョブを動かす)）。
+<!-- init:remove:begin -->
+見本では、Reservation がジョブ `remind-organizers` を持ち、5分ごとに動かす。このジョブは、これから30分以内に始まる確定した予約の主催者に、開始時刻ごとに一度だけリマインダーを送る。送るのはイベント `reservation.ReservationReminderDue.v1` で、Notification がそれをメールにする。
+<!-- init:remove:end -->
+
 ## データベース
 
 PostgreSQL 18 の1つのデータベースに、すべての文脈が入る（TPL-0009）。pgschema が管理しないものは、文脈ごとに `db/bootstrap.sql` が作る。スキーマ `<context>`、所有者のロール `<context>_owner`、実行時のロール `<context>_runtime` である。所有者のロールはスキーマを所有し、pgschema はこのロールで動く。サービスは実行時のロールで接続する。テーブルは文脈の `schema.sql` が作る。
@@ -613,6 +618,9 @@ stg の稼働時間の外では、手順4が各サービスを元の数へ戻す
 | ユースケースは、データベースの処理を1つのトランザクションで実行し、競合のあとはやり直す。クライアントが古いバージョンを読んだ変更は、決してやり直さない（TPL-0032） | `platform/postgres.Run` と、その単体テスト、各競合を起こす結合テスト。`app/apptest` の偽物を使うユースケースのテスト。2つの変更がぶつかる、ストアの結合テスト | `make check`、`make check-all` |
 | トランザクションの関数は、受け取ったストアを通してデータベースだけに触れ、2つ目のトランザクションを始めない（TPL-0032） | `lint-arch` のルール `arch/transaction-port` と `arch/transaction-nested`。関数そのものが使うポートを見つけ、関数が呼ぶ補助関数の中のポートは見ない | `make check` |
 | トランザクションを開始し終了するのは `platform/postgres` だけである（TPL-0032） | `lint-arch` のルール `arch/transaction-begin`（pgx か `database/sql` を import するすべてのパッケージについて。テストは除く） | `make check` |
+| 文脈のコマンドとユニットは、同じジョブを同じ方式で挙げる（TPL-0036） | `lint-arch` のルール `arch/job-list`。`cmd/<context>` のジョブの一覧を `infra/live/_units/contexts/<context>.jobs.json` と比べ、ユニットがそのファイルを読むことも確かめる | `make check` |
+| ジョブを動かすユースケースは、呼び出しの事実を記録し、ジョブのロックを取る。そのため、2回目の配信は何もせず、2つの実行が重なることはない（TPL-0036） | `lint-arch` のルール `arch/job-lock`。入力に `job.Invocation` を持つユースケースの本体を見る。`platform/postgres.RunJob` の統合テスト | `make check`、`make check-all` |
+| ジョブのスケジュールは、その文脈のキューにだけ送り、自分の再試行のポリシーと、アラームが見張るデッドレターキューを持つ（TPL-0036） | `infra/modules/job-schedules`、`context-service`、`monitoring` のテスト。リハーサル（`rehearse/alarms`） | `make check-all` |
 | 2つの中継が、同じイベントを同時に発行することはない（TPL-0013） | 送信箱のクエリの `FOR UPDATE SKIP LOCKED`。重なって送信箱を読む、送信箱の結合テスト | `make check-all` |
 | 中継は、1つの subject のイベントを `sequence` の順に発行する。待っているイベントが止めるのは、自分の subject のイベントだけである（TPL-0031） | 送信箱のクエリで、列 `subject` と `sequence` を見る `NOT EXISTS`。送信箱の結合テスト。これは、ブローカーが拒んだイベントと読めない行とほかの中継が押さえているイベントを試す | `make check-all` |
 | 受け取る側は、各事実を1回だけ処理する。その事実のイベントが何回、どのバージョンで配信されても変わらない（TPL-0013、TPL-0031） | `platform/postgres` の受信箱。受け取る側のテーブルの上で働き、そのテーブルの中で、処理した事実の ID は一意である。受信箱のテスト。受け取る側の結合テスト。これは、繰り返しの配信と同時の配信と1つの事実の2つの封筒を試す | 実行時・`make check-all` |
@@ -682,4 +690,4 @@ stg の稼働時間の外では、手順4が各サービスを元の数へ戻す
 - `.trivyignore.yaml` の項目を人が承認していること（TPL-0024）
 - `equivalent-mutants.allow` の行が示す証明を、人が認めていること（TPL-0023）
 
-<!-- i18n-source: ARCHITECTURE.md sha256:eec521f7a8a30394dad2e6db7fdfc1ec930f570743d214c69d8771052cbf6f8a -->
+<!-- i18n-source: ARCHITECTURE.md sha256:b4a766bd43523e43419ec261ca91d7dfe6883477a2c2a4573a505e6d75c73986 -->
