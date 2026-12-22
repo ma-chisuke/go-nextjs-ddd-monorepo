@@ -16,3 +16,9 @@ func PauseBetweenLocks(t *testing.T, pause time.Duration) {
 	lockPause = pause
 	t.Cleanup(func() { lockPause = before })
 }
+
+// The numbers from which InvocationRetention is made, for its test.
+const (
+	LargestRetryAge       = largestRetryAge
+	LargestQueueRetention = largestQueueRetention
+)
