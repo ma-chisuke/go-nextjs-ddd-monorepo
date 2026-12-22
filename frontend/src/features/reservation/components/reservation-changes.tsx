@@ -22,7 +22,8 @@ const cancelNoticeId = `${cancel}-notice`;
  * for the person who may use each (organizer.ts), and what came of the last
  * submit. Both forms send the version that the page showed (changes.ts).
  * After a change, the page reads the reservation again, so the forms start
- * from the reservation as it is now.
+ * from the reservation as it is now. No reservation of a retired room is
+ * rescheduled, so its page has no form for it; it can still be cancelled.
  */
 export function ReservationChanges({
   reservationId,
@@ -109,6 +110,13 @@ export function ReservationChanges({
               <h2 id={`${reschedule}-heading`}>Reschedule</h2>
               {room === undefined || period === undefined ? (
                 <p>The room cannot be read now, so the reservation cannot be rescheduled here.</p>
+              ) : room.retired ? (
+                // The notice of a rescheduling that found the room retired
+                // stays when the page reads the room again.
+                <>
+                  {rescheduleNoticeElement}
+                  <p>The room is retired, so the reservation cannot be rescheduled.</p>
+                </>
               ) : (
                 <form
                   // A new version starts the form again from the reservation as it is now.

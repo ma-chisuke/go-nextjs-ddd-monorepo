@@ -4,8 +4,8 @@
 まず、その名前を小文字の1語に決める。支払いを受け持つ文脈なら `payment` である。名前が Go のパッケージ、スキーマ、2つのロールの接頭辞になるからである。
 次に、業務領域の種類と、文脈がリクエストに答えるのか、イベントを受け取るだけなのかを決める。これらによって、何をコピーするかが決まる（[ARCHITECTURE.ja.md](../../ARCHITECTURE.ja.md)）。
 
-- API を持つ補完の文脈なら、Facility をコピーする。トランザクションスクリプトである。
-- 中核の文脈なら、Reservation をコピーする。ポートとアダプターを備えたドメインモデルである。
+- API を持つ補完の文脈なら、Facility をコピーする。トランザクションスクリプトである。Facility は、ドメイン層なしでイベントも発行する。部屋を廃止するユースケースが事実を名指し、部屋の行が、その部屋のイベントの順序を決めるバージョンを持つ。
+- 中核の文脈なら、Reservation をコピーする。ポートとアダプターを備えたドメインモデルである。Reservation は、文脈が持ちうるプロセスをすべて持つ。API と、発行するイベントの中継と、Facility のイベントを受け取る側である。後の2つは、コマンドのモードとして動く。
 - API を持たない文脈なら、Notification をコピーする。ほかの文脈のイベントを受け取るワーカーで、トランザクションスクリプトで書く。
 
 ここで手本に挙げるものは、テンプレートの見本の文脈である Facility・Reservation・Notification にある。`make init` が見本を取り除いたリポジトリでは、見本を読める場所をルートの `README.md` が示す。
@@ -18,9 +18,9 @@
 
    API の呼び出し元を、文書のルートの `security` の後に `x-callers` で名指す。Facility と同じく、誰であるかを述べるコメントを付ける。フロントエンドが API を呼ぶなら `web` を、API を呼ぶ文脈ならその文脈を挙げる。種類は名前から決まる（TPL-0033）。API が信頼するのは、これらの呼び出し元のトークンだけであり、ほかの発行者のトークンは信頼しない。AWS では、API のセキュリティグループが 8080 で受け入れるのも、これらの呼び出し元のグループだけである（手順6）。名前は `web` か、このリポジトリにあるこの文脈以外の文脈であり、API のクライアントを持つ。フロントエンドなら API の型を import し（[画面を足す](add-a-screen.ja.md)の手順1）、文脈なら文書からクライアントを生成する（手順2）。そのため、呼び出し元はクライアントと同じコミットで名指す。まだ誰も呼ばない API は、最初のクライアントになる呼び出し元を名指し、そのクライアントを同じコミットで足す。
 
-   イベントを受け取る文脈では、`notification.asyncapi.yaml` の形で `contracts/events/<context>.asyncapi.yaml` を書く。受け取るイベントごとに `receive` の操作を置き、発行側の文書のチャネルとメッセージを参照する。ワーカーには API の文書がない。文脈の購読は、`make gen` がこの文書から、インフラとハンドラーのそれぞれに向けて書く。ほかに要るものは、[イベントを変更する](event-changes.ja.md#イベントを購読する)にある。
+   イベントを受け取る文脈では、`notification.asyncapi.yaml` の形で `contracts/events/<context>.asyncapi.yaml` を書く。受け取るイベントごとに `receive` の操作を置き、発行側の文書のチャネルとメッセージを参照する。イベントを発行もする文脈は、両方を1つの文書に書く。`reservation.asyncapi.yaml` が、Reservation のイベントを送り、`facility.RoomRetired.v1` を受け取るのと同じである。API を持たない文脈には、API の文書がない。文脈の購読は、`make gen` がこの文書から、インフラとハンドラーのそれぞれに向けて書く。ほかに要るものは、[イベントを変更する](event-changes.ja.md#イベントを購読する)にある。
 
-   イベントを発行する文脈では、`reservation.asyncapi.yaml` の形で AsyncAPI 文書を書き、各イベントの JSON Schema を `contracts/events/<context>/` に書く。書き方は[イベントを足す](event-changes.ja.md#イベントを足す)にある。
+   イベントを発行する文脈では、AsyncAPI 文書を書く。1つのイベントを送るなら `facility.asyncapi.yaml` の形で、いくつも送るなら `reservation.asyncapi.yaml` の形で書く。そして、各イベントの JSON Schema を `contracts/events/<context>/` に書く。書き方は[イベントを足す](event-changes.ja.md#イベントを足す)にある。
 
    確認：`make check` が、どちらの文書にも `lint-contracts` を実行し、イベントのスキーマに `lint-events` を実行する。`lint-contracts` は、`x-callers` のない API の文書と、規則を破る一覧で失敗する（`callers/*`）。`lint-callers` は、クライアントを持たない名前で失敗する（`callers/no-client`）。
 
@@ -33,15 +33,16 @@
    - 文脈の型 `Actor`。`domain/actor.go` に置き、ドメイン層のない文脈では `app/actor.go` に置く。操作者はユースケースを実行する者であり、ID と役割を持つ人か、文脈のプロセスである（TPL-0030）。どのユースケースも、操作者を入力のフィールド `Actor` として受け取る。
    - `internal/adapter/http/`。API を持つ文脈だけに置く。変えずに使う `oapi-codegen.yaml` と、`handler.go`・`problems.go`・`problems_test.go` である。`handler.go` の関数 `actor` は、リクエストの呼び出し元からユースケースの操作者を作る。
    - `internal/adapter/postgres/`。`schema.sql`・`queries/`・`sqlc.yaml` である。`sqlc.yaml` の設定 `database`・`analyzer`・`rules` と、末尾のルール `no-unfiltered-write` は、`lint-sqlc` が頼るので変えない。
-   - イベントを発行する文脈では、Reservation がイベントのために持つ次のもの（TPL-0013）。
+   - イベントを発行する文脈では、Reservation がイベントのために持つ次のもの。ドメイン層のない文脈では、Facility が持つもの（TPL-0013）。
+     - イベントが伝える事実。集約が記録するドメインイベント（`domain/events.go`）か、ドメイン層がなければ、ユースケースが名指す事実である。Facility は、`app/events.go` で `RoomRetired` を名指す。ユースケースは、変更の文が返したバージョンとともに、事実を詰め替えに渡す。どの封筒も、そのバージョンをシーケンスとして運ぶ（TPL-0031）。Facility は、そのバージョンを部屋の行の列 `version` に持つ。
      - `module.go` の `RelayDeps` と `NewRelay`。文脈の送信箱の上に `platform/outbox` の中継を組み立てる。
-     - `internal/adapter/event/` の `events.go` と、そのテスト `events_test.go`。`events.go` は `app` のポート `EventMapping` を実装する詰め替えであり、各ドメインイベントを統合イベントに詰め替える（TPL-0031）。`module.go` がこれをユースケースに渡す。
+     - `internal/adapter/event/` の `events.go` と、そのテスト `events_test.go`。`events.go` は `app` のポート `EventMapping` を実装する詰め替えであり、それらの事実をそれぞれ統合イベントに詰め替える（TPL-0031）。`module.go` がこれをユースケースに渡す。
      - `internal/adapter/postgres/` の次のもの。変更の封筒を、その変更と同じトランザクションで送信箱に書くストア `events.go` である。次に、中継がイベントと、待っているいちばん古いイベントの経過時間を取り出す `outbox.go` と `queries/outbox.sql`、インデックス・`GRANT`・コメントを含む `schema.sql` のテーブル `outbox` である。
      - 送信箱の結合テスト `outbox_integration_test.go` と、`store_integration_test.go` のうち各変更のイベントを確かめるテスト。
 
    生成された `*.gen.go` のファイルはコピーせず、`make gen` を実行する。API を持つ文脈では、`gen-backend.sh` が、ディレクトリ `adapter/http/` と文脈の名前から API の文書を見つける。そして、`x-callers` の呼び出し元を `adapter/http/callers.gen.go` に書く。`NewHandler` は、そこから `apitoken.Trust` で API のトークンの検証器を作る。フロントエンドが API の操作を並べる一覧は、`frontend/src/lib/api/<context>.operations.yaml` である。一覧があれば、`gen-frontend.sh` が一覧の操作の TypeScript の型を `frontend/src/lib/api/<context>.gen.ts` に書く。文脈に画面を持たせるには、[画面を足す](add-a-screen.ja.md)に従う。
    別の文脈への依存を足す前に、相手の API を呼ぶか、相手のイベントで更新する写しを持つかを決める。決め方は、[別の文脈に依存する](depend-on-a-context.ja.md)が示す。ほかの文脈の API を呼ぶには、`internal/adapter/<other>/oapi-codegen.yaml` を足す。中身は Reservation の `adapter/facility/` と同じく、`client: true` と `models: true` である。そのうえで、文脈が呼ぶ操作を `operationId` で `output-options` の `include-operation-ids` に並べる。`make gen` は、そのために `contracts/http/<other>.openapi.yaml` を読む。クライアントが持つのは、一覧の操作とそれらが使う型だけなので、相手の API のほかの操作を変えても、この文脈は何も変わらない（TPL-0033）。別の操作も呼ぶなら、先に一覧へ足し、`make gen` を実行する。`lint-callers` は、一覧のないクライアント（`callers/no-list`）と、文書にない `operationId`（`callers/unknown-operation`）で失敗する。クライアントは、呼び出しのたびに文脈のプロセスのトークンに署名する。`adapter/facility/directory.go` と同じく、`WithRequestEditorFn(signer.Authorize("<other>"))` を使う。`*apitoken.Signer` は、`module.go` が `Deps` で受け取る（TPL-0030）。同じコミットで、`contracts/http/<other>.openapi.yaml` の `x-callers` にこの文脈を名指す。名指すまでは、`lint-callers` がクライアントで失敗し（`callers/not-named`）、相手の API はこの文脈のトークンを 401 で拒む（TPL-0033）。別の文脈から呼ばれる文脈は、自分では文脈を呼ばない。API の文書の `x-callers` が文脈を名指す文脈のクライアントでは、それぞれ `lint-arch` が失敗する（`arch/one-step`）。そのような文脈は、代わりに相手のイベントで更新する写しを持つ（TPL-0033）。
-   ワーカーは、Notification と同じく、`internal/adapter/event/` のハンドラーで各イベントのデータを読む。このハンドラーがワーカーのモデル変換装置である。ハンドラーは、文脈のプロセス（`app.ProcessActor("<context>")` か `domain.ProcessActor("<context>")`）としてユースケースを呼ぶ。`NewPruner` の処理も同じである。配信は少なくとも1回であり、1つの事実がイベントの2つのバージョンで届くこともある。そのため、ワーカーのユースケースは、処理した各イベントの `factid` を文脈の受信箱に記録する（TPL-0013、TPL-0031）。受信箱は `schema.sql` のテーブルであり、記録は効果と同じトランザクションの中で行う。受信箱の2つの形は、[イベントを変更する](event-changes.ja.md#イベントを購読する)が示す。イベントの個人データを保存するワーカーは、`module.go` の `NewPruner` を通じて、それを期限までに削除する（[個人データを保存する期間を決める](event-changes.ja.md#個人データを保存する期間を決める)）。
+   ワーカーは、Notification と同じく、`internal/adapter/event/` のハンドラーで各イベントのデータを読む。このハンドラーがワーカーのモデル変換装置である。ハンドラーは、文脈のプロセス（`app.ProcessActor("<context>")` か `domain.ProcessActor("<context>")`）としてユースケースを呼ぶ。`NewPruner` の処理も同じである。配信は少なくとも1回であり、1つの事実がイベントの2つのバージョンで届くこともある。そのため、ワーカーのユースケースは、処理した各イベントの `factid` を文脈の受信箱に記録する（TPL-0013、TPL-0031）。受信箱は `schema.sql` のテーブルであり、記録は効果と同じトランザクションの中で行う。受信箱には、`platform/postgres` の2つの形がある。効果がデータベースの中にあるなら、Reservation の `RetireRoom` と同じく `HandleFact` を使う。これは `Run` の中で動き、衝突の後はやり直す。Notification のメールのように効果がデータベースの外にあるなら、`ActOnFact` を使う。やり直すと2回作用してしまうので、これは1回だけ動く（[イベントを変更する](event-changes.ja.md#イベントを購読する)）。API を持つ文脈も、同じようにイベントを読む。Reservation と同じく、`module.go` の `NewEventHandler` がハンドラーを返し、API の `NewHandler` と並ぶ。イベントの個人データを保存するワーカーは、`module.go` の `NewPruner` を通じて、それを期限までに削除する（[個人データを保存する期間を決める](event-changes.ja.md#個人データを保存する期間を決める)）。
    中核の文脈では、その `internal/domain` と `internal/app` を `make/go.mk` の `MUTATION_PACKAGES` に加える。そうすれば、それらのテストがコードの変更に気づくことを `test-mutation` が確かめる（[ミューテーションテスト](mutation-tests.ja.md)）。
 
    確認：`make check`。`lint-arch` はすべてのルールをディレクトリから導くので、新しい文脈に設定は要らない。
@@ -54,7 +55,7 @@
 
    - API なら、`cmd/facility/main.go` をもとにする。コマンドは `DATABASE_URL`・省いてよい `DATABASE_READ_URL`・`HTTP_ADDR`・`LOG_LEVEL` を読む。さらに、`apitoken.ReadPublicKeys` を `<context>.NewHandler` に渡す。`NewHandler` は、API の文書が名指す呼び出し元ごとに、公開鍵を `API_TOKEN_PUBLIC_KEY_1_<ISSUER>` から読む。鍵を入れ替える間は、もう1つの鍵を `API_TOKEN_PUBLIC_KEY_2_<ISSUER>` から読む。1つ目の鍵のない呼び出し元が1つでもあれば、API は起動しない。`postgres.OpenDB` でデータベースを開き、`time/tzdata` を import し、`<context>.NewHandler` を `httpserver.Run` で動かす。ほかの API を呼ぶ API は、`cmd/reservation/main.go` と同じく、自分の秘密鍵 `API_TOKEN_SIGNING_KEY` も `apitoken.ReadSigner` で読む。
    - ワーカーなら、`cmd/notification/main.go` をもとにする。コマンドはさらにキュー（`EVENTS_QUEUE_URL`）とリージョン（`AWS_REGION`）を読み、`awsconfig.Load` で AWS SDK の設定を読み込む。そして、`platform/awsevents` の受け取る側を、文脈のハンドラーとともに `httpserver.RunWorker` の中で動かす。文脈に `NewPruner` があれば、そのジョブも並べて動かす。`httpserver.RunWorker` は、ヘルスチェックにも答える。
-   - API の隣のワーカーは、Reservation の `relay` のように、同じコマンドのモードにする。`httpserver.Main` に `httpserver.Mode{Name: "<mode>", Run: ...}` を渡す。イベントを発行する文脈は、中継をこのモードとして持つ。`cmd/reservation/main.go` の `runRelay` をもとにする。`runRelay` はさらにバス（`EVENT_BUS_NAME`）とリージョン（`AWS_REGION`）を読み、中継を動かす前にバスがあることを確かめる。
+   - API の隣のワーカーは、Reservation の `relay` と `consumer` のように、同じコマンドのモードにする。`httpserver.Main` に `httpserver.Mode{Name: "<mode>", Run: ...}` を渡す。イベントを発行する文脈は、中継をこのモードとして持つ。`cmd/reservation/main.go` の `runRelay` をもとにする。`runRelay` はさらにバス（`EVENT_BUS_NAME`）とリージョン（`AWS_REGION`）を読み、中継を動かす前にバスがあることを確かめる。API を持ち、イベントを受け取る文脈は、受け取る側をこのモードとして持つ。同じファイルの `runConsumer` をもとにする。`runConsumer` は、Notification のワーカーと同じように、`NewEventHandler` のハンドラーを動かす。
 
    確認：ほかのパッケージが `module.go` のパッケージを import すると、`make check` が失敗する（`arch/module-import`）。
    この手順から手順6までは、`lint-infra-live` でも失敗する。`backend/cmd/` の各ディレクトリは、空であっても、`contexts` にその名前があり、ユニットを持たなければならない。一方、`contexts` に書けるのはコマンドを持つ文脈だけである。そのため、コマンドは手順6のユニットと同じコミットに入れる。
@@ -74,14 +75,14 @@
    - API は、`reservation` の形のサービス `<context>` である。そのポートをループバックアドレスで公開する。書き方は `127.0.0.1:${<CONTEXT>_PORT:-<port>}:8080` で、変数名には文脈の名前を大文字で入れる。ポートは、見本の 18081 と 18082 のように、20000 より小さく、ほかのサービスが公開していないものを選ぶ。`make test-api-fuzz` は 20000 以上のポートで API を起動し、32768 以上のポートはシステムが自分で割り当てるからである。ほかの API を呼ぶなら、サービスはその API ごとに `FACILITY_API_URL: http://facility:8080` のようなベース URL と、そのサービスへの依存を持つ。[サービスを手元で動かす](run-locally.ja.md#システムを起動する)のポートの表には、この API の行を足す。
    - API の環境変数は、手元のシステムにあるすべての発行者の公開鍵を `<<: *api-token-keys` で受け取る。その値は `tools/scripts/stack.sh` が埋める。そのうちどれを信頼するかは、API の文書が決める。ほかの API を呼ぶ API は、自分の秘密鍵 `API_TOKEN_SIGNING_KEY: ${LOCAL_API_TOKEN_SIGNING_KEY_<CONTEXT>:-}` を持つ。その文脈の名前は `tools/scripts/stack.sh` の `token_issuers` に足し、そのスクリプトが鍵を作る。公開鍵の行 `API_TOKEN_PUBLIC_KEY_1_<CONTEXT>: ${LOCAL_API_TOKEN_PUBLIC_KEY_<CONTEXT>:-}` も、Reservation と同じく足す。足す先は、`compose.yaml` の先頭にある `x-api-token-keys` である。
    - イベントを発行する文脈の中継は、`reservation-relay` の形のサービス `<context>-relay` である。同じイメージを `command: [relay]` で動かす。`DATABASE_URL` に加えて、`x-aws-emulator` の環境変数（`<<: *aws-emulator`）と `EVENT_BUS_NAME: contexts` を持つ。CA のためにボリューム `aws-emulator` を `/aws-emulator` にマウントし、`aws` にも依存する。ポートは公開しない。
-   - API を持たない文脈のワーカーは、`notification` の形のサービス `<context>` である。`x-aws-emulator` の環境変数、ボリューム `aws-emulator`、`EVENTS_QUEUE_URL` に書く自分のキューの URL、`aws` への依存を持つ。`infra/local/main.tf` では、[イベントを変更する](event-changes.ja.md#イベントを購読する)のとおりに、`infra/subscriptions/<context>.gen.json` で文脈に購読させる。
+   - API を持たない文脈のワーカーは、`notification` の形のサービス `<context>` である。API を持つ文脈の受け取る側は、`reservation-consumer` の形のサービス `<context>-consumer` で、`command: [consumer]` で動く。どちらも、`x-aws-emulator` の環境変数、ボリューム `aws-emulator`、`EVENTS_QUEUE_URL` に書く自分のキューの URL、`aws` への依存を持つ。`infra/local/main.tf` では、[イベントを変更する](event-changes.ja.md#イベントを購読する)のとおりに、`infra/subscriptions/<context>.gen.json` で文脈に購読させる。
 
    確認：`make up` がすべてのサービスを起動し、どれも正常になるまで待つ。API には、`curl -i http://127.0.0.1:<port>/healthz` が `204 No Content` を返す。
 
 6. AWS での文脈のユニットを用意する（TPL-0014、TPL-0015）。どの環境も同じユニットを持つので、次の変更はどれも1回だけ行い、stg と prd の両方に効かせる。
 
    - `infra/live/system.hcl` の `contexts` に文脈の名前を足す。この一覧から、ユニット `registry` がその文脈のイメージのリポジトリを作り、ユニット `database` が2つのロールのシークレットを作る。そのパスワードは、データベースを準備するタスクが設定する。
-   - `infra/live/_units/contexts/<context>.hcl` を書く。手本の文脈のユニットをコピーし、`name` を変える。そして、その文脈が動かすものと呼ぶものを残す。API なら `api` である。ワーカーなら `workers` で、`command` にそのモード（`["relay"]` など。API のない文脈では `[]`）を書く。発行側なら `publishes_events = true` である。受け取る側なら `subscription` で、`infra/subscriptions/<context>.gen.json` を読み込む。これら以外に要る権限は、Notification の `ses:SendEmail` のように `iam_statements` に書く。`calls` は、手本のどのユニットにもあるとおり、それが読む一覧とともに残す。`working_hours = local.env.working_hours` も残す。稼働時間のある環境では、これにより文脈の各サービスが、自分を止めて起動するスケジュールされたアクションを得る（TPL-0034、[AWS にデプロイする](deploy.ja.md#稼働時間)）。
+   - `infra/live/_units/contexts/<context>.hcl` を書く。手本の文脈のユニットをコピーし、`name` を変える。そして、その文脈が動かすものと呼ぶものを残す。API なら `api` である。ワーカーなら `workers` で、`command` にそのモード（`["relay"]` や `["consumer"]` など。API のない文脈では `[]`）を書く。発行側なら `publishes_events = true` である。受け取る側なら `subscription` で、`infra/subscriptions/<context>.gen.json` を読み込む。これら以外に要る権限は、Notification の `ses:SendEmail` のように `iam_statements` に書く。`calls` は、手本のどのユニットにもあるとおり、それが読む一覧とともに残す。`working_hours = local.env.working_hours` も残す。稼働時間のある環境では、これにより文脈の各サービスが、自分を止めて起動するスケジュールされたアクションを得る（TPL-0034、[AWS にデプロイする](deploy.ja.md#稼働時間)）。
    - ツリーのどれか1つの `terragrunt.hcl` を、すべての環境の `infra/live/<environment>/contexts/<context>/terragrunt.hcl` にコピーする。`terragrunt.hcl` はどれも同じファイルである。
    - 文脈は自分のセキュリティグループを持ち、文脈の API とワーカーがそれを共有する（TPL-0033）。ユニットは `infra/callers/<context>.gen.json` を読む。このファイルは、`x-callers` でこの文脈を名指す文書を持つ API を挙げ、`make gen` が書く。ユニットは、それらの API のグループを `calls` として渡す。するとモジュールは、文脈からそれらの API の 8080 への送信を許し、各 API にはそれを受け入れさせる。`calls` に API を手で書いてはならない。API のグループが受け入れるのは、その文書が名指す呼び出し元だけである。呼び出し元ごとのルールはその呼び出し元のユニットが足すので、API のユニットには何も要らない。API のない文脈は、8080 で何も受け入れない。
    - ほかの文脈の API を呼ぶなら、その文脈のユニットへの `dependency` を足す。モックの出力には `local.mocks.contexts["<other>"]` を使う。そして、その `api_url` を `environment_variables` に入れる。Reservation のユニットが Facility についてそうしている。この依存は、相手の API のグループも `calls` に渡す。その依存なしに API を挙げる一覧があると、ユニットは `validate-live` と `rehearse-infra` で失敗する。フロントエンドが新しい API を呼ぶなら、`infra/live/_units/web.hcl` にも同じように依存を足す。このユニットは `infra/callers/web.gen.json` を読む。
@@ -162,4 +163,4 @@
 | 受け取る側の AsyncAPI 文書、または `infra/local/main.tf` の `event-subscription` の呼び出しか、ユニットの `subscription` | まだチェックはなく、レビューで見つける（TPL-0013）。購読がないことに `make smoke` が気づくのは、ワーカーの結果を待つときだけである |
 | 文脈の README | まだチェックはなく、レビューで見つける（TPL-0003） |
 
-<!-- i18n-source: add-a-context.md sha256:68f0041f55b18dd88e43bdd1989b1acf4faf059a96be54d01bc772f14faf071c -->
+<!-- i18n-source: add-a-context.md sha256:77c0987b405070fa94ac39597e711545e7b5b18dc5e3217771fe44d66e7f0618 -->

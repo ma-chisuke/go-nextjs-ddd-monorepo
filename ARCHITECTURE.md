@@ -239,7 +239,8 @@ In the samples, the routes are these:
 frontend/src/app/
 ├── page.tsx                     the rooms (Facility)
 ├── rooms/new/                   the form that registers a room (Facility)
-├── rooms/[roomId]/              a room (Facility), its reservations on one day, and the form that books it (Reservation)
+├── rooms/[roomId]/              a room (Facility), its reservations on one day, and the form that books it (Reservation);
+│                                for staff, the retirement of the room (Facility)
 ├── reservations/[reservationId]/
 │                                a reservation (Reservation) with its room (Facility), and the forms that change it
 └── _compose/                    a room of Facility, turned into the Room of Reservation
@@ -643,8 +644,8 @@ Each rule below holds because a check fails when a change breaks it.
 | Each task of the evaluation of the harness fails on the repository as it is, and passes every criterion with its solution, `make check` included (TPL-0020) | The graders, run without an agent (`test-evals`) | `make check-all` |
 
 <!-- init:remove:begin -->
-In the samples, Reservation is the publisher whose mapping, store, and tests the rules of the events name, and Notification the consumer: it sends the mail of each fact once, under the unique index `notifications_fact_id_key` of its inbox.
-`make smoke` books, reschedules, and cancels a reservation, and waits in Mailpit for three different mails, one for each change; the scenarios of `make e2e` have a person register a room, book it, reschedule, and cancel, and get the same three mails. After each deployment of stg, the first of those scenarios does the same through the site of stg, and the smoke test waits for the line of each of the three mails in the log of Notification.
+In the samples, Reservation is the publisher whose mapping, store, and tests the rules of the events name, and Notification the consumer: it sends the mail of each fact once, under the unique index `notifications_fact_id_key` of its inbox. Facility publishes `RoomRetired` in the same way, and Reservation consumes it, and cancels the reservations of a retired room once, under the primary key `inbox_pkey` of its inbox.
+`make smoke` books, reschedules, and cancels a reservation, and waits in Mailpit for three different mails, one for each change; the scenarios of `make e2e` have a person register a room, book it, reschedule, and cancel, get the same three mails, and retire the room, and have staff retire a room that another person booked, whose reservation is then cancelled with a mail. After each deployment of stg, the first of those scenarios does the same through the site of stg, and the smoke test waits for the line of each of the three mails in the log of Notification.
 These rules belong to the samples alone:
 
 | Rule | What enforces it | Fails in |

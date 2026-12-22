@@ -22,5 +22,6 @@ export function reservationRoom(room: FacilityRoom): Room | undefined {
     openFrom: room.openFrom,
     openUntil: room.openUntil,
     timeZone: room.timeZone,
+    retired: room.retiredAt !== null,
   };
 }

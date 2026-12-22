@@ -139,7 +139,7 @@ describe("the Idempotency-Key", () => {
     const read = readBooking(form({ ...filledIn, attendees: "5", sentWith: fingerprint }), keys());
     assert.equal(read.ok, true);
     assert.equal(read.booking.idempotencyKey, "new-1");
-    const failed = bookingFailed(
+    const { state: failed } = bookingFailed(
       {
         type: "about:blank",
         title: "Reservation does not answer",
@@ -225,7 +225,7 @@ describe("the Idempotency-Key", () => {
 test("a refused booking shows the words of its kind and keeps the key", () => {
   const read = readBooking(form(filledIn), keys());
   assert.equal(read.ok, true);
-  const state = bookingFailed(
+  const { state, stale } = bookingFailed(
     {
       type: "https://example.com/docs/problems/room-already-booked.md",
       title: "The room is booked for the period",
@@ -238,12 +238,32 @@ test("a refused booking shows the words of its kind and keeps the key", () => {
   assert.deepEqual(state.noticeFields, ["start", "end"]);
   assert.equal(state.idempotencyKey, "key-1");
   assert.equal(state.values?.attendees, "4");
+  // The room is as the page showed it, so the page stays as it is.
+  assert.equal(stale, false);
+});
+
+test("a booking of a room that was retired meanwhile says so, and the page reads the room again", () => {
+  const read = readBooking(form(filledIn), keys());
+  assert.equal(read.ok, true);
+  const { state, stale } = bookingFailed(
+    {
+      type: "https://example.com/docs/problems/room-retired.md",
+      title: "The room is retired",
+      status: 409,
+      trace_id: "4bf92f3577b34da6a3ce929d0e0e4736",
+    },
+    read.booking,
+  );
+  assert.equal(stale, true);
+  assert.equal(state.notice?.title, "This room is retired.");
+  assert.equal(state.notice.trace_id, "4bf92f3577b34da6a3ce929d0e0e4736");
+  assert.equal(state.idempotencyKey, "key-1");
 });
 
 test("a booking that got no answer from Facility says that nothing was booked", () => {
   const read = readBooking(form(filledIn), keys());
   assert.equal(read.ok, true);
-  const state = bookingFailed(
+  const { state } = bookingFailed(
     {
       type: "https://example.com/docs/problems/facility-unavailable.md",
       title: "Facility does not answer",

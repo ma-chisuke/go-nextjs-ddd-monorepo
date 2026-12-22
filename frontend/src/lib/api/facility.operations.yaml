@@ -8,3 +8,4 @@ include-operation-ids:
   - registerRoom
   - listRooms
   - getRoom
+  - retireRoom

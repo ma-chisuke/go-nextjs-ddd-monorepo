@@ -28,8 +28,9 @@ export interface ProblemWords {
   /** The fields that the notice is about. */
   noticeFields?: ReservationField[];
   /**
-   * Whether the reservation is not what the page showed: somebody changed or
-   * cancelled it meanwhile. The page then shows it again as it is now.
+   * Whether the reservation or its room is not what the page showed:
+   * somebody changed or cancelled the reservation, or retired the room,
+   * meanwhile. The page then shows them again as they are now.
    */
   stale: boolean;
 }
@@ -151,6 +152,22 @@ export function reservationProblem(problem: Problem, operation: Operation): Prob
           title: "This reservation is cancelled.",
           detail: "A cancelled reservation cannot be changed. Book the room again to use it.",
         }),
+        stale: true,
+      };
+    case "room-retired":
+      return {
+        ...words(
+          operation === "book"
+            ? {
+                title: "This room is retired.",
+                detail: "Nothing was booked: a retired room takes no booking. Choose another room.",
+              }
+            : {
+                title: "The room of this reservation is retired.",
+                detail:
+                  "Nothing was changed: a reservation of a retired room cannot be rescheduled, and is cancelled moments after the retirement.",
+              },
+        ),
         stale: true,
       };
   }

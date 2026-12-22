@@ -20,7 +20,8 @@ const noticeId = `${form}-notice`;
  * the form shows. The hidden fields carry the room, the date, the zone, and
  * the Idempotency-Key with the booking that last went out with it
  * (booking.ts). The Server Function checks every field, so the browser does
- * not validate on its own (noValidate).
+ * not validate on its own (noValidate). A retired room gets no form, and the
+ * notice of the last submit stays.
  */
 export function BookingForm({
   room,
@@ -40,7 +41,18 @@ export function BookingForm({
   useFocusOnProblem(state, formRef, noticeRef);
   const about = (field: ReservationField) =>
     state.noticeFields?.includes(field) ? noticeId : undefined;
+  const notice = state.notice ? (
+    <ProblemNotice problem={state.notice} id={noticeId} ref={noticeRef} />
+  ) : null;
 
+  if (room.retired) {
+    return (
+      <>
+        {notice}
+        <p>This room is retired, so it takes no booking. Choose another room to book.</p>
+      </>
+    );
+  }
   return (
     <form action={action} ref={formRef} className="form" noValidate>
       <input type="hidden" name="roomId" value={room.id} />
@@ -48,7 +60,7 @@ export function BookingForm({
       <input type="hidden" name="timeZone" value={room.timeZone} />
       <input type="hidden" name="idempotencyKey" value={state.idempotencyKey} />
       <input type="hidden" name="sentWith" value={state.sentWith ?? ""} />
-      {state.notice ? <ProblemNotice problem={state.notice} id={noticeId} ref={noticeRef} /> : null}
+      {notice}
       <fieldset aria-describedby={`${form}-period-hint`}>
         <legend>Period</legend>
         <p id={`${form}-period-hint`} className="hint">

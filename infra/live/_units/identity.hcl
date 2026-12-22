@@ -38,7 +38,7 @@ inputs = {
   # The roles that the code names, each a group of the user pool.
   groups = {
     # init:remove:begin
-    staff = "The people who run the rooms: they register a room, and cancel a reservation that another person booked."
+    staff = "The people who run the rooms: they register and retire a room, and cancel a reservation that another person booked."
     # init:remove:end
   }
 }

@@ -41,7 +41,7 @@ export interface RegistrationState {
 export const blankRegistration: RegistrationState = { fieldErrors: {} };
 
 /** The role of the people who run the rooms, as the Facility API names it. */
-const staffRole = "staff";
+export const staffRole = "staff";
 
 /** Whether the person who signed in may register a room: only staff may. */
 export function mayRegisterRooms(person: { roles: readonly string[] }): boolean {

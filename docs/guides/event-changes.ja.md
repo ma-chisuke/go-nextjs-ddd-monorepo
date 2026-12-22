@@ -27,6 +27,8 @@
 - 必須に変わったプロパティ。
 - `description`・`title`・`examples`・`$comment`・`deprecated`・`x-personal-data` の変更。
 
+`reservation.ReservationCancelled.v1` の `reason` は、そのような変更である。廃止された部屋の予約を Reservation が取り消すようになったとき、バージョン1のファイルへ足した省略できるプロパティである。これを読まない受け取る側は、それを無視する。その変更より前の Notification がそうである。今の Notification は、Reservation が以前に発行したイベントで値がなければ、理由は示されていないと読む。このプロパティは、値を `description` に並べ、`enum` を持たない。`enum` に値を足すと新しいバージョンになるからである（`events/keyword-changed`）。受け取る側は、知らない値も、理由が示されていないと読む。
+
 それ以外の変更は、イベントの新しいバージョンにする。
 
 1. `<Name>.v<N>.json` を、同じディレクトリの `<Name>.v<N+1>.json` にコピーし、コピーのほうを変更する。古いファイルは、そのまま残す。新しいファイルの名前は、新しいバージョンの型 `<context>.<Name>.v<N+1>` から決まる。
@@ -156,15 +158,15 @@ AWS では、バスのアーカイブが、すべてのイベントを `env.hcl`
 
 ## イベントを購読する
 
-新しい受け取る側は、発行側を変えずに購読できる（TPL-0013）。Notification と同じ形で、次のものを用意する。
+新しい受け取る側は、発行側を変えずに購読できる（TPL-0013）。次のものを用意する。形は、API を持たない文脈なら Notification に、API の隣で受け取る側を動かす文脈なら Reservation にならう。
 
 1. 受け取る側の AsyncAPI 文書 `contracts/events/<context>.asyncapi.yaml`。受け取るイベントごとに、`receive` の操作を書く。チャネルは発行側のチャネルを参照し（たとえば `$ref: ./reservation.asyncapi.yaml#/channels/reservationEvents`）、各操作はそのチャネルのメッセージを参照する。形は `contracts/events/notification.asyncapi.yaml` にならう。`lint-contracts` がこれを lint し、`lint-events` は発行側のイベントに行き着かない操作があると失敗する。この文書のない受け取る側を報告するチェックはない。
    文脈が何を購読するかは、この文書だけに書く（TPL-0031）。`make gen` は、この文書から2つのファイルを書く。1つは、インフラのための `infra/subscriptions/<context>.gen.json` で、各発行側の `source` と各イベントの `type` を持つ。もう1つは、ハンドラーのための、文脈の `internal/adapter/event/subscription.gen.go` で、型ごとに定数を持つ。どちらかが古いと、`gen-check-events` が失敗する。つながりの一覧 [docs/generated/edges.md](../generated/edges.md) には、文脈が受け取る各バージョンの行が増える。`make gen` がそれを書くまで、`gen-check-edges` が失敗する。個人データを持つイベントを受け取るときは、[データを保存する日数](#個人データを保存する期間を決める)もこの文書で宣言する。宣言するまで、`lint-events` は失敗する。
 2. `infra/local/main.tf` の購読。モジュール `infra/modules/event-subscription` を呼ぶ。渡すのは、文脈の名前、バス `module.event_bus.name`、`infra/subscriptions/<context>.gen.json` の `sources`・`event_types`・`retention_days` である。モジュールが作るのは、キュー `<context>-events` とそのデッドレターキュー `<context>-events-dlq`、ルール、そしてルールのターゲットのデッドレターキューである。最後のキューの名前は `<context>-events-undelivered` である。ルールは、選んだイベントの封筒をキューへ送る。バスが届けられないイベントは、ターゲットのデッドレターキューに入る。`make aws-apply` が、これを AWS Emulator に適用する。AWS では、受け取る側のユニット `infra/live/_units/contexts/<context>.hcl` が、同じファイルを `subscription` に読み込む。`make validate-live` がこれを組み立てる。あとから受け取るイベントを足すときは、どちらも変えなくてよい。
-3. ハンドラーとコマンド。`module.go` の `NewHandler` は `event.Handler` を返し、`cmd/<context>` はそれを使って `platform/awsevents` の受け取る側を動かす（[文脈を足す](add-a-context.ja.md)の手順3）。ハンドラーは `internal/adapter/event/` に置く。ハンドラーは各イベントのデータを読み、文脈の言葉に詰め替えて、ユースケースを呼ぶ（TPL-0031）。ハンドラーは、`subscription.gen.go` の型に変換した `receivedType(e.Type)` で分岐し、定数ごとに case を持つ。case のないイベントは、リンター exhaustive が報告する。文書が受け取らなくなったイベントの case は、コンパイルできない。それ以外の型のイベントにはエラーを返す。そのイベントは受け取る側のデッドレターキューに行き着き、人がそこで見つける。
-   ユースケースは、`platform/postgres` の受信箱によって冪等にする。文脈の `schema.sql` のテーブルが、処理した各イベントの `factid` を一意に持つ。クエリは事実を記録し、それが新しいかどうかを返す。たとえば、`:execrows` の `INSERT ... ON CONFLICT DO NOTHING` である。データベースの中の効果には `postgres.HandleFact` を使う。これは、事実の記録と仕事を `Run` の1つの関数で実行し、すでにある事実を飛ばす。Notification のメールのようなデータベースの外の効果には `postgres.ActOnFact` を使う。これは、事実を記録し、効果を起こし、コミットするまでを1回だけ実行する。やり直さないので、エラーはハンドラーに戻り、イベントはもう一度届く。記録をコミットした事実は、2回目には何も起こさない。同じ封筒で届いても、イベントの別のバージョンで届いても変わらない。
-4. `compose.yaml` のサービス。形は `notification` にならい、`EVENTS_QUEUE_URL` を `https://sqs.us-east-1.amazonaws.com/000000000000/<context>-events` にする。エミュレーターはキューに AWS と同じ形の名前を付け、その URL に自分のエンドポイントで答える。
+3. ハンドラーとコマンド。`module.go` の `NewHandler` は `event.Handler` を返し、`cmd/<context>` はそれを使って `platform/awsevents` の受け取る側を動かす（[文脈を足す](add-a-context.ja.md)の手順3）。API を持つ文脈では、`NewHandler` が API のハンドラーを返す。そのため、`NewEventHandler` が `event.Handler` を返し、コマンドは受け取る側をモード `consumer` として動かす。`cmd/reservation` の `runConsumer` がそうしている。ハンドラーは `internal/adapter/event/` に置く。ハンドラーは各イベントのデータを読み、文脈の言葉に詰め替えて、ユースケースを呼ぶ（TPL-0031）。ハンドラーは、`subscription.gen.go` の型に変換した `receivedType(e.Type)` で分岐し、定数ごとに case を持つ。case のないイベントは、リンター exhaustive が報告する。文書が受け取らなくなったイベントの case は、コンパイルできない。それ以外の型のイベントにはエラーを返す。そのイベントは受け取る側のデッドレターキューに行き着き、人がそこで見つける。
+   ユースケースは、`platform/postgres` の受信箱によって冪等にする。文脈の `schema.sql` のテーブルが、処理した各イベントの `factid` を一意に持つ。クエリは事実を記録し、それが新しいかどうかを返す。たとえば、`:execrows` の `INSERT ... ON CONFLICT DO NOTHING` である。データベースの中の効果には `postgres.HandleFact` を使う。これは、事実の記録と仕事を `Run` の1つの関数で実行し、すでにある事実を飛ばす。Reservation の `RetireRoom` は、廃止された部屋の予約をこれで取り消す。Notification のメールのようなデータベースの外の効果には `postgres.ActOnFact` を使う。これは、事実を記録し、効果を起こし、コミットするまでを1回だけ実行する。やり直さないので、エラーはハンドラーに戻り、イベントはもう一度届く。記録をコミットした事実は、2回目には何も起こさない。同じ封筒で届いても、イベントの別のバージョンで届いても変わらない。
+4. `compose.yaml` のサービス。形は `notification` か、文脈のイメージを `command: [consumer]` で動かす `reservation-consumer` にならう。`EVENTS_QUEUE_URL` は `https://sqs.us-east-1.amazonaws.com/000000000000/<context>-events` にする。エミュレーターはキューに AWS と同じ形の名前を付け、その URL に自分のエンドポイントで答える。AWS では、ユニットが文脈のどのプロセスにも、キューの URL を `EVENTS_QUEUE_URL` で渡す。API を持つ文脈は、受け取る側をユニットのワーカーとして動かす。`workers` の `consumer = { command = ["consumer"] }` などである。
 
 確認：`make up` がワーカーを起動し、`make test-integration` がその結合テストを実行する。`make smoke` が購読まで確かめるのは、そのシナリオがワーカーの結果を待つときだけである。見本のスモークテストは、Notification のメールを待つ。
 
-<!-- i18n-source: event-changes.md sha256:90325abcdf0a68b46fb09de35d4ea6fcb76f25aa9b5f3e850be01f2af9a0ba96 -->
+<!-- i18n-source: event-changes.md sha256:48774f4ea865e1df22eb076d2d11278ad3c3475295a85e0c7cf138895f884b93 -->

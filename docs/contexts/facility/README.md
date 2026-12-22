@@ -64,9 +64,11 @@ The frontend shows rooms with the feature `frontend/src/features/facility/`, whi
 |---|---|---|
 | `/` | The rooms, in the order of their names, each with a link to its page; for staff, a link to register a room | `listRooms`, one page of up to 100 rooms |
 | `/rooms/new` | The form that registers a room, for staff; anyone else reads that registering a room needs the role staff. The time zone is a choice from the zones that the server of Next.js knows | `registerRoom` |
-| `/rooms/{roomId}` | The name, the capacity, the opening hours, and the time zone of the room, above the reservations of Reservation | `getRoom` |
+| `/rooms/{roomId}` | The name, the capacity, the opening hours, and the time zone of the room, and, for a retired room, when it was retired, above the reservations of Reservation; for staff, under them, a link that retires the room | `getRoom`, `retireRoom` |
 
-- The screens read the roles of the person who signed in from the session (`currentPerson()`), and the rule from `registration.ts`; the API decides all the same. A refusal of the API, forbidden, shows the words with which the page explains why it has no form.
+- The screens read the roles of the person who signed in from the session (`currentPerson()`), and the rule from `registration.ts` and `retirement.ts`; the API decides all the same. A refusal of the API, forbidden, shows the words with which the page explains why it has no form, and a form sent after the session ended goes to sign in first.
 - The form shows room-name-taken as a notice about the name, invalid-opening-hours at the closing time, and unknown-time-zone at the time zone (`registration.ts`). Any other problem shows its title and detail as they are.
 - A room that does not exist shows the page of `frontend/src/app/rooms/[roomId]/not-found.tsx`.
-- No screen retires a room: only the API does. A retired room leaves the list of `/`, and its page `/rooms/{roomId}` shows it as before, without saying that it is retired.
+- Staff retire a room in two steps, and neither needs a script. The link "Retire this room" opens the page again at `?retire=1`, which says what a retirement does, with a button that sends it and a link that keeps the room. Anyone else gets no link, and at `?retire=1` reads that retiring a room needs the role staff. After the retirement, the page of the room follows.
+- A retired room leaves the list of `/`. Its page says when the room was retired, in the time zone of the room, and still shows its reservations on the chosen date; the screens of Reservation offer no form that books it.
+- A retirement of a room that somebody retired after the page was read gets room-retired. The page shows it in words of its own, and shows the room as it is now (`retirement.ts`).

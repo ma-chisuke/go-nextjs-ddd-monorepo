@@ -248,7 +248,8 @@ frontend/src/
 frontend/src/app/
 ├── page.tsx                     部屋の一覧（Facility）
 ├── rooms/new/                   部屋を登録するフォーム（Facility）
-├── rooms/[roomId]/              部屋（Facility）と、その1日分の予約と、予約するフォーム（Reservation）
+├── rooms/[roomId]/              部屋（Facility）と、その1日分の予約と、予約するフォーム（Reservation）。
+│                                スタッフには、部屋の廃止（Facility）
 ├── reservations/[reservationId]/
 │                                予約（Reservation）とその部屋（Facility）と、予約を変えるフォーム
 └── _compose/                    Facility の部屋を Reservation の Room にする
@@ -658,8 +659,8 @@ stg の稼働時間の外では、手順4が各サービスを元の数へ戻す
 | ハーネスの評価の各作業は、いまのリポジトリでは不合格になり、その解答では `make check` を含むすべての基準に合格する（TPL-0020） | エージェントなしで動かす採点（`test-evals`） | `make check-all` |
 
 <!-- init:remove:begin -->
-見本では、イベントの決まりが名指す発行側の詰め替え・ストア・テストは Reservation のものであり、受け取る側は Notification である。Notification は、受信箱の一意インデックス `notifications_fact_id_key` のもとで、各事実のメールを1回だけ送る。
-`make smoke` は予約を作って変更し、取り消す。そして、変更ごとに1通ずつ、3通の異なるメールを Mailpit で待つ。`make e2e` のシナリオでは、人が部屋を登録して予約し、それを変更して取り消し、同じ3通のメールを受け取る。stg の各デプロイのあとには、それらのシナリオの最初のものが stg のサイトで同じように操作する。スモークテストは、3通のメールそれぞれの行を Notification のログで待つ。
+見本では、イベントの決まりが名指す発行側の詰め替え・ストア・テストは Reservation のものであり、受け取る側は Notification である。Notification は、受信箱の一意インデックス `notifications_fact_id_key` のもとで、各事実のメールを1回だけ送る。Facility も同じように `RoomRetired` を発行し、Reservation がそれを受け取る。Reservation は、受信箱の主キー `inbox_pkey` のもとで、廃止された部屋の予約を1回だけ取り消す。
+`make smoke` は予約を作って変更し、取り消す。そして、変更ごとに1通ずつ、3通の異なるメールを Mailpit で待つ。`make e2e` のシナリオでは、人が部屋を登録して予約し、それを変更して取り消し、同じ3通のメールを受け取る。最後に、その部屋を廃止する。ほかの人が予約した部屋をスタッフが廃止し、その予約がメールとともに取り消されるシナリオもある。stg の各デプロイのあとには、それらのシナリオの最初のものが stg のサイトで同じように操作する。スモークテストは、3通のメールそれぞれの行を Notification のログで待つ。
 見本だけの決まりが次のとおりある。
 
 | 決まり | 守らせるもの | 失敗する場面 |
@@ -681,4 +682,4 @@ stg の稼働時間の外では、手順4が各サービスを元の数へ戻す
 - `.trivyignore.yaml` の項目を人が承認していること（TPL-0024）
 - `equivalent-mutants.allow` の行が示す証明を、人が認めていること（TPL-0023）
 
-<!-- i18n-source: ARCHITECTURE.md sha256:74fb58c8603826fe0d75eb030585d0e2ace88999f512556610363d62bc98c794 -->
+<!-- i18n-source: ARCHITECTURE.md sha256:eec521f7a8a30394dad2e6db7fdfc1ec930f570743d214c69d8771052cbf6f8a -->

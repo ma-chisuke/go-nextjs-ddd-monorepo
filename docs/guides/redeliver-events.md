@@ -24,7 +24,7 @@ That holds for every way below, because each one hands the consumer the envelope
 What the inbox does not cover:
 
 - **A record that is gone.** A consumer may delete its records after a while. Notification deletes the record of a mail after 14 days, the retention of the address of the organizer (`contracts/events/notification.asyncapi.yaml`), so an event older than that sends its mail again. The archive of prd keeps an event for 7 days, so a replay from it stays within the records; a message that waits in a dead-letter queue is deleted by SQS before 14 days, counted from when the event was first sent.
-- **An event that never took effect.** An event that its consumer never handled takes effect when it comes, however late: Notification sends a mail of a reservation that has changed since. A consumer that keeps state drops an event whose sequence is lower than the one that it holds (TPL-0031); Notification keeps none, so read what the events say before you send them.
+- **An event that never took effect.** An event that its consumer never handled takes effect when it comes, however late: Notification sends a mail of a reservation that has changed since. A consumer that keeps state drops an event whose sequence is lower than the one that it holds (TPL-0031); Notification keeps none, so read what the events say before you send them. Reservation keeps the retirements of rooms without a sequence, because a room is retired once: a `RoomRetired` that comes late cancels every confirmed reservation of the room that ends after the retirement, whatever the clock says, also one that has ended since, and Notification mails the organizer of each.
 - **An effect outside the database.** A task that stops between its mail and its commit sends the mail again when the event comes again. This holds for every delivery, not only for a repair.
 
 A consumer cannot tell an event that comes again from the first delivery: the queue receives the envelope alone, and the field `replay-name` that EventBridge adds to a replayed event stays outside it.
@@ -124,5 +124,5 @@ To look at the events of a window before you replay them, read the log of the pu
 
 - The dead-letter queue of the consumer takes none of the events that you sent: an event that comes back there means that its cause is still there.
 - The log of the worker shows the line `an event was handled` for each event that you sent, also for one that its inbox skipped.
-- The effect happened once: in the samples, the organizer got one mail for each event that had none, and no second mail for an event that had one.
+- The effect happened once: in the samples, the organizer got one mail for each event that had none, and no second mail for an event that had one, and the reservations of a room whose `RoomRetired` you sent were cancelled once, each with one mail.
 - After a replay, `describe-replay` says `COMPLETED`, and `MatchedEvents` and `Invocations` of the rule in CloudWatch rose by the number of events of the window.

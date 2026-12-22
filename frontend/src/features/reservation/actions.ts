@@ -27,6 +27,8 @@ function newKey(): string {
 /**
  * Books the room that the form asks for, and goes to the page of the
  * reservation. booking.ts explains which Idempotency-Key each submit sends.
+ * When the room was retired meanwhile, the page reads it again and shows it
+ * as it is now.
  */
 export async function bookRoom(_previous: BookingState, form: FormData): Promise<BookingState> {
   await currentPerson();
@@ -42,15 +44,19 @@ export async function bookRoom(_previous: BookingState, form: FormData): Promise
     answer = await book(booking.request, booking.idempotencyKey);
   }
   if (!answer.ok) {
-    return bookingFailed(answer.problem, booking);
+    const failed = bookingFailed(answer.problem, booking);
+    if (failed.stale) {
+      refresh();
+    }
+    return failed.state;
   }
   redirect(`/reservations/${answer.value.id}?booked=1`);
 }
 
 /**
  * Reschedules the version of the reservation that the page showed. When the
- * reservation changed meanwhile, the page reads it again and shows it as it
- * is now.
+ * reservation changed meanwhile, or its room was retired, the page reads it
+ * again and shows it as it is now.
  */
 export async function rescheduleReservation(
   _previous: ChangeState,

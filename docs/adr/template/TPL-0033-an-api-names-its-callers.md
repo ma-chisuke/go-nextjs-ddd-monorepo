@@ -80,7 +80,7 @@ The rules are as follows.
 - A context that is called answers a failure of its own. A context that calls sets a timeout that is shorter than that of the request it serves, does not repeat the call within that request, and answers 503 with a problem type of its own when the other does not answer.
 - A context that another context calls does not call a context itself. The web server is not a context in this rule, so a request of a screen goes through at most two APIs in a row.
 - A need for a second step is met by a copy, or by a decision record of the project.
-- The sample shows both. Reservation asks Facility for the capacity and the opening hours of a room at each booking. Facility publishes the registration of a room (TPL-0031), and Notification keeps the names of the rooms, so that a mail names the room and not its id.
+- The sample shows both. Reservation asks Facility for the capacity and the opening hours of a room at each booking. Facility publishes the retirement of a room (TPL-0031), and Reservation keeps the retired rooms, so that it refuses a booking of a room that Facility retired after it answered.
 
 **The map.**
 
@@ -156,3 +156,4 @@ The rules are as follows.
 - TPL-0005 (APIs and events between contexts), TPL-0014 (private APIs and the endpoints), TPL-0030 (tokens and issuers), TPL-0031 (events of a context without a domain layer, and subscriptions).
 - The implementation changes the passages of TPL-0005 and TPL-0014 that describe the clients and the security group, and the guide for a context.
 - On 2026-12-19 three sentences were aligned with what was built: the frontend has one list of operations for each API, not one for each feature; the inputs of `context-service` and `web` changed, not those of `platform`, and no security group is replaced; and the rehearsal, besides the tests of the modules, holds the rules for port 8080.
+- On 2026-12-23 the sentence on the sample was aligned with what was built (#149). The first text named a copy that was never built: the names of the rooms in Notification, fed by an event of the registration. The sample's copy is the retired rooms in Reservation, fed by `RoomRetired`, next to the call of `getRoom` for the same fact; the guide [Depend on another context](../../guides/depend-on-a-context.md) says why both.

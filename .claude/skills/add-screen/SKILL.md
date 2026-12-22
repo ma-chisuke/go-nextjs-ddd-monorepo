@@ -19,5 +19,7 @@ Follow `docs/guides/add-a-screen.md`. It has the steps, the files, and the check
    - the screen tells problems apart by `problemKind`, never by a title or a detail, and each problem that the operation can answer shows either words of its own or its title and detail, with the id to quote: `ProblemNotice` shows it, and `problemNotice(problem, words)` keeps it in words of the screen;
    - a form whose operation takes an Idempotency-Key sends the key of the form, and a form whose operation takes `If-Match` sends the version that the page showed;
    - a page that shows two contexts hands data from one feature to the other through `src/app/_compose/`, and no feature imports another;
+   - a part that needs a role is shown to a person with the role alone, by a pure function of the feature with its unit test, and the refusal of the API, forbidden, shows in the words of the screen; an action that cannot be undone asks once more at an address of its own, as the retirement of a room does (step 5 of the guide);
+   - a failure that shows the page out of date reads the page again with `refresh`, and the form that shows its notice stays where it was, so the notice survives;
    - the part on screens in the README of each context, and its translation, name the page.
 6. Run `make fmt`, then `make check`. Run `make e2e` too when Docker is available; it builds the image, which fails on data read outside `<Suspense>`, and runs the scenarios.

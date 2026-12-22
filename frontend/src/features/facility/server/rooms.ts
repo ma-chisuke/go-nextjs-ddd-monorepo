@@ -1,4 +1,5 @@
-// What the screens of Facility ask of the Facility API: the rooms.
+// What the screens of Facility ask of the Facility API: the rooms, their
+// registration, and their retirement.
 // See docs/contexts/facility/.
 import "server-only";
 
@@ -36,4 +37,14 @@ export const getRoom = cache(async (roomId: string): Promise<Result<Room>> =>
 /** Registers a room, and gives it as the API stored it. */
 export async function registerRoom(room: NewRoom): Promise<Result<Room>> {
   return outcome("Facility", () => facilityApi().POST("/rooms", { body: room }));
+}
+
+/**
+ * Retires a room at the moment of the request, and gives it as the API
+ * stored it, with that moment in `retiredAt`. A retirement cannot be undone.
+ */
+export async function retireRoom(roomId: string): Promise<Result<Room>> {
+  return outcome("Facility", () =>
+    facilityApi().POST("/rooms/{roomId}/retirement", { params: { path: { roomId } } }),
+  );
 }

@@ -2,7 +2,7 @@
 
 A screen of the frontend shows what the API of one bounded context gives, or composes several contexts on one page, and a form on it changes what the API holds.
 The steps name the files of a context `<context>` under `frontend/src/`; [ARCHITECTURE.md](../../ARCHITECTURE.md#the-frontend) shows what each place holds.
-The facility feature (`features/facility/`) is the small example: a list, a page, and a form that registers a room. The reservation feature is the large one: a form with an idempotency key, and forms that send a version.
+The facility feature (`features/facility/`) is the small example: a list, a page, a form that registers a room, and the retirement of a room, which staff alone get and which asks once more before it goes. The reservation feature is the large one: a form with an idempotency key, and forms that send a version.
 The models named here belong to the sample contexts of the template, Facility, Reservation, and Notification; in a repository where `make init` removed them, the `README.md` at the root says where to read them.
 
 Next.js 16 differs from what you may know. Before you write a part, read its guide under `frontend/node_modules/next/dist/docs/app/`.
@@ -32,13 +32,16 @@ Next.js 16 differs from what you may know. Before you write a part, read its gui
    - it reads the session before anything else, with `await currentPerson()` from `lib/session/server/session.ts`, which sends a person who is not signed in to sign in;
    - it reads the form with the logic of step 3, and returns the state with a message at each field that does not fit;
    - it calls the server module of step 2, and returns the state of the problem when the API refuses;
-   - after a success, it goes to the next page with `redirect`, or reads the page again with `refresh` from `next/cache`.
+   - after a success, it goes to the next page with `redirect`, or reads the page again with `refresh` from `next/cache`;
+   - after a failure that shows that the page is out of date, such as a change sent from a page read before another change, it reads the page again with `refresh` too, and returns the state with the notice. The form keeps that state while the page renders it in the same place, so a form that the change made useless shows its notice in place of its fields, as the form that books a retired room does (`features/reservation/components/booking-form.tsx`).
 
    Anyone can post to a Server Function, so it trusts no value of the form, and it returns a state for an expected failure instead of throwing. The proxy (`src/proxy.ts`) sends a request for a page without a session to sign in early, but it lets every post through, so the session check of the Server Function is the one that holds. It lives outside `server/`, because the form, a client component, imports it.
 
 5. Write the components in `src/features/<context>/components/`.
    - A server component reads its data through step 2, after `await currentPerson()`, and shows a problem with `ProblemNotice` from `lib/components/`, which shows the id of the trace of the problem that a person quotes to ask for help (TPL-0035).
    - A form is a client component (`"use client"`). It calls the Server Function through `useActionState`, renders each field with `Field`, shows a message about the whole form with `ProblemNotice`, and moves the focus after a failed submit with `useFocusOnProblem`. It sets `noValidate`, because the Server Function checks every field.
+   - A part that needs a role is shown to a person with the role alone. A pure function of step 3 decides it from the roles of `currentPerson()`, such as `mayRetireRooms` of `features/facility/retirement.ts`. The API decides all the same, and its refusal, forbidden, shows in the words with which the screen explains the missing part (TPL-0030).
+   - An action that cannot be undone asks once more before it goes, and needs no script for it. A link opens the page again with a parameter, such as `?retire=1`, and the page renders the form that sends the action at that address alone (`features/facility/components/room-retirement.tsx`). So the second step works without JavaScript too.
    - Hidden fields carry what the Server Function needs and the person does not enter, such as the id of the room, the version of a reservation, or an Idempotency-Key. A value that must differ for each request, such as a new Idempotency-Key, is made by a server component behind `connection()`, never at build time.
 
    Check: `make check` fails when a client component imports a module under `server/` (`lint-frontend`, `no-restricted-syntax`).
@@ -91,4 +94,3 @@ The others hold for every screen:
 - `outcome` keeps the body of an answer and drops its headers, such as `Retry-After`, so a screen cannot say how long to wait.
 - The unit tests cover the modules of pure logic. The components and the Server Functions are tested in the browser only, by `make e2e`.
 - The template has no design system. The CSS is plain (`app/globals.css`), with no component library, and the team that copies the template chooses one.
-- A person signs in, and the session holds the roles, but no screen checks a role yet, and the APIs do not know who acts (TPL-0030).
