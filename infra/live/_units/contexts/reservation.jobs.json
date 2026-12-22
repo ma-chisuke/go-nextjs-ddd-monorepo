@@ -1,5 +1,5 @@
 {
-  "$comment": "The jobs of Reservation: the scheduled work that a schedule of EventBridge Scheduler starts (TPL-0036). Each job has a schedule, rate(...) or cron(...) with an optional time_zone for a cron expression, and a way: queue, for a message to the queue of the context, which its consumer runs. The unit reservation.hcl reads this file as its input jobs, and so does infra/local/main.tf; lint-arch fails when the list jobs of backend/cmd/reservation names other jobs or other ways (rule arch/job-list).",
+  "$comment": "The jobs of Reservation: the scheduled work that a schedule of EventBridge Scheduler starts (TPL-0036). Each job has a schedule, rate(...) or cron(...) with an optional time_zone for a cron expression, and a way: queue, for a message to the queue of the context, which its consumer runs, or task, for a task of its own that runs the mode job of the command, with an optional cpu and memory (docs/guides/add-a-job.md). The unit reservation.hcl reads this file as its input jobs, and so does infra/local/main.tf for the jobs of the way queue; lint-arch fails when the list jobs of backend/cmd/reservation names other jobs or other ways (rule arch/job-list).",
   "jobs": {
     "remind-organizers": {
       "schedule": "rate(5 minutes)",

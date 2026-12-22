@@ -172,17 +172,24 @@ run "the_role_sends_to_the_queue_of_the_context_alone" {
   assert {
     condition = local.scheduler_statements == [
       {
-        sid       = "SendTheInvocations"
-        actions   = ["sqs:SendMessage"]
-        resources = ["arn:aws:sqs:ap-northeast-1:123456789012:cleaning-events"]
+        sid        = "SendTheInvocations"
+        actions    = ["sqs:SendMessage"]
+        resources  = ["arn:aws:sqs:ap-northeast-1:123456789012:cleaning-events"]
+        conditions = []
       },
       {
-        sid       = "KeepWhatCannotBeSent"
-        actions   = ["sqs:SendMessage"]
-        resources = ["arn:aws:sqs:ap-northeast-1:123456789012:cleaning-jobs-undelivered"]
+        sid        = "KeepWhatCannotBeSent"
+        actions    = ["sqs:SendMessage"]
+        resources  = ["arn:aws:sqs:ap-northeast-1:123456789012:cleaning-jobs-undelivered"]
+        conditions = []
       },
     ]
-    error_message = "The role may call sqs:SendMessage on the queue of the context, and on the dead-letter queue of the schedules, and nothing else."
+    error_message = "The role may call sqs:SendMessage on the queue of the context, and on the dead-letter queue of the schedules, and nothing else: no statement of ECS without a job of the way task."
+  }
+
+  assert {
+    condition     = alltrue([for schedule in values(aws_scheduler_schedule.this) : length(schedule.target[0].ecs_parameters) == 0])
+    error_message = "A schedule of a job of the way queue starts no task."
   }
 
   assert {
@@ -255,6 +262,216 @@ run "a_name_of_another_form_is_rejected" {
     jobs = {
       Sweep_Rooms = {
         schedule = "rate(5 minutes)"
+      }
+    }
+  }
+
+  expect_failures = [var.jobs]
+}
+
+# A job of the way task: its schedule starts one task of the task definition
+# of the job on the cluster, on Fargate, in the subnets and security groups
+# of the services of the context, without a public address, and passes it
+# nothing (TPL-0036). It has the retry policy and the dead-letter queue of
+# the other schedules of the context.
+run "a_job_of_the_way_task_starts_its_task_on_the_cluster" {
+  command = plan
+
+  variables {
+    jobs = {
+      sweep-rooms = {
+        schedule = "rate(5 minutes)"
+      }
+      close-the-day = {
+        schedule  = "cron(0 3 * * ? *)"
+        time_zone = "Asia/Tokyo"
+        way       = "task"
+      }
+    }
+    tasks = {
+      cluster_arn = "arn:aws:ecs:ap-northeast-1:123456789012:cluster/stg"
+      task_definitions = {
+        close-the-day = {
+          arn    = "arn:aws:ecs:ap-northeast-1:123456789012:task-definition/stg-cleaning-job-close-the-day:3"
+          family = "stg-cleaning-job-close-the-day"
+        }
+      }
+      subnet_ids         = ["subnet-1", "subnet-2"]
+      security_group_ids = ["sg-cleaning", "sg-services"]
+      role_arns = [
+        "arn:aws:iam::123456789012:role/stg-cleaning-execution",
+        "arn:aws:iam::123456789012:role/stg-cleaning-task",
+      ]
+    }
+  }
+
+  assert {
+    condition = (
+      aws_scheduler_schedule.this["close-the-day"].target[0].arn == "arn:aws:ecs:ap-northeast-1:123456789012:cluster/stg"
+      && aws_scheduler_schedule.this["close-the-day"].target[0].input == null
+      && aws_scheduler_schedule.this["close-the-day"].schedule_expression == "cron(0 3 * * ? *)"
+      && aws_scheduler_schedule.this["close-the-day"].schedule_expression_timezone == "Asia/Tokyo"
+      && aws_scheduler_schedule.this["sweep-rooms"].target[0].arn == "arn:aws:sqs:ap-northeast-1:123456789012:cleaning-events"
+    )
+    error_message = "The schedule of close-the-day targets the cluster stg, at its time, with no input; that of sweep-rooms the queue of the context."
+  }
+
+  assert {
+    condition = (
+      length(aws_scheduler_schedule.this["close-the-day"].target[0].ecs_parameters) == 1
+      && aws_scheduler_schedule.this["close-the-day"].target[0].ecs_parameters[0].task_definition_arn == "arn:aws:ecs:ap-northeast-1:123456789012:task-definition/stg-cleaning-job-close-the-day:3"
+      && aws_scheduler_schedule.this["close-the-day"].target[0].ecs_parameters[0].launch_type == "FARGATE"
+      && aws_scheduler_schedule.this["close-the-day"].target[0].ecs_parameters[0].task_count == 1
+      && aws_scheduler_schedule.this["close-the-day"].target[0].ecs_parameters[0].propagate_tags == "TASK_DEFINITION"
+      && aws_scheduler_schedule.this["close-the-day"].target[0].ecs_parameters[0].enable_ecs_managed_tags
+      && toset(aws_scheduler_schedule.this["close-the-day"].target[0].ecs_parameters[0].network_configuration[0].subnets) == toset(["subnet-1", "subnet-2"])
+      && toset(aws_scheduler_schedule.this["close-the-day"].target[0].ecs_parameters[0].network_configuration[0].security_groups) == toset(["sg-cleaning", "sg-services"])
+      && aws_scheduler_schedule.this["close-the-day"].target[0].ecs_parameters[0].network_configuration[0].assign_public_ip == false
+    )
+    error_message = "The schedule of close-the-day starts one task of its task definition on Fargate, in the private subnets and the security groups of the context, without a public address, with the tags of its task definition."
+  }
+
+  assert {
+    condition = (
+      aws_scheduler_schedule.this["close-the-day"].target[0].retry_policy[0].maximum_event_age_in_seconds == 3600
+      && aws_scheduler_schedule.this["close-the-day"].target[0].retry_policy[0].maximum_retry_attempts == 185
+      && aws_scheduler_schedule.this["close-the-day"].target[0].dead_letter_config[0].arn == aws_sqs_queue.undelivered.arn
+      && aws_scheduler_schedule.this["close-the-day"].group_name == "stg-cleaning"
+    )
+    error_message = "The schedule of a job of the way task has the retry policy, the dead-letter queue, and the group of the other schedules of the context."
+  }
+
+  # The role may start the task definition of the job alone, every revision
+  # of its family and no other family, on the cluster stg alone, tag the
+  # tasks that it starts, and pass the roles of the context to ECS alone.
+  assert {
+    condition = jsonencode(local.scheduler_statements) == jsonencode([
+      {
+        sid        = "SendTheInvocations"
+        actions    = ["sqs:SendMessage"]
+        resources  = ["arn:aws:sqs:ap-northeast-1:123456789012:cleaning-events"]
+        conditions = []
+      },
+      {
+        sid       = "StartTheTasksOfTheJobs"
+        actions   = ["ecs:RunTask"]
+        resources = ["arn:aws:ecs:ap-northeast-1:123456789012:task-definition/stg-cleaning-job-close-the-day:*"]
+        conditions = [{
+          test     = "ArnEquals"
+          variable = "ecs:cluster"
+          values   = ["arn:aws:ecs:ap-northeast-1:123456789012:cluster/stg"]
+        }]
+      },
+      {
+        sid       = "TagTheTasksAsTheyStart"
+        actions   = ["ecs:TagResource"]
+        resources = ["arn:aws:ecs:ap-northeast-1:123456789012:task/stg/*"]
+        conditions = [{
+          test     = "StringEquals"
+          variable = "ecs:CreateAction"
+          values   = ["RunTask"]
+        }]
+      },
+      {
+        sid     = "PassTheRolesOfTheTasks"
+        actions = ["iam:PassRole"]
+        resources = [
+          "arn:aws:iam::123456789012:role/stg-cleaning-execution",
+          "arn:aws:iam::123456789012:role/stg-cleaning-task",
+        ]
+        conditions = [{
+          test     = "StringEquals"
+          variable = "iam:PassedToService"
+          values   = ["ecs-tasks.amazonaws.com"]
+        }]
+      },
+      {
+        sid        = "KeepWhatCannotBeSent"
+        actions    = ["sqs:SendMessage"]
+        resources  = ["arn:aws:sqs:ap-northeast-1:123456789012:cleaning-jobs-undelivered"]
+        conditions = []
+      },
+    ])
+    error_message = "The role may send to the queue of the context, start the task definition of close-the-day alone on the cluster stg alone, tag the tasks that it starts, pass the two roles of the context to ECS alone, and keep what it cannot hand over, and nothing else."
+  }
+
+  assert {
+    condition = (
+      length(data.aws_iam_policy_document.scheduler.statement) == 5
+      && length(data.aws_iam_policy_document.scheduler.statement[1].condition) == 1
+      && one(data.aws_iam_policy_document.scheduler.statement[1].condition).variable == "ecs:cluster"
+      && one(data.aws_iam_policy_document.scheduler.statement[3].condition).variable == "iam:PassedToService"
+    )
+    error_message = "The policy of the role holds those statements, with their conditions."
+  }
+}
+
+# A context whose jobs all run as tasks has no queue to send to: the role
+# may not send anywhere but to the dead-letter queue of the schedules.
+run "a_context_with_tasks_alone_sends_to_no_queue" {
+  command = plan
+
+  variables {
+    queue_arn = null
+    jobs = {
+      close-the-day = {
+        schedule = "cron(0 3 * * ? *)"
+        way      = "task"
+      }
+    }
+    tasks = {
+      cluster_arn = "arn:aws:ecs:ap-northeast-1:123456789012:cluster/stg"
+      task_definitions = {
+        close-the-day = {
+          arn    = "arn:aws:ecs:ap-northeast-1:123456789012:task-definition/stg-cleaning-job-close-the-day:1"
+          family = "stg-cleaning-job-close-the-day"
+        }
+      }
+      subnet_ids         = ["subnet-1"]
+      security_group_ids = ["sg-cleaning"]
+      role_arns          = ["arn:aws:iam::123456789012:role/stg-cleaning-execution"]
+    }
+  }
+
+  assert {
+    condition     = [for statement in local.scheduler_statements : statement.sid] == ["StartTheTasksOfTheJobs", "TagTheTasksAsTheyStart", "PassTheRolesOfTheTasks", "KeepWhatCannotBeSent"]
+    error_message = "Without a job of the way queue, the role sends to no queue of the context."
+  }
+}
+
+run "a_job_of_the_way_task_without_its_task_definition_is_rejected" {
+  command = plan
+
+  variables {
+    jobs = {
+      close-the-day = {
+        schedule = "cron(0 3 * * ? *)"
+        way      = "task"
+      }
+    }
+  }
+
+  expect_failures = [var.tasks]
+}
+
+run "a_job_of_the_way_queue_without_a_queue_is_rejected" {
+  command = plan
+
+  variables {
+    queue_arn = null
+  }
+
+  expect_failures = [var.queue_arn]
+}
+
+run "a_job_of_another_way_is_rejected" {
+  command = plan
+
+  variables {
+    jobs = {
+      sweep-rooms = {
+        schedule = "rate(5 minutes)"
+        way      = "lambda"
       }
     }
   }

@@ -14,7 +14,7 @@ output "task_role_arn" {
 }
 
 output "service_names" {
-  description = "The names of the ECS services of the context: `<name>` for the API, and `<name>-<key>` for each worker."
+  description = "The names of the ECS services of the context: `<name>` for the API, and `<name>-<key>` for each worker. A job of the way task has no service: its schedule starts each of its tasks."
   value       = sort([for service in aws_ecs_service.this : service.name])
 }
 
@@ -39,11 +39,12 @@ output "subscription" {
 }
 
 output "jobs" {
-  description = "What an alarm watches of the jobs of the context that run through its queue (infra/modules/monitoring): the name of the dead-letter queue of their schedules, which holds the invocations that Scheduler could not hand over, the name of the queue that they send to, and the name of their schedule group; null for a context without such a job."
+  description = "What the alarms watch of the jobs of the context (infra/modules/monitoring): the name of the dead-letter queue of their schedules, which holds the invocations that Scheduler could not hand over, and the name of their schedule group; the name of the queue to which the jobs of the way queue send, null without such a job; and the families of the task definitions of the jobs of the way task, whose tasks that fail the rule of the failed jobs sends to the topic of the alarms, empty without such a job. Null for a context without jobs."
   value = length(module.jobs) == 0 ? null : {
     undelivered_queue_name = module.jobs[0].undelivered_queue_name
-    queue_name             = module.subscription[0].queue_name
+    queue_name             = anytrue([for job in values(var.jobs) : job.way == "queue"]) ? module.subscription[0].queue_name : null
     schedule_group_name    = module.jobs[0].schedule_group_name
+    task_families          = sort([for name in keys(local.task_jobs) : aws_ecs_task_definition.this["${var.name}-job-${name}"].family])
   }
 }
 
