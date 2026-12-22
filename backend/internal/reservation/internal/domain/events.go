@@ -59,11 +59,13 @@ type ReservationCancelled struct {
 // CancellationReason says why a reservation was cancelled.
 type CancellationReason int
 
-// The reasons of a cancellation.
+// The reasons of a cancellation. The zero value is no reason, which no
+// cancellation has.
 const (
+	_ CancellationReason = iota
 	// ReasonRequested: a person asked for the cancellation, the organizer or
 	// staff (Reservation.Cancel).
-	ReasonRequested CancellationReason = iota + 1
+	ReasonRequested
 	// ReasonRoomRetired: the room of the reservation was retired, and
 	// Reservation cancelled the reservation itself
 	// (Reservation.CancelForRetiredRoom).

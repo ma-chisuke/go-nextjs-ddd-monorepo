@@ -67,7 +67,6 @@ func (r *Retirements) RetireRoom(ctx context.Context, in RetireRoomInput) (RoomR
 	now := r.clock.Now()
 	var done RoomRetirement
 	handled, err := r.tx.HandleFact(ctx, in.Fact, func(st Stores) error {
-		done = RoomRetirement{}
 		if err := st.Rooms.Retire(ctx, in.Room, in.RetiredAt, now); err != nil {
 			return fmt.Errorf("record the retirement: %w", err)
 		}
@@ -75,6 +74,7 @@ func (r *Retirements) RetireRoom(ctx context.Context, in RetireRoomInput) (RoomR
 		if err != nil {
 			return fmt.Errorf("the reservations of the room: %w", err)
 		}
+		var ids []domain.ReservationID
 		for _, v := range holding {
 			cancelled, events, err := v.Reservation.CancelForRetiredRoom(in.RetiredAt, now)
 			if err != nil {
@@ -83,8 +83,11 @@ func (r *Retirements) RetireRoom(ctx context.Context, in RetireRoomInput) (RoomR
 			if _, err := r.update(ctx, st, cancelled, events, v.Version, now); err != nil {
 				return err
 			}
-			done.Cancelled = append(done.Cancelled, cancelled.ID())
+			ids = append(ids, cancelled.ID())
 		}
+		// Each run sets the result anew, so a run that met a conflict and
+		// ran again leaves nothing of its own in it.
+		done = RoomRetirement{Cancelled: ids}
 		return nil
 	})
 	if err != nil {
