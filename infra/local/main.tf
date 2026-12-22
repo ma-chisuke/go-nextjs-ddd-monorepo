@@ -70,9 +70,9 @@ module "reservation_events" {
 }
 
 # The jobs of Reservation, from the file that its unit reads too. The
-# emulator keeps their schedules and never invokes one: `make job` puts on
-# the queue the message that a schedule holds, as Scheduler would
-# (docs/guides/run-locally.md).
+# emulator invokes each schedule at its time, and `make job` puts on
+# the queue the message that a schedule holds at once, without waiting for
+# its time (docs/guides/run-locally.md).
 locals {
   reservation_jobs = {
     for name, job in jsondecode(file("${path.module}/../live/_units/contexts/reservation.jobs.json")).jobs :

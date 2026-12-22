@@ -220,7 +220,7 @@ With the samples, the dead-letter queues are `notification-events-dlq` and `rese
 ## Run a job
 
 A job is scheduled work of a context (TPL-0036). In AWS, a schedule of EventBridge Scheduler puts a message on the queue of the context at the time of its job, and the consumer of the context runs the job.
-`make up` creates those schedules in the emulator, from the module and the file of jobs that the units in AWS use (`infra/live/_units/contexts/<context>.jobs.json`), but the emulator never invokes a schedule. So you run a job by hand:
+`make up` creates those schedules in the emulator, from the module and the file of jobs that the units in AWS use (`infra/live/_units/contexts/<context>.jobs.json`), and the emulator invokes each at its time: while the system runs, each job runs at its time, and the invocations of a time when the consumer does not run wait in the queue for it. To run a job now, without waiting for its time:
 
 ```sh
 make job CONTEXT=<context> JOB=<job>

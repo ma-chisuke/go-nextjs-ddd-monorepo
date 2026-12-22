@@ -399,7 +399,7 @@ Reservation のルールは `facility.RoomRetired.v1` をキュー `reservation-
 配信は少なくとも1回であり、イベントは順序が入れ替わって届くこともある。そのため、受け取る側はどれも冪等である（TPL-0013）。状態を保つ受け取る側は、1つの `subject` のイベントの `sequence` を比べる。封筒の `time` は、読む人のためのものである（TPL-0031）。
 AWS では、バスとキューは手元と同じモジュールから、ユニット `platform` と、受け取る各文脈のユニット `contexts/<context>` が作る（[インフラ](#インフラ)）。手元の環境では、Terraform がそれらを AWS Emulator に適用する（`infra/local/`、TPL-0015、TPL-0017）。
 
-定期の処理は、手順5から同じ道をたどる（TPL-0036）。ジョブの時刻になると、Amazon EventBridge Scheduler のスケジュールが、型 `<context>.job.<job>` の呼び出しの封筒を、その文脈のキューに置く。スケジュールは、自分の再試行のポリシーと、デッドレターキュー `<context>-jobs-undelivered` を持つ（`infra/modules/job-schedules`）。受け取る側は、`cmd/<context>` がジョブの一覧（`platform/job`）に挙げたジョブのハンドラーに、それを渡す。一覧にないジョブの呼び出しにはエラーで答え、デッドレターキューに行かせる。ハンドラーは、文脈のプロセスとしてユースケースを動かす。ユースケースは、1つのトランザクションの中で、呼び出しの事実を記録し、ジョブのロックを取る（`platform/postgres.RunJob`）。そのため、同じ呼び出しが2回届いても2回目は何もしない。ほかの実行がロックを持っていれば、その実行はすぐに終わり、そのことをログに書く。各ジョブのスケジュールは、ファイル `infra/live/_units/contexts/<context>.jobs.json` が決め、ユニットも手元のシステムもこれを読む。手元では、エミュレーターはスケジュールを保存するが、呼び出しはしない。`make job` が、スケジュールのメッセージをキューに置く（[サービスを手元で動かす](docs/guides/run-locally.ja.md#ジョブを動かす)）。
+定期の処理は、手順5から同じ道をたどる（TPL-0036）。ジョブの時刻になると、Amazon EventBridge Scheduler のスケジュールが、型 `<context>.job.<job>` の呼び出しの封筒を、その文脈のキューに置く。スケジュールは、自分の再試行のポリシーと、デッドレターキュー `<context>-jobs-undelivered` を持つ（`infra/modules/job-schedules`）。受け取る側は、`cmd/<context>` がジョブの一覧（`platform/job`）に挙げたジョブのハンドラーに、それを渡す。一覧にないジョブの呼び出しにはエラーで答え、デッドレターキューに行かせる。ハンドラーは、文脈のプロセスとしてユースケースを動かす。ユースケースは、1つのトランザクションの中で、呼び出しの事実を記録し、ジョブのロックを取る（`platform/postgres.RunJob`）。そのため、同じ呼び出しが2回届いても2回目は何もしない。ほかの実行がロックを持っていれば、その実行はすぐに終わり、そのことをログに書く。各ジョブのスケジュールは、ファイル `infra/live/_units/contexts/<context>.jobs.json` が決め、ユニットも手元のシステムもこれを読む。手元でも、AWS Emulator がスケジュールを呼び出す。`make job` は、時刻を待たずに、スケジュールのメッセージをすぐキューに置く（[サービスを手元で動かす](docs/guides/run-locally.ja.md#ジョブを動かす)）。
 <!-- init:remove:begin -->
 見本では、Reservation がジョブ `remind-organizers` を持ち、5分ごとに動かす。このジョブは、これから30分以内に始まる確定した予約の主催者に、開始時刻ごとに一度だけリマインダーを送る。送るのはイベント `reservation.ReservationReminderDue.v1` で、Notification がそれをメールにする。
 <!-- init:remove:end -->
@@ -690,4 +690,4 @@ stg の稼働時間の外では、手順4が各サービスを元の数へ戻す
 - `.trivyignore.yaml` の項目を人が承認していること（TPL-0024）
 - `equivalent-mutants.allow` の行が示す証明を、人が認めていること（TPL-0023）
 
-<!-- i18n-source: ARCHITECTURE.md sha256:b4a766bd43523e43419ec261ca91d7dfe6883477a2c2a4573a505e6d75c73986 -->
+<!-- i18n-source: ARCHITECTURE.md sha256:c66bd6d363cf6c49506e392f64d8fff0c212a72d0c159032df65a2d749bc7b8e -->

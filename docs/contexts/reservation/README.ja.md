@@ -75,7 +75,7 @@ Reservation のコマンドは、リスト `jobs` にジョブをそのハンド
 - ユースケースは、確定した予約のうち、今より後で今から `ReminderNotice`（30分）以内に始まるものを早い順に選ぶ。ただし、その開始時刻のリマインダーを主催者がすでに受けた予約は除く。1回の実行でリマインダーを出すのは100件までである（`app.RemindersPerRun`）。残りは次の実行を待ち、ハンドラーは、上限で止まったことを1行で示す。ユースケースは、呼び出しが予定された時刻ではなく、時計で決める。
 - リマインダーはそれぞれ予約の変更（`Reservation.Remind`）である。この変更は、主催者にリマインダーを出した開始時刻を列 `reminded_for` に保存し、イベント `ReservationReminderDue` を送信箱に保存する。リマインダーの後に変更された予約は別の時刻に始まるので、新しい開始時刻について再び時期を迎える。リマインダーの1つが失敗すれば、事実を含めてトランザクションの何も保存せず、呼び出しはまた届く。
 - ユースケースのログ行は集約を示さず、イベントの封筒を示すのと同じ形で呼び出しを示す。何にリマインダーを出しても、行は呼び出しにつき1行である。ハンドラーは、主催者にリマインダーの時期が来た予約ごとに、`reservation_id` を添えた行を書く。`platform/job` は、呼び出しごとに、`job`・`scheduled_time`・実行の終わり方を添えた行を書く。
-- 手元では、どのスケジュールもジョブを始めない。[サービスを手元で動かす](../../guides/run-locally.ja.md#ジョブを動かす)のとおり、`make job CONTEXT=reservation JOB=remind-organizers` で手で動かす。
+- 手元でも、AWS Emulator がスケジュールを5分ごとに呼び出す。[サービスを手元で動かす](../../guides/run-locally.ja.md#ジョブを動かす)のとおり、`make job CONTEXT=reservation JOB=remind-organizers` を使えば、ジョブをすぐ動かせる。
 
 ## 決まり
 
@@ -128,4 +128,4 @@ Reservation は、予約と変更のたびに、部屋の定員・利用時間�
 - 部屋が廃止されたことを、画面はこの文脈の写しからではなく Facility から知る。ページが部屋を読み、`app/_compose/` が `room.ts` の `retired` に変える。部屋の廃止より前に読んだページから予約や変更を送ると、room-retired が返る。フォームはそれを専用の文言で表示し、ページは部屋の今の状態を見せる。
 - 人が対処できる problem の種類には、それぞれ専用の文言がある。関係する項目があれば、文言はその項目に出る（`problems.ts`）。ほかの problem は、title と detail をそのまま表示する。
 
-<!-- i18n-source: README.md sha256:41898bd5f144457bb2c0a4483f0b8a3d5730d64ad4ca62e4f95bfbe26d7aec01 -->
+<!-- i18n-source: README.md sha256:4a5c280118e7732c6284fc8ed784435d0e859164d9d9fd1ebaaac53b44ee8d9d -->

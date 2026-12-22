@@ -75,7 +75,7 @@ The command of Reservation names it, with its handler, in its list `jobs`, and [
 - The use case selects the confirmed reservations that start after now and at most `ReminderNotice`, 30 minutes, from now, and whose organizer was not reminded of that start, the earliest first. It reminds 100 of them at most (`app.RemindersPerRun`); the others wait for the next run, and the handler says in a line that the run stopped at the limit. It decides by the clock, not by the time for which the invocation was scheduled.
 - Each reminder is a change of the reservation, `Reservation.Remind`, which stores the start of which the organizer was reminded in the column `reminded_for`, and the event `ReservationReminderDue` in the outbox. A reservation that was rescheduled after its reminder starts at another time, so it is due again for its new start. When one reminder fails, nothing of the transaction is stored, the fact included, and the invocation comes again.
 - The line of the use case names no aggregate, and names the invocation as it names the envelope of an event: one line for each invocation, whatever it reminded. The handler logs a line for each reservation whose organizer is due a reminder, with `reservation_id`. `platform/job` logs a line for each invocation, with `job`, `scheduled_time`, and how the run ended.
-- Locally, no schedule starts the job: run it by hand with `make job CONTEXT=reservation JOB=remind-organizers`, as [Run the services locally](../../guides/run-locally.md#run-a-job) says.
+- Locally, AWS Emulator invokes the schedule too, every five minutes; `make job CONTEXT=reservation JOB=remind-organizers` runs the job at once, as [Run the services locally](../../guides/run-locally.md#run-a-job) says.
 
 ## Rules
 

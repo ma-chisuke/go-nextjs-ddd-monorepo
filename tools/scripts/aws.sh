@@ -129,8 +129,8 @@ apply() {
   rm -f "$log"
 }
 
-# The emulator keeps the schedules that `apply` creates and never invokes
-# one, so a person, or the smoke test, runs a job by hand. The message is
+# The emulator invokes the schedules that `apply` creates at their times; a
+# person, or the smoke test, runs a job at once with this. The message is
 # the input of the schedule as the emulator holds it, which
 # infra/modules/job-schedules wrote, so a job runs locally from what runs it
 # in AWS. Scheduler fills in the placeholders of the input at each

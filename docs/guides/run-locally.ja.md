@@ -220,7 +220,7 @@ aws events list-rules --event-bus-name contexts
 ## ジョブを動かす
 
 ジョブは、文脈の定期の処理である（TPL-0036）。AWS では、EventBridge Scheduler のスケジュールが、ジョブの時刻に文脈のキューへメッセージを置き、文脈の受け取る側がジョブを動かす。
-`make up` は、そのスケジュールをエミュレーターの中に作る。使うのは、AWS のユニットと同じモジュールと、同じジョブのファイル（`infra/live/_units/contexts/<context>.jobs.json`）である。ただし、エミュレーターはスケジュールを呼び出さない。そこで、ジョブは手で動かす。
+`make up` は、そのスケジュールをエミュレーターの中に作る。使うのは、AWS のユニットと同じモジュールと、同じジョブのファイル（`infra/live/_units/contexts/<context>.jobs.json`）である。エミュレーターは、各スケジュールをその時刻に呼び出す。システムが動いているあいだは、各ジョブがその時刻に動く。受け取る側が動いていない時刻の呼び出しは、キューで待つ。ジョブを、その時刻を待たずに今動かすには、次のようにする。
 
 ```sh
 make job CONTEXT=<context> JOB=<job>
@@ -382,4 +382,4 @@ AWS Emulator のバージョンを更新する Renovate のルールはまだな
 2. `EMULATOR_VERSION` と、2つのチェックサム `EMULATOR_SHA256_ARM64` と `EMULATOR_SHA256_AMD64` を変える。各パッケージ（`aarch64` 用と `x86_64` 用）のチェックサムは、`curl --location <パッケージの URL> | shasum -a 256` で得る。パッケージの URL は、Dockerfile の `RUN` 命令にある。
 3. `make up` でイメージをビルドしてエミュレーターのコンテナを作り直し、`make test-integration smoke rehearse-infra` を実行する。新しいバージョンがテンプレートの頼る動きを続けているかは、次のものでわかる。エミュレーターを呼ぶ結合テスト（`platform/awsevents` や Amazon SES へのアダプターのものなど）、スモークテスト、リハーサルである。パッケージがチェックサムや AWS の署名に合わなければ、ビルドが失敗する。
 
-<!-- i18n-source: run-locally.md sha256:c3d0f534d8c5826af91af85696bee9b3d606f526d19325f0b865a4a29812ce12 -->
+<!-- i18n-source: run-locally.md sha256:47691eff2583df02fe6b9f0530d9ed7b26598a8c7b8cccf070b70c971d8d484b -->

@@ -21,7 +21,7 @@ The dead-letter queue is encrypted with keys that SQS manages and keeps a messag
 A run that fails is a message that the consumer fails on: SQS delivers it again, and then moves it to the dead-letter queue of the context (`<name>-events-dlq`), which has its alarm already.
 
 The tests in `tests/` plan the module against a mock of the AWS provider, so `make check-all` runs them without an AWS account (`validate-terraform`).
-The local environment applies this module to AWS Emulator (`infra/local/`), which keeps the schedules and invokes none: `make job` puts the message of a schedule on the queue instead ([Run the services locally](../../../docs/guides/run-locally.md)).
+The local environment applies this module to AWS Emulator (`infra/local/`), which invokes each schedule at its time; `make job` puts the message of a schedule on the queue at once, without waiting for its time ([Run the services locally](../../../docs/guides/run-locally.md)).
 
 terraform-docs writes the lists of inputs, outputs, and resources below from the code. The descriptions in the code are in English, so the lists are in this English version only.
 

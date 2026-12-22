@@ -21,8 +21,8 @@ Amazon EventBridge Scheduler は、環境と文脈の名前を付けたスケジ
 失敗した実行は、受け取る側が処理に失敗したメッセージである。SQS がもう一度届け、それでも失敗すれば、文脈のデッドレターキュー（`<name>-events-dlq`）へ移す。このキューには、もとからアラームがある。
 
 `tests/` のテストは、AWS provider のモックに対してモジュールを plan する。そのため、`make check-all` は AWS アカウントなしでこれを実行する（`validate-terraform`）。
-手元の環境は、このモジュールを AWS Emulator に適用する（`infra/local/`）。エミュレーターはスケジュールを保存するが、呼び出しはしない。代わりに、`make job` がスケジュールのメッセージをキューに置く（[サービスを手元で動かす](../../../docs/guides/run-locally.ja.md)）。
+手元の環境は、このモジュールを AWS Emulator に適用する（`infra/local/`）。エミュレーターは、各スケジュールをその時刻に呼び出す。`make job` は、時刻を待たずに、スケジュールのメッセージをすぐキューに置く（[サービスを手元で動かす](../../../docs/guides/run-locally.ja.md)）。
 
 入力、出力、リソースの一覧は、terraform-docs がコードから[英語版](README.md)に書き出す。コードの中の説明は英語なので、一覧は英語版だけにある。
 
-<!-- i18n-source: README.md sha256:a76d0b9f6da6145ce18805630d6cb15df69c4323e77b6a9c084d9f4d941e77f7 -->
+<!-- i18n-source: README.md sha256:6ed862f1157b8d946bd0d5b0e78ba232733700f33cdcf9d309f2fee0d895a40b -->

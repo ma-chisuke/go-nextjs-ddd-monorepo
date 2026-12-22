@@ -372,9 +372,9 @@ func TestAMessageThatIsNoEventMovesToTheDeadLetterQueue(t *testing.T) {
 // A schedule of a job sends its message straight to the queue of the
 // context, not through the bus (TPL-0036). The consumer reads it as the
 // envelope of the invocation, whose fact the message does not carry, and a
-// second delivery of the invocation carries the same fact. The emulator runs
-// no schedule, so the test sends what the input of a schedule holds, from
-// the template of the module job-schedules.
+// second delivery of the invocation carries the same fact. The test does not
+// wait for a schedule of the emulator to run: it sends what the input of a
+// schedule holds, from the template of the module job-schedules.
 func TestTheMessageOfAScheduleReachesTheHandlerAsTheEnvelopeOfItsInvocation(t *testing.T) {
 	cfg := awstest.Config(t)
 	sub := subscribe(t, cfg)
