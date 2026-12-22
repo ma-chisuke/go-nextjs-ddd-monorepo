@@ -62,7 +62,7 @@ e15c61c7c471948d11c3031de7980a4eb8adf4dc5bde0602443b41a5672db789  TPL-0030-who-a
 341517e7712531d42b01d7705d24419719dea1cf787afa669bedd515c0a22c1e  TPL-0031-events-carry-a-sequence-and-a-fact-id.md
 12c81d6da65e93462dc5390edf72e970e49cbbfaa583c31a915b15efa4a24187  TPL-0032-a-use-case-runs-a-function-in-one-transaction.ja.md
 361bde3a51a51ce58242bb517e18a84adb64fc169bcc4b0cfba0c5d700a97b54  TPL-0032-a-use-case-runs-a-function-in-one-transaction.md
-6f1cd7ce1066c6ee4a9aa5a8d3d940f8fb7829747a93385544669d4b396833b4  TPL-0033-an-api-names-its-callers.ja.md
+13aba05afc0cb7e6f19f25c11452d440bae79149b22ba6b3107cf8c3cd20d9e6  TPL-0033-an-api-names-its-callers.ja.md
 a07289cfd28bdefa7c9fcaf5b813028f0f964c129a71a9a1d24b778fc21e8abc  TPL-0033-an-api-names-its-callers.md
 d5bf2ad18e17913aaec012307bfa45153bc6323efa32a00233f3dc2331188aa9  TPL-0034-stg-stops-its-tasks-outside-working-hours.ja.md
 aaaa348b32357ad4086f480bde49489996044f9edca600c91a26bfb2a0fbed88  TPL-0034-stg-stops-its-tasks-outside-working-hours.md

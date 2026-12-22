@@ -124,7 +124,7 @@ aws events describe-replay --region "$region" --replay-name <the name above>
 
 - 送ったイベントが、受け取る側のデッドレターキューに入っていない。そこに戻ったイベントは、原因がまだ残っていることを示す。
 - ワーカーのログに、送った各イベントの行 `an event was handled` がある。受信箱が飛ばしたイベントの行もある。
-- 効果は 1 回だけ起きた。サンプルでは、メールのなかったイベントごとに主催者がメールを 1 通受け取り、メールのあったイベントでは 2 通目を受け取っていない。`RoomRetired` を送った部屋の予約は 1 回だけ取り消され、それぞれについてメールが 1 通届いた。
+- 効果は 1 回だけ起きた。見本では、メールのなかったイベントごとに主催者がメールを 1 通受け取り、メールのあったイベントでは 2 通目を受け取っていない。`RoomRetired` を送った部屋の予約は 1 回だけ取り消され、それぞれについてメールが 1 通届いた。
 - 再生のあとは、`describe-replay` が `COMPLETED` を示す。CloudWatch で、ルールの `MatchedEvents` と `Invocations` が時間帯のイベントの数だけ増えている。
 
 <!-- i18n-source: redeliver-events.md sha256:d2be3165e15114d645ffe9dce819d3dcd32b97f3bc2ab5d7828115cd1a75b08e -->
