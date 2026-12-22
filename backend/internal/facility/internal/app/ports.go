@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/facility/internal/adapter/postgres"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/event"
 )
 
 // Transactions runs the database work of a use case as a function in one
@@ -31,6 +32,29 @@ type Transactions interface {
 }
 
 var _ Transactions = (*postgres.Transactions)(nil)
+
+// Version counts the changes of a room: 1 when it was registered, and one
+// more with each change, such as its retirement. The events about a room
+// carry it as their sequence, so that a consumer tells their order (TPL-0031).
+type Version int
+
+// EventMapping turns the facts of a change of a room into the integration
+// events that publish it: the envelopes of the published contract of
+// Facility, whose shape app does not know (TPL-0031). adapter/event
+// implements it.
+type EventMapping interface {
+	// Envelopes returns the envelopes that publish the facts of one change
+	// of a room, which brought it to version: the version that the statement
+	// of the change returned in its transaction, which every envelope
+	// carries as its sequence.
+	//
+	// A fact may have no envelope, when it stays inside the context, or
+	// several, such as two versions of one event while its consumers move
+	// from one to the other. The envelopes of one fact carry the same fact
+	// id. Envelopes returns an error for a fact that the mapping has no case
+	// for: the function of the change then fails, and stores nothing.
+	Envelopes(events []Event, version Version) ([]event.Envelope, error)
+}
 
 // conflicts turns a conflict that outlasted every run into the business
 // error of its own, which tells the client to send the request again. Any

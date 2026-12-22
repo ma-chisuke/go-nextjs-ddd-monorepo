@@ -14,7 +14,7 @@ import (
 )
 
 const getRoom = `-- name: GetRoom :one
-SELECT id, name, capacity, open_from, open_until, time_zone, created_at, retired_at
+SELECT id, name, capacity, open_from, open_until, time_zone, created_at, retired_at, version
 FROM rooms
 WHERE id = $1
 `
@@ -32,6 +32,7 @@ func (q *Queries) GetRoom(ctx context.Context, id uuid.UUID) (Room, error) {
 		&i.TimeZone,
 		&i.CreatedAt,
 		&i.RetiredAt,
+		&i.Version,
 	)
 	return i, err
 }
@@ -42,7 +43,7 @@ VALUES (
     $1, $2, $3, $4,
     $5, $6, $7
 )
-RETURNING id, name, capacity, open_from, open_until, time_zone, created_at, retired_at
+RETURNING id, name, capacity, open_from, open_until, time_zone, created_at, retired_at, version
 `
 
 type InsertRoomParams struct {
@@ -75,12 +76,13 @@ func (q *Queries) InsertRoom(ctx context.Context, arg InsertRoomParams) (Room, e
 		&i.TimeZone,
 		&i.CreatedAt,
 		&i.RetiredAt,
+		&i.Version,
 	)
 	return i, err
 }
 
 const listRooms = `-- name: ListRooms :many
-SELECT id, name, capacity, open_from, open_until, time_zone, created_at, retired_at
+SELECT id, name, capacity, open_from, open_until, time_zone, created_at, retired_at, version
 FROM rooms
 WHERE retired_at IS NULL
     AND (name, id) > ($1::text, $2::uuid)
@@ -114,6 +116,7 @@ func (q *Queries) ListRooms(ctx context.Context, arg ListRoomsParams) ([]Room, e
 			&i.TimeZone,
 			&i.CreatedAt,
 			&i.RetiredAt,
+			&i.Version,
 		); err != nil {
 			return nil, err
 		}
@@ -127,9 +130,9 @@ func (q *Queries) ListRooms(ctx context.Context, arg ListRoomsParams) ([]Room, e
 
 const retireRoom = `-- name: RetireRoom :one
 UPDATE rooms
-SET retired_at = $1::timestamptz
+SET retired_at = $1::timestamptz, version = version + 1
 WHERE id = $2 AND retired_at IS NULL
-RETURNING id, name, capacity, open_from, open_until, time_zone, created_at, retired_at
+RETURNING id, name, capacity, open_from, open_until, time_zone, created_at, retired_at, version
 `
 
 type RetireRoomParams struct {
@@ -137,11 +140,11 @@ type RetireRoomParams struct {
 	ID        uuid.UUID
 }
 
-// Retires the room at the instant, unless it is retired already: a room is
-// retired once, and keeps the moment. No row comes back for a room that is
-// retired already, or that does not exist. Of two retirements at the same
-// moment, the second waits for the lock of the row, finds the room retired
-// when the first commits, and changes nothing.
+// Retires the room at the instant, unless it is retired already, and gives
+// it its next version: a room is retired once, and keeps the moment. No row
+// comes back for a room that is retired already, or that does not exist. Of
+// two retirements at the same moment, the second waits for the lock of the
+// row, finds the room retired when the first commits, and changes nothing.
 func (q *Queries) RetireRoom(ctx context.Context, arg RetireRoomParams) (Room, error) {
 	row := q.db.QueryRow(ctx, retireRoom, arg.RetiredAt, arg.ID)
 	var i Room
@@ -154,6 +157,7 @@ func (q *Queries) RetireRoom(ctx context.Context, arg RetireRoomParams) (Room, e
 		&i.TimeZone,
 		&i.CreatedAt,
 		&i.RetiredAt,
+		&i.Version,
 	)
 	return i, err
 }

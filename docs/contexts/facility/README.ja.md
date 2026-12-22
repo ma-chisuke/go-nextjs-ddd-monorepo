@@ -28,7 +28,14 @@ Facility は、人が予約できる部屋を受け持つ。部屋の名前・�
 
 ## イベント
 
-Facility はイベントを発行せず、購読もしない。
+Facility は、部屋を廃止したときにイベント `facility.RoomRetired.v1` を1つ発行する。購読するイベントはない。
+その契約は [`contracts/events/facility.asyncapi.yaml`](../../../contracts/events/facility.asyncapi.yaml) であり、データの JSON Schema は [`contracts/events/facility/RoomRetired.v1.json`](../../../contracts/events/facility/RoomRetired.v1.json) である。データは部屋の ID と廃止した時刻だけで、個人データを含まない。
+イベントの subject は部屋であり、sequence は廃止した後の部屋のバージョンである。`rooms` の列 `version` は、部屋を登録したときに 1 で、変更のたびに 1 増える。
+
+Facility にはドメイン層がない。そこで、ユースケースが事実 `RoomRetired` を名指しし、`internal/adapter/event/` の詰め替えがそれを封筒に変える（TPL-0031）。
+`internal/adapter/postgres/` のストアは、廃止と同じトランザクションで、イベントを Facility の送信箱であるテーブル `outbox` に書く。その後で、中継 `facility relay` がイベントをイベントバスに発行する（TPL-0013）。
+部屋を廃止するのは一度だけなので、1つの部屋にこのイベントは1つしかない。拒まれた廃止は、イベントを発行しない。
+このイベントを受け取る側の文脈は、まだない。
 
 ## 決まり
 
@@ -60,4 +67,4 @@ Facility はイベントを発行せず、購読もしない。
 - 存在しない部屋では、`frontend/src/app/rooms/[roomId]/not-found.tsx` のページを表示する。
 - 部屋を廃止する画面はなく、廃止できるのは API だけである。廃止された部屋は `/` の一覧から消える。そのページ `/rooms/{roomId}` は、廃止されたことを示さずに、前と同じようにその部屋を見せる。
 
-<!-- i18n-source: README.md sha256:8f8b06ab528be3e8e03fdc1a64d3a209325a4f95da92519c5087d4553d78869b -->
+<!-- i18n-source: README.md sha256:a79d9257e11e10a2e953ce01b32c2af0b405dd45d721f3bd590f91baacd8841b -->

@@ -21,6 +21,10 @@ Facility has no domain layer (TPL-0003), so the identifiers belong to its `app` 
 | `ListRoomsInput` | room listing | What listing the rooms in use needs: the actor who asks, the size of the page, and where the page starts. |
 | `Rooms.RetireRoom` | retire a room | Take a room out of use for good, at the current time. A room is retired once, and keeps the moment and its name. Only staff retires a room. |
 | `RetireRoomInput` | room retirement | What the retirement of a room needs: the actor who retires it, and the id of the room. |
+| `Event` | fact | Something that happened to a room, which other contexts may act on. Facility publishes each fact as an integration event. |
+| `RoomRetired` | room retired | A room was retired, at the moment of its retirement, and is out of use for good. |
+| `Version` | version of a room | The count of the changes of a room: 1 when it was registered, and one more with each change, such as its retirement. Its events carry it, so that their order can be told. |
+| `EventMapping` | publishing of facts | What turns the facts of a change of a room into the integration events that other contexts read. |
 | `Error` | business error | The error of a request that Facility understood, but that a rule of Facility rejects. |
 | `Kind` | kind of business error | The rule that rejected a request. The API answers each kind with a problem of its own. |
 | `Actor` | actor | Who runs a use case: a person who signed in, with an id and roles, or the process of a context, such as Reservation when it asks for a room. |

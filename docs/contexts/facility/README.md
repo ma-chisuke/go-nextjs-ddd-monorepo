@@ -28,7 +28,14 @@ Each operation hands its use case the actor that the token names: a person with 
 
 ## Events
 
-Facility publishes no event and subscribes to none.
+Facility publishes one event, `facility.RoomRetired.v1`, when a room is retired, and subscribes to none.
+Its contract is [`contracts/events/facility.asyncapi.yaml`](../../../contracts/events/facility.asyncapi.yaml), and the JSON Schema of its data is [`contracts/events/facility/RoomRetired.v1.json`](../../../contracts/events/facility/RoomRetired.v1.json): the id of the room and the moment of its retirement, and no personal data.
+The subject of the event is the room, and its sequence is the version of the room after the retirement: the column `version` of `rooms` is 1 when a room is registered, and one more with each change.
+
+Facility has no domain layer, so the use case names the fact, `RoomRetired`, and the mapping of `internal/adapter/event/` turns it into the envelope (TPL-0031).
+The store of `internal/adapter/postgres/` writes the event to the outbox of Facility, the table `outbox`, in the transaction of the retirement, and the relay, `facility relay`, publishes it to the event bus afterwards (TPL-0013).
+A room is retired once, so a room has one such event, and a retirement that is refused publishes none.
+No context receives the event yet.
 
 ## Rules
 

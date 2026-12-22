@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/facility/internal/adapter/event"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/facility/internal/adapter/postgres"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/facility/internal/app"
 	platformpostgres "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/postgres"
@@ -27,19 +28,30 @@ import (
 var sequence atomic.Int64
 
 // newRooms returns the use cases over the real database, connected as the
-// runtime role of Facility, and a prefix for the names of the rooms of this
-// test. The rooms with that prefix are deleted when the test ends.
+// runtime role of Facility, with the mapping of their events, and a prefix
+// for the names of the rooms of this test. The rooms with that prefix, and
+// their events, are deleted when the test ends.
 func newRooms(t *testing.T) (rooms *app.Rooms, prefix string, pool *pgxpool.Pool) {
 	t.Helper()
 	pool = postgrestest.Open(t, "facility")
 	prefix = fmt.Sprintf("it-%d-%d-", time.Now().UnixNano(), sequence.Add(1))
 	t.Cleanup(func() {
+		const events = "DELETE FROM outbox WHERE subject IN (SELECT id::text FROM rooms WHERE name LIKE $1)"
+		if _, err := pool.Exec(context.Background(), events, prefix+"%"); err != nil {
+			t.Errorf("cannot delete the events of the test: %v", err)
+		}
 		if _, err := pool.Exec(context.Background(), "DELETE FROM rooms WHERE name LIKE $1", prefix+"%"); err != nil {
 			t.Errorf("cannot delete the rooms of the test: %v", err)
 		}
 	})
 	now := func() time.Time { return time.Date(2026, 11, 18, 9, 0, 0, 0, time.UTC) }
-	return app.NewRooms(postgres.NewTransactions(platformpostgres.NewDB(pool)), now), prefix, pool
+	return newRoomsAt(pool, now), prefix, pool
+}
+
+// newRoomsAt returns the use cases over pool, with the mapping of their
+// events, at the time that now gives.
+func newRoomsAt(pool *pgxpool.Pool, now func() time.Time) *app.Rooms {
+	return app.NewRooms(postgres.NewTransactions(platformpostgres.NewDB(pool)), now).WithMapping(event.NewMapping())
 }
 
 // staff is a person of the staff, who may register rooms.
@@ -131,7 +143,7 @@ func TestRetireRoomInTheDatabase(t *testing.T) {
 	}
 
 	retiredAt := time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
-	later := app.NewRooms(postgres.NewTransactions(platformpostgres.NewDB(pool)), func() time.Time { return retiredAt })
+	later := newRoomsAt(pool, func() time.Time { return retiredAt })
 	retired, err := later.RetireRoom(ctx, app.RetireRoomInput{Actor: staff, Room: aoba.ID})
 	if err != nil {
 		t.Fatal(err)

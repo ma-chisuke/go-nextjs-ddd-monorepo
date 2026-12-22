@@ -4,7 +4,11 @@
 // use case is a transaction script that checks its input and calls the
 // generated queries directly, and the context has no domain layer (TPL-0003).
 // It calls them in a function that it hands to Transactions, which runs the
-// function in one transaction (TPL-0032).
+// function in one transaction (TPL-0032). A use case whose change other
+// contexts learn of names the fact, an Event, and stores the integration
+// events that the mapping makes of it in the same transaction, through the
+// store of events of adapter/postgres (TPL-0031); app hands the envelopes on,
+// and never reads or builds their data.
 package app
 
 import (
@@ -48,15 +52,30 @@ func (r Room) Retired() bool {
 
 // Rooms holds the use cases about rooms.
 type Rooms struct {
-	tx    Transactions
-	now   func() time.Time
-	newID func() (uuid.UUID, error)
+	tx      Transactions
+	mapping EventMapping
+	now     func() time.Time
+	newID   func() (uuid.UUID, error)
 }
 
+// errNoMapping is the error of a use case that publishes, when the use cases
+// have no mapping of their events.
+var errNoMapping = errors.New("the use cases have no mapping of their events (Rooms.WithMapping)")
+
 // NewRooms returns the use cases, which run their database work through tx.
-// now gives the current time.
+// now gives the current time. RetireRoom, which publishes an event, also
+// needs the mapping of the events, which WithMapping gives.
 func NewRooms(tx Transactions, now func() time.Time) *Rooms {
 	return &Rooms{tx: tx, now: now, newID: uuid.NewV7}
+}
+
+// WithMapping returns the use cases with the mapping that turns their facts
+// into integration events. Without it, a use case that publishes fails, and
+// changes nothing.
+func (r *Rooms) WithMapping(mapping EventMapping) *Rooms {
+	with := *r
+	with.mapping = mapping
+	return &with
 }
 
 // RegisterRoomInput is what RegisterRoom needs.
@@ -217,42 +236,76 @@ type RetireRoomInput struct {
 // staff retires a room. A room is retired once: RetireRoom refuses a room that
 // is retired already, which keeps the moment of its retirement. A retirement
 // cannot be undone, and the room keeps its name, which no other room takes.
+// The retirement publishes the fact RoomRetired, in its own transaction.
 //
 // The update changes no room that is retired already, so of two retirements
-// at the same moment, the second finds the room retired, and is refused.
+// at the same moment, the second finds the room retired, is refused, and
+// publishes nothing.
 func (r *Rooms) RetireRoom(ctx context.Context, in RetireRoomInput) (Room, error) {
 	if err := mayRetireRoom(in.Actor); err != nil {
 		return Room{}, err
 	}
+	if r.mapping == nil {
+		return Room{}, fmt.Errorf("retire room: %w", errNoMapping)
+	}
 	params := postgres.RetireRoomParams{ID: in.Room, RetiredAt: r.now()}
-	var row postgres.Room
+	var room Room
 	err := r.tx.Run(ctx, func(q postgres.Querier) error {
 		var err error
-		row, err = retire(ctx, q, params)
+		room, err = r.retire(ctx, q, params)
 		return err
 	})
 	if err != nil {
 		return Room{}, fmt.Errorf("retire room: %w", conflicts(err))
 	}
-	return roomFrom(row), nil
+	return room, nil
 }
 
-// retire retires the room through the queries of one transaction, and tells
-// a room that does not exist from one that is retired already.
-func retire(ctx context.Context, q postgres.Querier, params postgres.RetireRoomParams) (postgres.Room, error) {
+// retire retires the room through the queries of one transaction, with the
+// event of its retirement, and tells a room that does not exist from one that
+// is retired already.
+func (r *Rooms) retire(ctx context.Context, q postgres.Querier, params postgres.RetireRoomParams) (Room, error) {
 	row, err := q.RetireRoom(ctx, params)
-	if !errors.Is(err, pgx.ErrNoRows) {
-		return row, err
-	}
-	current, err := q.GetRoom(ctx, params.ID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return postgres.Room{}, newError(KindRoomNotFound, fmt.Sprintf("no room has the id %s", params.ID))
+		return Room{}, notRetired(ctx, q, params.ID)
 	}
 	if err != nil {
-		return postgres.Room{}, err
+		return Room{}, err
 	}
-	return postgres.Room{}, newError(KindRoomRetired, fmt.Sprintf("the room %s was retired already, at %s",
-		params.ID, roomFrom(current).RetiredAt.Format(time.RFC3339)))
+	room := roomFrom(row)
+	// The fact holds the moment as the database keeps it, which GetRoom
+	// answers, and the sequence is the version that the update returned.
+	retired := RoomRetired{Room: room.ID, RetiredAt: room.RetiredAt}
+	if err := r.publish(ctx, q, []Event{retired}, Version(row.Version), params.RetiredAt); err != nil {
+		return Room{}, fmt.Errorf("events: %w", err)
+	}
+	return room, nil
+}
+
+// notRetired is the error of a retirement that changed no room: the room
+// does not exist, or it is retired already.
+func notRetired(ctx context.Context, q postgres.Querier, id uuid.UUID) error {
+	current, err := q.GetRoom(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return newError(KindRoomNotFound, fmt.Sprintf("no room has the id %s", id))
+	}
+	if err != nil {
+		return err
+	}
+	return newError(KindRoomRetired, fmt.Sprintf("the room %s was retired already, at %s",
+		id, roomFrom(current).RetiredAt.Format(time.RFC3339)))
+}
+
+// publish turns the facts of a change into integration events through the
+// mapping, and stores them in the transaction of the change. version is the
+// version that the statement of the change returned, so the sequence of each
+// event is the version that the row holds (TPL-0031).
+func (r *Rooms) publish(ctx context.Context, q postgres.Querier, events []Event, version Version, at time.Time) error {
+	envelopes, err := r.mapping.Envelopes(events, version)
+	if err != nil {
+		return err
+	}
+	return postgres.NewEvents(q).Add(ctx, envelopes, at)
 }
 
 func roomFrom(row postgres.Room) Room {

@@ -102,6 +102,22 @@ func TestRetireRoomDecidesOnTheRoleFirst(t *testing.T) {
 	}
 }
 
+// Without the mapping of its events, a retirement fails before it reaches the
+// database, rather than retire a room without its event. WithMapping gives
+// the mapping to a copy, and leaves the use cases that it copies as they were.
+func TestRetireRoomNeedsTheMapping(t *testing.T) {
+	t.Parallel()
+	rooms := NewRooms(untouched{t}, time.Now)
+	staff := PersonActor("ann", []string{RoleStaff})
+	_, err := rooms.RetireRoom(t.Context(), RetireRoomInput{Actor: staff, Room: uuid.New()})
+	if !errors.Is(err, errNoMapping) {
+		t.Errorf("got %v, want the error of the missing mapping", err)
+	}
+	if with := rooms.WithMapping(nil); with == rooms || rooms.mapping != nil {
+		t.Error("WithMapping changed the use cases that it copies")
+	}
+}
+
 func TestTheActorOfAPersonAndOfAProcess(t *testing.T) {
 	t.Parallel()
 	person := PersonActor("ann", []string{"staff"})

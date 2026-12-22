@@ -1,6 +1,7 @@
 package http_test
 
 import (
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -8,11 +9,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/facility/internal/adapter/event"
 	facilityhttp "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/facility/internal/adapter/http"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/facility/internal/adapter/postgres/postgrestest"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/facility/internal/app"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/apitest"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/apitoken"
+	platformevent "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/event"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/event/eventtest"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/problem"
 )
 
@@ -70,7 +74,7 @@ func newClientOver(t *testing.T, fake *postgrestest.Fake) *apitest.Client {
 // a person of the staff, whose use cases read the time from the clock.
 func newClientAt(t *testing.T, fake *postgrestest.Fake, clock *clock) *apitest.Client {
 	t.Helper()
-	rooms := app.NewRooms(fake, clock.Now)
+	rooms := app.NewRooms(fake, clock.Now).WithMapping(event.NewMapping())
 	handler, err := facilityhttp.NewHandler(useCases(rooms), apitest.PublicKeys(t), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
@@ -327,19 +331,51 @@ func wantRetired(t *testing.T, what string, res apitest.Response, registered fac
 	}
 }
 
+// wantEvents checks that the outbox of fake holds the event of the
+// retirement of each room, in order, and nothing else.
+func wantEvents(t *testing.T, fake *postgrestest.Fake, retired ...facilityhttp.Room) {
+	t.Helper()
+	stored := fake.Outbox()
+	if len(stored) != len(retired) {
+		t.Fatalf("the outbox holds %d events, want %d, one for each retired room", len(stored), len(retired))
+	}
+	for i, room := range retired {
+		e, err := platformevent.Parse(stored[i].Payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		eventtest.AssertMatchesContract(t, e)
+		want := fmt.Sprintf(`{"roomId":%q,"retiredAt":%q}`, room.Id, room.RetiredAt.Format(time.RFC3339Nano))
+		if e.Type != "facility.RoomRetired.v1" || e.Subject != room.Id.String() || stored[i].Subject != e.Subject ||
+			e.Sequence != "0000000000000000002" || stored[i].Sequence != 2 || string(e.Data) != want {
+			t.Errorf("the outbox holds %+v with the data %s, want facility.RoomRetired.v1 about %s at version 2, with %s",
+				e, e.Data, room.Id, want)
+		}
+	}
+}
+
 // A retired room leaves the list and stays readable, with the moment of its
-// retirement; it is retired once, and keeps its name.
+// retirement; it is retired once, and keeps its name. The retirement writes
+// its event, and a second one writes none.
 func TestRetireRoom(t *testing.T) {
 	t.Parallel()
 	now := &clock{now: registeredAt}
-	client := newClientAt(t, &postgrestest.Fake{}, now)
+	fake := &postgrestest.Fake{}
+	client := newClientAt(t, fake, now)
 	aoba := register(t, client, "Aoba")
 	register(t, client, "Birch")
 	target := "/rooms/" + aoba.Id.String() + "/retirement"
 
+	if got := fake.Outbox(); len(got) != 0 {
+		t.Fatalf("the registrations wrote the events %+v, want none", got)
+	}
 	retiredAt := registeredAt.Add(48 * time.Hour)
 	now.Set(retiredAt)
-	wantRetired(t, "the retirement", client.Do(http.MethodPost, target, nil), aoba, retiredAt)
+	res := client.Do(http.MethodPost, target, nil)
+	wantRetired(t, "the retirement", res, aoba, retiredAt)
+	var retired facilityhttp.Room
+	res.JSON(t, &retired)
+	wantEvents(t, fake, retired)
 	wantRetired(t, "the retired room", client.Do(http.MethodGet, "/rooms/"+aoba.Id.String(), nil), aoba, retiredAt)
 	if got, want := listedNames(t, client), "Birch"; got != want {
 		t.Errorf("the list holds %s, want %s: a retired room is in no page", got, want)
@@ -352,6 +388,7 @@ func TestRetireRoom(t *testing.T) {
 		t.Errorf("got the detail %q, want the moment of the retirement", p.Detail)
 	}
 	wantRetired(t, "the room after a second retirement", client.Do(http.MethodGet, "/rooms/"+aoba.Id.String(), nil), aoba, retiredAt)
+	wantEvents(t, fake, retired)
 
 	// The retired room keeps its name: no new room takes it.
 	wantProblem(t, client.Do(http.MethodPost, "/rooms", newRoom("Aoba")), "room-name-taken", http.StatusConflict)
@@ -366,6 +403,26 @@ func TestRetireRoomRejections(t *testing.T) {
 	wantProblem(t, client.Do(http.MethodPost, "/rooms/0193a6f0-7b5c-7e2a-9c3d-1f2e3d4c5b6a/retirement", nil),
 		"room-not-found", http.StatusNotFound)
 	wantProblem(t, client.Do(http.MethodPost, "/rooms/not-a-uuid/retirement", nil), "validation-error", http.StatusUnprocessableEntity)
+}
+
+// The retirement and its event are kept together or not at all: when the
+// outbox refuses the event, the API answers 500, and the room stays in use.
+func TestRetireRoomWhoseEventIsRefused(t *testing.T) {
+	t.Parallel()
+	fake := &postgrestest.Fake{}
+	client := newClientOver(t, fake)
+	aoba := register(t, client, "Aoba")
+	fake.RefuseEvents = true
+	wantProblem(t, client.Do(http.MethodPost, "/rooms/"+aoba.Id.String()+"/retirement", nil), "internal-error", http.StatusInternalServerError)
+	res := client.Do(http.MethodGet, "/rooms/"+aoba.Id.String(), nil)
+	var got facilityhttp.Room
+	res.JSON(t, &got)
+	if res.Status != http.StatusOK || got.RetiredAt != nil {
+		t.Errorf("got status %d and the room %+v, want the room in use", res.Status, got)
+	}
+	if names := listedNames(t, client); names != "Aoba" {
+		t.Errorf("the list holds %q, want Aoba", names)
+	}
 }
 
 func TestRetireRoomAfterTooManyConflicts(t *testing.T) {
@@ -505,7 +562,8 @@ func TestOnlyStaffRegistersARoom(t *testing.T) {
 // room that does not exist is refused the same way. The room stays in use.
 func TestOnlyStaffRetiresARoom(t *testing.T) {
 	t.Parallel()
-	staff := newClient(t)
+	fake := &postgrestest.Fake{}
+	staff := newClientOver(t, fake)
 	process, err := apitest.Signer(t, "reservation").Process("facility", apitoken.Lifetime)
 	if err != nil {
 		t.Fatal(err)
@@ -532,10 +590,14 @@ func TestOnlyStaffRetiresARoom(t *testing.T) {
 	if got := listedNames(t, staff); got != "Aoba" {
 		t.Errorf("the list holds %q, want Aoba: no retirement was allowed", got)
 	}
+	wantEvents(t, fake)
 	res := staff.Do(http.MethodPost, "/rooms/"+aoba.Id.String()+"/retirement", nil)
 	if res.Status != http.StatusOK {
-		t.Errorf("staff: got status %d, want 200\n%s", res.Status, res.Body)
+		t.Fatalf("staff: got status %d, want 200\n%s", res.Status, res.Body)
 	}
+	var retired facilityhttp.Room
+	res.JSON(t, &retired)
+	wantEvents(t, fake, retired)
 }
 
 // TestReservationReadsARoom reads a room as the process of Reservation does,

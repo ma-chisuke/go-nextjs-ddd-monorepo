@@ -2,17 +2,22 @@
 // queries of the Facility context and for the transactions that run them,
 // for tests that must run without a database. It keeps the rules of the
 // schema and of the queries that the use cases rely on: the unique name, the
-// order of a listing without the retired rooms, and a retirement that changes
-// no room that is retired already. The tests against a real database (build
-// tag integration) check the queries and the transactions themselves.
+// order of a listing without the retired rooms, a retirement that changes no
+// room that is retired already, and a transaction that keeps nothing of a
+// function that failed. It keeps the events that the use cases write to the
+// outbox, for the tests to read; the relay reads the outbox in the database
+// alone. The tests against a real database (build tag integration) check the
+// queries, the outbox, and the transactions themselves.
 package postgrestest
 
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -27,20 +32,41 @@ type Fake struct {
 	// TooManyConflicts makes Run and ReadStale answer as after a conflict on
 	// every try, without running the function.
 	TooManyConflicts bool
+	// RefuseEvents makes InsertOutboxEvent fail, as a database that refuses
+	// the row would.
+	RefuseEvents bool
 
-	mu    sync.Mutex
-	rooms []postgres.Room
+	mu     sync.Mutex
+	rooms  []postgres.Room
+	outbox []postgres.InsertOutboxEventParams
 }
 
 var _ postgres.Querier = (*Fake)(nil)
 
-// Run runs fn on the fake. No use case of Facility writes twice in one
-// function, so the fake keeps no copy to roll back to.
+// ErrRefused is the error of InsertOutboxEvent when RefuseEvents is set.
+var ErrRefused = errors.New("fake: the outbox refuses the event")
+
+// errRelay is the error of the queries of the relay: the relay reads the
+// outbox in the database, and no use case runs them.
+var errRelay = errors.New("fake: the relay reads the outbox in the database, not in the fake")
+
+// Run runs fn on the fake. When fn returns an error, Run puts back the rooms
+// and the events as they were before, as a rollback does: a retirement
+// writes the room and its event, and keeps both or neither.
 func (f *Fake) Run(_ context.Context, fn func(postgres.Querier) error) error {
 	if f.TooManyConflicts {
 		return fmt.Errorf("fake: 3 tries: %w", postgres.ErrTooManyConflicts)
 	}
-	return fn(f)
+	f.mu.Lock()
+	rooms, outbox := slices.Clone(f.rooms), slices.Clone(f.outbox)
+	f.mu.Unlock()
+	err := fn(f)
+	if err != nil {
+		f.mu.Lock()
+		f.rooms, f.outbox = rooms, outbox
+		f.mu.Unlock()
+	}
+	return err
 }
 
 // ReadStale runs fn on the fake, which only reads through postgres.Reads.
@@ -62,15 +88,15 @@ func (f *Fake) InsertRoom(_ context.Context, arg postgres.InsertRoomParams) (pos
 	}
 	room := postgres.Room{
 		ID: arg.ID, Name: arg.Name, Capacity: arg.Capacity, OpenFrom: arg.OpenFrom, OpenUntil: arg.OpenUntil,
-		TimeZone: arg.TimeZone, CreatedAt: arg.CreatedAt,
+		TimeZone: arg.TimeZone, CreatedAt: arg.CreatedAt, Version: 1,
 	}
 	f.rooms = append(f.rooms, room)
 	return room, nil
 }
 
-// RetireRoom retires the room with the id at the instant, and returns
-// pgx.ErrNoRows, as the database does, for a room that does not exist or
-// that is retired already.
+// RetireRoom retires the room with the id at the instant, and gives it its
+// next version. It returns pgx.ErrNoRows, as the database does, for a room
+// that does not exist or that is retired already.
 func (f *Fake) RetireRoom(_ context.Context, arg postgres.RetireRoomParams) (postgres.Room, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -78,10 +104,51 @@ func (f *Fake) RetireRoom(_ context.Context, arg postgres.RetireRoomParams) (pos
 		if room.ID == arg.ID && room.RetiredAt == nil {
 			at := arg.RetiredAt
 			f.rooms[i].RetiredAt = &at
+			f.rooms[i].Version++
 			return f.rooms[i], nil
 		}
 	}
 	return postgres.Room{}, pgx.ErrNoRows
+}
+
+// InsertOutboxEvent keeps the event, or fails with ErrRefused when
+// RefuseEvents is set.
+func (f *Fake) InsertOutboxEvent(_ context.Context, arg postgres.InsertOutboxEventParams) error {
+	if f.RefuseEvents {
+		return ErrRefused
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.outbox = append(f.outbox, arg)
+	return nil
+}
+
+// Outbox returns the events that the use cases wrote to the outbox, in the
+// order in which they wrote them, without those of a function that failed.
+func (f *Fake) Outbox() []postgres.InsertOutboxEventParams {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.outbox)
+}
+
+// LockUnpublishedEvents fails: the relay reads the outbox in the database.
+func (f *Fake) LockUnpublishedEvents(context.Context, int32) ([]postgres.LockUnpublishedEventsRow, error) {
+	return nil, errRelay
+}
+
+// MarkEventsPublished fails: the relay reads the outbox in the database.
+func (f *Fake) MarkEventsPublished(context.Context, postgres.MarkEventsPublishedParams) (int64, error) {
+	return 0, errRelay
+}
+
+// DeletePublishedEvents fails: the relay reads the outbox in the database.
+func (f *Fake) DeletePublishedEvents(context.Context, time.Time) (int64, error) {
+	return 0, errRelay
+}
+
+// OldestUnpublishedEvent fails: the relay reads the outbox in the database.
+func (f *Fake) OldestUnpublishedEvent(context.Context) (time.Time, error) {
+	return time.Time{}, errRelay
 }
 
 // GetRoom returns the room with the id, or pgx.ErrNoRows.

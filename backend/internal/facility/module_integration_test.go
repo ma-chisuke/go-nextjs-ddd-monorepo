@@ -3,6 +3,7 @@
 package facility
 
 import (
+	"context"
 	"net/http"
 	"strings"
 	"testing"
@@ -43,16 +44,25 @@ func TestTheLineOfARegistrationNamesTheRoom(t *testing.T) {
 }
 
 // Over the database, a retirement names the room that it retired, and so does
-// a second one, which the rules refuse.
+// a second one, which the rules refuse. The room and its event are deleted
+// when the test ends.
 func TestTheLineOfARetirementNamesTheRoom(t *testing.T) {
 	t.Parallel()
-	client, log := newAPI(t, platformpostgres.NewDB(postgrestest.Open(t, "facility")))
+	pool := postgrestest.Open(t, "facility")
+	client, log := newAPI(t, platformpostgres.NewDB(pool))
 	staff := client.As(staffID, "staff")
 	res := staff.Do(http.MethodPost, "/rooms", newRoom("Room "+uuid.NewString()))
 	if res.Status != http.StatusCreated {
 		t.Fatalf("got status %d, want 201\n%s", res.Status, res.Body)
 	}
 	room := strings.TrimPrefix(res.Header.Get("Location"), "/rooms/")
+	t.Cleanup(func() {
+		for _, statement := range []string{"DELETE FROM outbox WHERE subject = $1", "DELETE FROM rooms WHERE id = $1::uuid"} {
+			if _, err := pool.Exec(context.Background(), statement, room); err != nil {
+				t.Errorf("cannot delete the rows of the test: %v", err)
+			}
+		}
+	})
 
 	for _, want := range []struct {
 		status  int

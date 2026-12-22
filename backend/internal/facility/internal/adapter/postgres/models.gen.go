@@ -11,6 +11,24 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+// The integration events of Facility, stored with the change that they report, until the relay has published them and some time after (TPL-0013).
+type OutboxRow struct {
+	// The id of the event, a UUID version 7, as in its envelope. The relay takes the events that wait in the order of their id, and those of one subject in the order of their sequence.
+	ID uuid.UUID
+	// The CloudEvents type of the event, such as facility.RoomRetired.v1, for people who read the table.
+	EventType string
+	// The whole CloudEvents envelope of the event, as the relay publishes it.
+	Payload []byte
+	// When the change that the event reports was stored.
+	CreatedAt time.Time
+	// When the relay published the event. Null while the event waits.
+	PublishedAt *time.Time
+	// The subject of the envelope: the id of the room that the event is about. The relay publishes no event while an earlier event of its subject waits (TPL-0031).
+	Subject string
+	// The sequence of the envelope, as a number: the version of the room after the change. It orders the events of one subject, and the id orders those with the same sequence.
+	Sequence int64
+}
+
 // The rooms: those in use, which can be booked, and those that were retired.
 type Room struct {
 	// The id of the room, a UUID version 7.
@@ -29,4 +47,6 @@ type Room struct {
 	CreatedAt time.Time
 	// When the room was retired, after which it is out of use for good. Null for a room in use. A room is retired once, and keeps the moment.
 	RetiredAt *time.Time
+	// The version of the room: 1 when it was registered, and one more with each change, such as its retirement. The events about the room carry it as their sequence (TPL-0031).
+	Version int32
 }

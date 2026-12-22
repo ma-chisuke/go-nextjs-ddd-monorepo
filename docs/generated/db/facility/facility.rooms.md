@@ -16,6 +16,7 @@ The rooms: those in use, which can be booked, and those that were retired.
 | time_zone | text |  | false |  |  | The IANA time zone in which open_from and open_until are read. |
 | created_at | timestamp with time zone |  | false |  |  | When the room was registered. |
 | retired_at | timestamp with time zone |  | true |  |  | When the room was retired, after which it is out of use for good. Null for a room in use. A room is retired once, and keeps the moment. |
+| version | integer | 1 | false |  |  | The version of the room: 1 when it was registered, and one more with each change, such as its retirement. The events about the room carry it as their sequence (TPL-0031). |
 
 ## Constraints
 
@@ -30,6 +31,7 @@ The rooms: those in use, which can be booked, and those that were retired.
 | rooms_open_hours_check | CHECK | CHECK ((open_from < open_until)) |
 | rooms_open_until_not_null | n | NOT NULL open_until |
 | rooms_time_zone_not_null | n | NOT NULL time_zone |
+| rooms_version_not_null | n | NOT NULL version |
 | rooms_pkey | PRIMARY KEY | PRIMARY KEY (id) |
 | rooms_name_key | UNIQUE | UNIQUE (name) |
 
@@ -55,6 +57,7 @@ erDiagram
   text time_zone
   timestamp_with_time_zone created_at
   timestamp_with_time_zone retired_at
+  integer version
 }
 ```
 

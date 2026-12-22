@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RoomRetired",
+  "description": "The data of the event facility.RoomRetired.v1: a room was retired, and is out of use for good. It can no longer be booked, and its name stays taken. A room is retired once, so a room has one such event. A consumer ignores the properties that it does not know.",
+  "type": "object",
+  "required": ["roomId", "retiredAt"],
+  "properties": {
+    "roomId": {
+      "description": "The id of the room, as the Facility API knows it.",
+      "type": "string",
+      "format": "uuid"
+    },
+    "retiredAt": {
+      "description": "When the room was retired, as `retiredAt` of the room in the Facility API.",
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "examples": [
+    {
+      "roomId": "0193a6f0-1a2b-7c3d-8e4f-5a6b7c8d9e0f",
+      "retiredAt": "2026-11-20T00:00:00Z"
+    }
+  ]
+}
