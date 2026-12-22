@@ -182,18 +182,28 @@ export function needsNewKey(answer: Result<Reservation>): boolean {
     : problemKind(answer.problem) === "idempotency-key-reused";
 }
 
-/** What the form shows after a booking that the API refused, or that got no answer. */
-export function bookingFailed(problem: Problem, booking: Booking): BookingState {
+/**
+ * What the form shows after a booking that the API refused, or that got no
+ * answer, and whether the page must read the room again, because the room is
+ * not what the page showed: it was retired meanwhile.
+ */
+export function bookingFailed(
+  problem: Problem,
+  booking: Booking,
+): { state: BookingState; stale: boolean } {
   const words = reservationProblem(problem, "book");
   return {
-    // The booking went out with the key, and may have been made even if no
-    // answer came: the same booking, sent again, must send the same key.
-    idempotencyKey: booking.idempotencyKey,
-    sentWith: booking.fingerprint,
-    values: booking.values,
-    fieldErrors: words.fieldErrors,
-    notice: words.notice,
-    noticeFields: words.noticeFields,
+    stale: words.stale,
+    state: {
+      // The booking went out with the key, and may have been made even if no
+      // answer came: the same booking, sent again, must send the same key.
+      idempotencyKey: booking.idempotencyKey,
+      sentWith: booking.fingerprint,
+      values: booking.values,
+      fieldErrors: words.fieldErrors,
+      notice: words.notice,
+      noticeFields: words.noticeFields,
+    },
   };
 }
 

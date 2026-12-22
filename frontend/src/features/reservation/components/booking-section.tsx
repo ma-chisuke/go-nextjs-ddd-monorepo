@@ -8,9 +8,10 @@ import { BookingForm } from "./booking-form";
 
 /**
  * The part of the page of a room that books it on the date that the page
- * shows, in the name of the person who signed in. The page renders it behind
- * <Suspense>: it makes the Idempotency-Key of the form at request time, never
- * at build time (booking.ts says why).
+ * shows, in the name of the person who signed in. A retired room takes no
+ * booking, on any date. The page renders it behind <Suspense>: it makes the
+ * Idempotency-Key of the form at request time, never at build time
+ * (booking.ts says why).
  */
 export async function BookingSection({
   room,
@@ -24,10 +25,13 @@ export async function BookingSection({
   return (
     <section aria-labelledby="booking-heading">
       <h2 id="booking-heading">Book the room</h2>
-      {date < today ? (
+      {date < today && !room.retired ? (
         <p>This day is over. Choose today or a later day to book the room.</p>
       ) : (
-        // A form of its own for each room and date, with its own key and messages.
+        // A form of its own for each room and date, with its own key and
+        // messages. It says that a retired room takes no booking, so that the
+        // notice of a booking that found the room retired stays when the page
+        // reads the room again.
         <BookingForm
           key={`${room.id} ${date}`}
           room={room}

@@ -31,6 +31,7 @@ const kinds = [
   "precondition-failed",
   "reservation-cancelled",
   "not-the-organizer",
+  "room-retired",
 ];
 
 test("every message about a problem is a sentence", () => {
@@ -158,6 +159,30 @@ test("a reservation that changed meanwhile is stale", () => {
     title: "It is too late to cancel this reservation.",
     detail: "A reservation can be cancelled until 30 minutes before it starts.",
     trace_id: traceId,
+  });
+});
+
+test("a room that was retired meanwhile says so, and the page reads it again", () => {
+  assert.deepEqual(reservationProblem(problem("room-retired", 409), "book"), {
+    fieldErrors: {},
+    notice: {
+      title: "This room is retired.",
+      detail: "Nothing was booked: a retired room takes no booking. Choose another room.",
+      trace_id: traceId,
+    },
+    noticeFields: [],
+    stale: true,
+  });
+  assert.deepEqual(reservationProblem(problem("room-retired", 409), "reschedule"), {
+    fieldErrors: {},
+    notice: {
+      title: "The room of this reservation is retired.",
+      detail:
+        "Nothing was changed: a reservation of a retired room cannot be rescheduled, and is cancelled moments after the retirement.",
+      trace_id: traceId,
+    },
+    noticeFields: [],
+    stale: true,
   });
 });
 

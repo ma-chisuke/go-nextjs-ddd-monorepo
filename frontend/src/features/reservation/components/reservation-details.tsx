@@ -6,10 +6,10 @@ import type { Room } from "../room";
 import type { Reservation } from "../server/reservations";
 
 /**
- * What a reservation is: its room, its period in the time zone of the room,
- * its attendees, its organizer as the person who signed in sees it, and its
- * status. Without the room, which Facility may fail to give, the period
- * shows in UTC.
+ * What a reservation is: its room, and whether the room is retired, its
+ * period in the time zone of the room, its attendees, its organizer as the
+ * person who signed in sees it, and its status. Without the room, which
+ * Facility may fail to give, the period shows in UTC.
  */
 export function ReservationDetails({
   reservation,
@@ -28,7 +28,10 @@ export function ReservationDetails({
       <dt>Room</dt>
       <dd>
         {room ? (
-          <Link href={`/rooms/${room.id}`}>{room.name}</Link>
+          <>
+            <Link href={`/rooms/${room.id}`}>{room.name}</Link>
+            {room.retired ? " (retired)" : null}
+          </>
         ) : (
           "The room cannot be read now."
         )}
