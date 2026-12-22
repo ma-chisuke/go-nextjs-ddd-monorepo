@@ -507,7 +507,7 @@ flowchart LR
 
 ### デプロイ
 
-ワークフロー `Deploy` は、`main` へのマージのたびに `make deploy ENV=stg` を実行し、レビュー担当者がジョブを承認したあとに `make deploy ENV=prd` を実行する（TPL-0018）。デプロイは、次の5つをこの順に行う（`tools/scripts/infra.sh`）。
+ワークフロー `Deploy` は、`main` へのマージのたびに `make deploy ENV=stg` と stg のスモークテストを実行する。レビュー担当者がジョブを承認したあとには、`make deploy ENV=prd` を実行する（TPL-0018）。デプロイは、次の5つをこの順に行う（`tools/scripts/infra.sh`）。
 
 1. ユニット `registry` を適用する。続けて、レジストリにまだないタグのイメージをビルドしてプッシュする。タグは、そのイメージの元になるファイルのハッシュである（`tools/scripts/images.sh`）。
 2. ユニット `network`、`database`、`platform` を適用する。
@@ -516,6 +516,8 @@ flowchart LR
 5. クラスターのすべてのサービスが、手順4の始めたデプロイで安定するまで待つ。待つのは最長15分で、安定しなければ失敗する。ECS がサービスを元に戻した場合も失敗する。そのサービスは、古いタスクのままで落ち着いているが、失敗とみなす（`tools/scripts/infra-steady.sh`、TPL-0035）。
 
 stg の稼働時間の外では、手順4が各サービスを元の数へ戻す。そのため、デプロイはタスクを起動し、手順5はそれを待つ。タスクは、次の稼働時間の終わりまで動く（TPL-0034）。
+
+続いて、stg のスモークテスト `make smoke-deployed ENV=stg` を実行する（TPL-0035、`tools/scripts/smoke-deployed.sh`）。テストは、この実行のためのユーザーをユーザープールに作る。そして、`frontend/e2e/` のシナリオのうち `@deployed` を付けたものを、そのユーザーとしてブラウザーで stg の公開の入口から実行し、ユーザーを削除する。最後に、シナリオが期待する各メールについて、送信を記録するログの行を各文脈で待つ。メールは Amazon SES のメールボックスシミュレーターへ送られる。prd のジョブは stg のジョブを必要とするので、prd はスモークテストを待ち、そのあとで承認を待つ。prd ではスモークテストを実行しない（[AWS にデプロイする](docs/guides/deploy.ja.md#スモークテスト)）。
 
 プルリクエストでは、ワークフロー `Plan` が、読めるが変えられないロールとして、stg と prd の `make infra-plan` を実行する。
 
@@ -629,11 +631,12 @@ stg の稼働時間の外では、手順4が各サービスを元の数へ戻す
 | どのユニットも、`infra/live/providers.lock.hcl` にある provider だけを入れる（TPL-0024） | `infra/live/root.hcl` の `-lockfile=readonly` | Terragrunt の実行のたび |
 | データベースを準備するイメージは、スーパーユーザーではないマスターユーザーとして動き、もう一度動かしても何も変えず、各実行時のロールには自分のスキーマだけを読ませる（TPL-0009、TPL-0016） | 手元の PostgreSQL に対する `test-db-image` | `make check-all` |
 | prd が変わるのは、レビュー担当者がジョブを承認したあとのワークフローを通したときだけである（TPL-0018） | GitHub Actions の外では prd を拒む `tools/scripts/infra.sh`。GitHub の環境 `prd` | 実行時 |
+| prd がデプロイされるのは、stg のスモークテストが通ったあとだけである。シナリオが stg のサイトで人と同じように操作し、期待する各メールの送信を各文脈のログが記録している（TPL-0035） | ワークフロー `Deploy` の stg のジョブの `make smoke-deployed ENV=stg`。prd のジョブはこのジョブを必要とする。AWS の代役でスクリプトを試す `test-smoke-deployed`。試すのは、prd の拒否、シナリオが失敗したあとのユーザーの削除、1つの集約のメールの数え方である | stg の各デプロイ、`make check` |
 | ハーネスの評価の各作業は、いまのリポジトリでは不合格になり、その解答では `make check` を含むすべての基準に合格する（TPL-0020） | エージェントなしで動かす採点（`test-evals`） | `make check-all` |
 
 <!-- init:remove:begin -->
 見本では、イベントの決まりが名指す発行側の詰め替え・ストア・テストは Reservation のものであり、受け取る側は Notification である。Notification は、受信箱の一意インデックス `notifications_fact_id_key` のもとで、各事実のメールを1回だけ送る。
-`make smoke` は予約を作って変更し、取り消す。そして、変更ごとに1通ずつ、3通の異なるメールを Mailpit で待つ。`make e2e` のシナリオでは、人が部屋を登録して予約し、それを変更して取り消し、同じ3通のメールを受け取る。
+`make smoke` は予約を作って変更し、取り消す。そして、変更ごとに1通ずつ、3通の異なるメールを Mailpit で待つ。`make e2e` のシナリオでは、人が部屋を登録して予約し、それを変更して取り消し、同じ3通のメールを受け取る。stg の各デプロイのあとには、それらのシナリオの最初のものが stg のサイトで同じように操作する。スモークテストは、3通のメールそれぞれの行を Notification のログで待つ。
 見本だけの決まりが次のとおりある。
 
 | 決まり | 守らせるもの | 失敗する場面 |
@@ -655,4 +658,4 @@ stg の稼働時間の外では、手順4が各サービスを元の数へ戻す
 - `.trivyignore.yaml` の項目を人が承認していること（TPL-0024）
 - `equivalent-mutants.allow` の行が示す証明を、人が認めていること（TPL-0023）
 
-<!-- i18n-source: ARCHITECTURE.md sha256:d3817b8932c901accd782b2dfc7cd77c38a33009c9fc6ed6a33ab31e3be77300 -->
+<!-- i18n-source: ARCHITECTURE.md sha256:1c084ee4c403dd671824afffb0c3d86670264a43590dcaddd8c0669fd27b46d4 -->
