@@ -12,8 +12,10 @@ import (
 
 // A use case runs its database work as a function that it hands to the port
 // of its transactions (TPL-0032): an interface of app with a method Run,
-// HandleFact, or ReadStale that takes a function. HandleFact is Run for the
-// fact of an event, which the inbox of the context records first (TPL-0031).
+// HandleFact, RunJob, or ReadStale that takes a function. HandleFact is Run
+// for the fact of an event, which the inbox of the context records first
+// (TPL-0031), and RunJob is HandleFact for the invocation of a job, which
+// also takes the lock of the job (TPL-0036).
 // The function receives the stores of its
 // transaction, or the generated queries in a context without a domain layer
 // (TPL-0003). It runs again after each conflict, and its transaction stays
@@ -27,7 +29,7 @@ import (
 // uses, not what a helper that it calls uses.
 
 // txMethods are the names of the methods of a port of transactions.
-var txMethods = []string{"Run", "HandleFact", "ReadStale"}
+var txMethods = []string{"Run", "HandleFact", "RunJob", "ReadStale"}
 
 // txShape is what the rules know of the transactions of one context.
 type txShape struct {
@@ -329,7 +331,7 @@ func (t *txCheck) report(s *scope, what string, expr ast.Expr) bool {
 		f.Message = what + " uses " + value + ", whose type " + port + " is a port and not one of the stores " +
 			"of the transaction"
 		f.Fix = "the function runs again after each conflict and holds its transaction open while it runs, so it " +
-			"touches the database alone: call the port before Run, HandleFact, or ReadStale, hand the answer to the function, " +
+			"touches the database alone: call the port before Run, HandleFact, RunJob, or ReadStale, hand the answer to the function, " +
 			"and read again inside the function, through its stores, what the decision rests on"
 	}
 	t.add(f)

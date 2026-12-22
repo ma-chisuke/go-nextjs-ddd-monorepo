@@ -9,9 +9,10 @@
 // integration event (TPL-0031), use cases that take the actor in their
 // input, never from a context (TPL-0030), synchronous calls between
 // contexts that go one step deep (TPL-0033), telemetry that platform alone
-// sets up and sends, so that no context names a vendor, and use cases that
+// sets up and sends, so that no context names a vendor, use cases that
 // module.go hands to the package that writes the line of who did what
-// (TPL-0035).
+// (TPL-0035), and jobs that the command and the unit of a context name
+// alike, whose use cases take the lock of the job (TPL-0036).
 //
 // Every rule derives from the directory layout, so a new context needs no
 // configuration:
@@ -139,6 +140,9 @@ func Check(ctx context.Context, dir string) ([]finding.Finding, error) {
 	c.checkEventData(d)
 	c.checkActors(d)
 	c.checkUseCaseLines(d)
+	if err := c.checkJobs(d); err != nil {
+		return nil, err
+	}
 	if err := c.checkOneStep(); err != nil {
 		return nil, err
 	}

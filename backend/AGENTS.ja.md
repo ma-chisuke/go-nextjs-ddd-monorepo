@@ -29,23 +29,23 @@
 | `schema.sql`、`queries/`、生成したクエリ、ストアと、それをユースケースの関数に渡すトランザクション（TPL-0032） | `internal/adapter/postgres/` |
 | 変更の封筒を送信箱に書くストアと、送信箱 | `internal/adapter/postgres/` の `events.go` と `outbox.go` |
 | ドメインイベントから統合イベントへの詰め替え。`app` のポートの裏に置き、ドメインイベントごとに case を持つ。何も発行しない case もある。発行側でイベントのデータを知る唯一のコードである（TPL-0031） | `internal/adapter/event/`。`module.go` がユースケースに渡す |
-| ワーカーが受け取るイベントのハンドラー。データを読み、文脈の言葉で、文脈のプロセスとしてユースケースを呼ぶ（TPL-0030、TPL-0031） | `internal/adapter/event/`。`NewHandler` がハンドラーを `event.Handler` として返す |
+| ワーカーが受け取るイベントのハンドラー。データを読み、文脈の言葉で、文脈のプロセスとしてユースケースを呼ぶ（TPL-0030、TPL-0031）。各ジョブ（受け取る側が動かす定期の処理）のハンドラー。呼び出しを、文脈のプロセスとしてユースケースに渡す。ユースケースは、トランザクションのポートの `RunJob` に渡す関数の中で仕事をする。`RunJob` は、呼び出しの事実を記録し、ジョブのロックを取る（TPL-0036） | `internal/adapter/event/`。`NewHandler` がハンドラーを `event.Handler` として返す。ジョブのハンドラーは `internal/adapter/jobs/` に置く。`module.go` の関数が各ハンドラーを `job.Handler` として返し、`cmd/<context>` のジョブの一覧（`job.List`）がそれを挙げる |
 | ほかの文脈の生成したクライアントと、この文脈の言葉への変換。クライアントは、`oapi-codegen.yaml` の `output-options.include-operation-ids` に並べた操作だけを持ち、呼び出しのたびにこの文脈のプロセスのトークンに署名する（`apitoken.Signer.Authorize`） | `internal/adapter/<other>/` |
 | 外のサービス（メールサーバーなど）へのポートのアダプター | `internal/adapter/<name>/`。たとえば `adapter/smtp/` |
 
-すべての文脈が使い、どの文脈のものでもないコードは `internal/platform/` に置く。たとえば、接続プール・競合のあとで関数をやり直すトランザクション・イベントを受け取る側の受信箱（`postgres`）、イベントの封筒（`event`）、中継（`outbox`）、AWS のアダプター（`awsconfig`・`awsevents`）である。保存期間を過ぎたものを削除するジョブ（`retention`）と、呼び出し元を示すトークン（`apitoken`）も、ここにある。OpenTelemetry のトレースとメトリクス（`telemetry`）もここにある。`cmd/<context>` は `telemetry.Start` を呼び、ほかの API のクライアントは HTTP クライアントを `telemetry.Client` で包む。slog の呼び出しはどれもコンテキストを渡し、その行に `trace_id` と `span_id` を持たせる。TPL-0035 のフィールドには `platform/logging` のキーを使う（TPL-0035、[バックエンドを観測する](../docs/guides/observe.ja.md)）。
+すべての文脈が使い、どの文脈のものでもないコードは `internal/platform/` に置く。たとえば、接続プール・競合のあとで関数をやり直すトランザクション・イベントを受け取る側の受信箱（`postgres`）、イベントの封筒（`event`）、中継（`outbox`）、AWS のアダプター（`awsconfig`・`awsevents`）である。文脈のジョブと、受け取る側がジョブに渡す呼び出し（`job`）もここにある。保存期間を過ぎたものの削除（`retention`）と、呼び出し元を示すトークン（`apitoken`）も、ここにある。OpenTelemetry のトレースとメトリクス（`telemetry`）もここにある。`cmd/<context>` は `telemetry.Start` を呼び、ほかの API のクライアントは HTTP クライアントを `telemetry.Client` で包む。slog の呼び出しはどれもコンテキストを渡し、その行に `trace_id` と `span_id` を持たせる。TPL-0035 のフィールドには `platform/logging` のキーを使う（TPL-0035、[バックエンドを観測する](../docs/guides/observe.ja.md)）。
 
 ## チェックが守らせる決まり
 
 - `arch/context-import`・`arch/one-step`：ほかの文脈のパッケージを import しない。その API を生成したクライアントで呼ぶか、イベントを使う（TPL-0005）。API の文書の `x-callers` が文脈を名指す文脈は、文脈のクライアント `adapter/<other>/oapi-codegen.yaml` を持たない。そのような文脈は、イベントで更新する写しを持つ。2段目が要るなら、利用者の決定記録で認める。（TPL-0033）
-- `arch/module-import`：`module.go` のパッケージを import するのは `cmd/<context>` だけである。（TPL-0005）
+- `arch/module-import`：`module.go` のパッケージを import するのは `cmd/<context>` だけである。（TPL-0005）`arch/job-list`：`cmd/<context>` のジョブの一覧と `infra/live/_units/contexts/<context>.jobs.json` は、同じジョブを同じ方式で挙げる。一覧は、`platform/job` の `job.List` の複合リテラルで書く。ファイルは隣のユニット `<context>.hcl` が入力 `jobs` として読み、ユニットは `jobs` をほかの方法で設定しない。ルールは、各ジョブの名前と方式を、文字列リテラルか `platform/job` の定数として読む。（TPL-0036）
 - `arch/platform-import`：`platform/` はどの文脈も import しない。（TPL-0004）`arch/telemetry-import`：`platform/` の外は、OpenTelemetry の API（`otel`・`trace`・`attribute`・`codes`）だけを import する。X-Ray や Datadog のような監視のベンダーのキットは import しない。（TPL-0035）sloglint（`lint-go`）：ログのフィールドのキーはスネークケースであり、TPL-0035 の表のフィールドに、`actor_id` に対する `user_id` のような別名はない。（TPL-0035）
 - `arch/layer`：`adapter` は `app` と `domain` を、`app` は `domain` を import し、アダプターどうしは import し合わない。`app` が自分の `adapter/postgres` を import してよいのは、`domain` のない文脈だけである。（TPL-0003、TPL-0004）
 - `arch/domain-purity`・`arch/domain-clock`：ドメインは標準ライブラリのうち許したパッケージだけを import し、時計を読まない。時刻と新しい ID は引数で受け取る。（TPL-0004）
 - `arch/route-registration`：`net/http` をインポートするパッケージでは、生成コードと `platform/httpserver` の外で `Handle` や `HandleFunc` を呼ばない。代わりに API の文書に操作を足す。（TPL-0007）
 - `arch/schema-reference`：SQL には、自分のスキーマの名前も、ほかの文脈のスキーマの名前も書かない。（TPL-0005、TPL-0009）
 - `arch/glossary`：`domain`（`domain` のない文脈では `app`）がエクスポートする型には、文脈の両方の用語集に行がある。（TPL-0003）
-- `arch/transaction-port`・`arch/transaction-nested`：ユースケースが `Run` や `ReadStale` に渡す関数は、受け取ったストアのほかにポートを使わず、`Run` も `ReadStale` も使わない。ほかのポートは、トランザクションの前に呼ぶ。ルールが見るのは関数そのものが使うものであり、関数が呼ぶ補助関数の中は見ない。（TPL-0032）
+- `arch/transaction-port`・`arch/transaction-nested`：ユースケースが `Run`・`RunJob`・`ReadStale` に渡す関数は、受け取ったストアのほかにポートを使わない。`Run` も `ReadStale` も使わない。ほかのポートは、トランザクションの前に呼ぶ。ルールが見るのは関数そのものが使うものであり、関数が呼ぶ補助関数の中は見ない。（TPL-0032）`arch/job-lock`：入力に型 `job.Invocation` のフィールドを持つユースケースは、その本体で、トランザクションのポートの `RunJob` を呼ぶ。`platform/postgres` の `RunJob` か `HoldJobLock` を呼んでもよい。（TPL-0036）
 - `arch/transaction-begin`：`platform/postgres` の外のコードは、`Begin`・`BeginTx`・`BeginFunc`・`BeginTxFunc` や文 `BEGIN` でトランザクションを開かない。テストは、別のトランザクションを演じるために開いてよい。プラットフォームにないトランザクションの形は、`ActOnFact` と同じく `platform/postgres` に置く。（TPL-0032）
 - `arch/event-data`：`app` のパッケージは、封筒の `Data` を読まない。データは `internal/adapter/event/` のハンドラーで読み、文脈の言葉の入力にしてユースケースに渡す。（TPL-0031）
 - `arch/actor-input`・`arch/actor-context`：ユースケースとは、最初の引数が `context.Context` である次の関数をいう。文脈のパッケージ `app` のエクスポートされた関数と、そのパッケージのエクスポートされた型のエクスポートされたメソッドである。ユースケースは、そのあとに入力を1つ受け取る。入力は構造体であり、型の名前が `Actor` であるフィールド `Actor` を持つ。コンテキストを受け取らない関数と、エクスポートされていない関数は、ユースケースではない。`domain` と `app` のパッケージは、`platform/apitoken` を import せず、`context.Context` の値をメソッド `Value` で読まない。コンテキストは、期限と取り消しのためだけに受け渡す。これらのルールが見るのはパッケージ自身のコードであり、ほかのパッケージの補助関数や、アダプターがコンテキストを読むポートは見ない。（TPL-0030）`arch/use-case-line`：`module.go` は、各ユースケースを `usecase.Change`・`usecase.ChangeWithoutResult`・`usecase.Read` のどれかに渡す。名前は、そのメソッドか関数の名前にする。アダプターは `module.go` を迂回してユースケースに届かない。（TPL-0035）
@@ -57,4 +57,4 @@
 - `eventtest.AssertMatchesContract`：発行側の詰め替えのテストは、各統合イベントをこれに通す。詰め替えに case のないドメインイベントがあると、その変更は失敗し、詰め替えのテストも失敗する。（TPL-0013、TPL-0031）
 - `make check-all` の `lint-sql-plan`・`lint-sqlc`・`lint-db-docs`：スキーマの変更ごとの安全な DDL、prepare できるクエリ、すべてのテーブルと列のコメント。（TPL-0010、TPL-0011、TPL-0023）
 
-<!-- i18n-source: AGENTS.md sha256:5fe92a2add870a4f5c8e5ef272796abfd39cc3915400054b7d5f8bbca9f56842 -->
+<!-- i18n-source: AGENTS.md sha256:d3ce06ebae86ed3f9b8adc7006d602b1c2eaf806ab834254c4c86d22561d1f56 -->
