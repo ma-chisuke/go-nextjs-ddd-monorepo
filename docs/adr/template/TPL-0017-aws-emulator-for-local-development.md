@@ -78,7 +78,7 @@ Three parts of this decision differ from the first plan.
 
 ### Confirmation
 
-Docker Compose runs PostgreSQL 18, AWS Emulator, Mailpit, the processes of each context, and Next.js. The processes are the APIs of Facility and Reservation, the relay of each, and the worker of Notification; Next.js is the service `web`, built from `frontend/Dockerfile`, at <http://127.0.0.1:13000>. `make up` starts them.
+Docker Compose runs PostgreSQL 18, AWS Emulator, Mailpit, the processes of each context, and Next.js. The processes are the APIs of Facility and Reservation, the relay of each, the consumer of Reservation, and the worker of Notification; Next.js is the service `web`, built from `frontend/Dockerfile`, at <http://127.0.0.1:13000>. `make up` starts them.
 Every process of the system runs in Compose. Only the schemas and the AWS resources are applied from the host, by `tools/scripts/db.sh` and `tools/scripts/aws.sh`, with the pgschema and the Terraform that `mise.toml` pins, so that each is pinned in one place (TPL-0010, TPL-0022).
 
 These tests keep the behaviors of the emulator verified. They run in `make check-all`, and so in CI.

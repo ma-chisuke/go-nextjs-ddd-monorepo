@@ -80,7 +80,7 @@ The rules are as follows.
 **Isolation.**
 
 - The level is the default of PostgreSQL, read committed. The version of a row and the constraints of the schema hold the rules of the sample.
-- `Run` takes an option for serializable. A use case whose decision rests on rows that it does not write asks for it, or locks those rows.
+- `Run` takes an option for serializable. A use case whose decision rests on rows that it does not write asks for it, or locks those rows. Where the row may not exist yet, it takes a lock that stands for the row: an advisory lock of the transaction, under a key made of the thing that the row would name.
 
 **Reads that may be stale.**
 
@@ -164,3 +164,4 @@ The rules are as follows.
 - That the driver honors `target_session_attrs` is from memory, and the implementation confirms it.
 - TPL-0003 (contexts without a domain layer), TPL-0004 (ports and adapters), TPL-0016 (the cluster), TPL-0031 (the inbox and the envelopes).
 - The implementation changes the passages of TPL-0016 that describe the reader, and the guide for an endpoint.
+- Since 2026-12-22 the sample uses both remaining forms. The consumer of Reservation handles `RoomRetired` through `HandleFact` of the inbox: the record of the fact and the cancellations are one transaction, which `Run` runs again after a conflict. A booking and a rescheduling decide on a row that may not exist yet, the retirement of the room in Reservation's own table, so they take a shared advisory lock on the room before they read it, and the consumer takes the exclusive lock before it writes the row. Serializable was not chosen there: bookings of one room at the same moment would fail each other without a cause. `lint-arch` checks a function handed to `HandleFact` as it checks one handed to `Run`.

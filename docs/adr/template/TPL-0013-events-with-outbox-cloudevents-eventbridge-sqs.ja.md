@@ -54,7 +54,7 @@ AWS の上で、文脈どうしが統合イベントを確実に発行し受け�
 - AsyncAPI 3.0 の文書でチャネルを記述する。どの文脈がどのイベントを発行し、どの文脈がそれを受け取るかを、この文書に書く。
 - 受け取る側は冪等にする。同じイベントを2回処理しても、効果は1回分になる。受け取る側は、処理したイベントの `factid` を自分の受信箱に記録する（TPL-0031）。
 - ドメインとユースケースは、EventBridge も SQS も知らない。送信箱とキューは、ポートとアダプターを通して使う（TPL-0004）。
-- 見本には4つのイベントがある。`ReservationConfirmed`・`ReservationRescheduled`・`ReservationCancelled` は、予約が発行し、通知が受け取る。`RoomRetired` は施設が発行し、まだどの文脈も受け取らない。
+- 見本には4つのイベントがある。`ReservationConfirmed`・`ReservationRescheduled`・`ReservationCancelled` は、予約が発行し、通知が受け取る。`RoomRetired` は施設が発行し、予約が受け取る。予約は廃止された部屋の予約を取り消し、その取り消しは予約のイベントとして通知に届く。
 
 中継はライブラリを使わず、自分たちで書く。中継の仕事は小さく、ライブラリはそれ以上のものを持ち込むからである。
 
@@ -137,5 +137,6 @@ AWS の上で、文脈どうしが統合イベントを確実に発行し受け�
 - [AsyncAPI 3.0](https://www.asyncapi.com/docs/reference/specification/v3.0.0)
 - [送信箱のパターン（transactional outbox）](https://microservices.io/patterns/data/transactional-outbox.html)
 - 2026-12-22 に、Facility が見本の2つ目の発行側になった。Facility は部屋を廃止し、自分の送信箱のテーブルと中継（`facility relay`）で `RoomRetired` を発行する。Facility にはドメイン層がない。そのため、ユースケースが事実を名指しし、行がバージョンを持つ。このバージョンが、イベントの `sequence` になる（TPL-0031）。2つの文脈の送信箱と中継は、同じコードの別々の写しであり、共有の `platform/outbox` の上にある。
+- 2026-12-22 から、Reservation は受け取る側でもある。3つ目のプロセス `reservation consumer` が、自分のキューで `RoomRetired` を受け取る。そして、事実の記録と同じ1つのトランザクションで、その部屋の予約を取り消す（TPL-0032）。`ReservationCancelled` には、バージョン1のまま、省略できるプロパティ `reason` が加わった。これにより、Notification のメールは、部屋が廃止されたことを伝える。
 
-<!-- i18n-source: TPL-0013-events-with-outbox-cloudevents-eventbridge-sqs.md sha256:b770c79e1c4d9d081dd518a8a6182fd8596cbbf70bad9d540aec80d45f246521 -->
+<!-- i18n-source: TPL-0013-events-with-outbox-cloudevents-eventbridge-sqs.md sha256:6fddf0e63d2cc8aa9e618d6897704238a49e5b6fbe79299ab69e3b5b4fc5f04f -->

@@ -54,7 +54,7 @@ The rules are as follows.
 - An AsyncAPI 3.0 document describes the channels: which context publishes which events, and which contexts consume them.
 - Consumers are idempotent: handling the same event twice has the effect of handling it once, because the consumer records the `factid` of each event that it has handled in its inbox (TPL-0031).
 - The domain and the use cases do not know EventBridge or SQS. They reach the outbox and the queues through ports and adapters (TPL-0004).
-- The sample has four events. Reservation publishes `ReservationConfirmed`, `ReservationRescheduled`, and `ReservationCancelled`, and Notification consumes them. Facility publishes `RoomRetired`, which no context consumes yet.
+- The sample has four events. Reservation publishes `ReservationConfirmed`, `ReservationRescheduled`, and `ReservationCancelled`, and Notification consumes them. Facility publishes `RoomRetired`, and Reservation consumes it: it cancels the reservations of the retired room, and the cancellations reach Notification as events of Reservation.
 
 The relay is code of our own, not a library, because what it does is small and the libraries bring more than that.
 
@@ -137,3 +137,4 @@ These checks enforce the decision.
 - [AsyncAPI 3.0](https://www.asyncapi.com/docs/reference/specification/v3.0.0)
 - [The transactional outbox pattern](https://microservices.io/patterns/data/transactional-outbox.html)
 - On 2026-12-22 Facility became the second publisher of the sample: it retires a room and publishes `RoomRetired`, with an outbox table and a relay of its own (`facility relay`). Facility has no domain layer, so its use case names the fact and its rows carry the version that is the sequence of the event (TPL-0031). The outbox and the relay of the two contexts are separate copies of the same code, over the shared `platform/outbox`.
+- Since 2026-12-22 Reservation is also a consumer: its third process, `reservation consumer`, receives `RoomRetired` on a queue of its own and cancels the reservations of the room in one transaction with the record of the fact (TPL-0032). `ReservationCancelled` gained the optional property `reason`, within version 1, so that the mail of Notification says that the room was retired.
