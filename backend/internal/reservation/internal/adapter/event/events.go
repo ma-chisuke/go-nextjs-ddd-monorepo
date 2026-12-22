@@ -62,6 +62,27 @@ type reservationCancelledData struct {
 	StartsAt       time.Time `json:"startsAt"`
 	EndsAt         time.Time `json:"endsAt"`
 	OrganizerEmail string    `json:"organizerEmail"`
+	// Reason is reasonRequested or reasonRoomRetired.
+	Reason string `json:"reason"`
+}
+
+// The values of reason in reservation.ReservationCancelled.v1.
+const (
+	reasonRequested   = "requested"
+	reasonRoomRetired = "room-retired"
+)
+
+// cancellationReason returns the value of reason in the contract for the
+// reason of the domain. A reason without a value is an error, as a domain
+// event without a case is: the event would say no reason.
+func cancellationReason(r domain.CancellationReason) (string, error) {
+	switch r {
+	case domain.ReasonRequested:
+		return reasonRequested, nil
+	case domain.ReasonRoomRetired:
+		return reasonRoomRetired, nil
+	}
+	return "", fmt.Errorf("reservation events: the reason of a cancellation %d has no value in the contract", r)
 }
 
 // published is one integration event of a domain event, before it gets its
@@ -104,12 +125,17 @@ func publish(e domain.Event) ([]published, error) {
 			OrganizerEmail: e.Organizer,
 		}), nil
 	case domain.ReservationCancelled:
+		reason, err := cancellationReason(e.Reason)
+		if err != nil {
+			return nil, err
+		}
 		return one(typeReservationCancelled, e.Reservation, e.OccurredAt, reservationCancelledData{
 			ReservationID:  uuid.UUID(e.Reservation),
 			RoomID:         uuid.UUID(e.Room),
 			StartsAt:       e.Period.Start.UTC(),
 			EndsAt:         e.Period.End.UTC(),
 			OrganizerEmail: e.Organizer,
+			Reason:         reason,
 		}), nil
 	}
 	return nil, fmt.Errorf("reservation events: the domain event %T has no case in the mapping", e)

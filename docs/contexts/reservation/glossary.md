@@ -16,7 +16,8 @@ Each row names an exported type of the package `backend/internal/reservation/int
 | `Event` | domain event | Something that happened to a reservation, which other parts of the business may act on. |
 | `ReservationConfirmed` | reservation confirmed | A room was booked: the new reservation holds its room for its period, with its attendees. |
 | `ReservationRescheduled` | reservation rescheduled | A confirmed reservation was rescheduled: it holds its room for its new period, with its new attendees. |
-| `ReservationCancelled` | reservation cancelled | A reservation was cancelled, and its room is free for its period. |
+| `ReservationCancelled` | reservation cancelled | A reservation was cancelled, for a reason, and holds its room no more: the room is free for its period, unless it was retired. |
+| `CancellationReason` | reason of a cancellation | Why a reservation was cancelled: a person asked for it, the organizer or staff, or the room was retired, and Reservation cancelled the reservation itself. |
 | `Kind` | kind of business error | Which rule of reservations a request breaks. |
 | `Error` | business error | A rule of reservations rejects the request. |
 | `Actor` | actor | Who runs a use case: a person who signed in, with an id, an email address, and roles, or the process of a context. |

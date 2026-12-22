@@ -52,3 +52,16 @@ WHERE (starts_at, id) > (sqlc.arg(after_starts_at)::timestamptz, sqlc.arg(after_
     AND (sqlc.narg(window_to)::timestamptz IS NULL OR starts_at < sqlc.narg(window_to)::timestamptz)
 ORDER BY starts_at, id
 LIMIT sqlc.arg(page_size);
+
+-- name: ListReservationsHoldingRoom :many
+-- The confirmed reservations of the room that end after the instant, in the
+-- order of (starts_at, id), each locked until the end of the transaction. A
+-- reservation that another transaction changes meanwhile is read after that
+-- transaction ends, and left out when it is cancelled by then.
+SELECT id, room_id, starts_at, ends_at, attendees, organizer_id, organizer_email, status, version
+FROM reservations
+WHERE room_id = sqlc.arg(room_id)
+    AND status = 'confirmed'
+    AND ends_at > sqlc.arg(after)::timestamptz
+ORDER BY starts_at, id
+FOR UPDATE;

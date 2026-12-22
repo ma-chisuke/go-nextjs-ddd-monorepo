@@ -197,7 +197,7 @@ func TestBookRoomIdempotently(t *testing.T) {
 		confirmedEvent(first.Reservation.ID(), on(10, 11)),
 		domain.ReservationCancelled{
 			Reservation: first.Reservation.ID(), Room: roomA.ID, Period: on(10, 11),
-			Organizer: "ann@example.com", OccurredAt: now,
+			Organizer: "ann@example.com", Reason: domain.ReasonRequested, OccurredAt: now,
 		})
 }
 
@@ -601,7 +601,7 @@ func TestAFunctionRunsAgainAfterAConflict(t *testing.T) {
 		rescheduledEvent(id, on(10, 11), 6),
 		domain.ReservationCancelled{
 			Reservation: id, Room: roomA.ID, Period: on(10, 11),
-			Organizer: "ann@example.com", OccurredAt: now,
+			Organizer: "ann@example.com", Reason: domain.ReasonRequested, OccurredAt: now,
 		})
 }
 
@@ -833,7 +833,7 @@ func TestCancelReservation(t *testing.T) {
 		confirmedEvent(id, on(10, 11)),
 		domain.ReservationCancelled{
 			Reservation: id, Room: roomA.ID, Period: on(10, 11),
-			Organizer: "ann@example.com", OccurredAt: now,
+			Organizer: "ann@example.com", Reason: domain.ReasonRequested, OccurredAt: now,
 		},
 		confirmedEvent(apptest.ID(2), on(10, 11)))
 }
@@ -900,7 +900,7 @@ func TestOnlyTheOrganizerChangesAReservation(t *testing.T) {
 		rescheduledEvent(id, on(10, 11), 2),
 		domain.ReservationCancelled{
 			Reservation: id, Room: roomA.ID, Period: on(10, 11),
-			Organizer: "ann@example.com", OccurredAt: now,
+			Organizer: "ann@example.com", Reason: domain.ReasonRequested, OccurredAt: now,
 		})
 }
 
@@ -933,7 +933,7 @@ func TestAReservationWithoutAnOrganizerID(t *testing.T) {
 	// The mail of the cancellation goes to the address that it holds.
 	wantEvents(t, f.store, domain.ReservationCancelled{
 		Reservation: old.ID(), Room: roomA.ID, Period: on(10, 11),
-		Organizer: "ann@example.com", OccurredAt: now,
+		Organizer: "ann@example.com", Reason: domain.ReasonRequested, OccurredAt: now,
 	})
 }
 

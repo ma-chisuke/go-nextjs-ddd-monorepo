@@ -4,9 +4,11 @@
 
 | Name | Columns | Comment | Type |
 | ---- | ------- | ------- | ---- |
+| [reservation.inbox](reservation.inbox.md) | 4 | The facts of the events of other contexts that Reservation handled: its inbox (TPL-0031). A fact is handled in the transaction that records it, so an event that comes again changes nothing. | BASE TABLE |
 | [reservation.outbox](reservation.outbox.md) | 7 | The integration events of Reservation, stored with the change that they report, until the relay has published them and some time after (TPL-0013). | BASE TABLE |
 | [reservation.reservations](reservation.reservations.md) | 11 | Reservations of rooms, confirmed and cancelled. | BASE TABLE |
 | [reservation.idempotency_keys](reservation.idempotency_keys.md) | 4 | The Idempotency-Key of each booking, so that a repeated request books nothing new. | BASE TABLE |
+| [reservation.retired_rooms](reservation.retired_rooms.md) | 3 | The rooms that Facility retired, from its event facility.RoomRetired.v1. A retired room takes no booking, and no reservation of it is rescheduled. The row never changes: a retirement is final. | BASE TABLE |
 
 ## Relations
 
@@ -15,6 +17,12 @@ erDiagram
 
 "reservation.idempotency_keys" |o--|| "reservation.reservations" : "FOREIGN KEY (reservation_id) REFERENCES reservations(id)"
 
+"reservation.inbox" {
+  uuid fact_id
+  uuid event_id
+  text event_type
+  timestamp_with_time_zone handled_at
+}
 "reservation.outbox" {
   uuid id
   text event_type
@@ -42,6 +50,11 @@ erDiagram
   text key
   text fingerprint
   timestamp_with_time_zone created_at
+}
+"reservation.retired_rooms" {
+  uuid room_id
+  timestamp_with_time_zone retired_at
+  timestamp_with_time_zone recorded_at
 }
 ```
 

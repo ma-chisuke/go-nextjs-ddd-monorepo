@@ -23,9 +23,9 @@ type RescheduleReservationInput struct {
 // RescheduleReservation changes the period or the number of attendees of a
 // confirmed reservation, under the same rules as a booking, provided that the
 // actor may reschedule it (Reservation.MayReschedule) and that the
-// reservation did not change since the client read it. The change is stored
-// with the event ReservationRescheduled, which carries the new period and
-// attendees.
+// reservation did not change since the client read it. No reservation of a
+// retired room is rescheduled. The change is stored with the event
+// ReservationRescheduled, which carries the new period and attendees.
 func (s *Reservations) RescheduleReservation(ctx context.Context, in RescheduleReservationInput) (Versioned, error) {
 	// Facility answers before the transaction, so the reservation is read
 	// once to learn its room, and once more inside the function, to decide
@@ -46,6 +46,13 @@ func (s *Reservations) RescheduleReservation(ctx context.Context, in RescheduleR
 	}
 	now := s.clock.Now()
 	return inTransaction(ctx, s.tx, func(st Stores) (Versioned, error) {
+		// The room is held first, as in a booking: a retirement that
+		// Reservation recorded since Facility answered refuses the change,
+		// and none can be recorded before it commits.
+		heldRoom, err := held(ctx, st.Rooms, room)
+		if err != nil {
+			return Versioned{}, err
+		}
 		current, err := load(ctx, st.Reservations, in.Reservation, in.Read, may)
 		if err != nil {
 			return Versioned{}, err
@@ -62,7 +69,7 @@ func (s *Reservations) RescheduleReservation(ctx context.Context, in RescheduleR
 		if in.Attendees != nil {
 			attendees = *in.Attendees
 		}
-		changed, events, err := r.Reschedule(room, period, attendees, now)
+		changed, events, err := r.Reschedule(heldRoom, period, attendees, now)
 		if err != nil {
 			return Versioned{}, err
 		}

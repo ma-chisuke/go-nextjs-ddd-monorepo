@@ -3,11 +3,13 @@
 // Facility API. The fake of the transactions runs each function as the
 // adapter does, and its stores keep the rules of the database that the use
 // cases rely on: versions, the exclusion of overlapping confirmed
-// reservations, unique idempotency keys, and the order of a listing. The
-// tests against a real database (build tag integration) check the database
-// itself. The fake also keeps the envelopes of each change that it
-// committed, which its mapping made, so that a test can see which domain
-// events a use case stored, and with which sequence.
+// reservations, unique idempotency keys, the order of a listing, the first
+// record of a retired room, and the facts of the inbox. The tests against a
+// real database (build tag integration) check the database itself, and the
+// holds and the locks of rooms, which the fake needs no more than its one
+// transaction at a time. The fake also keeps the envelopes of each change
+// that it committed, which its mapping made, so that a test can see which
+// domain events a use case stored, and with which sequence.
 package apptest
 
 import (
@@ -68,6 +70,10 @@ type state struct {
 	rows   []row
 	keys   map[string]app.IdempotencyKey
 	events []event.Envelope
+	// retired holds when each retired room was retired.
+	retired map[domain.RoomID]time.Time
+	// facts are the facts of the inbox.
+	facts map[uuid.UUID]bool
 }
 
 type row struct {
@@ -76,7 +82,10 @@ type row struct {
 }
 
 func (s state) clone() state {
-	return state{rows: slices.Clone(s.rows), keys: maps.Clone(s.keys), events: slices.Clone(s.events)}
+	return state{
+		rows: slices.Clone(s.rows), keys: maps.Clone(s.keys), events: slices.Clone(s.events),
+		retired: maps.Clone(s.retired), facts: maps.Clone(s.facts),
+	}
 }
 
 // Run runs fn on a copy of what the store holds, and keeps the copy when fn
@@ -85,11 +94,58 @@ func (s state) clone() state {
 func (s *Store) Run(_ context.Context, fn func(app.Stores) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.run(func(t *tx) error { return fn(t.stores()) })
+}
+
+// HandleFact runs fn as Run does, after each run recorded the fact in its
+// copy, and skips fn when the store holds the fact already. It reports
+// whether fn ran in the run that was kept.
+func (s *Store) HandleFact(_ context.Context, fact event.Fact, fn func(app.Stores) error) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var handled bool
+	err := s.run(func(t *tx) error {
+		handled = false
+		if t.state.facts[fact.ID] {
+			return nil
+		}
+		if t.state.facts == nil {
+			t.state.facts = map[uuid.UUID]bool{}
+		}
+		t.state.facts[fact.ID] = true
+		handled = true
+		return fn(t.stores())
+	})
+	if err != nil {
+		return false, err
+	}
+	return handled, nil
+}
+
+// Facts returns how many facts the inbox holds.
+func (s *Store) Facts() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.committed.facts)
+}
+
+// Retired returns when the store recorded that the room was retired, or the
+// zero time.
+func (s *Store) Retired(room domain.RoomID) time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.committed.retired[room]
+}
+
+// run runs try, with the lock of the store held, on a copy of what the store
+// holds, and keeps the copy when try returns nil; after a conflict of a
+// write, it runs try again on a new copy, three times at most.
+func (s *Store) run(try func(*tx) error) error {
 	var err error
 	for range Tries {
 		s.runs++
 		t := &tx{store: s, state: s.committed.clone(), begun: s.commits}
-		err = fn(t.stores())
+		err = try(t)
 		if err == nil {
 			s.commit(t)
 			return nil
@@ -174,7 +230,7 @@ type tx struct {
 }
 
 func (t *tx) stores() app.Stores {
-	return app.Stores{Reservations: reservations{t}, Keys: keys{t}, Events: events{t}}
+	return app.Stores{Reservations: reservations{t}, Keys: keys{t}, Events: events{t}, Rooms: rooms{t}}
 }
 
 // write lets a change of Meanwhile commit first, and returns errConflict when
@@ -282,6 +338,44 @@ func (s reservations) Update(_ context.Context, r domain.Reservation, read app.V
 		return read + 1, nil
 	}
 	return 0, fmt.Errorf("apptest: the reservation %s is not at version %d: %w", r.ID(), read, errConflict)
+}
+
+// Holding returns the confirmed reservations of the room that end after the
+// instant, in the order of (start, id).
+func (s reservations) Holding(_ context.Context, room domain.RoomID, after time.Time) ([]app.Versioned, error) {
+	var holding []app.Versioned
+	for _, stored := range s.tx.state.rows {
+		r := stored.reservation
+		if r.Room() == room && r.Status() == domain.StatusConfirmed && r.Period().End.After(after) {
+			holding = append(holding, app.Versioned{Reservation: r, Version: stored.version})
+		}
+	}
+	slices.SortFunc(holding, func(a, b app.Versioned) int { return compare(a.Reservation, b.Reservation) })
+	return holding, nil
+}
+
+// rooms implements app.RoomStore over a transaction. One transaction runs at
+// a time, so a hold and a lock wait for nothing.
+type rooms struct{ tx *tx }
+
+// Hold returns when the room was retired, or the zero time.
+func (s rooms) Hold(_ context.Context, room domain.RoomID) (time.Time, error) {
+	return s.tx.state.retired[room], nil
+}
+
+// Retire records the retirement of the room, unless it is recorded already.
+func (s rooms) Retire(_ context.Context, room domain.RoomID, retiredAt, _ time.Time) error {
+	if err := s.tx.write(); err != nil {
+		return err
+	}
+	if _, ok := s.tx.state.retired[room]; ok {
+		return nil
+	}
+	if s.tx.state.retired == nil {
+		s.tx.state.retired = map[domain.RoomID]time.Time{}
+	}
+	s.tx.state.retired[room] = retiredAt
+	return nil
 }
 
 // keys implements app.KeyStore over a transaction.

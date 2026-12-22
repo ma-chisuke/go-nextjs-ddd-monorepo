@@ -13,6 +13,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"math"
 	"time"
 
@@ -20,6 +21,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/event"
 	platformpostgres "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/postgres"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/app"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/domain"
@@ -66,10 +68,43 @@ func (t *Transactions) ReadStale(ctx context.Context, fn func(app.ReadStores) er
 	return tooManyConflicts(platformpostgres.ReadStale(ctx, t.db, readStores, fn))
 }
 
+// HandleFact implements app.Transactions with platformpostgres.HandleFact,
+// at the isolation level read committed. The table inbox holds the facts.
+func (t *Transactions) HandleFact(ctx context.Context, fact event.Fact, fn func(app.Stores) error) (bool, error) {
+	handled, err := platformpostgres.HandleFact(ctx, t.db, inboxStores, recordInInbox, fact,
+		func(s withInbox) error { return fn(s.stores) })
+	return handled, tooManyConflicts(err)
+}
+
 // stores returns the stores of the transaction.
 func stores(tx pgx.Tx) app.Stores {
+	return storesOf(New(tx))
+}
+
+// storesOf returns the stores over the queries of one transaction.
+func storesOf(q *Queries) app.Stores {
+	return app.Stores{Reservations: reservations{q}, Keys: keys{q}, Events: events{q}, Rooms: rooms{q}}
+}
+
+// withInbox is what a transaction of HandleFact holds: the stores that the
+// function of the use case receives, and the queries of the inbox, which
+// the use case does not see.
+type withInbox struct {
+	q      *Queries
+	stores app.Stores
+}
+
+// inboxStores returns the stores and the queries of the transaction.
+func inboxStores(tx pgx.Tx) withInbox {
 	q := New(tx)
-	return app.Stores{Reservations: reservations{q}, Keys: keys{q}, Events: events{q}}
+	return withInbox{q: q, stores: storesOf(q)}
+}
+
+// recordInInbox records the fact in the inbox, and reports whether it is
+// new (platformpostgres.RecordFact).
+func recordInInbox(ctx context.Context, s withInbox, f event.Fact) (bool, error) {
+	rows, err := s.q.RecordFact(ctx, RecordFactParams{FactID: f.ID, EventID: f.EventID, EventType: f.EventType})
+	return rows == 1, err
 }
 
 // readStores returns the stores of the read-only transaction.
@@ -193,6 +228,77 @@ func (s reservations) Update(ctx context.Context, r domain.Reservation, read app
 		return 0, portError(err)
 	}
 	return app.Version(version), nil
+}
+
+// Holding returns the confirmed reservations of the room that end after the
+// instant, each locked until the transaction ends.
+func (s reservations) Holding(ctx context.Context, room domain.RoomID, after time.Time) ([]app.Versioned, error) {
+	rows, err := s.q.ListReservationsHoldingRoom(ctx, ListReservationsHoldingRoomParams{RoomID: uuid.UUID(room), After: after})
+	if err != nil {
+		return nil, fmt.Errorf("the reservations holding room %s: %w", room, err)
+	}
+	holding := make([]app.Versioned, 0, len(rows))
+	for _, row := range rows {
+		v, err := versioned(GetReservationRow(row))
+		if err != nil {
+			return nil, err
+		}
+		holding = append(holding, v)
+	}
+	return holding, nil
+}
+
+// rooms implements app.RoomStore over the queries of one transaction. The
+// hold and the lock of a room are advisory locks of the transaction on one
+// key of the room (lockKey), shared for a hold and exclusive for a lock, so
+// that no row of the room needs to exist before its retirement.
+type rooms struct{ q *Queries }
+
+// Hold holds the room, and then reads its retirement, in a statement of its
+// own that sees what committed while the hold waited.
+func (s rooms) Hold(ctx context.Context, room domain.RoomID) (time.Time, error) {
+	if err := s.q.HoldRoom(ctx, lockKey(room)); err != nil {
+		return time.Time{}, fmt.Errorf("hold room %s: %w", room, err)
+	}
+	retiredAt, err := s.q.GetRoomRetirement(ctx, uuid.UUID(room))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return time.Time{}, nil
+	}
+	if err != nil {
+		return time.Time{}, fmt.Errorf("the retirement of room %s: %w", room, err)
+	}
+	return retiredAt, nil
+}
+
+// Retire locks the room, and then records its retirement, unless it is
+// recorded already.
+func (s rooms) Retire(ctx context.Context, room domain.RoomID, retiredAt, at time.Time) error {
+	if err := s.q.LockRoom(ctx, lockKey(room)); err != nil {
+		return fmt.Errorf("lock room %s: %w", room, err)
+	}
+	err := s.q.InsertRoomRetirement(ctx, InsertRoomRetirementParams{RoomID: uuid.UUID(room), RetiredAt: retiredAt, RecordedAt: at})
+	if err != nil {
+		return fmt.Errorf("record the retirement of room %s: %w", room, err)
+	}
+	return nil
+}
+
+// lockKey is the key of the advisory locks of the room: 64 bits of the hash
+// FNV-1a of the name of the context and the id of the room. The keys of
+// advisory locks are shared by every schema of the database, and the name
+// keeps the rooms of Reservation apart from the keys of another context. Two
+// rooms that share a key wait for each other, which costs time and nothing
+// else.
+func lockKey(room domain.RoomID) int64 {
+	h := fnv.New64a()
+	// The Write of a hash never fails.
+	_, _ = h.Write([]byte("reservation.room"))
+	_, _ = h.Write(room[:])
+	var key int64
+	for _, b := range h.Sum(nil) {
+		key = key<<8 | int64(b)
+	}
+	return key
 }
 
 // keys implements app.KeyStore over the queries of one transaction.

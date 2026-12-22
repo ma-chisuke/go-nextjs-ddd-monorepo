@@ -211,9 +211,10 @@ func TestCancel(t *testing.T) {
 	if cancelled.Status() != domain.StatusCancelled || r.Status() != domain.StatusConfirmed {
 		t.Errorf("got the statuses %s and %s, want cancelled for the result and confirmed for the original", cancelled.Status(), r.Status())
 	}
+	// A person asked for the cancellation.
 	want := domain.ReservationCancelled{
 		Reservation: reservationID, Room: roomID, Period: r.Period(),
-		Organizer: "organizer@example.com", OccurredAt: deadline,
+		Organizer: "organizer@example.com", Reason: domain.ReasonRequested, OccurredAt: deadline,
 	}
 	if len(events) != 1 || events[0] != want {
 		t.Errorf("got the events %+v, want one %+v", events, want)
@@ -229,6 +230,68 @@ func TestCancel(t *testing.T) {
 	wantKind(t, err, domain.KindReservationCancelled)
 	_, _, err = cancelled.Reschedule(room, on(20, 14, 0, 15, 0), 4, now)
 	wantKind(t, err, domain.KindReservationCancelled)
+}
+
+func TestCancelForRetiredRoom(t *testing.T) {
+	t.Parallel()
+	// Facility retired the room at 10:00 on 20 November; the reservations
+	// are restored, as the use case reads them from the store.
+	retiredAt := at(20, 10, 0)
+	restore := func(period domain.Period, status domain.Status) domain.Reservation {
+		return domain.Restore(reservationID, roomID, period, 4, ann, status)
+	}
+	tests := []struct {
+		name   string
+		period domain.Period
+		// now is when Reservation learns of the retirement.
+		now time.Time
+	}{
+		{"a reservation of a later day", on(21, 10, 0, 11, 0), at(20, 10, 5)},
+		{"a reservation that starts within the notice", on(20, 10, 15, 11, 0), at(20, 10, 5)},
+		{"a reservation that has started", on(20, 9, 0, 11, 0), at(20, 10, 5)},
+		{"a reservation that ends just after the retirement", domain.Period{Start: at(20, 9, 0), End: retiredAt.Add(time.Nanosecond)}, at(20, 10, 5)},
+		{"a reservation that ended after the retirement, before Reservation learned of it", on(20, 9, 0, 10, 15), at(20, 10, 30)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			r := restore(tt.period, domain.StatusConfirmed)
+			cancelled, events, err := r.CancelForRetiredRoom(retiredAt, tt.now)
+			if err != nil {
+				t.Fatalf("got the error %v, want the cancellation: no notice applies to a retired room", err)
+			}
+			if cancelled.Status() != domain.StatusCancelled || r.Status() != domain.StatusConfirmed ||
+				cancelled.Period() != tt.period || cancelled.ID() != reservationID {
+				t.Errorf("got %+v from %+v, want the reservation cancelled and the original as it was", cancelled, r)
+			}
+			// Nobody asked for the cancellation: the room was retired.
+			want := domain.ReservationCancelled{
+				Reservation: reservationID, Room: roomID, Period: tt.period,
+				Organizer: "organizer@example.com", Reason: domain.ReasonRoomRetired, OccurredAt: tt.now,
+			}
+			if len(events) != 1 || events[0] != want {
+				t.Errorf("got the events %+v, want one %+v", events, want)
+			}
+		})
+	}
+
+	// A cancelled reservation stays as it is, also when its room is retired.
+	_, events, err := restore(on(21, 10, 0, 11, 0), domain.StatusCancelled).CancelForRetiredRoom(retiredAt, now)
+	wantKind(t, err, domain.KindReservationCancelled)
+	if len(events) != 0 {
+		t.Errorf("a refused cancellation has the events %v", events)
+	}
+
+	// A reservation that ended by the retirement held the room while it was
+	// in use: the caller handed over the wrong one.
+	for _, period := range []domain.Period{on(20, 9, 0, 10, 0), on(19, 9, 0, 10, 0)} {
+		_, events, err := restore(period, domain.StatusConfirmed).CancelForRetiredRoom(retiredAt, at(20, 10, 5))
+		var business *domain.Error
+		if err == nil || errors.As(err, &business) || len(events) != 0 {
+			t.Errorf("the reservation of %v: got %v and the events %v, want an error that is not a business error, and no event",
+				period, err, events)
+		}
+	}
 }
 
 func TestRestore(t *testing.T) {

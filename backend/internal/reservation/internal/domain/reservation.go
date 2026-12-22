@@ -140,6 +140,32 @@ func (r Reservation) Cancel(now time.Time) (Reservation, []Event, error) {
 			"A reservation can be cancelled until %s before it starts, and that was at %s.",
 			describe(CancellationNotice), deadline.UTC().Format(time.RFC3339)))
 	}
+	return r.cancel(ReasonRequested, now)
+}
+
+// CancelForRetiredRoom cancels the reservation at now, because its room was
+// retired at retiredAt: the room is gone, so the reservation cannot hold it.
+// Unlike Cancel, it applies no CancellationNotice, also to a reservation
+// that starts soon or has started, and it asks no actor: nobody asked for
+// the cancellation, and the process of Reservation makes it. Its event says
+// so, with ReasonRoomRetired, and its room is not free afterwards.
+//
+// A cancelled reservation cannot be cancelled again. A reservation that ended
+// by retiredAt stays as it is: it held the room while the room was in use,
+// and the caller that hands it over has the wrong reservation.
+func (r Reservation) CancelForRetiredRoom(retiredAt, now time.Time) (Reservation, []Event, error) {
+	if r.status == StatusCancelled {
+		return Reservation{}, nil, newError(KindReservationCancelled, "The reservation is cancelled already.")
+	}
+	if !r.period.End.After(retiredAt) {
+		return Reservation{}, nil, errors.New("domain: cancel for a retired room: the reservation ended before the room was retired")
+	}
+	return r.cancel(ReasonRoomRetired, now)
+}
+
+// cancel returns the reservation cancelled at now, for the reason, with its
+// event.
+func (r Reservation) cancel(reason CancellationReason, now time.Time) (Reservation, []Event, error) {
 	cancelled := r
 	cancelled.status = StatusCancelled
 	return cancelled, []Event{ReservationCancelled{
@@ -147,6 +173,7 @@ func (r Reservation) Cancel(now time.Time) (Reservation, []Event, error) {
 		Room:        r.room,
 		Period:      r.period,
 		Organizer:   r.organizer.email,
+		Reason:      reason,
 		OccurredAt:  now,
 	}}, nil
 }
