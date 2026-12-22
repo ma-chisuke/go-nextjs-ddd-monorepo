@@ -57,6 +57,37 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/rooms/{roomId}/retirement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retire a room
+         * @description Retires a room that is no longer in use, at the moment of the request,
+         *     and answers with the room, whose `retiredAt` holds that moment. From
+         *     then on, `listRooms` leaves the room out, and `getRoom` still gives it.
+         *     A retirement cannot be undone, and the room keeps its name, which no
+         *     other room can take. The request has no body.
+         *
+         *     Only a person with the role `staff` retires a room. The API answers
+         *     anyone else, a person without the role or the process of a context,
+         *     with 403 and the problem `forbidden`, before it looks at the room. A
+         *     room is retired once: the API answers a room that is retired already
+         *     with 409 and the problem `room-retired`, and the room keeps the moment
+         *     of its first retirement.
+         */
+        post: operations["retireRoom"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -286,6 +317,36 @@ export interface operations {
             400: components["responses"]["Problem"];
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+        };
+    };
+    retireRoom: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The id of a room. */
+                roomId: components["parameters"]["RoomId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The room was retired. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Room"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
         };

@@ -12,7 +12,7 @@ flowchart LR
     n_reservation["reservation"]
     n_web["web"]
     n_reservation -->|"1 operation"| n_facility
-    n_web -->|"3 operations"| n_facility
+    n_web -->|"4 operations"| n_facility
     n_web -->|"5 operations"| n_reservation
     n_facility -.->|"1 event"| n_reservation
     n_reservation -.->|"3 events"| n_notification
@@ -26,6 +26,7 @@ flowchart LR
 | web | facility | `getRoom` |
 | web | facility | `listRooms` |
 | web | facility | `registerRoom` |
+| web | facility | `retireRoom` |
 | web | reservation | `bookRoom` |
 | web | reservation | `cancelReservation` |
 | web | reservation | `getReservation` |
