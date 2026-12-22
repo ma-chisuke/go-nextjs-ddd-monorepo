@@ -167,3 +167,4 @@ Not yet verified: the service name of the endpoint of the API of Amazon SES, `em
 - [Deploy to AWS](../../guides/deploy.md) prepares an account and describes a deployment.
 - Since 2026-12-21 every task runs two containers, its process and the collector of OpenTelemetry (TPL-0035), and the network has the interface endpoints `xray` and `monitoring`.
 - Until 2026-12-20 the private subnets had no route to the internet, and no rule of any task named an address range outside the VPC. TPL-0030 then gave both environments one NAT gateway, and the web tasks a rule for HTTPS to any address, for the identity provider. The rules above say what holds since.
+- Since 2026-12-23 a mode may take one argument after its name: `<context> job <name>` runs one job once and ends (TPL-0036). Such a mode is no worker: no service runs it, the schedule of the job starts each of its tasks, and it serves no health check.
