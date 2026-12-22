@@ -104,6 +104,11 @@ Use these Japanese terms. The table grows when a new term appears; add the term 
 | subscribe (to an event) | 購読する |
 | at-least-once delivery | 少なくとも1回の配信 |
 | dead-letter queue | デッドレターキュー |
+| scheduled work | 定期の処理 |
+| job (work that a schedule starts) | ジョブ |
+| schedule (of a job) | スケジュール |
+| invocation (of a job by its schedule) | 呼び出し |
+| visibility timeout (of a queue) | 可視性タイムアウト |
 | ingress, entry (of requests) | 入口 |
 | unit (of Terragrunt) | ユニット |
 | ruleset (of a branch on GitHub) | ルールセット |

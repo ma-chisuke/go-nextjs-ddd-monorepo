@@ -64,7 +64,9 @@ e15c61c7c471948d11c3031de7980a4eb8adf4dc5bde0602443b41a5672db789  TPL-0030-who-a
 195c825762b1afde499e5956fbc71bf5b93c8ec8816490967d303a0fc3a7e94b  TPL-0032-a-use-case-runs-a-function-in-one-transaction.md
 61b59ee0e92599a6973c60bd991f2eb07ca386dacd701dac843df2691362ecd9  TPL-0033-an-api-names-its-callers.ja.md
 da0ade8ebe7a3f6118ef8529bb7cebfc3a24fbc5dbf0a9f96f686bd0fce915c1  TPL-0033-an-api-names-its-callers.md
-87ba5d1df86fdc6d11e2769612eb3a0009172c16d093ff519024c15fbddda41c  TPL-0034-stg-stops-its-tasks-outside-working-hours.ja.md
-d6eb741f70e84cc3e9c8a445a8da0c1214362a1844400728e005dd9895de2c2e  TPL-0034-stg-stops-its-tasks-outside-working-hours.md
+d5bf2ad18e17913aaec012307bfa45153bc6323efa32a00233f3dc2331188aa9  TPL-0034-stg-stops-its-tasks-outside-working-hours.ja.md
+aaaa348b32357ad4086f480bde49489996044f9edca600c91a26bfb2a0fbed88  TPL-0034-stg-stops-its-tasks-outside-working-hours.md
 06560a663fd0803da1c32881d24eafdf191428421c3ace7c215f45320c324a9e  TPL-0035-processes-speak-opentelemetry.ja.md
 15ec0dbc5dc15b2b127f74d4bdf7e7f52e38f520dc7d0903fdc3aea75b21e31e  TPL-0035-processes-speak-opentelemetry.md
+823d772a9ca2d83d805c61270a8c8cbb3b452a657505379d24dbc2dab0ba3fbb  TPL-0036-scheduled-work-through-a-consumer-or-a-task.ja.md
+1a58c8728ed1c18c11c7ebd0b00d0a8c89e7df1187def90ffd4b3007256f9c4b  TPL-0036-scheduled-work-through-a-consumer-or-a-task.md
