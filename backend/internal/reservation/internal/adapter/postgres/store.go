@@ -22,6 +22,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/event"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/job"
 	platformpostgres "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/postgres"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/app"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/domain"
@@ -74,6 +75,15 @@ func (t *Transactions) HandleFact(ctx context.Context, fact event.Fact, fn func(
 	handled, err := platformpostgres.HandleFact(ctx, t.db, inboxStores, recordInInbox, fact,
 		func(s withInbox) error { return fn(s.stores) })
 	return handled, tooManyConflicts(err)
+}
+
+// RunJob implements app.Transactions with platformpostgres.RunJob, at the
+// isolation level read committed. The table inbox holds the facts of the
+// invocations too, beside those of the events.
+func (t *Transactions) RunJob(ctx context.Context, inv job.Invocation, fn func(app.Stores) error) (job.Outcome, error) {
+	outcome, err := platformpostgres.RunJob(ctx, t.db, inboxStores, recordInInbox, inv,
+		func(s withInbox) error { return fn(s.stores) })
+	return outcome, tooManyConflicts(err)
 }
 
 // stores returns the stores of the transaction.
@@ -217,6 +227,7 @@ func (s reservations) Update(ctx context.Context, r domain.Reservation, read app
 		EndsAt:      r.Period().End,
 		Attendees:   r.Attendees(),
 		Status:      status,
+		RemindedFor: remindedFor(r),
 		At:          at,
 		ID:          uuid.UUID(r.ID()),
 		ReadVersion: readVersion,
@@ -246,6 +257,29 @@ func (s reservations) Holding(ctx context.Context, room domain.RoomID, after tim
 		holding = append(holding, v)
 	}
 	return holding, nil
+}
+
+// DueForReminder returns the confirmed reservations that start after now and
+// no later than until, whose organizer was not reminded of that start, limit
+// of them at most, each locked until the transaction ends.
+func (s reservations) DueForReminder(ctx context.Context, now, until time.Time, limit int) ([]app.Versioned, error) {
+	maxRows, err := int32Of(limit)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.q.ListReservationsDueForReminder(ctx, ListReservationsDueForReminderParams{Now: now, Until: until, MaxRows: maxRows})
+	if err != nil {
+		return nil, fmt.Errorf("the reservations due for a reminder: %w", err)
+	}
+	due := make([]app.Versioned, 0, len(rows))
+	for _, row := range rows {
+		v, err := versioned(GetReservationRow(row))
+		if err != nil {
+			return nil, err
+		}
+		due = append(due, v)
+	}
+	return due, nil
 }
 
 // rooms implements app.RoomStore over the queries of one transaction. The
@@ -382,7 +416,20 @@ func versioned(row GetReservationRow) (app.Versioned, error) {
 		organizer(row.OrganizerID, row.OrganizerEmail),
 		status,
 	)
+	if row.RemindedFor != nil {
+		r = r.RestoreReminder(*row.RemindedFor)
+	}
 	return app.Versioned{Reservation: r, Version: app.Version(row.Version)}, nil
+}
+
+// remindedFor is the column reminded_for of the reservation: null while its
+// organizer was never reminded.
+func remindedFor(r domain.Reservation) *time.Time {
+	if r.RemindedFor().IsZero() {
+		return nil
+	}
+	at := r.RemindedFor()
+	return &at
 }
 
 // organizerID is the column organizer_id of the organizer: null for a

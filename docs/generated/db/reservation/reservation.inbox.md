@@ -2,15 +2,15 @@
 
 ## Description
 
-The facts of the events of other contexts that Reservation handled: its inbox (TPL-0031). A fact is handled in the transaction that records it, so an event that comes again changes nothing.
+The facts of the events of other contexts that Reservation handled, and of the invocations of its jobs: its inbox (TPL-0031, TPL-0036). A fact is handled in the transaction that records it, so an event or an invocation that comes again changes nothing.
 
 ## Columns
 
 | Name | Type | Default | Nullable | Children | Parents | Comment |
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
-| fact_id | uuid |  | false |  |  | The id of the fact, the factid of its envelopes. The primary key, so a fact that comes again, as the same envelope or as another version of its event, is handled once. |
+| fact_id | uuid |  | false |  |  | The id of the fact, the factid of its envelopes. The primary key, so a fact that comes again, as the same envelope or as another version of its event, is handled once. The fact of an invocation of a job is made from the job and the time for which it was scheduled. |
 | event_id | uuid |  | false |  |  | The id of the envelope that brought the fact first. |
-| event_type | text |  | false |  |  | The type of that envelope, such as facility.RoomRetired.v1, which names the version of the event. |
+| event_type | text |  | false |  |  | The type of that envelope, such as facility.RoomRetired.v1, which names the version of the event, or reservation.job.remind-organizers for an invocation of that job. |
 | handled_at | timestamp with time zone |  | false |  |  | When Reservation handled the fact. |
 
 ## Constraints

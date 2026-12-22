@@ -110,6 +110,7 @@
 | invocation（スケジュールがジョブを呼び出すこと） | 呼び出し |
 | visibility timeout（キューの） | 可視性タイムアウト |
 | advisory lock（PostgreSQL の） | 勧告的ロック |
+| reminder（まもなく始まる予約の） | リマインダー |
 | ingress、entry（リクエストの） | 入口 |
 | unit（Terragrunt の） | ユニット |
 | ruleset（GitHub のブランチの） | ルールセット |
@@ -306,4 +307,4 @@
 | working tree、index（Git の） | 作業ツリー、インデックス |
 | dry run | ドライラン |
 
-<!-- i18n-source: translation.md sha256:8f1eab77d57491cd8d8993bcd9bebdf7dc1879a8f2cbcaf8afc4e1c4280f1e9f -->
+<!-- i18n-source: translation.md sha256:8a26428a7b499b2bb026b27f18091c629d1a44f6efa4da7b489bfdc1b828a5c6 -->

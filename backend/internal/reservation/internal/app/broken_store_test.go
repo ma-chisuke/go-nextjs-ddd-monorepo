@@ -33,6 +33,16 @@ func (holdingFails) Holding(context.Context, domain.RoomID, time.Time) ([]app.Ve
 	return nil, errBroken
 }
 
+// dueFails is a store of reservations that cannot find the reservations
+// that are due for a reminder.
+type dueFails struct {
+	app.ReservationStore
+}
+
+func (dueFails) DueForReminder(context.Context, time.Time, time.Time, int) ([]app.Versioned, error) {
+	return nil, errBroken
+}
+
 // holdingAlso is a store of reservations whose Holding returns one
 // reservation more, whatever its state, as a query that selects wrongly
 // would.

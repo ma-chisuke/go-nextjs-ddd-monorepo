@@ -2,7 +2,8 @@
 // argument relay, the relay that publishes its integration events; or, with
 // the argument consumer, the consumer that handles the events of other
 // contexts that Reservation receives, such as the retirement of a room in
-// Facility. The three are separate processes of one image (TPL-0014).
+// Facility, and runs the jobs of Reservation that its queue starts (jobs).
+// The three are separate processes of one image (TPL-0014).
 //
 // Configuration of the API, from the environment:
 //
@@ -71,6 +72,7 @@ import (
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/awsevents"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/config"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/httpserver"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/job"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/logging"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/postgres"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/telemetry"
@@ -83,6 +85,15 @@ const (
 	relayService    = "reservation-relay"
 	consumerService = "reservation-consumer"
 )
+
+// jobs are the jobs of Reservation, each with its handler (TPL-0036). The
+// file infra/live/_units/contexts/reservation.jobs.json gives each its
+// schedule and its way, and lint-arch (rule arch/job-list) fails when the two
+// lists do not name the same jobs. The consumer runs the jobs of the way
+// job.Queue, whose schedules put an invocation on the queue of Reservation.
+var jobs = job.List[reservation.ConsumerDeps]{
+	{Name: "remind-organizers", Way: job.Queue, New: reservation.NewReminder},
+}
 
 func main() {
 	httpserver.Main("reservation", run,
@@ -173,8 +184,10 @@ func runRelay(ctx context.Context, getenv func(string) string, stdout io.Writer)
 }
 
 // runConsumer hands the events of the queue of Reservation to the handler of
-// the context, until ctx is canceled. An event that fails comes again, and
-// after the last attempt waits in the dead-letter queue of Reservation.
+// the context, and the invocations of its jobs to the handler of each job,
+// until ctx is canceled. An event or an invocation that fails comes again,
+// and after the last attempt waits in the dead-letter queue of Reservation,
+// as does the invocation of a job that is not in jobs.
 func runConsumer(ctx context.Context, getenv func(string) string, stdout io.Writer) error {
 	env := config.NewReader(getenv)
 	databaseURL := env.Required("DATABASE_URL")
@@ -203,12 +216,17 @@ func runConsumer(ctx context.Context, getenv func(string) string, stdout io.Writ
 	}
 	defer pool.Close()
 
-	handle, err := reservation.NewEventHandler(reservation.ConsumerDeps{DB: postgres.NewDB(pool), Logger: logger, Now: time.Now})
+	deps := reservation.ConsumerDeps{DB: postgres.NewDB(pool), Logger: logger, Now: time.Now}
+	handle, err := reservation.NewEventHandler(deps)
+	if err != nil {
+		return err
+	}
+	handlers, err := jobs.Handlers(job.Queue, deps)
 	if err != nil {
 		return err
 	}
 	consumer := awsevents.NewConsumer(cfg, queueURL, logger, awsevents.ConsumerConfig{})
 	return httpserver.RunWorker(ctx, addr, logger, func(ctx context.Context) error {
-		return consumer.Run(ctx, handle)
+		return consumer.Run(ctx, job.Dispatch("reservation", handlers, handle, logger))
 	})
 }

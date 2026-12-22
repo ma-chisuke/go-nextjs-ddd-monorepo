@@ -148,6 +148,7 @@ var sampleDirectories = []string{
 	"infra/live/_units/contexts/facility.hcl",
 	"infra/live/_units/contexts/notification.hcl",
 	"infra/live/_units/contexts/reservation.hcl",
+	"infra/live/_units/contexts/reservation.jobs.json",
 	"infra/live/prd/contexts/facility",
 	"infra/live/prd/contexts/notification",
 	"infra/live/prd/contexts/reservation",

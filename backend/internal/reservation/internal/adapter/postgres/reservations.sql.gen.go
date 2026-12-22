@@ -13,7 +13,7 @@ import (
 )
 
 const getReservation = `-- name: GetReservation :one
-SELECT id, room_id, starts_at, ends_at, attendees, organizer_id, organizer_email, status, version
+SELECT id, room_id, starts_at, ends_at, attendees, organizer_id, organizer_email, status, version, reminded_for
 FROM reservations
 WHERE id = $1
 `
@@ -28,6 +28,7 @@ type GetReservationRow struct {
 	OrganizerEmail string
 	Status         string
 	Version        int32
+	RemindedFor    *time.Time
 }
 
 func (q *Queries) GetReservation(ctx context.Context, id uuid.UUID) (GetReservationRow, error) {
@@ -43,6 +44,7 @@ func (q *Queries) GetReservation(ctx context.Context, id uuid.UUID) (GetReservat
 		&i.OrganizerEmail,
 		&i.Status,
 		&i.Version,
+		&i.RemindedFor,
 	)
 	return i, err
 }
@@ -90,7 +92,7 @@ func (q *Queries) InsertReservation(ctx context.Context, arg InsertReservationPa
 }
 
 const listReservations = `-- name: ListReservations :many
-SELECT id, room_id, starts_at, ends_at, attendees, organizer_id, organizer_email, status, version
+SELECT id, room_id, starts_at, ends_at, attendees, organizer_id, organizer_email, status, version, reminded_for
 FROM reservations
 WHERE (starts_at, id) > ($1::timestamptz, $2::uuid)
     AND ($3::uuid IS NULL OR room_id = $3::uuid)
@@ -119,6 +121,7 @@ type ListReservationsRow struct {
 	OrganizerEmail string
 	Status         string
 	Version        int32
+	RemindedFor    *time.Time
 }
 
 // One page of reservations in the order of (starts_at, id), after the given
@@ -149,6 +152,74 @@ func (q *Queries) ListReservations(ctx context.Context, arg ListReservationsPara
 			&i.OrganizerEmail,
 			&i.Status,
 			&i.Version,
+			&i.RemindedFor,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listReservationsDueForReminder = `-- name: ListReservationsDueForReminder :many
+SELECT id, room_id, starts_at, ends_at, attendees, organizer_id, organizer_email, status, version, reminded_for
+FROM reservations
+WHERE status = 'confirmed'
+    AND starts_at > $1::timestamptz
+    AND starts_at <= $2::timestamptz
+    AND reminded_for IS DISTINCT FROM starts_at
+ORDER BY starts_at, id
+LIMIT $3
+FOR UPDATE
+`
+
+type ListReservationsDueForReminderParams struct {
+	Now     time.Time
+	Until   time.Time
+	MaxRows int32
+}
+
+type ListReservationsDueForReminderRow struct {
+	ID             uuid.UUID
+	RoomID         uuid.UUID
+	StartsAt       time.Time
+	EndsAt         time.Time
+	Attendees      int32
+	OrganizerID    *string
+	OrganizerEmail string
+	Status         string
+	Version        int32
+	RemindedFor    *time.Time
+}
+
+// The confirmed reservations that start after now and no later than until,
+// whose organizer was not reminded of that start, in the order of
+// (starts_at, id), at most max_rows of them, each locked until the end of the
+// transaction. A reservation that another transaction changes meanwhile is
+// read after that transaction ends, and left out when it no longer matches.
+func (q *Queries) ListReservationsDueForReminder(ctx context.Context, arg ListReservationsDueForReminderParams) ([]ListReservationsDueForReminderRow, error) {
+	rows, err := q.db.Query(ctx, listReservationsDueForReminder, arg.Now, arg.Until, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListReservationsDueForReminderRow{}
+	for rows.Next() {
+		var i ListReservationsDueForReminderRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.RoomID,
+			&i.StartsAt,
+			&i.EndsAt,
+			&i.Attendees,
+			&i.OrganizerID,
+			&i.OrganizerEmail,
+			&i.Status,
+			&i.Version,
+			&i.RemindedFor,
 		); err != nil {
 			return nil, err
 		}
@@ -161,7 +232,7 @@ func (q *Queries) ListReservations(ctx context.Context, arg ListReservationsPara
 }
 
 const listReservationsHoldingRoom = `-- name: ListReservationsHoldingRoom :many
-SELECT id, room_id, starts_at, ends_at, attendees, organizer_id, organizer_email, status, version
+SELECT id, room_id, starts_at, ends_at, attendees, organizer_id, organizer_email, status, version, reminded_for
 FROM reservations
 WHERE room_id = $1
     AND status = 'confirmed'
@@ -185,6 +256,7 @@ type ListReservationsHoldingRoomRow struct {
 	OrganizerEmail string
 	Status         string
 	Version        int32
+	RemindedFor    *time.Time
 }
 
 // The confirmed reservations of the room that end after the instant, in the
@@ -210,6 +282,7 @@ func (q *Queries) ListReservationsHoldingRoom(ctx context.Context, arg ListReser
 			&i.OrganizerEmail,
 			&i.Status,
 			&i.Version,
+			&i.RemindedFor,
 		); err != nil {
 			return nil, err
 		}
@@ -260,9 +333,10 @@ SET starts_at = $1,
     ends_at = $2,
     attendees = $3,
     status = $4,
+    reminded_for = $5,
     version = version + 1,
-    updated_at = $5
-WHERE id = $6 AND version = $7
+    updated_at = $6
+WHERE id = $7 AND version = $8
 RETURNING version
 `
 
@@ -271,6 +345,7 @@ type UpdateReservationParams struct {
 	EndsAt      time.Time
 	Attendees   int32
 	Status      string
+	RemindedFor *time.Time
 	At          time.Time
 	ID          uuid.UUID
 	ReadVersion int32
@@ -284,6 +359,7 @@ func (q *Queries) UpdateReservation(ctx context.Context, arg UpdateReservationPa
 		arg.EndsAt,
 		arg.Attendees,
 		arg.Status,
+		arg.RemindedFor,
 		arg.At,
 		arg.ID,
 		arg.ReadVersion,
