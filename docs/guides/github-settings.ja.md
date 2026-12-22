@@ -114,15 +114,17 @@ App ができるまで、リリースのワークフローは実行されない�
 
 ## デプロイの環境を用意する
 
-ワークフロー `Plan` と `Deploy` は、stg と prd の AWS アカウントに届く（TPL-0018）。これらには、GitHub の環境2つと、リポジトリの変数5つが要る。スクリプトは、これらを設定も比較もしない。[AWS にデプロイする](deploy.ja.md#アカウントを準備する)のとおりにアカウントを準備したら、手で設定する。ロールの変数を設定するまで、それを使うジョブはスキップされる。
+ワークフロー `Plan` と `Deploy` は、stg と prd の AWS アカウントに届く（TPL-0018）。これらには、GitHub の環境3つと、リポジトリの変数6つが要る。スクリプトは、これらを設定も比較もしない。[AWS にデプロイする](deploy.ja.md#アカウントを準備する)のとおりにアカウントを準備したら、手で設定する。ロールの変数を設定するまで、それを使うジョブはスキップされる。
 
 | 設定 | 値 | 理由 |
 |---|---|---|
 | 環境 `stg` | デプロイできるブランチ：`main` だけ | stg のロール `github-deploy` は、この環境のジョブだけを信頼する。そのため、デプロイするのは `main` へのマージだけである。 |
+| 環境 `stg-smoke` | デプロイできるブランチ：`main` だけ | stg のスモークテストのジョブは、デプロイするジョブとは別に、この環境で動く。ロール `github-smoke` は、この環境のジョブだけを信頼する。`github-deploy` は、この環境を信頼しない（[AWS にデプロイする](deploy.ja.md#スモークテスト)）。 |
 | 環境 `prd` | デプロイできるブランチ：`main` だけ。必須のレビュー担当者：1人以上 | prd のジョブは、その人が承認するまで待つ。 |
 | 変数 `AWS_REGION` | 環境のリージョン。たとえば `ap-northeast-1` | どのジョブも、そこで AWS にサインインする。 |
 | 変数 `AWS_PLAN_ROLE_ARN_STG` と `AWS_PLAN_ROLE_ARN_PRD` | 各アカウントのロール `github-plan` の ARN。`make infra-bootstrap` が表示する | `Plan` のジョブがこれを引き受ける。 |
 | 変数 `AWS_DEPLOY_ROLE_ARN_STG` と `AWS_DEPLOY_ROLE_ARN_PRD` | 各アカウントのロール `github-deploy` の ARN | `Deploy` のジョブがこれを引き受ける。 |
+| 変数 `AWS_SMOKE_ROLE_ARN_STG` | stg のロール `github-smoke` の ARN。`make infra-bootstrap` が表示する | スモークテストのジョブがこれを引き受ける。設定するまで、そのジョブはスキップされ、prd のジョブも一緒にスキップされる。 |
 
 環境は **Settings** > **Environments** で作り、変数は `gh` で設定する。
 
@@ -130,6 +132,7 @@ App ができるまで、リリースのワークフローは実行されない�
 gh variable set AWS_REGION --body ap-northeast-1
 gh variable set AWS_PLAN_ROLE_ARN_STG --body '<ARN of github-plan in stg>'
 gh variable set AWS_DEPLOY_ROLE_ARN_STG --body '<ARN of github-deploy in stg>'
+gh variable set AWS_SMOKE_ROLE_ARN_STG --body '<ARN of github-smoke in stg>'
 ```
 
 これらの変数はシークレットではない。ARN は何の権限も与えず、どのジョブがロールを引き受けられるかは、各ロールの信頼ポリシーが決める。
@@ -163,4 +166,4 @@ pnpm と uv は、リリースから3日たっていないバージョンを拒�
 そうした修正をすぐ取り込むには、そのパッケージを `pnpm-workspace.yaml`（`minimumReleaseAgeExclude`）か `pyproject.toml`（`exclude-newer-package`）で決まりから外す。
 リリースから3日たったら、その例外を消す。
 
-<!-- i18n-source: github-settings.md sha256:3dcecc0912278f96c9959e4d1e55490d27d7eb91ca5b6dc687fedc93f02812fc -->
+<!-- i18n-source: github-settings.md sha256:a332f023163b7f1716c35b6887894518589d271bbc3551bc4d8be6b355c0eee1 -->

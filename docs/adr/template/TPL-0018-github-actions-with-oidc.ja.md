@@ -55,13 +55,14 @@ CI をどこで動かし、そのワークフローを手元のチェックと�
 - デプロイのジョブは、GitHub の OIDC プロバイダーを通して IAM ロールを引き受け、短時間で失効する認証情報を受け取る。AWS のアクセスキーは GitHub に置かない。
 - 変更を適用する各ロールの信頼ポリシーには、このリポジトリと、デプロイ先の GitHub の環境（Environment）を書く。ほかのリポジトリや環境からは、そのロールを引き受けられない。
 - 各アカウントには、プルリクエストで `terragrunt plan` を実行するための読み取り専用のロールも置く（TPL-0015）。その信頼ポリシーには、環境ではなく、このリポジトリとそのプルリクエストを書く。このロールはインフラを読めるが、変えられない。
-- stg と prd は、それぞれのアカウントに別々のロールを持つ。`github-plan` と `github-deploy` であり、モジュール `infra/modules/github-oidc` とユニット `ci` が作る（TPL-0015）。
-- どちらの信頼ポリシーも、トークンのサブジェクトの全体を `StringEquals` で比べる。`github-plan` は `repo:<repository>:pull_request` を、`github-deploy` は `repo:<repository>:environment:<environment>` を信頼する。リポジトリは1つで、ワイルドカードを含まない。
+- stg と prd は、それぞれのアカウントに別々のロールを持つ。`github-plan` と `github-deploy` であり、モジュール `infra/modules/github-oidc` とユニット `ci` が作る（TPL-0015）。ワークフローがスモークテストを実行する環境（stg）は、3つ目のロール `github-smoke` を持つ（TPL-0035）。
+- どの信頼ポリシーも、トークンのサブジェクトの全体を `StringEquals` で比べる。`github-plan` は `repo:<repository>:pull_request` を、`github-deploy` は `repo:<repository>:environment:<environment>` を信頼する。`github-smoke` が信頼するのは `repo:<repository>:environment:<environment>-smoke` である。リポジトリは1つで、ワイルドカードを含まない。
 - 2026年7月15日より後に作られたリポジトリについて、GitHub はサブジェクトの中のリポジトリを不変の形で書く。`repo:<owner>@<owner id>/<name>@<repository id>:...` である。このリポジトリもその1つであり、`infra/live/system.hcl` はリポジトリをこの形で持つ。
 - `github-plan` は `ReadOnlyAccess` を持ち、state のロックファイルを書いて消せる。`github-deploy` は既定で `AdministratorAccess` を持つ。このロールは IAM ロールを作るので、ポリシーを狭めても届く範囲は限られない。範囲を限るのは、誰がこのロールを引き受けられるかである。
+- スモークテストのジョブは、フロントエンドの依存とブラウザーを動かす。どちらも、リポジトリの誰も書いていないコードである。そのため、このジョブにはデプロイするロールを渡さない。ジョブは専用の GitHub の環境で、`github-smoke` として動く。このロールにできるのは、ユーザープールのユーザーの作成と削除、環境のログの読み取りだけである。このロールは state を読めないので、テストに要るものは、デプロイするジョブがジョブの出力として渡す。
 - ワークフロー `Plan`（`.github/workflows/plan.yml`）は、プルリクエストで、`github-plan` として stg と prd の `make infra-plan` を実行する。フォークからのプルリクエストはトークンを得られないので、スキップする。
 - ワークフロー `Deploy`（`.github/workflows/deploy.yml`）は、`main` への push のあとに `make deploy` を実行する。まず stg、次に GitHub の環境 `prd` の中で prd である。環境 `prd` は、レビュー担当者の承認を求める。デプロイは一度に1つずつ、マージの順に動き、途中で取り消されることはない。
-- ジョブは、自分のロールの ARN を持つリポジトリの変数が設定されるまでスキップされる。その変数は `AWS_PLAN_ROLE_ARN_STG`、`AWS_PLAN_ROLE_ARN_PRD`、`AWS_DEPLOY_ROLE_ARN_STG`、`AWS_DEPLOY_ROLE_ARN_PRD` のどれかである。どのジョブも、リージョンを `AWS_REGION` から読む。これらの変数はシークレットではない。
+- ジョブは、自分のロールの ARN を持つリポジトリの変数が設定されるまでスキップされる。その変数は `AWS_PLAN_ROLE_ARN_STG`、`AWS_PLAN_ROLE_ARN_PRD`、`AWS_DEPLOY_ROLE_ARN_STG`、`AWS_DEPLOY_ROLE_ARN_PRD` のどれかである。スモークテストのジョブでは `AWS_SMOKE_ROLE_ARN_STG` である。prd のジョブは stg のスモークテストを必要とするので、スモークテストと一緒にスキップされる。どのジョブも、リージョンを `AWS_REGION` から読む。これらの変数はシークレットではない。
 - `make deploy ENV=prd` は、GitHub Actions の外では実行を拒む。そのため、prd が変わるのは、人が承認したジョブを通したときだけである。
 
 この決定は1つの点で最初の計画と違う。最初の計画では、`make` の前に置けるステップは、チェックアウト・mise・キャッシュだけだった。AWS へのサインインは4つ目の種類のステップである。GitHub が OIDC のトークンを求めるためのトークンをアクションにしか渡さないからである。
@@ -124,5 +125,6 @@ CI をどこで動かし、そのワークフローを手元のチェックと�
 - [actionlint](https://github.com/rhysd/actionlint)・[zizmor](https://github.com/zizmorcore/zizmor)・[ghalint](https://github.com/suzuki-shunsuke/ghalint)・[pinact](https://github.com/suzuki-shunsuke/pinact)
 - [Configuring OpenID Connect in Amazon Web Services](https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-in-aws)
 - 2026-12-20 まで、`make check-all` のすべてのチェックを1つのジョブで実行していた。その日、すべてのファイルを検査する実行は、ランナーによって25〜38分かかった。上限は45分だった。その中で `selftest` は1227〜2005秒かかったが、専用のランナーでは約400秒で済む。4つのグループ（`selftest`・`evals`・`infra`・残り）に分けると、いちばん長いジョブは14分25秒だった。ジョブの上限は30分である。ミューテーションテストを分けた5つのグループも試した。どちらの場合も、いちばん長いのは評価のジョブだったので、5つ目のグループはやめた。
+- 2026-12-22 まで、stg のスモークテストは、stg をデプロイするジョブの手順だった。そのため、フロントエンドの依存とブラウザーは、`github-deploy` の認証情報がある場所で動いていた。その日に、ロール `github-smoke`、GitHub の環境 `stg-smoke`、ジョブ `smoke stg` を足した。AWS で実行したことは、まだない。
 
-<!-- i18n-source: TPL-0018-github-actions-with-oidc.md sha256:1fd879ebb909d5b69e3ded6c4e2111336b8d7cd3784e3d47bf82fa61dfac6dbf -->
+<!-- i18n-source: TPL-0018-github-actions-with-oidc.md sha256:0e15daf7e22f108028671f7fe291dbd8369753911df55ce62e676e9cd65bc39d -->
