@@ -69,7 +69,7 @@ date: 2026-11-17
 | 文脈 | 種類 | 実装 | 責務 |
 |---|---|---|---|
 | Reservation（予約） | 中核 | ドメインモデル | 部屋の予約・変更・取り消し |
-| Facility（施設） | 補完 | トランザクションスクリプト | 部屋の登録（定員と使える時間帯を含む） |
+| Facility（施設） | 補完 | トランザクションスクリプト | 部屋の登録（定員と使える時間帯を含む）と廃止 |
 | Notification（通知） | 補完 | トランザクションスクリプト | 予約の確定と取り消しを知らせるメールの送信 |
 
 ### 結果
@@ -131,4 +131,4 @@ date: 2026-11-17
 - Vlad Khononov『ドメイン駆動設計をはじめよう』（オライリー・ジャパン）の10章：業務領域の種類ごとに実装のパターンを選ぶ経験則。原書は "Learning Domain-Driven Design"（O'Reilly、2021）の "Design Heuristics" の章である。
 - 同書の1章：中核・補完・一般の業務領域。
 
-<!-- i18n-source: TPL-0003-split-by-bounded-context.md sha256:7437bf74fdee4ae029838ad9f4f638df090e2ca1c3c55d504c8f387fafff8c6a -->
+<!-- i18n-source: TPL-0003-split-by-bounded-context.md sha256:59b92583206834d3884cc9c61678fadd41ed5869337f0bcf0624a1fde675c1a2 -->

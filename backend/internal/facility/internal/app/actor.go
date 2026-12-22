@@ -41,7 +41,7 @@ func (a Actor) HasRole(role string) bool {
 }
 
 // RoleStaff is the role of the people who run the rooms. Only staff registers
-// a room.
+// a room, and only staff retires one.
 const RoleStaff = "staff"
 
 // mayRegisterRoom decides whether the actor may register a room at all: only
@@ -50,6 +50,16 @@ const RoleStaff = "staff"
 func mayRegisterRoom(actor Actor) error {
 	if !actor.HasRole(RoleStaff) {
 		return newError(KindForbidden, "Registering a room needs the role "+RoleStaff+".")
+	}
+	return nil
+}
+
+// mayRetireRoom decides whether the actor may retire a room at all: only a
+// person with the role staff may. It needs the role alone, so RetireRoom asks
+// it first, before it reads or writes anything (TPL-0030).
+func mayRetireRoom(actor Actor) error {
+	if !actor.HasRole(RoleStaff) {
+		return newError(KindForbidden, "Retiring a room needs the role "+RoleStaff+".")
 	}
 	return nil
 }

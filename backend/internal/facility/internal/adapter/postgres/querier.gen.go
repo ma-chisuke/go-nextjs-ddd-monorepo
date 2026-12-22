@@ -6,15 +6,41 @@ package postgres
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 )
 
 type Querier interface {
+	DeletePublishedEvents(ctx context.Context, before time.Time) (int64, error)
+	// The room with the id, in use or retired.
 	GetRoom(ctx context.Context, id uuid.UUID) (Room, error)
+	InsertOutboxEvent(ctx context.Context, arg InsertOutboxEventParams) error
 	InsertRoom(ctx context.Context, arg InsertRoomParams) (Room, error)
-	// One page of rooms in the order of (name, id), after the given pair.
+	// One page of the rooms in use in the order of (name, id), after the given
+	// pair. A retired room is in no page.
 	ListRooms(ctx context.Context, arg ListRoomsParams) ([]Room, error)
+	// Up to batch_size events that wait, the oldest first, locked until the end
+	// of the transaction. An event is left out while an earlier event of its
+	// subject waits, one with a lower sequence, or with the same sequence and a
+	// lower id: the relay publishes the events of one subject in that order
+	// (TPL-0031). The earlier event may wait because the broker refused it,
+	// because its row cannot be read, or because another relay holds it now. So
+	// one call takes at most one event of a subject. The events that another
+	// relay holds are left out as well, so two relays never take the same event
+	// at once.
+	LockUnpublishedEvents(ctx context.Context, batchSize int32) ([]LockUnpublishedEventsRow, error)
+	MarkEventsPublished(ctx context.Context, arg MarkEventsPublishedParams) (int64, error)
+	// When the oldest event that waits was recorded, for the metric of the relay
+	// (TPL-0035): one row of the index of the events that wait, the first by id,
+	// a UUID version 7 that grows with the time of the change.
+	OldestUnpublishedEvent(ctx context.Context) (time.Time, error)
+	// Retires the room at the instant, unless it is retired already, and gives
+	// it its next version: a room is retired once, and keeps the moment. No row
+	// comes back for a room that is retired already, or that does not exist. Of
+	// two retirements at the same moment, the second waits for the lock of the
+	// row, finds the room retired when the first commits, and changes nothing.
+	RetireRoom(ctx context.Context, arg RetireRoomParams) (Room, error)
 }
 
 var _ Querier = (*Queries)(nil)

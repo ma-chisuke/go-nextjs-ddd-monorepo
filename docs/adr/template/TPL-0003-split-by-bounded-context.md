@@ -68,7 +68,7 @@ The sample business is the booking of rooms.
 | Context | Kind | Implementation | Responsibility |
 |---|---|---|---|
 | Reservation | Core | Domain model | Book, change, and cancel a room |
-| Facility | Supporting | Transaction script | Register rooms, with their capacity and their opening hours |
+| Facility | Supporting | Transaction script | Register rooms, with their capacity and their opening hours, and retire them |
 | Notification | Supporting | Transaction script | Send an email when a booking is confirmed or canceled |
 
 ### Consequences

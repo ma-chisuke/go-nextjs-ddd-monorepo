@@ -114,6 +114,8 @@ var sampleDirectories = []string{
 	"backend/internal/notification",
 	"backend/internal/reservation",
 	"backend/test/smoke",
+	"contracts/events/facility",
+	"contracts/events/facility.asyncapi.yaml",
 	"contracts/events/notification.asyncapi.yaml",
 	"contracts/events/reservation",
 	"contracts/events/reservation.asyncapi.yaml",
@@ -175,6 +177,7 @@ var sampleProblems = []string{
 	"room-already-booked",
 	"room-name-taken",
 	"room-not-found",
+	"room-retired",
 	"unknown-room",
 	"unknown-time-zone",
 }

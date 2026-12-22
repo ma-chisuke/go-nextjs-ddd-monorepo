@@ -23,7 +23,7 @@ make up
 6. 手順3でエミュレーターが新しく起動した場合は、エミュレーターを呼ぶサービスの再起動。新しい CA を読ませるためである（[AWS Emulator が再起動したとき](#aws-emulator-が再起動したとき)）。
 
 <!-- init:remove:begin -->
-見本では、手順4が Notification のキューとそのデッドレターキューを作り、最初の適用には1分ほどかかる。手順5のプロセスは、Facility と Reservation の API、Reservation の中継（`reservation relay`）、Notification のワーカー（`notification`）である。
+見本では、手順4が Notification のキューとそのデッドレターキューを作り、最初の適用には1分ほどかかる。手順5のプロセスは、Facility と Reservation の API、それぞれの中継、Notification のワーカー（`notification`）である。中継は、Facility の `facility relay` と Reservation の `reservation relay` である。
 
 <!-- init:remove:end -->
 起動には `make up` を使い、`docker compose up` だけでは起動しない。スキーマと AWS のリソースは、mise が固定した pgschema と Terraform で、ホストから適用する。中継は、自分のバスがなければ起動しない。API は、信頼する発行者の鍵がなければ起動しない。
@@ -191,7 +191,7 @@ docker compose logs <relay> <worker>
 ```
 
 <!-- init:remove:begin -->
-見本では、これらは Reservation の中継と Notification のワーカーである。`docker compose logs reservation-relay notification` で読む。
+見本では、これらは Reservation の中継と Notification のワーカーである。`docker compose logs reservation-relay notification` で読む。Facility は部屋の廃止を発行するが、それを受け取る側の文脈はまだない。そのため、イベントが出たことを示すのは Facility の中継だけである。`docker compose logs facility-relay` で読む。
 
 <!-- init:remove:end -->
 Mailpit はメールを一時的なファイルシステムに置くので、コンテナが止まるとメールは消える。
@@ -233,7 +233,7 @@ AWS Emulator は状態をメモリにしか持たず、起動のたびに新し�
    ```
 
 <!-- init:remove:begin -->
-見本では、これらのサービスは `reservation-relay` と `notification` である。
+見本では、これらのサービスは `facility-relay`・`reservation-relay`・`notification` である。
 
 <!-- init:remove:end -->
 エミュレーターを新しく起動したときは、`make up` がこの2つの手順を行う。`docker compose restart aws` など、ほかの方法でエミュレーターが再起動したときは、手で行う。
@@ -305,7 +305,7 @@ mise exec -- go run ./cmd/reservation
 ```
 
 [API を通して部屋を予約する](#api-を通して部屋を予約する)の呼び出しは、これらのポート `8081` と `8082` に対してもそのまま使える。`make up` の中継とワーカーが動いていれば、これらの予約のイベントも Mailpit に届く。中継は同じ送信箱を読むからである。
-見本の中継は Reservation のもので、ロール `reservation_runtime` で `go run ./cmd/reservation relay` として動かす。Notification のワーカーはメールを送るので、`make up` で動かす。
+見本の中継は2つある。Facility の中継はロール `facility_runtime` で `go run ./cmd/facility relay` として動かす。Reservation の中継はロール `reservation_runtime` で `go run ./cmd/reservation relay` として動かす。Notification のワーカーはメールを送るので、`make up` で動かす。
 
 <!-- init:remove:end -->
 ## フロントエンドをソースから動かす
@@ -356,4 +356,4 @@ AWS Emulator のバージョンを更新する Renovate のルールはまだな
 2. `EMULATOR_VERSION` と、2つのチェックサム `EMULATOR_SHA256_ARM64` と `EMULATOR_SHA256_AMD64` を変える。各パッケージ（`aarch64` 用と `x86_64` 用）のチェックサムは、`curl --location <パッケージの URL> | shasum -a 256` で得る。パッケージの URL は、Dockerfile の `RUN` 命令にある。
 3. `make up` でイメージをビルドしてエミュレーターのコンテナを作り直し、`make test-integration smoke rehearse-infra` を実行する。新しいバージョンがテンプレートの頼る動きを続けているかは、次のものでわかる。エミュレーターを呼ぶ結合テスト（`platform/awsevents` や Amazon SES へのアダプターのものなど）、スモークテスト、リハーサルである。パッケージがチェックサムや AWS の署名に合わなければ、ビルドが失敗する。
 
-<!-- i18n-source: run-locally.md sha256:2e53271d6b083f562527529d8a61d54068a11ef7ca2e8abf8f8eebebd4ccf465 -->
+<!-- i18n-source: run-locally.md sha256:3802c0f4fcf363e18ff4e645b0b8439bc891dcfe2111119a87c7e07957cad29e -->

@@ -16,6 +16,7 @@ var (
 	invalidOpeningHours = problem.Type{Slug: "invalid-opening-hours", Title: "The room would close before it opens", Status: http.StatusUnprocessableEntity}
 	unknownTimeZone     = problem.Type{Slug: "unknown-time-zone", Title: "The time zone is not known", Status: http.StatusUnprocessableEntity}
 	invalidCursor       = problem.Type{Slug: "invalid-cursor", Title: "The cursor is not valid", Status: http.StatusUnprocessableEntity}
+	roomRetired         = problem.Type{Slug: "room-retired", Title: "The room is retired", Status: http.StatusConflict}
 )
 
 // problemType is the table from business error to problem. The switch has no
@@ -37,6 +38,8 @@ func problemType(kind app.Kind) problem.Type {
 		return problem.TooManyConflicts
 	case app.KindForbidden:
 		return problem.Forbidden
+	case app.KindRoomRetired:
+		return roomRetired
 	}
 	return problem.InternalError
 }

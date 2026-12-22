@@ -1,7 +1,7 @@
 diff --git a/backend/internal/facility/internal/adapter/http/handler.go b/backend/internal/facility/internal/adapter/http/handler.go
 --- a/backend/internal/facility/internal/adapter/http/handler.go
 +++ b/backend/internal/facility/internal/adapter/http/handler.go
-@@ -114,6 +114,7 @@
+@@ -115,6 +115,7 @@
  		OpenFrom:  openFrom,
  		OpenUntil: openUntil,
  		TimeZone:  body.TimeZone,
@@ -9,26 +9,18 @@ diff --git a/backend/internal/facility/internal/adapter/http/handler.go b/backen
  	})
  	if err != nil {
  		return nil, toProblem(err)
-@@ -172,6 +173,7 @@
+@@ -188,6 +189,7 @@
  		OpenFrom:  room.OpenFrom.String(),
  		OpenUntil: room.OpenUntil.String(),
  		TimeZone:  room.TimeZone,
 +		Floor:     room.Floor,
  		CreatedAt: room.CreatedAt,
  	}
- }
+ 	if room.Retired() {
 diff --git a/backend/internal/facility/internal/adapter/http/handler_test.go b/backend/internal/facility/internal/adapter/http/handler_test.go
 --- a/backend/internal/facility/internal/adapter/http/handler_test.go
 +++ b/backend/internal/facility/internal/adapter/http/handler_test.go
-@@ -1,6 +1,7 @@
- package http_test
- 
- import (
-+	"fmt"
- 	"log/slog"
- 	"net/http"
- 	"strings"
-@@ -89,6 +90,10 @@
+@@ -123,6 +123,10 @@
  	if created.Name != "Aoba" || created.Capacity != 8 || created.OpenFrom != "09:00" || created.OpenUntil != "18:00" || created.TimeZone != "Asia/Tokyo" {
  		t.Errorf("the registered room is not the one that was sent: %+v", created)
  	}
@@ -39,12 +31,12 @@ diff --git a/backend/internal/facility/internal/adapter/http/handler_test.go b/b
  	if !created.CreatedAt.Equal(registeredAt) {
  		t.Errorf("got createdAt %s, want %s", created.CreatedAt, registeredAt)
  	}
-@@ -108,6 +113,45 @@
+@@ -142,6 +146,51 @@
  	}
  }
  
 +// A floor is a whole number from -5 to 200, and every answer with the room
-+// gives it back.
++// gives it back, a retired room's too.
 +func TestRegisterRoomOnAFloor(t *testing.T) {
 +	t.Parallel()
 +	for _, floor := range []int32{-5, 0, 3, 200} {
@@ -78,6 +70,12 @@ diff --git a/backend/internal/facility/internal/adapter/http/handler_test.go b/b
 +				t.Fatalf("the list holds %d rooms, want 1", len(page.Items))
 +			}
 +			wantFloor("the list", page.Items[0])
++
++			var retired facilityhttp.Room
++			client.Do(http.MethodPost, "/rooms/"+created.Id.String()+"/retirement", nil).JSON(t, &retired)
++			wantFloor("the retirement", retired)
++			client.Do(http.MethodGet, "/rooms/"+created.Id.String(), nil).JSON(t, &got)
++			wantFloor("the retired room", got)
 +		})
 +	}
 +}
@@ -85,7 +83,7 @@ diff --git a/backend/internal/facility/internal/adapter/http/handler_test.go b/b
  func TestRegisterRoomRejections(t *testing.T) {
  	t.Parallel()
  	with := func(key string, value any) map[string]any {
-@@ -136,8 +180,11 @@
+@@ -170,8 +219,11 @@
  		// before the store fails with 500.
  		{"name holds U+0000", with("name", "Aoba\x00"), "validation-error", http.StatusUnprocessableEntity, "/name"},
  		{"openFrom is not a time of day", with("openFrom", "9am"), "validation-error", http.StatusUnprocessableEntity, "/openFrom"},
@@ -98,10 +96,22 @@ diff --git a/backend/internal/facility/internal/adapter/http/handler_test.go b/b
  		{"the room closes before it opens", with("openUntil", "08:00"), "invalid-opening-hours", http.StatusUnprocessableEntity, ""},
  		{"the room opens and closes at the same time", with("openUntil", "09:00"), "invalid-opening-hours", http.StatusUnprocessableEntity, ""},
  		{"the time zone does not exist", with("timeZone", "Mars/Olympus"), "unknown-time-zone", http.StatusUnprocessableEntity, ""},
+diff --git a/backend/internal/facility/internal/adapter/postgres/postgrestest/fake.go b/backend/internal/facility/internal/adapter/postgres/postgrestest/fake.go
+--- a/backend/internal/facility/internal/adapter/postgres/postgrestest/fake.go
++++ b/backend/internal/facility/internal/adapter/postgres/postgrestest/fake.go
+@@ -88,7 +88,7 @@
+ 	}
+ 	room := postgres.Room{
+ 		ID: arg.ID, Name: arg.Name, Capacity: arg.Capacity, OpenFrom: arg.OpenFrom, OpenUntil: arg.OpenUntil,
+-		TimeZone: arg.TimeZone, CreatedAt: arg.CreatedAt, Version: 1,
++		TimeZone: arg.TimeZone, CreatedAt: arg.CreatedAt, Version: 1, Floor: arg.Floor,
+ 	}
+ 	f.rooms = append(f.rooms, room)
+ 	return room, nil
 diff --git a/backend/internal/facility/internal/adapter/postgres/queries/rooms.sql b/backend/internal/facility/internal/adapter/postgres/queries/rooms.sql
 --- a/backend/internal/facility/internal/adapter/postgres/queries/rooms.sql
 +++ b/backend/internal/facility/internal/adapter/postgres/queries/rooms.sql
-@@ -1,19 +1,19 @@
+@@ -1,21 +1,21 @@
  -- name: InsertRoom :one
 -INSERT INTO rooms (id, name, capacity, open_from, open_until, time_zone, created_at)
 +INSERT INTO rooms (id, name, capacity, open_from, open_until, time_zone, created_at, floor)
@@ -110,29 +120,47 @@ diff --git a/backend/internal/facility/internal/adapter/postgres/queries/rooms.s
 -    sqlc.arg(open_until), sqlc.arg(time_zone), sqlc.arg(created_at)
 +    sqlc.arg(open_until), sqlc.arg(time_zone), sqlc.arg(created_at), sqlc.narg(floor)
  )
--RETURNING id, name, capacity, open_from, open_until, time_zone, created_at;
-+RETURNING id, name, capacity, open_from, open_until, time_zone, created_at, floor;
+-RETURNING id, name, capacity, open_from, open_until, time_zone, created_at, retired_at, version;
++RETURNING id, name, capacity, open_from, open_until, time_zone, created_at, retired_at, version, floor;
  
  -- name: GetRoom :one
--SELECT id, name, capacity, open_from, open_until, time_zone, created_at
-+SELECT id, name, capacity, open_from, open_until, time_zone, created_at, floor
+ -- The room with the id, in use or retired.
+-SELECT id, name, capacity, open_from, open_until, time_zone, created_at, retired_at, version
++SELECT id, name, capacity, open_from, open_until, time_zone, created_at, retired_at, version, floor
  FROM rooms
  WHERE id = sqlc.arg(id);
  
  -- name: ListRooms :many
- -- One page of rooms in the order of (name, id), after the given pair.
--SELECT id, name, capacity, open_from, open_until, time_zone, created_at
-+SELECT id, name, capacity, open_from, open_until, time_zone, created_at, floor
+ -- One page of the rooms in use in the order of (name, id), after the given
+ -- pair. A retired room is in no page.
+-SELECT id, name, capacity, open_from, open_until, time_zone, created_at, retired_at, version
++SELECT id, name, capacity, open_from, open_until, time_zone, created_at, retired_at, version, floor
  FROM rooms
- WHERE (name, id) > (sqlc.arg(after_name)::text, sqlc.arg(after_id)::uuid)
- ORDER BY name, id
+ WHERE retired_at IS NULL
+     AND (name, id) > (sqlc.arg(after_name)::text, sqlc.arg(after_id)::uuid)
+@@ -31,4 +31,4 @@
+ UPDATE rooms
+ SET retired_at = sqlc.arg(retired_at)::timestamptz, version = version + 1
+ WHERE id = sqlc.arg(id) AND retired_at IS NULL
+-RETURNING id, name, capacity, open_from, open_until, time_zone, created_at, retired_at, version;
++RETURNING id, name, capacity, open_from, open_until, time_zone, created_at, retired_at, version, floor;
 diff --git a/backend/internal/facility/internal/adapter/postgres/schema.sql b/backend/internal/facility/internal/adapter/postgres/schema.sql
 --- a/backend/internal/facility/internal/adapter/postgres/schema.sql
 +++ b/backend/internal/facility/internal/adapter/postgres/schema.sql
-@@ -11,10 +11,12 @@
-     open_until time NOT NULL,
-     time_zone text NOT NULL,
+@@ -3,7 +3,8 @@
+ -- (TPL-0010); sqlc reads it to type the queries (TPL-0011). Names carry no
+ -- schema: the roles of the context have "facility" as their search path.
+ 
+--- retired_at and version came after the table, so they are the last columns.
++-- retired_at, version, and floor came after the table, so they are the last
++-- columns.
+ -- A retired room keeps its row and its name: rooms_name_key holds the names
+ -- of the retired rooms too, so no new room takes one of them. version counts
+ -- the changes of a room, and is the sequence of the events about it
+@@ -18,10 +19,12 @@
      created_at timestamptz NOT NULL,
+     retired_at timestamptz,
+     version integer DEFAULT 1 NOT NULL,
 +    floor integer,
      CONSTRAINT rooms_pkey PRIMARY KEY (id),
      CONSTRAINT rooms_name_key UNIQUE (name),
@@ -142,27 +170,30 @@ diff --git a/backend/internal/facility/internal/adapter/postgres/schema.sql b/ba
 +    CONSTRAINT rooms_floor_check CHECK (floor >= -5 AND floor <= 200)
  );
  
- -- The runtime role reads and writes rows, and nothing else. pgschema manages
-@@ -29,3 +31,4 @@
- COMMENT ON COLUMN rooms.open_until IS 'The time of day until which the room can be used, in time_zone.';
- COMMENT ON COLUMN rooms.time_zone IS 'The IANA time zone in which open_from and open_until are read.';
+ -- The integration events of Facility, written in the transaction of the
+@@ -63,6 +66,7 @@
  COMMENT ON COLUMN rooms.created_at IS 'When the room was registered.';
-+COMMENT ON COLUMN rooms.floor IS 'The floor of the building on which the room is, from -5 to 200, below the ground when negative. NULL when the room was registered without it.';
+ COMMENT ON COLUMN rooms.retired_at IS 'When the room was retired, after which it is out of use for good. Null for a room in use. A room is retired once, and keeps the moment.';
+ COMMENT ON COLUMN rooms.version IS 'The version of the room: 1 when it was registered, and one more with each change, such as its retirement. The events about the room carry it as their sequence (TPL-0031).';
++COMMENT ON COLUMN rooms.floor IS 'The floor of the building on which the room is, from -5 to 200, below the ground when negative. Null when the room was registered without it.';
+ 
+ COMMENT ON TABLE outbox IS 'The integration events of Facility, stored with the change that they report, until the relay has published them and some time after (TPL-0013).';
+ COMMENT ON COLUMN outbox.id IS 'The id of the event, a UUID version 7, as in its envelope. The relay takes the events that wait in the order of their id, and those of one subject in the order of their sequence.';
 diff --git a/backend/internal/facility/internal/app/rooms.go b/backend/internal/facility/internal/app/rooms.go
 --- a/backend/internal/facility/internal/app/rooms.go
 +++ b/backend/internal/facility/internal/app/rooms.go
-@@ -36,6 +36,10 @@
- 	// TimeZone is the name of an IANA time zone.
- 	TimeZone  string
- 	CreatedAt time.Time
+@@ -43,6 +43,10 @@
+ 	// RetiredAt is when the room was retired, and the zero time for a room in
+ 	// use. A room is retired once, and keeps the moment.
+ 	RetiredAt time.Time
 +	// Floor is the floor of the building on which the room is, from -5 to
 +	// 200, below the ground when negative. Nil when the room was registered
 +	// without one.
 +	Floor *int32
  }
  
- // Rooms holds the use cases about rooms.
-@@ -60,6 +64,8 @@
+ // Retired reports whether the room was retired.
+@@ -74,6 +78,8 @@
  	OpenFrom  TimeOfDay
  	OpenUntil TimeOfDay
  	TimeZone  string
@@ -171,7 +202,7 @@ diff --git a/backend/internal/facility/internal/app/rooms.go b/backend/internal/
  }
  
  // RegisterRoom registers a room. Only staff registers a room. The room must
-@@ -87,6 +93,7 @@
+@@ -101,6 +107,7 @@
  		OpenUntil: in.OpenUntil.pg(),
  		TimeZone:  in.TimeZone,
  		CreatedAt: r.now(),
@@ -179,12 +210,16 @@ diff --git a/backend/internal/facility/internal/app/rooms.go b/backend/internal/
  	}
  	var row postgres.Room
  	err = r.tx.Run(ctx, func(q postgres.Querier) error {
-@@ -204,9 +211,24 @@
+@@ -301,6 +308,7 @@
  		OpenUntil: timeOfDayFrom(row.OpenUntil),
  		TimeZone:  row.TimeZone,
  		CreatedAt: row.CreatedAt.UTC(),
 +		Floor:     floorFrom(row.Floor),
  	}
+ 	if row.RetiredAt != nil {
+ 		room.RetiredAt = row.RetiredAt.UTC()
+@@ -308,6 +316,20 @@
+ 	return room
  }
  
 +func floorPg(floor *int32) pgtype.Int4 {
@@ -207,7 +242,7 @@ diff --git a/backend/internal/facility/internal/app/rooms.go b/backend/internal/
 diff --git a/backend/internal/facility/internal/app/rooms_integration_test.go b/backend/internal/facility/internal/app/rooms_integration_test.go
 --- a/backend/internal/facility/internal/app/rooms_integration_test.go
 +++ b/backend/internal/facility/internal/app/rooms_integration_test.go
-@@ -73,6 +73,37 @@
+@@ -94,6 +94,46 @@
  	wantKind(t, err, app.KindRoomNameTaken)
  }
  
@@ -240,12 +275,21 @@ diff --git a/backend/internal/facility/internal/app/rooms_integration_test.go b/
 +			t.Errorf("%s: got the floor %v from the database, want %v", want.Name, got.Floor, want.Floor)
 +		}
 +	}
++
++	// A retired room keeps its floor.
++	retired, err := rooms.RetireRoom(ctx, app.RetireRoomInput{Actor: staff, Room: withFloor.ID})
++	if err != nil {
++		t.Fatal(err)
++	}
++	if retired.Floor == nil || *retired.Floor != -2 {
++		t.Errorf("got the floor %v from the retirement, want -2", retired.Floor)
++	}
 +}
 +
  func TestListRoomsInTheDatabase(t *testing.T) {
  	t.Parallel()
  	rooms, prefix, _ := newRooms(t)
-@@ -111,20 +142,23 @@
+@@ -238,20 +278,23 @@
  func TestRoomConstraints(t *testing.T) {
  	t.Parallel()
  	_, prefix, pool := newRooms(t)
@@ -283,13 +327,13 @@ diff --git a/backend/internal/reservation/internal/adapter/facility/directory_te
  	"openUntil": "18:00",
  	"timeZone": "Asia/Tokyo",
 +	"floor": 3,
- 	"createdAt": "2026-11-18T09:00:00Z"
+ 	"createdAt": "2026-11-18T09:00:00Z",
+ 	"retiredAt": null
  }`
- 
 diff --git a/contracts/http/facility.openapi.yaml b/contracts/http/facility.openapi.yaml
 --- a/contracts/http/facility.openapi.yaml
 +++ b/contracts/http/facility.openapi.yaml
-@@ -225,10 +225,17 @@
+@@ -269,10 +269,17 @@
            minLength: 1
            maxLength: 64
            examples: [Asia/Tokyo]
@@ -302,13 +346,13 @@ diff --git a/contracts/http/facility.openapi.yaml b/contracts/http/facility.open
 +          examples: [3]
      Room:
        type: object
-       description: A room.
--      required: [id, name, capacity, openFrom, openUntil, timeZone, createdAt]
-+      required: [id, name, capacity, openFrom, openUntil, timeZone, floor, createdAt]
+       description: A room, in use or retired.
+-      required: [id, name, capacity, openFrom, openUntil, timeZone, createdAt, retiredAt]
++      required: [id, name, capacity, openFrom, openUntil, timeZone, floor, createdAt, retiredAt]
        properties:
          id:
            type: string
-@@ -248,6 +255,10 @@
+@@ -292,6 +299,10 @@
          timeZone:
            type: string
            description: The IANA time zone in which `openFrom` and `openUntil` are read.
@@ -325,102 +369,102 @@ diff --git a/docs/contexts/facility/README.ja.md b/docs/contexts/facility/README
 @@ -1,6 +1,6 @@
  # Facility
  
--Facility は、人が予約できる部屋を受け持つ。部屋の名前・定員・利用時間・タイムゾーンである。
-+Facility は、人が予約できる部屋を受け持つ。部屋の名前・定員・利用時間・タイムゾーン・階である。
+-Facility は、人が予約できる部屋を受け持つ。部屋の名前・定員・利用時間・タイムゾーンと、使わなくなった部屋の廃止である。
++Facility は、人が予約できる部屋を受け持つ。部屋の名前・定員・利用時間・タイムゾーン・階と、使わなくなった部屋の廃止である。
  ある時刻に部屋が空いているかや、誰が予約したかは受け持たない。それは Reservation が受け持つ。
  以下の言葉は[用語集](glossary.ja.md)の言葉である。
  
-@@ -36,8 +36,9 @@
+@@ -49,8 +49,9 @@
  - 定員は 1 から 1000 までの整数である。
  - 開く時刻は閉まる時刻より早い。そのため、日付をまたいで開いている部屋はない。
  - タイムゾーンは IANA のタイムゾーンであり、開く時刻と閉まる時刻はこのタイムゾーンで読む。
 +- 部屋は、建物の何階にあるかを示せる。階は -5 から 200 までの整数で、負の数は地下を表す。階を付けずに登録した部屋は階を持たず、API はその階を `null` で返す。
  
--最初の3つの決まりは、データベースも `rooms` の制約として持つ。タイムゾーンを確かめるのはユースケースだけである。
-+タイムゾーン以外の決まりは、データベースも `rooms` の制約として持つ。タイムゾーンを確かめるのはユースケースだけである。
+-名前・定員・利用時間の決まりは、データベースも `rooms` の制約として持つ。名前の一意制約は廃止された部屋の名前も含むので、廃止のために変えた制約やインデックスはない。部屋を廃止する文は使われている部屋だけを変える。そのため、同じ時に2つの廃止が来ると、2つ目は部屋がすでに廃止されているのを見る。タイムゾーンを確かめるのはユースケースだけである。
++名前・定員・利用時間・階の決まりは、データベースも `rooms` の制約として持つ。名前の一意制約は廃止された部屋の名前も含むので、廃止のために変えた制約やインデックスはない。部屋を廃止する文は使われている部屋だけを変える。そのため、同じ時に2つの廃止が来ると、2つ目は部屋がすでに廃止されているのを見る。タイムゾーンを確かめるのはユースケースだけである。
  
  ## ほかの文脈から必要とするもの
  
-@@ -57,4 +58,4 @@
- - フォームは、room-name-taken を名前についてのメッセージとして表示する。invalid-opening-hours は閉まる時刻の項目に、unknown-time-zone はタイムゾーンの項目に表示する（`registration.ts`）。ほかの problem は、title と detail をそのまま表示する。
+@@ -71,4 +72,4 @@
  - 存在しない部屋では、`frontend/src/app/rooms/[roomId]/not-found.tsx` のページを表示する。
+ - 部屋を廃止する画面はなく、廃止できるのは API だけである。廃止された部屋は `/` の一覧から消える。そのページ `/rooms/{roomId}` は、廃止されたことを示さずに、前と同じようにその部屋を見せる。
  
--<!-- i18n-source: README.md sha256:a202260a8902fd4da44a557ea339604a4fbaad0fd9e009a17c401df99c8eae23 -->
-+<!-- i18n-source: README.md sha256:414cb7507a2d48394141c4f50ac51de8dd27112e31e5c25836c3027e68795e50 -->
+-<!-- i18n-source: README.md sha256:87b4dc71af8f35427eef024fdb3b7581b60d42cd93902b14c2b9e68611870e55 -->
++<!-- i18n-source: README.md sha256:469a1d592616594bf778632bd716fa132a123f1ffb018d02b0cbceb97b0831ae -->
 diff --git a/docs/contexts/facility/README.md b/docs/contexts/facility/README.md
 --- a/docs/contexts/facility/README.md
 +++ b/docs/contexts/facility/README.md
 @@ -1,6 +1,6 @@
  # Facility
  
--Facility is responsible for the rooms that people can book: their names, capacities, opening hours, and time zones.
-+Facility is responsible for the rooms that people can book: their names, capacities, opening hours, time zones, and floors.
+-Facility is responsible for the rooms that people can book: their names, capacities, opening hours, and time zones, and the retirement of a room that is no longer in use.
++Facility is responsible for the rooms that people can book: their names, capacities, opening hours, time zones, and floors, and the retirement of a room that is no longer in use.
  It is not responsible for whether a room is free at a given time, or for who booked it: Reservation is.
  The words below are those of the [glossary](glossary.md).
  
-@@ -36,8 +36,9 @@
+@@ -49,8 +49,9 @@
  - Its capacity is a whole number from 1 to 1000.
  - Its opening time is earlier than its closing time, so no room is open across midnight.
  - Its time zone is an IANA time zone, in which its opening and closing times are read.
 +- It may say on which floor of the building it is: a whole number from -5 to 200, below the ground when negative. A room registered without a floor has none, and the API gives `null` for it.
  
--The database holds the first three rules as constraints of `rooms` as well. Only the use case checks the time zone.
-+The database holds the rules as constraints of `rooms` as well, all but the one on the time zone, which only the use case checks.
+-The database holds the name, the capacity, and the opening hours as constraints of `rooms` as well: the unique constraint of the name holds the names of the retired rooms too, so a retirement changes no constraint and no index. The statement that retires a room changes only a room in use, so of two retirements at the same moment, the second finds the room retired. Only the use case checks the time zone.
++The database holds the name, the capacity, the opening hours, and the floor as constraints of `rooms` as well: the unique constraint of the name holds the names of the retired rooms too, so a retirement changes no constraint and no index. The statement that retires a room changes only a room in use, so of two retirements at the same moment, the second finds the room retired. Only the use case checks the time zone.
  
  ## What Facility needs from other contexts
  
 diff --git a/docs/contexts/facility/glossary.ja.md b/docs/contexts/facility/glossary.ja.md
 --- a/docs/contexts/facility/glossary.ja.md
 +++ b/docs/contexts/facility/glossary.ja.md
-@@ -12,9 +12,10 @@
- | `Room.OpenFrom` | 開く時刻 | 部屋を使い始められる時刻。 |
+@@ -13,9 +13,10 @@
  | `Room.OpenUntil` | 閉まる時刻 | 部屋を使える終わりの時刻。開く時刻より遅いので、日付をまたいで開いている部屋はない。 |
  | `Room.TimeZone` | タイムゾーン | 部屋の開く時刻と閉まる時刻を読むときの、IANA のタイムゾーン（`Asia/Tokyo` など）。 |
+ | `Room.RetiredAt` | 廃止された部屋 | 二度と使わない部屋。部屋の一覧には載らないが、廃止した時刻とともに読むことはできる。使われている部屋は、この時刻を持たない。 |
 +| `Room.Floor` | 階 | 部屋がある建物の階。-5 から 200 までの整数で、負の数は地下を表す。階を付けずに登録した部屋は階を持たない。 |
  | `TimeOfDay` | 時刻 | 24 時間制の時と分で表す、日付を持たない時刻。 |
- | `Rooms` | 部屋のユースケース | 部屋についてのユースケースをまとめたもの。部屋を登録する、1つの部屋を取得する、部屋の一覧を返す、の3つがある。 |
+ | `Rooms` | 部屋のユースケース | 部屋についてのユースケースをまとめたもの。部屋を登録する、1つの部屋を取得する、部屋の一覧を返す、部屋を廃止する、の4つがある。 |
 -| `Rooms.RegisterRoom` | 部屋を登録する | 名前、定員、開く時刻と閉まる時刻、タイムゾーンを決めて、部屋を加える。部屋を登録するのはスタッフだけである。 |
 +| `Rooms.RegisterRoom` | 部屋を登録する | 名前、定員、開く時刻と閉まる時刻、タイムゾーン、それに階があれば階を決めて、部屋を加える。部屋を登録するのはスタッフだけである。 |
  | `RegisterRoomInput` | 部屋の登録内容 | 部屋を登録するのに要るもの。登録する操作者を含む。 |
  | `GetRoomInput` | 部屋の取得内容 | 1つの部屋を取得するのに要るもの。尋ねる操作者と、部屋の ID である。 |
- | `ListRoomsInput` | 部屋の一覧の取得内容 | 部屋の一覧を返すのに要るもの。尋ねる操作者、ページの大きさ、ページの始まる位置である。 |
-@@ -24,4 +25,4 @@
- | `RoleStaff` | スタッフ | 部屋を運営する人の役割。部屋を登録するのはスタッフだけである。部屋を読むことは、どの人にも、文脈のプロセスにもできる。 |
+ | `ListRoomsInput` | 部屋の一覧の取得内容 | 使われている部屋の一覧を返すのに要るもの。尋ねる操作者、ページの大きさ、ページの始まる位置である。 |
+@@ -31,4 +32,4 @@
+ | `RoleStaff` | スタッフ | 部屋を運営する人の役割。部屋を登録するのも廃止するのも、スタッフだけである。部屋を読むことは、どの人にも、文脈のプロセスにもできる。 |
  | `Transactions` | トランザクション | ユースケースのデータベースへの作業を1つのトランザクションとして実行するもの。同じ時に別のリクエストが同じデータを変えていれば、作業をやり直す。部屋の一覧には、登録した直後の部屋が載らないことがある。 |
  
--<!-- i18n-source: glossary.md sha256:5f1e6ad87c34a6e8f37983b9ade731586a5f1d781830fbcb1e0e0a0b2712ea00 -->
-+<!-- i18n-source: glossary.md sha256:2fbd16020425695d9e2b9b5fbe45e8fb8551920e6552f3093d1087e5fffdb30a -->
+-<!-- i18n-source: glossary.md sha256:4d5045128864a50e155b7ccbc125b587dcb5c197c3de07ed28706297f4e571f4 -->
++<!-- i18n-source: glossary.md sha256:b076a866fcbf2cfd4ac22adcf5bef283a6320bdad5f0f84ea488b1b2d37f43aa -->
 diff --git a/docs/contexts/facility/glossary.md b/docs/contexts/facility/glossary.md
 --- a/docs/contexts/facility/glossary.md
 +++ b/docs/contexts/facility/glossary.md
-@@ -12,9 +12,10 @@
- | `Room.OpenFrom` | opening time | The time of day from which a room can be used. |
+@@ -13,9 +13,10 @@
  | `Room.OpenUntil` | closing time | The time of day until which a room can be used. It is later than the opening time, so no room is open across midnight. |
  | `Room.TimeZone` | time zone | The IANA time zone, such as `Asia/Tokyo`, in which the opening time and the closing time of a room are read. |
+ | `Room.RetiredAt` | retired room | A room that is out of use for good: no list of rooms holds it, and it can still be read, with the moment of its retirement. A room in use has no such moment. |
 +| `Room.Floor` | floor | The floor of the building on which a room is, a whole number from -5 to 200, below the ground when negative. A room registered without one has none. |
  | `TimeOfDay` | time of day | A time on a 24-hour clock, in hours and minutes, without a date. |
- | `Rooms` | room use cases | The use cases about rooms: register a room, get one room, and list the rooms. |
+ | `Rooms` | room use cases | The use cases about rooms: register a room, get one room, list the rooms, and retire a room. |
 -| `Rooms.RegisterRoom` | register a room | Add a room, with its name, its capacity, its opening and closing times, and its time zone. Only staff registers a room. |
 +| `Rooms.RegisterRoom` | register a room | Add a room, with its name, its capacity, its opening and closing times, its time zone, and its floor if it has one. Only staff registers a room. |
  | `RegisterRoomInput` | room registration | What the registration of a room needs, with the actor who registers it. |
  | `GetRoomInput` | room lookup | What getting one room needs: the actor who asks, and the id of the room. |
- | `ListRoomsInput` | room listing | What listing the rooms needs: the actor who asks, the size of the page, and where the page starts. |
+ | `ListRoomsInput` | room listing | What listing the rooms in use needs: the actor who asks, the size of the page, and where the page starts. |
 diff --git a/docs/generated/db/facility/README.md b/docs/generated/db/facility/README.md
 --- a/docs/generated/db/facility/README.md
 +++ b/docs/generated/db/facility/README.md
-@@ -4,7 +4,7 @@
- 
+@@ -5,7 +5,7 @@
  | Name | Columns | Comment | Type |
  | ---- | ------- | ------- | ---- |
--| [facility.rooms](facility.rooms.md) | 7 | Rooms that can be booked. | BASE TABLE |
-+| [facility.rooms](facility.rooms.md) | 8 | Rooms that can be booked. | BASE TABLE |
+ | [facility.outbox](facility.outbox.md) | 7 | The integration events of Facility, stored with the change that they report, until the relay has published them and some time after (TPL-0013). | BASE TABLE |
+-| [facility.rooms](facility.rooms.md) | 9 | The rooms: those in use, which can be booked, and those that were retired. | BASE TABLE |
++| [facility.rooms](facility.rooms.md) | 10 | The rooms: those in use, which can be booked, and those that were retired. | BASE TABLE |
  
  ## Relations
  
-@@ -20,6 +20,7 @@
-   time_without_time_zone open_until
-   text time_zone
+@@ -32,6 +32,7 @@
    timestamp_with_time_zone created_at
+   timestamp_with_time_zone retired_at
+   integer version
 +  integer floor
  }
  ```
@@ -428,15 +472,15 @@ diff --git a/docs/generated/db/facility/README.md b/docs/generated/db/facility/R
 diff --git a/docs/generated/db/facility/facility.rooms.md b/docs/generated/db/facility/facility.rooms.md
 --- a/docs/generated/db/facility/facility.rooms.md
 +++ b/docs/generated/db/facility/facility.rooms.md
-@@ -15,6 +15,7 @@
- | open_until | time without time zone |  | false |  |  | The time of day until which the room can be used, in time_zone. |
- | time_zone | text |  | false |  |  | The IANA time zone in which open_from and open_until are read. |
+@@ -17,6 +17,7 @@
  | created_at | timestamp with time zone |  | false |  |  | When the room was registered. |
-+| floor | integer |  | true |  |  | The floor of the building on which the room is, from -5 to 200, below the ground when negative. NULL when the room was registered without it. |
+ | retired_at | timestamp with time zone |  | true |  |  | When the room was retired, after which it is out of use for good. Null for a room in use. A room is retired once, and keeps the moment. |
+ | version | integer | 1 | false |  |  | The version of the room: 1 when it was registered, and one more with each change, such as its retirement. The events about the room carry it as their sequence (TPL-0031). |
++| floor | integer |  | true |  |  | The floor of the building on which the room is, from -5 to 200, below the ground when negative. Null when the room was registered without it. |
  
  ## Constraints
  
-@@ -23,6 +24,7 @@
+@@ -25,6 +26,7 @@
  | rooms_capacity_check | CHECK | CHECK (((capacity >= 1) AND (capacity <= 1000))) |
  | rooms_capacity_not_null | n | NOT NULL capacity |
  | rooms_created_at_not_null | n | NOT NULL created_at |
@@ -444,10 +488,10 @@ diff --git a/docs/generated/db/facility/facility.rooms.md b/docs/generated/db/fa
  | rooms_id_not_null | n | NOT NULL id |
  | rooms_name_not_null | n | NOT NULL name |
  | rooms_open_from_not_null | n | NOT NULL open_from |
-@@ -53,6 +55,7 @@
-   time_without_time_zone open_until
-   text time_zone
+@@ -58,6 +60,7 @@
    timestamp_with_time_zone created_at
+   timestamp_with_time_zone retired_at
+   integer version
 +  integer floor
  }
  ```

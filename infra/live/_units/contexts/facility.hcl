@@ -1,5 +1,6 @@
-# The Facility context: infra/modules/context-service. One process, its API,
-# as in compose.yaml.
+# The Facility context: infra/modules/context-service. Two processes, as in
+# compose.yaml: its API, and the relay of its outbox, which puts its events on
+# the bus (TPL-0013).
 
 locals {
   env   = read_terragrunt_config(find_in_parent_folders("env.hcl")).locals
@@ -106,4 +107,14 @@ inputs = {
     desired_count = local.env.desired_count
     secrets       = merge(dependency.keys.outputs.verifying_secrets[local.name], dependency.keys.outputs.signing_secrets[local.name])
   }
+
+  # One relay is enough: more of them would only take turns on the outbox. It
+  # calls no API and serves none, so it gets no key.
+  workers = {
+    relay = {
+      command = ["relay"]
+    }
+  }
+
+  publishes_events = true
 }

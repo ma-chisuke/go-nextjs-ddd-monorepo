@@ -35,6 +35,7 @@ flowchart LR
     web -- "facility.openapi.yaml" --> facility
     reservation -- "GET /rooms/{roomId}<br/>through a generated client" --> facility
     reservation -- "events, through<br/>its outbox and relay" --> bus
+    facility -- "RoomRetired, through<br/>its outbox and relay" --> bus
     bus -- "the rule of Notification" --> queue
     queue --> notification
     notification -- "SMTP or SES" --> mail
@@ -45,12 +46,13 @@ flowchart LR
 
 | Context | Kind | Responsible for | Contracts |
 |---|---|---|---|
-| [Facility](docs/contexts/facility/README.md) | Supporting | Rooms: their names, capacities, opening hours, and time zones | API: `contracts/http/facility.openapi.yaml` |
+| [Facility](docs/contexts/facility/README.md) | Supporting | Rooms: their names, capacities, opening hours, and time zones, and the retirement of a room | API: `contracts/http/facility.openapi.yaml`; the events that it publishes: `contracts/events/facility.asyncapi.yaml` |
 | [Reservation](docs/contexts/reservation/README.md) | Core | Booking, rescheduling, and cancelling a room, without overlaps | API: `contracts/http/reservation.openapi.yaml`; the events that it publishes: `contracts/events/reservation.asyncapi.yaml` |
 | [Notification](docs/contexts/notification/README.md) | Supporting | Mail to the organizer when a reservation is confirmed, rescheduled, or cancelled | No API; the events that it consumes: `contracts/events/notification.asyncapi.yaml` |
 
 - Reservation needs the capacity, the opening hours, and the time zone of a room for each booking. It asks Facility over HTTP, through a client that oapi-codegen generates from Facility's API document, which holds the one operation that its configuration lists, `getRoom`. Its adapter `adapter/facility` translates the answer into Reservation's own `domain.Room`. When Facility fails, or does not answer within 3 seconds, the booking fails with status 503 and a `Retry-After` header. Reservation asks once for each request, before the transaction of the use case, and Facility, which Reservation calls, calls no context.
 - Reservation tells Notification about bookings, reschedules, and cancellations through integration events, and does not know that Notification exists. The path of an event follows one from the booking to the mail.
+- Facility tells when a room is retired through the integration event `facility.RoomRetired.v1`, through an outbox and a relay of its own. No context receives it yet.
 - Notification has no API. It is a worker that reads the events for it from its own queue, and sends mail.
 - The frontend shows Facility and Reservation, with one feature for each.
 
@@ -72,6 +74,7 @@ The processes of the samples:
 | Context | Process | Command | Service in `compose.yaml` | ECS service in AWS |
 |---|---|---|---|---|
 | Facility | The API | `facility` | `facility` | `facility` |
+| Facility | The relay of its outbox, a worker | `facility relay` | `facility-relay` | `facility-relay` |
 | Reservation | The API | `reservation` | `reservation` | `reservation` |
 | Reservation | The relay of its outbox, a worker | `reservation relay` | `reservation-relay` | `reservation-relay` |
 | Notification | The consumer of its queue, a worker | `notification` | `notification` | `notification-worker` |
@@ -145,12 +148,16 @@ backend/internal/reservation/    core: a domain model with ports and adapters
         └── facility/            the client of getRoom generated from Facility's API document, and RoomDirectory over it
 
 backend/internal/facility/       supporting: transaction scripts
-├── module.go
+├── module.go                    wires the adapters, the use cases, and the handler, and the relay (NewRelay)
 └── internal/
-    ├── app/                     the use cases, which call the generated queries, and the business errors
+    ├── app/                     the use cases, which call the generated queries, the facts that they publish, the port
+    │                            EventMapping, and the business errors
     └── adapter/
         ├── http/
-        └── postgres/            schema.sql, queries/, and the code that sqlc generates
+        ├── postgres/            schema.sql, queries/, the code that sqlc generates, Transactions, the store that writes
+        │                        the envelopes of a change to the outbox (events.go), and the outbox (outbox.go)
+        └── event/               the mapping from the facts of the use cases to integration events, behind the port
+                                 EventMapping: the only code that knows the published contract of Facility
 
 backend/internal/notification/   supporting, a worker: a transaction script
 ├── module.go                    NewHandler returns the event.Handler of the context
@@ -168,7 +175,8 @@ backend/internal/notification/   supporting, a worker: a transaction script
 Reservation holds the rules that the product exists for, and they depend on each other: the time zone of a room decides on which day a period falls, that day decides the opening hours, and an overlap can arise between two requests that arrive at the same moment.
 Its use cases load what the domain needs through the ports `RoomDirectory`, `Clock`, and `IDGenerator`, and run their work on the database through the port `Transactions`, whose functions receive the stores of reservations, idempotency keys, and events. They turn the domain events of a change into integration events through the port `EventMapping`.
 
-Facility checks two rules, that a room opens before it closes and that its time zone exists, and stores rows.
+Facility checks a few rules, that a room opens before it closes, that its time zone exists, and that a room is retired once, and stores rows.
+It has no domain layer, and publishes all the same, as TPL-0031 lets a transaction script do: the use case that retires a room names its fact, `RoomRetired`, keeps a version on the row of the room, and hands the fact to the port `EventMapping`, whose envelopes the store of events writes to the outbox of Facility in the transaction of the retirement.
 
 Notification has one rule of its own, that each fact sends its mail once, so it is a transaction script like Facility.
 It sends its mail through the port `Mailer`, so its tests use a fake in `app/apptest/`. The command picks the adapter from its environment: `adapter/smtp` when `SMTP_ADDR` is set, as in the local system, and `adapter/ses` otherwise, as in AWS.
@@ -354,6 +362,7 @@ sequenceDiagram
 ```
 
 Reservation publishes the types `reservation.ReservationConfirmed.v1`, `reservation.ReservationRescheduled.v1`, and `reservation.ReservationCancelled.v1`, with the `source` `/contexts/reservation`, and its relay is the command `reservation relay`.
+Facility publishes the type `facility.RoomRetired.v1` in the same way, with the `source` `/contexts/facility`, through its own outbox and its relay, the command `facility relay`; no context receives it yet.
 The rule of Notification selects the three types into the queue `notification-events`, whose dead-letter queue is `notification-events-dlq`, and keeps what it cannot deliver in `notification-events-undelivered`. The worker is the command `notification`.
 Its handler, in `adapter/event/`, reads the data of each event and calls a use case of `Notifier`. The use case records the fact id of the event in `notifications`, the inbox of Notification, whose unique index refuses a second record, and sends the mail through the `Mailer`.
 
@@ -387,7 +396,7 @@ The parts of the samples:
 | Schema | `facility` | `reservation` | `notification` |
 | Owner role: owns the schema; pgschema runs as it | `facility_owner` | `reservation_owner` | `notification_owner` |
 | Runtime role: the service connects as it | `facility_runtime` | `reservation_runtime` | `notification_runtime` |
-| Tables, from `schema.sql` | `rooms` | `reservations`, `idempotency_keys`, `outbox` | `notifications`, its inbox |
+| Tables, from `schema.sql` | `rooms`, `outbox` | `reservations`, `idempotency_keys`, `outbox` | `notifications`, its inbox |
 
 The extension `btree_gist`, which the exclusion constraint of Reservation needs, lives in the schema `extensions`.
 
@@ -418,6 +427,7 @@ flowchart LR
             web["web<br/>Next.js"]
             facility["facility<br/>API"]
             reservation["reservation<br/>API"]
+            facilityrelay["facility-relay"]
             relay["reservation-relay"]
             worker["notification-worker"]
             endpoints["VPC endpoints<br/>ECR, S3, Logs, Secrets Manager,<br/>ECS agent, EventBridge, SQS, SES,<br/>X-Ray, CloudWatch"]
@@ -441,8 +451,10 @@ flowchart LR
     reservation -- "http://facility:8080" --> facility
     facility --> aurora
     reservation --> aurora
+    facilityrelay --> aurora
     relay --> aurora
     worker --> aurora
+    facilityrelay -- "PutEvents" --> endpoints
     relay -- "PutEvents" --> endpoints
     worker -- "ReceiveMessage, SendEmail" --> endpoints
     endpoints --> bus

@@ -4,7 +4,11 @@
 // use case is a transaction script that checks its input and calls the
 // generated queries directly, and the context has no domain layer (TPL-0003).
 // It calls them in a function that it hands to Transactions, which runs the
-// function in one transaction (TPL-0032).
+// function in one transaction (TPL-0032). A use case whose change other
+// contexts learn of names the fact, an Event, and stores the integration
+// events that the mapping makes of it in the same transaction, through the
+// store of events of adapter/postgres (TPL-0031); app hands the envelopes on,
+// and never reads or builds their data.
 package app
 
 import (
@@ -22,7 +26,7 @@ import (
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/facility/internal/adapter/postgres"
 )
 
-// Room is a room that can be booked.
+// Room is a room: one in use, which can be booked, or one that was retired.
 type Room struct {
 	ID   uuid.UUID
 	Name string
@@ -36,19 +40,29 @@ type Room struct {
 	// TimeZone is the name of an IANA time zone.
 	TimeZone  string
 	CreatedAt time.Time
+	// RetiredAt is when the room was retired, and the zero time for a room in
+	// use. A room is retired once, and keeps the moment.
+	RetiredAt time.Time
+}
+
+// Retired reports whether the room was retired.
+func (r Room) Retired() bool {
+	return !r.RetiredAt.IsZero()
 }
 
 // Rooms holds the use cases about rooms.
 type Rooms struct {
-	tx    Transactions
-	now   func() time.Time
-	newID func() (uuid.UUID, error)
+	tx      Transactions
+	mapping EventMapping
+	now     func() time.Time
+	newID   func() (uuid.UUID, error)
 }
 
-// NewRooms returns the use cases, which run their database work through tx.
+// NewRooms returns the use cases, which run their database work through tx
+// and turn the facts of a change into integration events through mapping.
 // now gives the current time.
-func NewRooms(tx Transactions, now func() time.Time) *Rooms {
-	return &Rooms{tx: tx, now: now, newID: uuid.NewV7}
+func NewRooms(tx Transactions, mapping EventMapping, now func() time.Time) *Rooms {
+	return &Rooms{tx: tx, mapping: mapping, now: now, newID: uuid.NewV7}
 }
 
 // RegisterRoomInput is what RegisterRoom needs.
@@ -112,9 +126,9 @@ type GetRoomInput struct {
 	Room uuid.UUID
 }
 
-// GetRoom returns the room with the given id. It reads on the writer: the
-// room may have been registered a moment ago, and Reservation asks for it to
-// book it.
+// GetRoom returns the room with the given id, a retired room too. It reads
+// on the writer: the room may have been registered a moment ago, and
+// Reservation asks for it to book it.
 func (r *Rooms) GetRoom(ctx context.Context, in GetRoomInput) (Room, error) {
 	var row postgres.Room
 	err := r.tx.Run(ctx, func(q postgres.Querier) error {
@@ -149,9 +163,10 @@ type ListRoomsInput struct {
 	Cursor string
 }
 
-// ListRooms returns at most Limit rooms after Cursor, in the order of their
-// names, and the cursor of the next page. The next cursor is empty on the
-// last page. An empty cursor asks for the first page.
+// ListRooms returns at most Limit rooms in use after Cursor, in the order of
+// their names, and the cursor of the next page. A retired room is in no page.
+// The next cursor is empty on the last page. An empty cursor asks for the
+// first page.
 //
 // It reads through ReadStale, on a reader when the service has one: the list
 // may lack a room that was registered a moment ago (TPL-0032).
@@ -195,8 +210,90 @@ func (r *Rooms) ListRooms(ctx context.Context, in ListRoomsInput) (rooms []Room,
 	return rooms, next, nil
 }
 
+// RetireRoomInput is what RetireRoom needs.
+type RetireRoomInput struct {
+	// Actor is who retires the room: a person of the staff.
+	Actor Actor
+	// Room is the id of the room.
+	Room uuid.UUID
+}
+
+// RetireRoom retires a room at the current time: from then on, ListRooms
+// leaves it out, and GetRoom gives it with the moment of its retirement. Only
+// staff retires a room. A room is retired once: RetireRoom refuses a room that
+// is retired already, which keeps the moment of its retirement. A retirement
+// cannot be undone, and the room keeps its name, which no other room takes.
+// The retirement publishes the fact RoomRetired, in its own transaction.
+//
+// The update changes no room that is retired already, so of two retirements
+// at the same moment, the second finds the room retired, is refused, and
+// publishes nothing.
+func (r *Rooms) RetireRoom(ctx context.Context, in RetireRoomInput) (Room, error) {
+	if err := mayRetireRoom(in.Actor); err != nil {
+		return Room{}, err
+	}
+	params := postgres.RetireRoomParams{ID: in.Room, RetiredAt: r.now()}
+	var room Room
+	err := r.tx.Run(ctx, func(q postgres.Querier) error {
+		var err error
+		room, err = r.retire(ctx, q, params)
+		return err
+	})
+	if err != nil {
+		return Room{}, fmt.Errorf("retire room: %w", conflicts(err))
+	}
+	return room, nil
+}
+
+// retire retires the room through the queries of one transaction, with the
+// event of its retirement, and tells a room that does not exist from one that
+// is retired already.
+func (r *Rooms) retire(ctx context.Context, q postgres.Querier, params postgres.RetireRoomParams) (Room, error) {
+	row, err := q.RetireRoom(ctx, params)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Room{}, notRetired(ctx, q, params.ID)
+	}
+	if err != nil {
+		return Room{}, err
+	}
+	room := roomFrom(row)
+	// The fact holds the moment as the database keeps it, which GetRoom
+	// answers, and the sequence is the version that the update returned.
+	retired := RoomRetired{Room: room.ID, RetiredAt: room.RetiredAt}
+	if err := r.publish(ctx, q, []Event{retired}, Version(row.Version), params.RetiredAt); err != nil {
+		return Room{}, fmt.Errorf("events: %w", err)
+	}
+	return room, nil
+}
+
+// notRetired is the error of a retirement that changed no room: the room
+// does not exist, or it is retired already.
+func notRetired(ctx context.Context, q postgres.Querier, id uuid.UUID) error {
+	current, err := q.GetRoom(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return newError(KindRoomNotFound, fmt.Sprintf("no room has the id %s", id))
+	}
+	if err != nil {
+		return err
+	}
+	return newError(KindRoomRetired, fmt.Sprintf("the room %s was retired already, at %s",
+		id, roomFrom(current).RetiredAt.Format(time.RFC3339)))
+}
+
+// publish turns the facts of a change into integration events through the
+// mapping, and stores them in the transaction of the change. version is the
+// version that the statement of the change returned, so the sequence of each
+// event is the version that the row holds (TPL-0031).
+func (r *Rooms) publish(ctx context.Context, q postgres.Querier, events []Event, version Version, at time.Time) error {
+	envelopes, err := r.mapping.Envelopes(events, version)
+	if err != nil {
+		return err
+	}
+	return postgres.NewEvents(q).Add(ctx, envelopes, at)
+}
+
 func roomFrom(row postgres.Room) Room {
-	return Room{
+	room := Room{
 		ID:        row.ID,
 		Name:      row.Name,
 		Capacity:  row.Capacity,
@@ -205,6 +302,10 @@ func roomFrom(row postgres.Room) Room {
 		TimeZone:  row.TimeZone,
 		CreatedAt: row.CreatedAt.UTC(),
 	}
+	if row.RetiredAt != nil {
+		room.RetiredAt = row.RetiredAt.UTC()
+	}
+	return room
 }
 
 // TimeOfDay is a time of day in minutes after midnight.

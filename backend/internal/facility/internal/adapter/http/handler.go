@@ -39,6 +39,7 @@ type UseCases struct {
 	RegisterRoom func(context.Context, app.RegisterRoomInput) (app.Room, error)
 	GetRoom      func(context.Context, app.GetRoomInput) (app.Room, error)
 	ListRooms    func(context.Context, app.ListRoomsInput) ([]app.Room, string, error)
+	RetireRoom   func(context.Context, app.RetireRoomInput) (app.Room, error)
 }
 
 var _ StrictServerInterface = (*operations)(nil)
@@ -164,8 +165,23 @@ func (h *operations) ListRooms(ctx context.Context, request ListRoomsRequestObje
 	return ListRooms200JSONResponse(page), nil
 }
 
+// RetireRoom implements the operation retireRoom.
+func (h *operations) RetireRoom(ctx context.Context, request RetireRoomRequestObject) (RetireRoomResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	room, err := h.rooms.RetireRoom(ctx, app.RetireRoomInput{Actor: who, Room: request.RoomId})
+	if err != nil {
+		return nil, toProblem(err)
+	}
+	return RetireRoom200JSONResponse(roomResponse(room)), nil
+}
+
+// roomResponse is the room as the API document gives it. A room in use has
+// no retiredAt, which the document writes as null.
 func roomResponse(room app.Room) Room {
-	return Room{
+	response := Room{
 		Id:        room.ID,
 		Name:      room.Name,
 		Capacity:  room.Capacity,
@@ -174,4 +190,9 @@ func roomResponse(room app.Room) Room {
 		TimeZone:  room.TimeZone,
 		CreatedAt: room.CreatedAt,
 	}
+	if room.Retired() {
+		retiredAt := room.RetiredAt
+		response.RetiredAt = &retiredAt
+	}
+	return response
 }

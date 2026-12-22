@@ -94,7 +94,7 @@ AWS でサービスごとに入口を作るよくある方法は、ロードバ�
 ### 確認の方法
 
 - `backend/Dockerfile` は、ビルド引数 `CONTEXT` が指す文脈のイメージを `backend/cmd/<context>/` からビルドする。そのため、文脈を足しても専用の Dockerfile は要らず、Go のモジュールは1つのままである。
-- `make check-all` に含まれる `make smoke` は、すべての文脈のすべてのプロセスを、Docker Compose で別々のコンテナとして動かす。プロセスは、Facility と Reservation の API、Reservation の中継（Reservation のイメージから動く `reservation relay`）、Notification のワーカーである。そして、HTTP 越しに API を使って部屋を予約し、予約のイベントから生じるメールを待つ。文脈は別々のプロセスとして動き、互いの API とイベントを通してしか相手に届かない。
+- `make check-all` に含まれる `make smoke` は、すべての文脈のすべてのプロセスを、Docker Compose で別々のコンテナとして動かす。プロセスは、Facility と Reservation の API、それぞれの中継（`facility relay` と `reservation relay`。どちらも自分の文脈のイメージから動く）、Notification のワーカーである。そして、HTTP 越しに API を使って部屋を予約し、予約のイベントから生じるメールを待つ。文脈は別々のプロセスとして動き、互いの API とイベントを通してしか相手に届かない。
 - 各イメージのバイナリは、API でもワーカーでも、自分自身のヘルスチェックを行う（`<command> healthcheck`）。`context-service` のタスク定義は、このコマンドを実行する。ワーカーが動いている間ヘルスチェックに答えることは、`httpserver.RunWorker` のテストが確かめる。
 - フロントエンドも自分のイメージを持つ。Docker Compose はそれをサービス `web` として動かし、`web` は Compose のネットワークを通して API に届く。AWS で Service Connect を通して届くのと同じ形である。`make e2e` はこれをブラウザーで操作し、そのテストの1つはヘルスチェックが答えることを確かめる。
 - `frontend/src/**/server/` の下のモジュールが `server-only` を import していないと、`lint-frontend` が失敗する。そのモジュールを import するクライアントコンポーネントでも失敗する（`no-restricted-syntax`）。クライアントコンポーネントが `server-only` を import すると、Next.js のビルドが失敗する。
@@ -168,4 +168,4 @@ Terraform の AWS provider が ECS Gateway のリソースを持ち、ゲート�
 - 2026-12-21 から、どのタスクも2つのコンテナを動かす。プロセスと、OpenTelemetry のコレクターである（TPL-0035）。ネットワークには、インターフェイスエンドポイント `xray` と `monitoring` が加わった。
 - 2026-12-20 まで、非公開サブネットにインターネットへの経路はなかった。どのタスクのルールも、VPC の外のアドレス範囲を名指ししていなかった。その後、TPL-0030 に従って、どちらの環境も NAT ゲートウェイを1つ持つようになった。web のタスクは、ID プロバイダーのために、すべてのアドレスへの HTTPS のルールを持つ。上の規則は、それ以降の状態を述べている。
 
-<!-- i18n-source: TPL-0014-deploy-each-context-to-ecs.md sha256:eb857c936bac41441113b49fdca63260a26b0a7f1b8df9db5596230616a7af02 -->
+<!-- i18n-source: TPL-0014-deploy-each-context-to-ecs.md sha256:d5f3134bd9ff06a53f7119a569052cd894a0617f26ed3af1922bdc177a39e4f3 -->

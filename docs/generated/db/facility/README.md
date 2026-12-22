@@ -4,7 +4,8 @@
 
 | Name | Columns | Comment | Type |
 | ---- | ------- | ------- | ---- |
-| [facility.rooms](facility.rooms.md) | 7 | Rooms that can be booked. | BASE TABLE |
+| [facility.outbox](facility.outbox.md) | 7 | The integration events of Facility, stored with the change that they report, until the relay has published them and some time after (TPL-0013). | BASE TABLE |
+| [facility.rooms](facility.rooms.md) | 9 | The rooms: those in use, which can be booked, and those that were retired. | BASE TABLE |
 
 ## Relations
 
@@ -12,6 +13,15 @@
 erDiagram
 
 
+"facility.outbox" {
+  uuid id
+  text event_type
+  jsonb payload
+  timestamp_with_time_zone created_at
+  timestamp_with_time_zone published_at
+  text subject
+  bigint sequence
+}
 "facility.rooms" {
   uuid id
   text name
@@ -20,6 +30,8 @@ erDiagram
   time_without_time_zone open_until
   text time_zone
   timestamp_with_time_zone created_at
+  timestamp_with_time_zone retired_at
+  integer version
 }
 ```
 

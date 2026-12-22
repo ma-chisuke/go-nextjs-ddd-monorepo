@@ -50,7 +50,7 @@ type Problem struct {
 	Type string `json:"type"`
 }
 
-// Room A room.
+// Room A room, in use or retired.
 type Room struct {
 	// Capacity The largest number of people the room holds.
 	Capacity int32 `json:"capacity"`
@@ -73,6 +73,9 @@ type Room struct {
 	//
 	// Examples: 09:00
 	OpenUntil TimeOfDay `json:"openUntil"`
+
+	// RetiredAt When the room was retired, or null for a room in use.
+	RetiredAt *time.Time `json:"retiredAt"`
 
 	// TimeZone The IANA time zone in which `openFrom` and `openUntil` are read.
 	TimeZone string `json:"timeZone"`
@@ -165,8 +168,9 @@ type ClientInterface interface {
 
 	// GetRoom Get a room
 	//
-	// Returns one room. It needs no role: every person, and the process of a
-	// context, reads a room.
+	// Returns one room, a retired one too, with the moment of its retirement
+	// in `retiredAt`: the reservations of the past name it. It needs no
+	// role: every person, and the process of a context, reads a room.
 	//
 	// Corresponds with GET /rooms/{roomId} (the `GetRoom` operationId).
 	GetRoom(ctx context.Context, roomId RoomId, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -174,8 +178,9 @@ type ClientInterface interface {
 
 // GetRoom Get a room
 //
-// Returns one room. It needs no role: every person, and the process of a
-// context, reads a room.
+// Returns one room, a retired one too, with the moment of its retirement
+// in `retiredAt`: the reservations of the past name it. It needs no
+// role: every person, and the process of a context, reads a room.
 //
 // Corresponds with GET /rooms/{roomId} (the `GetRoom` operationId).
 func (c *Client) GetRoom(ctx context.Context, roomId RoomId, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -270,8 +275,9 @@ type ClientWithResponsesInterface interface {
 
 	// GetRoomWithResponse Get a room
 	//
-	// Returns one room. It needs no role: every person, and the process of a
-	// context, reads a room.
+	// Returns one room, a retired one too, with the moment of its retirement
+	// in `retiredAt`: the reservations of the past name it. It needs no
+	// role: every person, and the process of a context, reads a room.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -364,8 +370,9 @@ func (r GetRoomResponse) ContentType() string {
 
 // GetRoomWithResponse Get a room
 //
-// Returns one room. It needs no role: every person, and the process of a
-// context, reads a room.
+// Returns one room, a retired one too, with the moment of its retirement
+// in `retiredAt`: the reservations of the past name it. It needs no
+// role: every person, and the process of a context, reads a room.
 //
 // Returns a wrapper object for the known response body format(s).
 //

@@ -88,7 +88,7 @@ type Problem struct {
 	Type string `json:"type"`
 }
 
-// Room A room.
+// Room A room, in use or retired.
 type Room struct {
 	// Capacity The largest number of people the room holds.
 	Capacity int32 `json:"capacity"`
@@ -111,6 +111,9 @@ type Room struct {
 	//
 	// Examples: 09:00
 	OpenUntil TimeOfDay `json:"openUntil"`
+
+	// RetiredAt When the room was retired, or null for a room in use.
+	RetiredAt *time.Time `json:"retiredAt"`
 
 	// TimeZone The IANA time zone in which `openFrom` and `openUntil` are read.
 	TimeZone string `json:"timeZone"`
@@ -165,6 +168,9 @@ type ServerInterface interface {
 	// GetRoom Get a room
 	// (GET /rooms/{roomId})
 	GetRoom(w http.ResponseWriter, r *http.Request, roomId RoomId)
+	// RetireRoom Retire a room
+	// (POST /rooms/{roomId}/retirement)
+	RetireRoom(w http.ResponseWriter, r *http.Request, roomId RoomId)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -253,6 +259,32 @@ func (siw *ServerInterfaceWrapper) GetRoom(w http.ResponseWriter, r *http.Reques
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetRoom(w, r, roomId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RetireRoom operation middleware
+func (siw *ServerInterfaceWrapper) RetireRoom(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "roomId" -------------
+	var roomId RoomId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "roomId", r.PathValue("roomId"), &roomId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "roomId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RetireRoom(w, r, roomId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -385,6 +417,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/rooms", wrapper.ListRooms)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/rooms", wrapper.RegisterRoom)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/rooms/{roomId}", wrapper.GetRoom)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/rooms/{roomId}/retirement", wrapper.RetireRoom)
 
 	return m
 }
@@ -737,6 +770,137 @@ func (response GetRoom500ApplicationProblemPlusJSONResponse) VisitGetRoomRespons
 	return err
 }
 
+type RetireRoomRequestObject struct {
+	RoomId RoomId `json:"roomId"`
+}
+
+type RetireRoomResponseObject interface {
+	VisitRetireRoomResponse(w http.ResponseWriter) error
+}
+
+type RetireRoom200JSONResponse Room
+
+func (response RetireRoom200JSONResponse) VisitRetireRoomResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RetireRoom400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response RetireRoom400ApplicationProblemPlusJSONResponse) VisitRetireRoomResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RetireRoom401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response RetireRoom401ApplicationProblemPlusJSONResponse) VisitRetireRoomResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+		}
+		w.Header().Set("WWW-Authenticate", v)
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RetireRoom403ApplicationProblemPlusJSONResponse Problem
+
+func (response RetireRoom403ApplicationProblemPlusJSONResponse) VisitRetireRoomResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RetireRoom404ApplicationProblemPlusJSONResponse Problem
+
+func (response RetireRoom404ApplicationProblemPlusJSONResponse) VisitRetireRoomResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RetireRoom409ApplicationProblemPlusJSONResponse Problem
+
+func (response RetireRoom409ApplicationProblemPlusJSONResponse) VisitRetireRoomResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RetireRoom422ApplicationProblemPlusJSONResponse Problem
+
+func (response RetireRoom422ApplicationProblemPlusJSONResponse) VisitRetireRoomResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RetireRoom500ApplicationProblemPlusJSONResponse Problem
+
+func (response RetireRoom500ApplicationProblemPlusJSONResponse) VisitRetireRoomResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 	// ListRooms List rooms
@@ -748,6 +912,9 @@ type StrictServerInterface interface {
 	// GetRoom Get a room
 	// (GET /rooms/{roomId})
 	GetRoom(ctx context.Context, request GetRoomRequestObject) (GetRoomResponseObject, error)
+	// RetireRoom Retire a room
+	// (POST /rooms/{roomId}/retirement)
+	RetireRoom(ctx context.Context, request RetireRoomRequestObject) (RetireRoomResponseObject, error)
 }
 
 // StrictHandlerFunc and StrictMiddlewareFunc are type aliases rather than
@@ -875,53 +1042,85 @@ func (sh *strictHandler) GetRoom(w http.ResponseWriter, r *http.Request, roomId 
 	}
 }
 
+// RetireRoom operation middleware
+func (sh *strictHandler) RetireRoom(w http.ResponseWriter, r *http.Request, roomId RoomId) {
+	var request RetireRoomRequestObject
+
+	request.RoomId = roomId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RetireRoom(ctx, request.(RetireRoomRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RetireRoom")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RetireRoomResponseObject); ok {
+		if err := validResponse.VisitRetireRoomResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // Base64 encoded, compressed with deflate, json marshaled OpenAPI spec.
 // Stored as a slice of fixed-width chunks rather than one concatenated
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
+	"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",
+	"pi0Sr1vgnT+mWZrQNJ7QkgVMSN02UoTfrP47AA==",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

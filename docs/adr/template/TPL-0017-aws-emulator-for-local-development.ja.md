@@ -78,7 +78,7 @@ date: 2026-11-19
 
 ### 確認の方法
 
-Docker Compose は、PostgreSQL 18、AWS Emulator、Mailpit、各文脈のプロセス、Next.js を動かす。プロセスは、Facility と Reservation の API、Reservation の中継、Notification のワーカーである。Next.js は `frontend/Dockerfile` からビルドするサービス `web` で、<http://127.0.0.1:13000> にある。`make up` がこれらを起動する。
+Docker Compose は、PostgreSQL 18、AWS Emulator、Mailpit、各文脈のプロセス、Next.js を動かす。プロセスは、Facility と Reservation の API、それぞれの中継、Notification のワーカーである。Next.js は `frontend/Dockerfile` からビルドするサービス `web` で、<http://127.0.0.1:13000> にある。`make up` がこれらを起動する。
 システムのプロセスは、すべて Compose の中で動く。ホストから適用するのは、スキーマと AWS のリソースだけである。適用するのは `tools/scripts/db.sh` と `tools/scripts/aws.sh` で、使う pgschema と Terraform は `mise.toml` が固定したものである。こうして、それぞれの固定を1か所に保つ（TPL-0010、TPL-0022）。
 
 次のテストが、エミュレーターの動きを確かめ続ける。どれも `make check-all` で動くので、CI でも動く。
@@ -156,4 +156,4 @@ Docker Compose は、PostgreSQL 18、AWS Emulator、Mailpit、各文脈のプロ
 - ECS の `CreateGateway` に "scaffolded but not implemented" と答える（TPL-0014）。
 - SES v2 の `SendEmail` は、検証済みの ID が対象とするアドレスからは送り、それ以外の差出人は `MessageRejected` で拒む。
 
-<!-- i18n-source: TPL-0017-aws-emulator-for-local-development.md sha256:0c92249ef83aac8b7e6c1b01362dbc6fe4ea40e16a5b3858a740958a81a91750 -->
+<!-- i18n-source: TPL-0017-aws-emulator-for-local-development.md sha256:0d25cc8ae40fa4ff0f6fd4520082d704e3db93bd3321d834b7bdc02198d29986 -->
