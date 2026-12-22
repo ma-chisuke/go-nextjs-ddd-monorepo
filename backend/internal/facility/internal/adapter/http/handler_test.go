@@ -74,7 +74,7 @@ func newClientOver(t *testing.T, fake *postgrestest.Fake) *apitest.Client {
 // a person of the staff, whose use cases read the time from the clock.
 func newClientAt(t *testing.T, fake *postgrestest.Fake, clock *clock) *apitest.Client {
 	t.Helper()
-	rooms := app.NewRooms(fake, clock.Now).WithMapping(event.NewMapping())
+	rooms := app.NewRooms(fake, event.NewMapping(), clock.Now)
 	handler, err := facilityhttp.NewHandler(useCases(rooms), apitest.PublicKeys(t), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
@@ -621,7 +621,7 @@ func TestReservationReadsARoom(t *testing.T) {
 
 func TestHealthCheck(t *testing.T) {
 	t.Parallel()
-	rooms := app.NewRooms(&postgrestest.Fake{}, time.Now)
+	rooms := app.NewRooms(&postgrestest.Fake{}, event.NewMapping(), time.Now)
 	handler, err := facilityhttp.NewHandler(useCases(rooms), apitest.PublicKeys(t), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)

@@ -58,24 +58,11 @@ type Rooms struct {
 	newID   func() (uuid.UUID, error)
 }
 
-// errNoMapping is the error of a use case that publishes, when the use cases
-// have no mapping of their events.
-var errNoMapping = errors.New("the use cases have no mapping of their events (Rooms.WithMapping)")
-
-// NewRooms returns the use cases, which run their database work through tx.
-// now gives the current time. RetireRoom, which publishes an event, also
-// needs the mapping of the events, which WithMapping gives.
-func NewRooms(tx Transactions, now func() time.Time) *Rooms {
-	return &Rooms{tx: tx, now: now, newID: uuid.NewV7}
-}
-
-// WithMapping returns the use cases with the mapping that turns their facts
-// into integration events. Without it, a use case that publishes fails, and
-// changes nothing.
-func (r *Rooms) WithMapping(mapping EventMapping) *Rooms {
-	with := *r
-	with.mapping = mapping
-	return &with
+// NewRooms returns the use cases, which run their database work through tx
+// and turn the facts of a change into integration events through mapping.
+// now gives the current time.
+func NewRooms(tx Transactions, mapping EventMapping, now func() time.Time) *Rooms {
+	return &Rooms{tx: tx, mapping: mapping, now: now, newID: uuid.NewV7}
 }
 
 // RegisterRoomInput is what RegisterRoom needs.
@@ -244,9 +231,6 @@ type RetireRoomInput struct {
 func (r *Rooms) RetireRoom(ctx context.Context, in RetireRoomInput) (Room, error) {
 	if err := mayRetireRoom(in.Actor); err != nil {
 		return Room{}, err
-	}
-	if r.mapping == nil {
-		return Room{}, fmt.Errorf("retire room: %w", errNoMapping)
 	}
 	params := postgres.RetireRoomParams{ID: in.Room, RetiredAt: r.now()}
 	var room Room

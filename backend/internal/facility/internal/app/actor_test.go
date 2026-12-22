@@ -73,7 +73,7 @@ func (u untouched) ReadStale(context.Context, func(postgres.Reads) error) error 
 // so before any other rule of a room, and before the database is reached.
 func TestRegisterRoomDecidesOnTheRoleFirst(t *testing.T) {
 	t.Parallel()
-	rooms := NewRooms(untouched{t}, time.Now)
+	rooms := NewRooms(untouched{t}, nil, time.Now)
 	_, err := rooms.RegisterRoom(t.Context(), RegisterRoomInput{
 		Actor:     PersonActor("ann", nil),
 		Name:      "Aoba",
@@ -92,29 +92,13 @@ func TestRegisterRoomDecidesOnTheRoleFirst(t *testing.T) {
 // before the database is reached, and so whether the room exists.
 func TestRetireRoomDecidesOnTheRoleFirst(t *testing.T) {
 	t.Parallel()
-	rooms := NewRooms(untouched{t}, time.Now)
+	rooms := NewRooms(untouched{t}, nil, time.Now)
 	for _, actor := range []Actor{PersonActor("ann", nil), ProcessActor("reservation")} {
 		_, err := rooms.RetireRoom(t.Context(), RetireRoomInput{Actor: actor, Room: uuid.New()})
 		var business *Error
 		if !errors.As(err, &business) || business.Kind != KindForbidden {
 			t.Errorf("%+v: got %v, want the business error forbidden", actor, err)
 		}
-	}
-}
-
-// Without the mapping of its events, a retirement fails before it reaches the
-// database, rather than retire a room without its event. WithMapping gives
-// the mapping to a copy, and leaves the use cases that it copies as they were.
-func TestRetireRoomNeedsTheMapping(t *testing.T) {
-	t.Parallel()
-	rooms := NewRooms(untouched{t}, time.Now)
-	staff := PersonActor("ann", []string{RoleStaff})
-	_, err := rooms.RetireRoom(t.Context(), RetireRoomInput{Actor: staff, Room: uuid.New()})
-	if !errors.Is(err, errNoMapping) {
-		t.Errorf("got %v, want the error of the missing mapping", err)
-	}
-	if with := rooms.WithMapping(nil); with == rooms || rooms.mapping != nil {
-		t.Error("WithMapping changed the use cases that it copies")
 	}
 }
 

@@ -51,7 +51,7 @@ func newRooms(t *testing.T) (rooms *app.Rooms, prefix string, pool *pgxpool.Pool
 // newRoomsAt returns the use cases over pool, with the mapping of their
 // events, at the time that now gives.
 func newRoomsAt(pool *pgxpool.Pool, now func() time.Time) *app.Rooms {
-	return app.NewRooms(postgres.NewTransactions(platformpostgres.NewDB(pool)), now).WithMapping(event.NewMapping())
+	return app.NewRooms(postgres.NewTransactions(platformpostgres.NewDB(pool)), event.NewMapping(), now)
 }
 
 // staff is a person of the staff, who may register rooms.

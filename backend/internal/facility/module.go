@@ -47,7 +47,7 @@ type Deps struct {
 // retirement writes its event to the outbox, with the mapping of
 // adapter/event (TPL-0031).
 func NewHandler(deps Deps) (http.Handler, error) {
-	rooms := app.NewRooms(postgres.NewTransactions(deps.DB), deps.Now).WithMapping(eventadapter.NewMapping())
+	rooms := app.NewRooms(postgres.NewTransactions(deps.DB), eventadapter.NewMapping(), deps.Now)
 	return facilityhttp.NewHandler(facilityhttp.UseCases{
 		RegisterRoom: usecase.Change(deps.Logger, "RegisterRoom", rooms.RegisterRoom,
 			func(_ app.RegisterRoomInput, room app.Room) usecase.Changed {

@@ -63,7 +63,7 @@ func newEnv(t *testing.T) env {
 		prefix: fmt.Sprintf("it-outbox-%d-%d-", time.Now().UnixNano(), sequence.Add(1)),
 		marker: newUUID(t),
 	}
-	e.rooms = app.NewRooms(e.tx, func() time.Time { return at }).WithMapping(eventadapter.NewMapping())
+	e.rooms = app.NewRooms(e.tx, eventadapter.NewMapping(), func() time.Time { return at })
 	t.Cleanup(func() {
 		ctx := context.Background()
 		const events = `DELETE FROM outbox WHERE payload #>> '{data,roomId}' = $1::uuid::text
@@ -264,7 +264,7 @@ func TestARetirementWithoutItsEventChangesNothing(t *testing.T) {
 	ctx := t.Context()
 	for name, mapping := range map[string]app.EventMapping{"no envelope": failingMapping{}, "a broken envelope": brokenMapping{}} {
 		room := e.register(t, name)
-		rooms := app.NewRooms(e.tx, func() time.Time { return at }).WithMapping(mapping)
+		rooms := app.NewRooms(e.tx, mapping, func() time.Time { return at })
 		if _, err := rooms.RetireRoom(ctx, app.RetireRoomInput{Actor: staff, Room: room.ID}); err == nil {
 			t.Errorf("%s: the retirement succeeded, want an error", name)
 		}
@@ -275,14 +275,6 @@ func TestARetirementWithoutItsEventChangesNothing(t *testing.T) {
 		if got.Retired() || len(storedEvents(t, e.pool, room.ID)) != 0 {
 			t.Errorf("%s: the room is retired (%t), or its event stored, want neither", name, got.Retired())
 		}
-	}
-	// Without a mapping, a retirement fails before it changes anything.
-	room := e.register(t, "without a mapping")
-	if _, err := app.NewRooms(e.tx, time.Now).RetireRoom(ctx, app.RetireRoomInput{Actor: staff, Room: room.ID}); err == nil {
-		t.Error("a retirement without a mapping succeeded, want an error")
-	}
-	if got, err := e.rooms.GetRoom(ctx, app.GetRoomInput{Actor: staff, Room: room.ID}); err != nil || got.Retired() {
-		t.Errorf("after a retirement without a mapping, the room is retired (%t, %v), want it in use", got.Retired(), err)
 	}
 }
 
