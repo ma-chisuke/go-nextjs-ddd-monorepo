@@ -81,7 +81,7 @@ make check   # 速いチェック。数秒で終わる
 | `make db-up` | 手元の PostgreSQL を Docker で起動し、すべての文脈のスキーマを適用する。 |
 | `make infra-plan ENV=stg` | AWS の環境のすべてのユニットを、そのアカウントの認証情報で plan する。 |
 | `make deploy ENV=stg` | 変わったイメージをプッシュし、データベースを準備し、環境のすべてのユニットを適用する。そのあと、すべてのサービスが安定するまで待つ。prd へのデプロイは、ワークフロー `Deploy` からしかできない。 |
-| `make smoke-deployed ENV=stg` | デプロイのあとのスモークテスト。ワークフロー `Deploy` が prd の前に実行する。`@deployed` を付けたブラウザーのシナリオを、この実行のために作って最後に削除するユーザーとして、環境のサイトで実行する。そのあと、メールの記録をログで待つ。prd は拒む。 |
+| `make smoke-deployed ENV=stg` | デプロイのあとのスモークテスト。ワークフロー `Deploy` が prd の前に実行する。`@deployed` を付けたブラウザーのシナリオを、この実行のために作って最後に削除するユーザーとして、環境のサイトで実行する。そのあと、メールの記録をログで待つ。prd に対しては実行を拒む。 |
 | `make infra-start ENV=stg` | 環境の稼働時間の外で、すべてのサービスを起動し、各サービスが安定するまで待つ。タスクは、稼働時間の次の終わりに止まる。`make infra-stop ENV=stg` は、次の始まりの時刻までサービスを止める。 |
 | `make infra-bootstrap ENV=stg` | AWS アカウントごとに1回、管理者として実行する。Terraform の state のバケットと、GitHub Actions のロールを作る。 |
 | `make infra-lock` | `infra/live/providers.hcl` を変えたあとに、provider のチェックサムを書く。 |
