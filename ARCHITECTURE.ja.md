@@ -490,7 +490,7 @@ flowchart LR
 
 | ユニット | モジュール | 作るもの |
 |---|---|---|
-| `ci` | `github-oidc` | GitHub Actions が引き受けるロール `github-plan` と `github-deploy`（TPL-0018） |
+| `ci` | `github-oidc` | GitHub Actions が引き受けるロール。`github-plan` と `github-deploy`、stg ではスモークテスト用の `github-smoke` もある（TPL-0018） |
 | `network` | `network` | VPC、その公開・非公開・データベースのサブネット、AWS のサービスのエンドポイント、Web のタスクのための NAT ゲートウェイ |
 | `registry` | `registry` | イメージごとの Amazon ECR のリポジトリ。各文脈のもの、`web`、`db`、`collector` である |
 | `database` | `database` | Aurora のクラスター、各文脈のロールのシークレット、データベースを準備するタスク |
@@ -658,4 +658,4 @@ stg の稼働時間の外では、手順4が各サービスを元の数へ戻す
 - `.trivyignore.yaml` の項目を人が承認していること（TPL-0024）
 - `equivalent-mutants.allow` の行が示す証明を、人が認めていること（TPL-0023）
 
-<!-- i18n-source: ARCHITECTURE.md sha256:1c084ee4c403dd671824afffb0c3d86670264a43590dcaddd8c0669fd27b46d4 -->
+<!-- i18n-source: ARCHITECTURE.md sha256:456b5a66bce42c0067043fd704bcfc21d88f0059af55983a14c71dff81c40956 -->
