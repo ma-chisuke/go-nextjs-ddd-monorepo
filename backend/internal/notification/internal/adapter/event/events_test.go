@@ -24,6 +24,7 @@ const (
 	typeConfirmed   = "reservation.ReservationConfirmed.v1"
 	typeRescheduled = "reservation.ReservationRescheduled.v1"
 	typeCancelled   = "reservation.ReservationCancelled.v1"
+	typeReminderDue = "reservation.ReservationReminderDue.v1"
 )
 
 var at = time.Date(2026, 11, 18, 9, 0, 0, 0, time.UTC)
@@ -44,7 +45,7 @@ type call struct {
 	actor   app.Actor
 	fact    platformevent.Fact
 	booking app.Booking
-	// attendees is those of a confirmation or a rescheduling.
+	// attendees is those of a confirmation, a rescheduling, or a reminder.
 	attendees int
 	// roomRetired is that of a cancellation.
 	roomRetired bool
@@ -63,6 +64,7 @@ type notifies interface {
 	NotifyConfirmation(ctx context.Context, in app.NotifyConfirmationInput) error
 	NotifyRescheduling(ctx context.Context, in app.NotifyReschedulingInput) error
 	NotifyCancellation(ctx context.Context, in app.NotifyCancellationInput) error
+	NotifyReminder(ctx context.Context, in app.NotifyReminderInput) error
 }
 
 var _ notifies = (*notifier)(nil)
@@ -76,6 +78,7 @@ func newHandler(t *testing.T, n notifies) platformevent.Handler {
 		NotifyConfirmation: n.NotifyConfirmation,
 		NotifyRescheduling: n.NotifyRescheduling,
 		NotifyCancellation: n.NotifyCancellation,
+		NotifyReminder:     n.NotifyReminder,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -106,6 +109,10 @@ func (n *notifier) NotifyCancellation(_ context.Context, in app.NotifyCancellati
 		useCase: "NotifyCancellation", actor: in.Actor, fact: in.Fact, booking: in.Cancellation.Booking,
 		roomRetired: in.Cancellation.RoomRetired,
 	})
+}
+
+func (n *notifier) NotifyReminder(_ context.Context, in app.NotifyReminderInput) error {
+	return n.record(call{useCase: "NotifyReminder", actor: in.Actor, fact: in.Fact, booking: in.Reminder.Booking, attendees: in.Reminder.Attendees})
 }
 
 func (n *notifier) record(c call) error {
@@ -149,6 +156,7 @@ func TestTheHandlerCallsTheUseCaseOfTheType(t *testing.T) {
 		{typeConfirmed, `{` + period + `, "attendees": 4}`, call{useCase: "NotifyConfirmation", booking: booking, attendees: 4}},
 		{typeRescheduled, `{` + period + `, "attendees": 6}`, call{useCase: "NotifyRescheduling", booking: booking, attendees: 6}},
 		{typeCancelled, `{` + period + `}`, call{useCase: "NotifyCancellation", booking: booking}},
+		{typeReminderDue, `{` + period + `, "attendees": 5}`, call{useCase: "NotifyReminder", booking: booking, attendees: 5}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.eventType, func(t *testing.T) {
@@ -210,7 +218,7 @@ func TestTheReasonOfACancellation(t *testing.T) {
 // to its examples reaches it.
 func TestEachExampleOfTheContractReachesAUseCase(t *testing.T) {
 	t.Parallel()
-	for _, eventType := range []string{typeConfirmed, typeRescheduled, typeCancelled} {
+	for _, eventType := range []string{typeConfirmed, typeRescheduled, typeCancelled, typeReminderDue} {
 		path, err := eventtest.SchemaPath(eventType)
 		if err != nil {
 			t.Fatal(err)
@@ -369,6 +377,10 @@ func TestDataThatBreaksTheContractIsAnError(t *testing.T) {
 		{"an organizer that is no address", typeConfirmed, with("organizerEmail", "the organizer"), "organizerEmail"},
 		{"two addresses", typeConfirmed, with("organizerEmail", "a@example.com, b@example.com"), "organizerEmail"},
 		{"a line break in the address", typeCancelled, with("organizerEmail", "a@example.com\r\nBcc: b@example.com"), "organizerEmail"},
+		{"a reminder without attendees", typeReminderDue, with("attendees", nil), "attendees is missing"},
+		{"a reminder for nobody", typeReminderDue, with("attendees", 0), "attendees is missing or below 1"},
+		{"a reminder without a start", typeReminderDue, with("startsAt", nil), "startsAt is missing"},
+		{"a reminder for an organizer that is no address", typeReminderDue, with("organizerEmail", "the organizer"), "organizerEmail"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

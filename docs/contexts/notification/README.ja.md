@@ -1,6 +1,6 @@
 # Notification
 
-Notification は、予約の主催者、つまり予約をした人に、その予約のことを知らせる役を受け持つ。予約が確定したとき、変更されたとき、取り消されたときに、メールを送る。
+Notification は、予約の主催者、つまり予約をした人に、その予約のことを知らせる役を受け持つ。予約が確定したとき、変更されたとき、取り消されたとき、まもなく始まるときに、メールを送る。
 予約そのものは受け持たない。それは Reservation が受け持ち、Notification は予約について、Reservation のイベントに含まれることだけを知る。
 以下の言葉は[用語集](glossary.ja.md)の言葉である。
 
@@ -24,10 +24,11 @@ Notification はイベントを発行しない。受け取るのは、[`contract
 | `reservation.ReservationConfirmed.v1` | [`ReservationConfirmed.v1.json`](../../../contracts/events/reservation/ReservationConfirmed.v1.json) | 予約が確定したことを、時間帯と参加人数を添えて、メールで主催者に知らせる。Reservation は、部屋を予約したときにこのイベントを発行する。 |
 | `reservation.ReservationRescheduled.v1` | [`ReservationRescheduled.v1.json`](../../../contracts/events/reservation/ReservationRescheduled.v1.json) | 予約が変更されたことを、新しい時間帯と参加人数を添えて、メールで主催者に知らせる。新しい値は、それまでの値に代わるものである。 |
 | `reservation.ReservationCancelled.v1` | [`ReservationCancelled.v1.json`](../../../contracts/events/reservation/ReservationCancelled.v1.json) | 予約が取り消されたことを、メールで主催者に知らせる。`reason` が `room-retired` なら、部屋が廃止されたことを伝え、別の部屋を予約するよう主催者に勧める。`requested` のときと、`reason` がないとき、Notification の知らない値のときは、部屋がまた空いたことを伝える。 |
+| `reservation.ReservationReminderDue.v1` | [`ReservationReminderDue.v1.json`](../../../contracts/events/reservation/ReservationReminderDue.v1.json) | 予約がまもなく始まることを、時間帯と部屋と参加人数を添えて、メールで主催者に知らせる。Reservation は、確定した予約が始まる前の30分以内に、そのジョブ `remind-organizers` からこのイベントを発行する。発行は開始時刻ごとに1回である。その後に変更された予約には、新しい開始時刻について、もう1回発行する。 |
 
-ワーカーは、コマンド `notification` である（TPL-0014）。ワーカーは、`EVENTS_QUEUE_URL` が指す SQS のキュー `notification-events` からイベントを読む。このキューには、Notification のルールが、この3種類のイベントをイベントバスから選んで送る。モジュール `infra/modules/event-subscription` は、キューと、そのデッドレターキュー `notification-events-dlq` と、ルールを作る。ルールのターゲットのデッドレターキュー `notification-events-undelivered` も作る。このキューは、バスがキューに届けられなかったイベントを持つ。手元では `infra/local/main.tf` がこのモジュールを呼び、AWS ではユニット `infra/live/_units/contexts/notification.hcl` が呼ぶ。どちらも、発行元と種類を `infra/subscriptions/notification.gen.json` から読む。このファイルは、`internal/adapter/event/` のハンドラーが分岐に使う定数とともに、`make gen` が AsyncAPI 文書から書く（TPL-0031）。
+ワーカーは、コマンド `notification` である（TPL-0014）。ワーカーは、`EVENTS_QUEUE_URL` が指す SQS のキュー `notification-events` からイベントを読む。このキューには、Notification のルールが、この4種類のイベントをイベントバスから選んで送る。モジュール `infra/modules/event-subscription` は、キューと、そのデッドレターキュー `notification-events-dlq` と、ルールを作る。ルールのターゲットのデッドレターキュー `notification-events-undelivered` も作る。このキューは、バスがキューに届けられなかったイベントを持つ。手元では `infra/local/main.tf` がこのモジュールを呼び、AWS ではユニット `infra/live/_units/contexts/notification.hcl` が呼ぶ。どちらも、発行元と種類を `infra/subscriptions/notification.gen.json` から読む。このファイルは、`internal/adapter/event/` のハンドラーが分岐に使う定数とともに、`make gen` が AsyncAPI 文書から書く（TPL-0031）。
 
-ほかの種類のイベントの処理は失敗する。この3種類のイベントでも、データが契約を破っているもの（主催者のアドレスがないものなど）の処理は失敗する。そうしたイベントはもう一度届き、最後の試行のあと、ブローカーが Notification のデッドレターキューに移す。人はそこでそのイベントを見つける（TPL-0031）。そこにあるほかの種類のイベントは、Notification のルールとコードが食い違っていることを示す。
+ほかの種類のイベントの処理は失敗する。この4種類のイベントでも、データが契約を破っているもの（主催者のアドレスがないものなど）の処理は失敗する。そうしたイベントはもう一度届き、最後の試行のあと、ブローカーが Notification のデッドレターキューに移す。人はそこでそのイベントを見つける（TPL-0031）。そこにあるほかの種類のイベントは、Notification のルールとコードが食い違っていることを示す。
 
 ## メールの送り方
 
@@ -69,8 +70,8 @@ AWS では、SDK は既定のエンドポイントで SES に接続する。タ�
 
 ## ほかの文脈から必要とするもの
 
-- Reservation からは、そのイベントを、JSON Schema が定めるとおりの形で受け取る。`internal/adapter/event/` のハンドラーがモデル変換装置である。各イベントのデータを読み、メールに要るプロパティを確かめ、Notification の言葉で `Confirmation`、`Rescheduling`、`Cancellation` のどれかをユースケースに渡す。読まないプロパティは無視するので、Reservation はプロパティを加えても Notification を壊さない。単体テストは3つの JSON Schema のすべての例をハンドラーに渡すので、Notification の読めない例があれば、テストは失敗する。
+- Reservation からは、そのイベントを、JSON Schema が定めるとおりの形で受け取る。`internal/adapter/event/` のハンドラーがモデル変換装置である。各イベントのデータを読み、メールに要るプロパティを確かめ、Notification の言葉で `Confirmation`・`Rescheduling`・`Cancellation`・`Reminder` のどれかをユースケースに渡す。読まないプロパティは無視するので、Reservation はプロパティを加えても Notification を壊さない。単体テストは4つの JSON Schema のすべての例をハンドラーに渡すので、Notification の読めない例があれば、テストは失敗する。
 - Facility からは何も必要としない。
 - メールサーバーが要る。[メールの送り方](#メールの送り方)が説明するとおり、手元の環境では SMTP サーバー、AWS では Amazon SES である。
 
-<!-- i18n-source: README.md sha256:117b93c9b5d5319113bc4f33523b78d312cbb078e6e644c03ee5c500fb566d40 -->
+<!-- i18n-source: README.md sha256:1ad32d2e752ea209f2bf666b75dc4c7b5d79f51b974c351ce06f10177684f0e8 -->

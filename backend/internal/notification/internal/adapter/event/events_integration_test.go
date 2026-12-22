@@ -145,6 +145,7 @@ func TestEachTypeSendsItsOwnMail(t *testing.T) {
 		typeConfirmed:   "Reservation confirmed: Fri, 20 Nov 2026 01:00 UTC",
 		typeRescheduled: "Reservation rescheduled: Fri, 20 Nov 2026 01:00 UTC",
 		typeCancelled:   "Reservation cancelled: Fri, 20 Nov 2026 01:00 UTC",
+		typeReminderDue: "Reservation starts soon: Fri, 20 Nov 2026 01:00 UTC",
 	} {
 		t.Run(eventType, func(t *testing.T) {
 			t.Parallel()

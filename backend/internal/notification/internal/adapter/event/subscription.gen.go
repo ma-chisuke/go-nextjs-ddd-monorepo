@@ -17,5 +17,6 @@ type receivedType string
 const (
 	reservationReservationCancelledV1   receivedType = "reservation.ReservationCancelled.v1"
 	reservationReservationConfirmedV1   receivedType = "reservation.ReservationConfirmed.v1"
+	reservationReservationReminderDueV1 receivedType = "reservation.ReservationReminderDue.v1"
 	reservationReservationRescheduledV1 receivedType = "reservation.ReservationRescheduled.v1"
 )

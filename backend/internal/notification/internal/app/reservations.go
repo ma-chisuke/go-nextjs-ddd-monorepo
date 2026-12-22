@@ -55,6 +55,15 @@ type Cancellation struct {
 	RoomRetired bool
 }
 
+// Reminder tells that a reservation starts soon: Reservation found it due
+// for a reminder of its start, once for each start.
+type Reminder struct {
+	Booking
+
+	// Attendees is how many people attend, the organizer included.
+	Attendees int
+}
+
 // The texts of the mails. An event names the room only by its id and carries
 // no time zone, so the mail shows the id and the period in UTC.
 
@@ -99,6 +108,16 @@ func cancelledMail(c Cancellation) Message {
 		Body: "Your reservation of a room is cancelled.\n" +
 			why + "\n" +
 			details(c.Booking),
+	}
+}
+
+func reminderMail(r Reminder) Message {
+	return Message{
+		To:      r.Organizer,
+		Subject: "Reservation starts soon: " + instant(r.Start),
+		Body: "Your reservation of a room starts soon.\n\n" +
+			details(r.Booking) +
+			fmt.Sprintf("Attendees:   %d\n", r.Attendees),
 	}
 }
 

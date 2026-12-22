@@ -85,6 +85,21 @@ func TestTheTextOfEachMail(t *testing.T) {
 					"Until:       Fri, 20 Nov 2026 02:00 UTC\n",
 			},
 		},
+		{
+			name: "reminder",
+			got:  reminderMail(Reminder{Booking: booking, Attendees: 5}),
+			want: Message{
+				To:      "organizer@example.com",
+				Subject: "Reservation starts soon: Fri, 20 Nov 2026 01:00 UTC",
+				Body: "Your reservation of a room starts soon.\n" +
+					"\n" +
+					"Reservation: 0193a6f0-7b5c-7e2a-9c3d-1f2e3d4c5b6a\n" +
+					"Room:        0193a6f0-1a2b-7c3d-8e4f-5a6b7c8d9e0f\n" +
+					"From:        Fri, 20 Nov 2026 01:00 UTC\n" +
+					"Until:       Fri, 20 Nov 2026 02:00 UTC\n" +
+					"Attendees:   5\n",
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

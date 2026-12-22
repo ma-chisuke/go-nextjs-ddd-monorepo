@@ -15,7 +15,7 @@ flowchart LR
     n_web -->|"4 operations"| n_facility
     n_web -->|"5 operations"| n_reservation
     n_facility -.->|"1 event"| n_reservation
-    n_reservation -.->|"3 events"| n_notification
+    n_reservation -.->|"4 events"| n_notification
 ```
 
 ## Calls
@@ -40,4 +40,5 @@ flowchart LR
 | facility | `facility.RoomRetired.v1` | reservation |
 | reservation | `reservation.ReservationCancelled.v1` | notification |
 | reservation | `reservation.ReservationConfirmed.v1` | notification |
+| reservation | `reservation.ReservationReminderDue.v1` | notification |
 | reservation | `reservation.ReservationRescheduled.v1` | notification |
