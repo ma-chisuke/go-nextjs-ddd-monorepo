@@ -62,10 +62,19 @@ refuse_prd() {
 }
 
 # The number of scenarios tagged @deployed: those that the configuration of
-# Playwright selects when SMOKE_USER is set.
+# Playwright selects when SMOKE_USER is set. Playwright fails a listing that
+# finds no test (seen locally with 1.66.1), and a project that make init
+# left has none, so --pass-with-no-tests makes that a count of 0. A file of
+# scenarios that does not load still fails the listing: the run says why.
 tagged() {
-  SMOKE_USER=listing pnpm --dir frontend exec playwright test --list --reporter=json \
-    | jq '[.. | .specs? // empty | .[]] | length'
+  local listing="$1"
+  if ! SMOKE_USER=listing pnpm --dir frontend exec playwright test --list --pass-with-no-tests --reporter=json \
+    > "$listing"; then
+    jq -r '.errors[]? | .message // tostring' "$listing" >&2 || true
+    echo "smoke: Playwright could not list the scenarios of frontend/e2e/, so none ran" >&2
+    return 1
+  fi
+  jq '[.. | .specs? // empty | .[]] | length' "$listing"
 }
 
 # Whether the site answers its health check, which calls no API. Outside the
@@ -152,8 +161,12 @@ scenario() {
   pool="$3"
   refuse_prd "$environment"
   : > "$records"
+  umask 077
+  work=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/smoke.XXXXXX")
+  trap finish EXIT
+  trap 'exit 130' INT TERM
   [ -x frontend/node_modules/.bin/playwright ] || pnpm install --frozen-lockfile
-  count=$(tagged)
+  count=$(tagged "$work/listing")
   if [ "$count" -eq 0 ]; then
     echo "smoke: no scenario of frontend/e2e/ is tagged @deployed, so nothing runs against $environment"
     return 0
@@ -162,10 +175,6 @@ scenario() {
   export PLAYWRIGHT_BROWSERS_PATH="$PWD/.cache/ms-playwright"
   pnpm --dir frontend exec playwright install --no-shell chromium > /dev/null
 
-  umask 077
-  work=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/smoke.XXXXXX")
-  trap finish EXIT
-  trap 'exit 130' INT TERM
   secret="$work/password"
   {
     head -c 24 /dev/urandom | base64 | tr -d '/+=\n'

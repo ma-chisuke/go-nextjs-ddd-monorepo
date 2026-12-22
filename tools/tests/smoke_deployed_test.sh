@@ -76,7 +76,11 @@ cat > "$tmp/bin/pnpm" << 'PNPM'
 set -euo pipefail
 printf 'pnpm %s\n' "$*" >> "$FAKE_CALLS"
 case "$*" in
-  "--dir frontend exec playwright test --list --reporter=json")
+  "--dir frontend exec playwright test --list --pass-with-no-tests --reporter=json")
+    if [ "$FAKE_TAGGED" = broken ]; then
+      echo '{"config": {}, "suites": [], "errors": [{"message": "SyntaxError: booking.spec.ts: Unexpected token (12:3)"}]}'
+      exit 1
+    fi
     jq -n --argjson count "$FAKE_TAGGED" \
       '{config: {}, suites: [{title: "booking.spec.ts", specs: [range($count) | {title: "a scenario \(.)", tags: ["@deployed"]}]}], errors: []}'
     ;;
@@ -257,6 +261,13 @@ check none status_is 0
 check none-says says "no scenario of frontend/e2e/ is tagged @deployed"
 check none-calls-no-aws not grep -q "^cognito-idp" "$tmp/calls"
 check none-asks-no-site not called "curl"
+
+# A file of scenarios that does not load fails the run with the error of
+# Playwright, and creates no user.
+FAKE_TAGGED=broken scenario stg
+check broken status_is 1
+check broken-says says "SyntaxError: booking.spec.ts: Unexpected token (12:3)"
+check broken-calls-no-aws not grep -q "^cognito-idp" "$tmp/calls"
 
 # A site that does not answer, as stg outside its working hours: no user,
 # and the way to start it.
