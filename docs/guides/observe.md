@@ -200,7 +200,7 @@ An alarm, a dashboard, or a person names the data with these:
 
 | What | Name |
 |---|---|
-| The process of a span, `resource.attributes.service.name` | `facility`, `facility-relay`, `reservation`, `reservation-relay`, `notification`, or `web`: the field `service` of the lines of the same process |
+| The process of a span, `resource.attributes.service.name` | The name of the process, such as `reservation`, `reservation-relay`, or `web`: the field `service` of the lines of the same process |
 | The log group and the stream of the spans | `/<environment>/<context>` and `spans/<process>`, such as `spans/relay` in `/stg/reservation`; `/<environment>/web` and `spans/web` |
 | The namespace of the metrics | None. CloudWatch keeps the metrics that arrive over OTLP without a namespace, and PromQL selects them by their names and labels |
 | The name of a metric | The name in the tables of [Metrics](#metrics) and [What it sends](#what-it-sends), such as `outbox.oldest_event.age`. A name with dots is quoted inside the braces: `{"outbox.oldest_event.age"}` |
