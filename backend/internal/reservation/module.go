@@ -20,12 +20,14 @@ import (
 
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/apitoken"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/event"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/job"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/outbox"
 	platformpostgres "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/postgres"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/usecase"
 	eventadapter "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/adapter/event"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/adapter/facility"
 	reservationhttp "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/adapter/http"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/adapter/jobs"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/adapter/postgres"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/app"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/domain"
@@ -111,7 +113,8 @@ func NewRelay(deps RelayDeps, publisher outbox.Publisher) *outbox.Relay {
 }
 
 // ConsumerDeps is what the consumer of Reservation, which handles the events
-// of other contexts, needs from the process that runs it.
+// of other contexts and runs the jobs of Reservation, needs from the process
+// that runs it.
 type ConsumerDeps struct {
 	// DB is the database of Reservation, connected as its runtime role. A
 	// consumer of events uses the writer alone (TPL-0032).
@@ -136,6 +139,19 @@ func NewEventHandler(deps ConsumerDeps) (event.Handler, error) {
 				return usecase.Changed{AggregateID: usecase.ID(in.Room), Fact: in.Fact}
 			}),
 	}, deps.Logger)
+}
+
+// NewReminder returns the handler of the job remind-organizers: the handler
+// of adapter/jobs over the use case RemindOrganizers, which writes the line
+// of who did what, with the fact of the invocation (TPL-0035, TPL-0036). The
+// consumer of the process hands it each invocation of the job that the
+// queue of Reservation holds.
+func NewReminder(deps ConsumerDeps) (job.Handler, error) {
+	reminders := app.NewReminders(postgres.NewTransactions(deps.DB), eventadapter.NewMapping(), app.ClockFunc(deps.Now))
+	return jobs.NewRemindOrganizers(usecase.Change(deps.Logger, "RemindOrganizers", reminders.RemindOrganizers,
+		func(in app.RemindOrganizersInput, _ app.ReminderRun) usecase.Changed {
+			return usecase.Changed{Fact: in.Invocation.Fact}
+		}), deps.Logger)
 }
 
 // newReservationID makes the id of a new reservation: a UUID version 7

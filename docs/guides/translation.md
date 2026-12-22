@@ -110,6 +110,7 @@ Use these Japanese terms. The table grows when a new term appears; add the term 
 | invocation (of a job by its schedule) | 呼び出し |
 | visibility timeout (of a queue) | 可視性タイムアウト |
 | advisory lock (PostgreSQL) | 勧告的ロック |
+| reminder (of a reservation that starts soon) | リマインダー |
 | ingress, entry (of requests) | 入口 |
 | unit (of Terragrunt) | ユニット |
 | ruleset (of a branch on GitHub) | ルールセット |

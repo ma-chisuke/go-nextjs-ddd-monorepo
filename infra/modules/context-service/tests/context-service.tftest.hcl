@@ -164,6 +164,11 @@ run "an_api_and_a_worker_that_publishes" {
     condition     = output.relays == tolist(["reservation-relay"]) && output.subscription == null
     error_message = "The worker that runs relay in a context that publishes is the relay of its outbox, which the alarms watch; a context without a subscription has nothing of one to watch."
   }
+
+  assert {
+    condition     = length(module.jobs) == 0 && output.jobs == null
+    error_message = "A context without jobs has no schedule, no dead-letter queue of schedules, and no role of Scheduler."
+  }
 }
 
 run "the_api_serves_through_service_connect" {
@@ -826,9 +831,128 @@ run "a_worker_alone_that_consumes" {
   }
 
   assert {
+    condition     = length(module.jobs) == 0 && output.jobs == null
+    error_message = "A context without jobs has no schedule, no dead-letter queue of schedules, and no role of Scheduler."
+  }
+
+  assert {
     condition     = aws_cloudwatch_log_stream.spans["notification-worker"].name == "spans/worker"
     error_message = "The spans of the worker go to the stream spans/worker."
   }
+}
+
+# Reservation with its consumer and a job of the first way of TPL-0036: the
+# schedule sends to the queue of the subscription, with its own retry policy
+# and dead-letter queue, and with a role that may send to that queue alone,
+# beside the dead-letter queue.
+run "a_consumer_with_a_job_through_its_queue" {
+  command = plan
+
+  variables {
+    workers = {
+      relay    = { command = ["relay"] }
+      consumer = { command = ["consumer"] }
+    }
+    subscription = {
+      sources     = ["/contexts/facility"]
+      event_types = ["facility.RoomRetired.v1"]
+    }
+    jobs = {
+      remind-organizers = {
+        schedule = "rate(5 minutes)"
+        way      = "queue"
+      }
+    }
+  }
+
+  assert {
+    condition = (
+      length(module.jobs) == 1
+      && keys(module.jobs[0].schedules) == ["remind-organizers"]
+      && module.jobs[0].schedules["remind-organizers"].group_name == "test-reservation"
+      && module.jobs[0].schedules["remind-organizers"].expression == "rate(5 minutes)"
+      && module.jobs[0].schedules["remind-organizers"].target_arn == module.subscription[0].queue_arn
+    )
+    error_message = "The job has a schedule in the group of the context, at its expression, that sends to the queue of the subscription."
+  }
+
+  assert {
+    condition = (
+      module.jobs[0].schedules["remind-organizers"].retry_maximum_event_age_seconds == 3600
+      && module.jobs[0].schedules["remind-organizers"].retry_maximum_attempts == 185
+      && module.jobs[0].schedules["remind-organizers"].dead_letter_arn == module.jobs[0].undelivered_queue_arn
+      && module.jobs[0].undelivered_queue_name == "reservation-jobs-undelivered"
+    )
+    error_message = "The schedule sets its retry policy, and keeps what it cannot hand over in reservation-jobs-undelivered."
+  }
+
+  assert {
+    condition = module.jobs[0].role_statements == [
+      {
+        sid       = "SendTheInvocations"
+        actions   = ["sqs:SendMessage"]
+        resources = [module.subscription[0].queue_arn]
+      },
+      {
+        sid       = "KeepWhatCannotBeSent"
+        actions   = ["sqs:SendMessage"]
+        resources = ["arn:aws:sqs:ap-northeast-1:123456789012:reservation-jobs-undelivered"]
+      },
+    ]
+    error_message = "The role of Scheduler may send to the queue of the context, and to the dead-letter queue of the schedules, and nothing else."
+  }
+
+  assert {
+    condition = output.jobs == {
+      undelivered_queue_name = "reservation-jobs-undelivered"
+      queue_name             = "reservation-events"
+      schedule_group_name    = "test-reservation"
+    }
+    error_message = "The alarms watch the dead-letter queue of the schedules, and know the queue to which the jobs send."
+  }
+
+  assert {
+    condition     = [for statement in local.task_statements : statement.sid] == ["SendSpans", "WriteSpans", "SendMetrics", "PublishEvents", "ConsumeEvents"]
+    error_message = "A job adds nothing to the role of the tasks: the consumer receives its invocations as it receives the events."
+  }
+}
+
+run "a_job_of_a_context_without_a_consumer_is_rejected" {
+  command = plan
+
+  variables {
+    jobs = {
+      remind-organizers = {
+        schedule = "rate(5 minutes)"
+        way      = "queue"
+      }
+    }
+  }
+
+  expect_failures = [var.jobs]
+}
+
+run "a_job_of_the_second_way_is_rejected_until_it_is_built" {
+  command = plan
+
+  variables {
+    workers = {
+      consumer = { command = ["consumer"] }
+    }
+    subscription = {
+      sources     = ["/contexts/facility"]
+      event_types = ["facility.RoomRetired.v1"]
+    }
+    jobs = {
+      close-the-day = {
+        schedule  = "cron(0 3 * * ? *)"
+        time_zone = "Asia/Tokyo"
+        way       = "task"
+      }
+    }
+  }
+
+  expect_failures = [var.jobs]
 }
 
 # Facility: an API alone, which neither publishes nor consumes.

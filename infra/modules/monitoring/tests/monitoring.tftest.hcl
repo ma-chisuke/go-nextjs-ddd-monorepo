@@ -483,6 +483,100 @@ run "a_schedule_that_stops_the_relays_leaves_out_their_absence" {
   }
 }
 
+# Reservation consumes events, and has a job that sends to its queue
+# (TPL-0036): the dead-letter queue of the schedules has the alarms of a
+# queue that must stay empty.
+run "the_dead_letter_queue_of_the_schedules_has_its_alarms" {
+  command = plan
+
+  variables {
+    subscriptions = {
+      notification = {
+        queue_name             = "notification-events"
+        dead_letter_queue_name = "notification-events-dlq"
+        undelivered_queue_name = "notification-events-undelivered"
+        rule_name              = "notification-events"
+      }
+      reservation = {
+        queue_name             = "reservation-events"
+        dead_letter_queue_name = "reservation-events-dlq"
+        undelivered_queue_name = "reservation-events-undelivered"
+        rule_name              = "reservation-events"
+      }
+    }
+    jobs = {
+      reservation = {
+        undelivered_queue_name = "reservation-jobs-undelivered"
+        queue_name             = "reservation-events"
+        schedule_group_name    = "stg-reservation"
+      }
+    }
+  }
+
+  assert {
+    condition = (
+      aws_cloudwatch_metric_alarm.metric["test-queue-reservation-jobs-undelivered-messages"].dimensions == tomap({ QueueName = "reservation-jobs-undelivered" })
+      && aws_cloudwatch_metric_alarm.metric["test-queue-reservation-jobs-undelivered-messages"].metric_name == "ApproximateNumberOfMessagesVisible"
+      && aws_cloudwatch_metric_alarm.metric["test-queue-reservation-jobs-undelivered-messages"].threshold == 0
+      && aws_cloudwatch_metric_alarm.metric["test-queue-reservation-jobs-undelivered-messages"].evaluation_periods == 1
+      && aws_cloudwatch_metric_alarm.metric["test-queue-reservation-jobs-undelivered-messages"].treat_missing_data == "notBreaching"
+      && strcontains(aws_cloudwatch_metric_alarm.metric["test-queue-reservation-jobs-undelivered-messages"].alarm_description, "#an-invocation-that-a-schedule-could-not-hand-over)")
+      && aws_cloudwatch_metric_alarm.metric["test-queue-reservation-jobs-undelivered-age"].dimensions == tomap({ QueueName = "reservation-jobs-undelivered" })
+      && aws_cloudwatch_metric_alarm.metric["test-queue-reservation-jobs-undelivered-age"].metric_name == "ApproximateAgeOfOldestMessage"
+      && aws_cloudwatch_metric_alarm.metric["test-queue-reservation-jobs-undelivered-age"].threshold == 86400
+    )
+    error_message = "An invocation that Scheduler could not hand over fires the alarm of its dead-letter queue, and a second one after a day."
+  }
+
+  assert {
+    condition     = contains(keys(aws_cloudwatch_metric_alarm.metric), "test-queue-reservation-events-age")
+    error_message = "In an environment without working hours, the queue to which a job sends keeps its alarm on its age."
+  }
+}
+
+# Outside the working hours, the schedule of a job puts its invocations on
+# the queue of the context, while its worker runs no task: the age of that
+# queue is no fault then, and no alarm watches it. The other queues keep
+# theirs, and the dead-letter queue of the schedules keeps its alarms.
+run "a_schedule_that_stops_the_workers_leaves_out_the_age_of_a_queue_of_jobs" {
+  command = plan
+
+  variables {
+    tasks_stop_outside_working_hours = true
+    subscriptions = {
+      notification = {
+        queue_name             = "notification-events"
+        dead_letter_queue_name = "notification-events-dlq"
+        undelivered_queue_name = "notification-events-undelivered"
+        rule_name              = "notification-events"
+      }
+      reservation = {
+        queue_name             = "reservation-events"
+        dead_letter_queue_name = "reservation-events-dlq"
+        undelivered_queue_name = "reservation-events-undelivered"
+        rule_name              = "reservation-events"
+      }
+    }
+    jobs = {
+      reservation = {
+        undelivered_queue_name = "reservation-jobs-undelivered"
+        queue_name             = "reservation-events"
+        schedule_group_name    = "stg-reservation"
+      }
+    }
+  }
+
+  assert {
+    condition = (
+      !contains(keys(aws_cloudwatch_metric_alarm.metric), "test-queue-reservation-events-age")
+      && contains(keys(aws_cloudwatch_metric_alarm.metric), "test-queue-notification-events-age")
+      && contains(keys(aws_cloudwatch_metric_alarm.metric), "test-queue-reservation-events-dlq-messages")
+      && contains(keys(aws_cloudwatch_metric_alarm.metric), "test-queue-reservation-jobs-undelivered-messages")
+    )
+    error_message = "The age of the queue of a job is left out, while the other queues and every dead-letter queue keep their alarms."
+  }
+}
+
 run "an_environment_without_subscribers_has_the_topic_alone" {
   command = plan
 

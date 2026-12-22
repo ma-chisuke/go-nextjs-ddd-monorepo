@@ -62,6 +62,11 @@ locals {
     },
   )
 
+  # The queues on which a schedule puts the invocations of jobs (TPL-0036)
+  # all night, while the worker runs no task: no alarm watches their age in an
+  # environment with working hours.
+  queues_of_jobs = toset([for context, jobs in var.jobs : jobs.queue_name])
+
   # The number of an instance, without the environment in front, such as 1
   # for stg-1, for the name of its alarms.
   instances = { for id in var.database.instance_identifiers : trimprefix(id, "${var.environment}-") => id }
@@ -116,6 +121,11 @@ locals {
           # Reported only while the queue holds a message.
           missing = "notBreaching"
         }
+      }
+      if !(var.tasks_stop_outside_working_hours && contains(local.queues_of_jobs, subscription.queue_name))
+    ]...),
+    merge([
+      for context, subscription in var.subscriptions : {
         "${var.environment}-queue-${subscription.dead_letter_queue_name}-messages" = {
           description = "An event that ${context} gave up on waits in its dead-letter queue: read why in its log, then move it back or delete it (${local.guide}#a-message-in-a-dead-letter-queue)."
           namespace   = "AWS/SQS"
@@ -143,6 +153,37 @@ locals {
           periods    = 1
           threshold  = local.t.dead_letter_age_seconds
           comparison = "GreaterThanThreshold"
+          # Reported only while the queue holds a message.
+          missing = "notBreaching"
+        }
+      }
+    ]...),
+    merge([
+      for context, jobs in var.jobs : {
+        "${var.environment}-queue-${jobs.undelivered_queue_name}-messages" = {
+          description = "Scheduler could not hand an invocation of a job of ${context} to its queue, and keeps it in ${jobs.undelivered_queue_name}: read why in the attributes of the message, fix the cause, then delete it (${local.guide}#an-invocation-that-a-schedule-could-not-hand-over)."
+          namespace   = "AWS/SQS"
+          metric      = "ApproximateNumberOfMessagesVisible"
+          dimensions  = tomap({ QueueName = jobs.undelivered_queue_name })
+          statistic   = "Maximum"
+          period      = 60
+          periods     = 1
+          threshold   = local.t.dead_letter_messages
+          comparison  = "GreaterThanThreshold"
+          # Reported only while the queue is active, as for the dead-letter
+          # queue of a consumer.
+          missing = "notBreaching"
+        }
+        "${var.environment}-queue-${jobs.undelivered_queue_name}-age" = {
+          description = "An invocation of a job of ${context} that Scheduler could not hand over still waits in ${jobs.undelivered_queue_name}, and expires with the retention of the queue: delete it once its cause is fixed (${local.guide}#an-invocation-that-a-schedule-could-not-hand-over)."
+          namespace   = "AWS/SQS"
+          metric      = "ApproximateAgeOfOldestMessage"
+          dimensions  = tomap({ QueueName = jobs.undelivered_queue_name })
+          statistic   = "Maximum"
+          period      = 300
+          periods     = 1
+          threshold   = local.t.dead_letter_age_seconds
+          comparison  = "GreaterThanThreshold"
           # Reported only while the queue holds a message.
           missing = "notBreaching"
         }
@@ -744,14 +785,18 @@ locals {
           region = local.region
           period = 60
           stat   = "Maximum"
-          metrics = flatten([
+          metrics = flatten(concat([
             for context, subscription in var.subscriptions : [
               ["AWS/SQS", "ApproximateNumberOfMessagesVisible", "QueueName", subscription.queue_name, { label = "${subscription.queue_name} waiting" }],
               ["AWS/SQS", "ApproximateNumberOfMessagesVisible", "QueueName", subscription.dead_letter_queue_name, { label = "${subscription.dead_letter_queue_name} waiting" }],
               ["AWS/SQS", "ApproximateNumberOfMessagesVisible", "QueueName", subscription.undelivered_queue_name, { label = "${subscription.undelivered_queue_name} waiting" }],
               ["AWS/SQS", "ApproximateAgeOfOldestMessage", "QueueName", subscription.queue_name, { label = "${subscription.queue_name} oldest, seconds", yAxis = "right" }],
             ]
-          ])
+            ], [
+            for context, jobs in var.jobs : [
+              ["AWS/SQS", "ApproximateNumberOfMessagesVisible", "QueueName", jobs.undelivered_queue_name, { label = "${jobs.undelivered_queue_name} waiting" }],
+            ]
+          ]))
         }
       },
     ] : widget if length(var.subscriptions) > 0],

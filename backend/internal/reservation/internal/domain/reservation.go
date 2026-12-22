@@ -42,6 +42,9 @@ type Reservation struct {
 	attendees int32
 	organizer Organizer
 	status    Status
+	// remindedFor is the start of which the organizer was last reminded
+	// (Remind), or the zero time.
+	remindedFor time.Time
 }
 
 // ID returns the id of the reservation.
@@ -61,6 +64,11 @@ func (r Reservation) Organizer() Organizer { return r.organizer }
 
 // Status returns whether the reservation holds its room.
 func (r Reservation) Status() Status { return r.status }
+
+// RemindedFor returns the start of which the organizer was last reminded, or
+// the zero time when the organizer was never reminded. A reservation that
+// was rescheduled since has another start, and is due again.
+func (r Reservation) RemindedFor() time.Time { return r.remindedFor }
 
 // Book books room for period, for attendees people, on behalf of organizer,
 // the person who books. id is the id of the new reservation, and now is the
@@ -163,6 +171,45 @@ func (r Reservation) CancelForRetiredRoom(retiredAt, now time.Time) (Reservation
 	return r.cancel(ReasonRoomRetired, now)
 }
 
+// ReminderNotice is how long before its start the organizer of a reservation
+// is reminded of it.
+const ReminderNotice = 30 * time.Minute
+
+// Remind reminds the organizer, at now, that the confirmed reservation starts
+// within ReminderNotice: the reservation records the start of which its
+// organizer was reminded, with the event ReservationReminderDue. The
+// organizer is reminded once for a start: a reservation that was rescheduled
+// since its reminder has a start of which nobody reminded the organizer, and
+// is due again.
+//
+// The process of Reservation reminds, and the store hands it only the
+// reservations that are due. So Remind refuses, as a mistake of its caller,
+// a cancelled reservation, one that has started, one that starts later than
+// ReminderNotice after now, and one whose organizer was reminded of this
+// start.
+func (r Reservation) Remind(now time.Time) (Reservation, []Event, error) {
+	switch {
+	case r.status == StatusCancelled:
+		return Reservation{}, nil, fmt.Errorf("domain: remind %s: the reservation is cancelled", r.id)
+	case !now.Before(r.period.Start):
+		return Reservation{}, nil, fmt.Errorf("domain: remind %s: the reservation has started", r.id)
+	case now.Before(r.period.Start.Add(-ReminderNotice)):
+		return Reservation{}, nil, fmt.Errorf("domain: remind %s: the reservation starts later than the notice of a reminder", r.id)
+	case r.remindedFor.Equal(r.period.Start):
+		return Reservation{}, nil, fmt.Errorf("domain: remind %s: the organizer was reminded of this start", r.id)
+	}
+	reminded := r
+	reminded.remindedFor = r.period.Start
+	return reminded, []Event{ReservationReminderDue{
+		Reservation: r.id,
+		Room:        r.room,
+		Period:      r.period,
+		Attendees:   r.attendees,
+		Organizer:   r.organizer.email,
+		OccurredAt:  now,
+	}}, nil
+}
+
 // cancel returns the reservation cancelled at now, for the reason, with its
 // event.
 func (r Reservation) cancel(reason CancellationReason, now time.Time) (Reservation, []Event, error) {
@@ -190,6 +237,15 @@ func Restore(id ReservationID, room RoomID, period Period, attendees int32, orga
 		organizer: organizer,
 		status:    status,
 	}
+}
+
+// RestoreReminder returns the reservation, which Restore rebuilt, with the
+// start of which its organizer was last reminded, as the store holds it: the
+// zero time when the organizer was never reminded. Like Restore, it checks no
+// rule.
+func (r Reservation) RestoreReminder(remindedFor time.Time) Reservation {
+	r.remindedFor = remindedFor
+	return r
 }
 
 // checkTerms applies the rules that a booking and a rescheduling share, and

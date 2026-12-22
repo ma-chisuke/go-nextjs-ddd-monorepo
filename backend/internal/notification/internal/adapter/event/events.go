@@ -38,6 +38,7 @@ type UseCases struct {
 	NotifyConfirmation func(context.Context, app.NotifyConfirmationInput) error
 	NotifyRescheduling func(context.Context, app.NotifyReschedulingInput) error
 	NotifyCancellation func(context.Context, app.NotifyCancellationInput) error
+	NotifyReminder     func(context.Context, app.NotifyReminderInput) error
 }
 
 // process is the actor of every use case that the handler calls: the
@@ -98,6 +99,16 @@ func handle(ctx context.Context, notifier UseCases, e platformevent.Envelope) er
 			Fact:         e.Fact(),
 			Cancellation: app.Cancellation{Booking: c.translate(), RoomRetired: c.Reason == reasonRoomRetired},
 		})
+	case reservationReservationReminderDueV1:
+		var r reminder
+		if err := read(e.Data, &r); err != nil {
+			return err
+		}
+		return notifier.NotifyReminder(ctx, app.NotifyReminderInput{
+			Actor:    process,
+			Fact:     e.Fact(),
+			Reminder: app.Reminder{Booking: r.translate(), Attendees: r.Attendees},
+		})
 	default:
 		return ErrUnknownType
 	}
@@ -142,6 +153,15 @@ type cancellation struct {
 	Reason string `json:"reason"`
 }
 
+// reminder is the data of reservation.ReservationReminderDue.v1: the
+// reservation starts soon, and its organizer is due a reminder of that
+// start.
+type reminder struct {
+	booking
+
+	Attendees int `json:"attendees"`
+}
+
 // reasonRoomRetired is the reason of a cancellation because the room was
 // retired.
 const reasonRoomRetired = "room-retired"
@@ -179,6 +199,10 @@ func checkAttendees(attendees int) []error {
 		return []error{errors.New("attendees is missing or below 1")}
 	}
 	return nil
+}
+
+func (r *reminder) check() []error {
+	return append(r.booking.check(), checkAttendees(r.Attendees)...)
 }
 
 func (c *cancellation) check() []error {

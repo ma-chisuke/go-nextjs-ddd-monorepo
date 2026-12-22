@@ -89,6 +89,14 @@ inputs = {
   }
   relays = flatten([for context in local.system.contexts : dependency[context].outputs.relays])
 
+  # The jobs that run through the queue of a context (TPL-0036), for the
+  # alarms on the dead-letter queue of their schedules; a context without
+  # such a job has no key `jobs`, as for `subscription`.
+  jobs = {
+    for context in local.system.contexts : context => dependency[context].outputs.jobs
+    if try(dependency[context].outputs.jobs, null) != null
+  }
+
   database = {
     instance_identifiers = dependency.database.outputs.instance_identifiers
     serverless           = dependency.database.outputs.serverless

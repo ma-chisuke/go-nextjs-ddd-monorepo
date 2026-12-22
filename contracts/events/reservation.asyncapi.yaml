@@ -7,9 +7,10 @@ info:
     The integration events that the Reservation context publishes, and those
     of other contexts that it receives. Another context reads the events of
     Reservation to act on a booking without asking Reservation, as
-    Notification does to send mail to the organizer. Reservation receives
-    the retirement of a room from Facility, and cancels the reservations of
-    the room that have not ended.
+    Notification does to send mail to the organizer, or to remind the
+    organizer of a reservation that starts soon. Reservation receives the
+    retirement of a room from Facility, and cancels the reservations of the
+    room that have not ended.
 
     Every event is a CloudEvents 1.0 envelope in JSON. Its `type` names the
     event and its version, such as `reservation.ReservationConfirmed.v1`, and
@@ -34,6 +35,14 @@ info:
     once for each fact (TPL-0031). It answers an event of a type that it does
     not receive here with an error, and an event whose `data` breaks its
     contract too, so that both end in its dead-letter queue.
+
+    The queue of Reservation also holds the invocations of its jobs, which
+    the schedules of EventBridge Scheduler put there in the envelope of an
+    event, of the type `reservation.job.<job>`, such as
+    `reservation.job.remind-organizers` (TPL-0036). They are not events:
+    they do not travel over the event bus, no other context sees them, and
+    this document does not list them. The package `platform/job` of the
+    backend defines them.
   license:
     name: MIT No Attribution
     url: https://spdx.org/licenses/MIT-0.html
@@ -54,6 +63,8 @@ channels:
         $ref: "#/components/messages/reservationRescheduled"
       reservationCancelled:
         $ref: "#/components/messages/reservationCancelled"
+      reservationReminderDue:
+        $ref: "#/components/messages/reservationReminderDue"
   facilityEvents:
     $ref: ./facility.asyncapi.yaml#/channels/facilityEvents
 operations:
@@ -81,6 +92,14 @@ operations:
       $ref: "#/channels/reservationEvents"
     messages:
       - $ref: "#/channels/reservationEvents/messages/reservationCancelled"
+  publishReservationReminderDue:
+    action: send
+    title: Publish ReservationReminderDue
+    summary: The organizer of a reservation that starts soon is due a reminder of its start.
+    channel:
+      $ref: "#/channels/reservationEvents"
+    messages:
+      - $ref: "#/channels/reservationEvents/messages/reservationReminderDue"
   receiveRoomRetired:
     action: receive
     title: Receive RoomRetired
@@ -136,6 +155,20 @@ components:
                 const: reservation.ReservationCancelled.v1
               data:
                 $ref: ./reservation/ReservationCancelled.v1.json
+    reservationReminderDue:
+      name: reservation.ReservationReminderDue.v1
+      title: ReservationReminderDue, version 1
+      summary: A confirmed reservation starts within 30 minutes, and its organizer is due a reminder of that start, once for each start.
+      contentType: application/cloudevents+json
+      payload:
+        allOf:
+          - $ref: "#/components/schemas/cloudEvent"
+          - type: object
+            properties:
+              type:
+                const: reservation.ReservationReminderDue.v1
+              data:
+                $ref: ./reservation/ReservationReminderDue.v1.json
   schemas:
     cloudEvent:
       type: object

@@ -68,6 +68,8 @@ func NewHandler(deps Deps) (event.Handler, error) {
 			func(in app.NotifyReschedulingInput) usecase.Changed { return about(in.Fact, in.Rescheduling.Booking) }),
 		NotifyCancellation: usecase.ChangeWithoutResult(deps.Logger, "NotifyCancellation", notifier.NotifyCancellation,
 			func(in app.NotifyCancellationInput) usecase.Changed { return about(in.Fact, in.Cancellation.Booking) }),
+		NotifyReminder: usecase.ChangeWithoutResult(deps.Logger, "NotifyReminder", notifier.NotifyReminder,
+			func(in app.NotifyReminderInput) usecase.Changed { return about(in.Fact, in.Reminder.Booking) }),
 	})
 }
 

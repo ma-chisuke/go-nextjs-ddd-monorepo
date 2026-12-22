@@ -16,6 +16,12 @@
 #     to it (sqs:SendMessage), so that an event that the rule cannot deliver
 #     would be lost after all,
 #   - a rule with a target has no alarm that watches its dimension RuleName,
+#   - a schedule of Amazon EventBridge Scheduler, the invocations of a job
+#     (TPL-0036), has no dead-letter queue, or no retry policy of its own,
+#     or its dead-letter queue has no alarm that watches its dimension
+#     QueueName, so that an invocation that it could not hand over would go
+#     unseen; Scheduler sends to that queue with the role of the schedule,
+#     whose policy the tests of infra/modules/job-schedules check,
 #   - there is no topic <environment>-alarms, or it is not encrypted,
 #   - an alarm does not notify the topic when it goes to ALARM, or when it
 #     goes back to OK,
@@ -46,6 +52,9 @@
 #                  actions>, each list joined with commas, "-" for none
 #            watches <alarm name> <dimension>=<value>
 #            deployment <rule name> <ARN of a target>
+#            schedule <group> <name> <ARN of its target> <ARN of its
+#                     dead-letter queue, or "-"> <its retry policy, as
+#                     <maximum age>/<maximum attempts>, or "-">
 #
 # Run from the root of the repository. Prints the findings, and fails if there
 # is one.
@@ -133,6 +142,13 @@ awk -F '\t' -v environment="$environment" '
   $1 == "deployment" {
     deployment_target[$3] = deployment_target[$3] " " $2
   }
+  $1 == "schedule" {
+    schedules++
+    schedule_group[schedules] = $2
+    schedule_name[schedules] = $3
+    schedule_dead_letter[schedules] = $5
+    schedule_retry[schedules] = $6
+  }
   END {
     if (alarm_count == 0) {
       finding("no alarm of " name " in CloudWatch: the rehearsal read none, so it proves nothing about the alarms (infra/modules/monitoring)")
@@ -163,6 +179,21 @@ awk -F '\t' -v environment="$environment" '
       }
       if (target_retry[i] == "-" || target_retry[i] == "") {
         finding(where " has no retry policy of its own: the modules name one, so that a change of the defaults of EventBridge changes nothing (TPL-0035)")
+      }
+    }
+    for (i = 1; i <= schedules; i++) {
+      where = "the schedule " schedule_name[i] " of the group " schedule_group[i]
+      queue = schedule_dead_letter[i]
+      if (queue == "-" || queue == "") {
+        finding(where " has no dead-letter queue: an invocation of its job that Scheduler cannot hand over is lost (infra/modules/job-schedules, TPL-0036)")
+      } else {
+        sub(/.*:/, "", queue)
+        if (!(("QueueName=" queue) in watched)) {
+          finding("the dead-letter queue " queue " of the schedule " schedule_name[i] " has no alarm: a message there is an invocation of a job that Scheduler could not hand over (infra/modules/monitoring, TPL-0036)")
+        }
+      }
+      if (schedule_retry[i] == "-" || schedule_retry[i] == "") {
+        finding(where " has no retry policy of its own: the module names one, so that a change of the defaults of Scheduler changes nothing (infra/modules/job-schedules, TPL-0036)")
       }
     }
     for (i = 1; i <= rule_count; i++) {

@@ -1,7 +1,8 @@
 # The Reservation context: infra/modules/context-service. Three processes,
 # as in compose.yaml: its API, which calls the API of Facility; the relay of
 # its outbox, which puts its events on the bus (TPL-0013); and its consumer,
-# which reads the events of Facility from its queue.
+# which reads the events of Facility from its queue, and runs the jobs whose
+# schedules put their invocations there (TPL-0036).
 
 locals {
   env   = read_terragrunt_config(find_in_parent_folders("env.hcl")).locals
@@ -138,6 +139,13 @@ inputs = {
   # `make gen` writes the file from that document, and the local system reads
   # it too (infra/local/main.tf).
   subscription = jsondecode(file("${get_repo_root()}/infra/subscriptions/${local.name}.gen.json"))
+
+  # The jobs of the context, with their schedules and their ways (TPL-0036):
+  # each of the way queue puts an invocation on the queue of the
+  # subscription, which the consumer runs. lint-arch compares the file with
+  # the list of jobs of backend/cmd/reservation (rule arch/job-list), and the
+  # local system reads it too (infra/local/main.tf).
+  jobs = jsondecode(file("${get_repo_root()}/infra/live/_units/contexts/${local.name}.jobs.json")).jobs
 
   environment_variables = {
     FACILITY_API_URL = dependency.facility.outputs.api_url

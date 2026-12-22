@@ -1,7 +1,7 @@
 # Reservation
 
 Reservation は、部屋の予約を受け持つ。ある時間帯に部屋を予約し、予約を変更し、予約を取り消す。1つの部屋の確定した予約どうしが重ならないようにする。
-部屋そのものは受け持たない。部屋が要るたびに Facility へ問い合わせ、写しは持たない。例外は部屋が廃止されたことの記録であり、Facility のイベントから知る。この記録が、その部屋の予約を取り消すきっかけになる。予約を主催者に知らせるのは Notification の役目であり、Notification は Reservation のイベントから予約のことを知る。
+部屋そのものは受け持たない。部屋が要るたびに Facility へ問い合わせ、写しは持たない。例外は部屋が廃止されたことの記録であり、Facility のイベントから知る。この記録が、その部屋の予約を取り消すきっかけになる。予約を主催者に知らせるのは Notification の役目であり、Notification は Reservation のイベントから予約のことを知る。まもなく始まる予約のリマインダーを主催者に送るのも、Notification の役目である。
 以下の言葉は[用語集](glossary.ja.md)の言葉である。
 
 ## 業務領域の種類
@@ -31,15 +31,16 @@ Reservation は、部屋の予約を受け持つ。ある時間帯に部屋を�
 
 ## イベント
 
-Reservation は3つの統合イベントを発行する。[`contracts/events/reservation.asyncapi.yaml`](../../../contracts/events/reservation.asyncapi.yaml) がそれらを記述し、[`contracts/events/reservation/`](../../../contracts/events/reservation/) の JSON Schema がそれぞれのデータを定める。
+Reservation は4つの統合イベントを発行する。[`contracts/events/reservation.asyncapi.yaml`](../../../contracts/events/reservation.asyncapi.yaml) がそれらを記述し、[`contracts/events/reservation/`](../../../contracts/events/reservation/) の JSON Schema がそれぞれのデータを定める。
 
 | イベント | Reservation が発行するとき |
 |---|---|
 | `reservation.ReservationConfirmed.v1` | 部屋を予約したとき |
 | `reservation.ReservationRescheduled.v1` | 予約を変更するたび。新しい時間帯と参加人数に、予約のほかの値を添える |
 | `reservation.ReservationCancelled.v1` | 予約を取り消したとき。人が求めたからか、部屋が廃止されたからかを `reason` が示す |
+| `reservation.ReservationReminderDue.v1` | 確定した予約が30分以内に始まるとき。開始時刻ごとに1回である。ジョブ `remind-organizers`（後述）がその予約を見つける |
 
-- ドメインは、変更のたびにそのドメインイベントを返す。`ReservationConfirmed`、`ReservationRescheduled`、`ReservationCancelled` のどれかである。ユースケースは変更の関数の中から、ポート `app.EventMapping` 経由でドメインイベントを詰め替えに渡す。そのとき、変更の SQL 文が返した、変更のあとの予約のバージョンも渡す。詰め替えは `internal/adapter/event/` にあり、公開された契約を知る唯一のコードである（TPL-0031）。詰め替えは、ドメインイベントごとに統合イベントを0個、1個、または複数返す。統合イベントは CloudEvents の封筒である。封筒の `subject` は予約の ID である。`sequence` は渡されたバージョンである。`factid` は、その事実に新しく割り当てた ID であり、1つのドメインイベントのどの封筒も同じ値を持つ。ユースケースは封筒をイベントのストアに渡す。ストアは、変更と同じトランザクションの中でそれをテーブル `outbox` に書く（TPL-0013）。したがって、変更がコミットされればイベントも必ず保存され、コミットされなければ保存されない。拒否された変更はイベントを保存しない。同じ冪等キーで再び届いた予約のリクエストも、イベントを保存しない。
+- ドメインは、変更のたびにそのドメインイベントを返す。`ReservationConfirmed`、`ReservationRescheduled`、`ReservationReminderDue`、`ReservationCancelled` のどれかである。ユースケースは変更の関数の中から、ポート `app.EventMapping` 経由でドメインイベントを詰め替えに渡す。そのとき、変更の SQL 文が返した、変更のあとの予約のバージョンも渡す。詰め替えは `internal/adapter/event/` にあり、公開された契約を知る唯一のコードである（TPL-0031）。詰め替えは、ドメインイベントごとに統合イベントを0個、1個、または複数返す。統合イベントは CloudEvents の封筒である。封筒の `subject` は予約の ID である。`sequence` は渡されたバージョンである。`factid` は、その事実に新しく割り当てた ID であり、1つのドメインイベントのどの封筒も同じ値を持つ。ユースケースは封筒をイベントのストアに渡す。ストアは、変更と同じトランザクションの中でそれをテーブル `outbox` に書く（TPL-0013）。したがって、変更がコミットされればイベントも必ず保存され、コミットされなければ保存されない。拒否された変更はイベントを保存しない。同じ冪等キーで再び届いた予約のリクエストも、イベントを保存しない。
 - プラットフォームの中継（`internal/platform/outbox`）は、イベントの ID の順に送信箱を読む。この順は、変更の順にほぼ一致する。中継は各イベントをブローカーに渡し、そのあとで発行済みの印を付ける。中継は予約ごとの順序を保つ。同じ予約のより前のイベント、つまり `sequence` がより低いイベントが送信箱で待っているあいだは、イベントは待つ。ほかの予約のイベントは先へ進む（TPL-0031）。そのために、送信箱は各イベントの `subject` と `sequence` を専用の列にも持つ。`module.go` の `NewRelay` が、ブローカーを受け取って中継を組み立てる。中継は同時にいくつも動かせ、各イベントは最初にそれを取った中継が発行する。
 - 中継は、独立したプロセス `reservation relay` として動く。これは Reservation のコマンドに引数 `relay` を与えたもので、API と同じイメージから動く（TPL-0014）。中継は `platform/awsevents` を通して、`EVENT_BUS_NAME` が指す EventBridge のバスに発行する。そのバスがなければ、起動しない。
 - 配信は少なくとも1回である。中継がイベントをブローカーに渡したあと、印を付ける前に止まると、そのイベントは同じ `id` のまま再び発行される。中継の先のバスは順序を保たないので、1つの予約のイベントが、順序を入れ替えて届くこともある。受け取る側は、処理した各イベントの `factid` を受信箱に記録する。`factid` は、1つの事実のどの封筒も持つ。順序が問題になるときは、1つの予約のイベントの `sequence` を比べる。`time` は、イベントを読む人のためのものである。
@@ -60,6 +61,22 @@ Reservation は、ほかの文脈のイベントを1つ受け取る。同じ Asy
 - ユースケースのログ行は、`aggregate_id` に部屋を示し、イベントの封筒を添える。何を取り消しても、行はイベントにつき1行である。ハンドラーは、取り消した予約ごとに `reservation_id` を添えた行を書く。事実がすでに処理されていたときも、1行書く。
 - Facility のイベントは個人データを含まないので、文書は保持期間を宣言しない。キューはメッセージを14日間保持し、`inbox` と `retired_rooms` の行を消すものはない。
 
+## ジョブ
+
+Reservation はジョブを1つ持つ。ジョブとは、EventBridge Scheduler のスケジュールが始める定期の処理である（TPL-0036）。
+Reservation のコマンドは、リスト `jobs` にジョブをそのハンドラーとともに挙げる。[`infra/live/_units/contexts/reservation.jobs.json`](../../../infra/live/_units/contexts/reservation.jobs.json) は、ジョブにスケジュールと方式を与える。2つが同じジョブを挙げていなければ、lint-arch が失敗する（`arch/job-list`）。
+
+| ジョブ | スケジュール | すること |
+|---|---|---|
+| `remind-organizers` | 5分ごと。Reservation のキューを通す | 30分以内に始まる確定した予約の主催者に、それぞれリマインダーを出す。開始時刻ごとに1回である（`RemindOrganizers`） |
+
+- スケジュールは、Reservation の SQS のキューにメッセージを置く。メッセージは種類 `reservation.job.remind-organizers` のイベントの封筒であり、呼び出しが予定された時刻を持つ（TPL-0036 の1つめの方式）。Reservation の受け取る側は、イベントを読むのと同じキューからこれを読み、`platform/job` を通して `internal/adapter/jobs/` のジョブのハンドラーに渡す。リストにないジョブはエラーになり、デッドレターキューに入る。
+- ハンドラーは、Reservation のプロセスとして、呼び出しを `RemindOrganizers` に渡す（TPL-0030）。ユースケースは、`platform/postgres` の `RunJob` の上にある `Transactions.RunJob` を通して、1つのトランザクションで仕事をする。このトランザクションは、呼び出しの事実をテーブル `inbox` に記録し、ジョブのロックを取る。事実は、ジョブと予定された時刻から `platform/job` が作る。ロックは、トランザクションの勧告的ロックである。再び届いた呼び出しは何も変えない。ほかの実行がロックを持っているあいだの実行は、何もせず、エラーなしで終わる。その呼び出しは処理済みとなり、次の呼び出しが仕事をする。
+- ユースケースは、確定した予約のうち、今より後で今から `ReminderNotice`（30分）以内に始まるものを早い順に選ぶ。ただし、その開始時刻のリマインダーを主催者がすでに受けた予約は除く。1回の実行でリマインダーを出すのは100件までである（`app.RemindersPerRun`）。残りは次の実行を待ち、ハンドラーは、上限で止まったことを1行で示す。ユースケースは、呼び出しが予定された時刻ではなく、時計で決める。
+- リマインダーはそれぞれ予約の変更（`Reservation.Remind`）である。この変更は、主催者にリマインダーを出した開始時刻を列 `reminded_for` に保存し、イベント `ReservationReminderDue` を送信箱に保存する。リマインダーの後に変更された予約は別の時刻に始まるので、新しい開始時刻について再び時期を迎える。リマインダーの1つが失敗すれば、事実を含めてトランザクションの何も保存せず、呼び出しはまた届く。
+- ユースケースのログ行は集約を示さず、イベントの封筒を示すのと同じ形で呼び出しを示す。何にリマインダーを出しても、行は呼び出しにつき1行である。ハンドラーは、主催者にリマインダーの時期が来た予約ごとに、`reservation_id` を添えた行を書く。`platform/job` は、呼び出しごとに、`job`・`scheduled_time`・実行の終わり方を添えた行を書く。
+- 手元でも、AWS Emulator がスケジュールを5分ごとに呼び出す。[サービスを手元で動かす](../../guides/run-locally.ja.md#ジョブを動かす)のとおり、`make job CONTEXT=reservation JOB=remind-organizers` を使えば、ジョブをすぐ動かせる。
+
 ## 決まり
 
 - 予約は、主催者（サインインして予約をした人）が、ある参加人数のために、1つの部屋をある時間帯だけ押さえたものである。予約は確定しているか、取り消されているかのどちらかである。
@@ -75,11 +92,12 @@ Reservation は、ほかの文脈のイベントを1つ受け取る。同じ Asy
 - 1つの部屋の確定した予約どうしは重ならない。まずユースケースが確かめ、同じ瞬間に保存しようとした2つのリクエストの間では、排他制約 `reservations_no_overlap` が決める。
 - 変更した予約は、新しい予約と同じ決まりに従う。取り消した予約は、変更も、もう一度の取り消しもできない。
 - 予約は、始まる30分前まで取り消せる。取り消した時点から、その時間帯の部屋は空く。
+- 確定した予約の主催者は、予約が始まる前の30分以内に、その開始時刻のリマインダーを1回受ける。その後に変更された予約なら、新しい開始時刻のリマインダーを再び受ける。取り消した予約と、始まった予約には、リマインダーを出さない。
 - どの変更も、読んだときの予約のバージョンを示し、それ以降に予約が変わっていれば失敗する（楽観的ロック）。
 - ユースケースの中では、書き込みの時点で予約が読んだときから変わっていれば、読み取りからやり直す。実行は3回までである。クライアントが読んだバージョンは毎回比べるので、古いバージョンに対する変更は拒まれ、決してやり直されない。
 - 同じ冪等キーと同じ内容で再び届いた予約のリクエストは、何も新しく予約せず、最初の予約を受け取る。内容が違えば失敗する。
 
-数値はドメインの定数である。`internal/domain/period.go` には `PeriodStep`・`LongestPeriod`・`CancellationNotice` がある。`internal/domain/organizer.go` には `LongestPersonID`・`LongestEmail` がある。誰が予約を変えられるかの決まりは、`Reservation` のメソッド `MayReschedule` と `MayCancel` である。役割は、`internal/domain/actor.go` の `RoleStaff` である。
+数値はドメインの定数である。`internal/domain/period.go` には `PeriodStep`・`LongestPeriod`・`CancellationNotice` がある。`internal/domain/reservation.go` には `ReminderNotice` がある。`internal/domain/organizer.go` には `LongestPersonID`・`LongestEmail` がある。誰が予約を変えられるかの決まりは、`Reservation` のメソッド `MayReschedule` と `MayCancel` である。役割は、`internal/domain/actor.go` の `RoleStaff` である。
 
 ## ほかの文脈から必要とするもの
 
@@ -110,4 +128,4 @@ Reservation は、予約と変更のたびに、部屋の定員・利用時間�
 - 部屋が廃止されたことを、画面はこの文脈の写しからではなく Facility から知る。ページが部屋を読み、`app/_compose/` が `room.ts` の `retired` に変える。部屋の廃止より前に読んだページから予約や変更を送ると、room-retired が返る。フォームはそれを専用の文言で表示し、ページは部屋の今の状態を見せる。
 - 人が対処できる problem の種類には、それぞれ専用の文言がある。関係する項目があれば、文言はその項目に出る（`problems.ts`）。ほかの problem は、title と detail をそのまま表示する。
 
-<!-- i18n-source: README.md sha256:ae82c4c260de4471025371c8c8eada59a3b1edae060b9af0f144d22eb3bbea6a -->
+<!-- i18n-source: README.md sha256:4a5c280118e7732c6284fc8ed784435d0e859164d9d9fd1ebaaac53b44ee8d9d -->

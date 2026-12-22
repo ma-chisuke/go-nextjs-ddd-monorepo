@@ -233,6 +233,31 @@ variable "workers" {
   }
 }
 
+variable "jobs" {
+  description = <<-EOT
+    The jobs of the context, by name, such as `remind-organizers`: the scheduled work that a schedule of Amazon EventBridge Scheduler starts (TPL-0036). The unit reads them from `<context>.jobs.json` beside it, which lint-arch compares with the list of jobs of the command of the context (rule `arch/job-list`).
+    `schedule` is an expression of `rate` or `cron`, such as `rate(5 minutes)`, and `time_zone` the time zone of a cron expression, a name of the IANA database, UTC without it.
+    `way` is how the job runs. `queue`, the first way of TPL-0036, puts a message on the queue of the subscription of the context, which its consumer runs: the module creates the schedule of each such job, with its retry policy, the dead-letter queue of the schedules, and the role with which Scheduler sends (infra/modules/job-schedules). A context with such a job has a subscription and a worker that consumes its queue. The second way, `task`, a task of its own, is not built yet.
+  EOT
+  type = map(object({
+    schedule  = string
+    time_zone = optional(string)
+    way       = string
+  }))
+  default  = {}
+  nullable = false
+
+  validation {
+    condition     = alltrue([for job in values(var.jobs) : job.way == "queue"])
+    error_message = "The module runs a job of the way queue alone, the first way of TPL-0036; the way task, a task of its own, is not built yet."
+  }
+
+  validation {
+    condition     = alltrue([for job in values(var.jobs) : job.way != "queue"]) || (var.subscription != null && length(var.workers) > 0)
+    error_message = "A job of the way queue needs a consumer: a subscription, whose queue the schedule sends to, and a worker that consumes it, in a mode consumer of the command of the context (TPL-0036)."
+  }
+}
+
 variable "working_hours" {
   description = <<-EOT
     The working hours of the environment (TPL-0034), or null for an environment whose services run all the time. The unit passes `working_hours` of env.hcl, and the variable has no default, so that no unit leaves it out.

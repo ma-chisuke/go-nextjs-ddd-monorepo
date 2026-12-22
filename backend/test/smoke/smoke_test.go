@@ -8,7 +8,9 @@
 // At its end, staff retires the room: the event of Facility goes through the
 // relay of Facility and the queue of Reservation to the consumer of
 // Reservation, which cancels the reservation of the room, and the mail of
-// that cancellation says why.
+// that cancellation says why. A reservation that starts soon gets its
+// reminder when the job of Reservation runs, which the test starts as a
+// person does locally, with `make job` (reminder_test.go).
 // `make smoke` starts the system and runs this test, which fails when the
 // system is not up.
 //

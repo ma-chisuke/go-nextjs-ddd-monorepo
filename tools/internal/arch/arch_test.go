@@ -121,7 +121,7 @@ func TestMessages(t *testing.T) {
 		RuleTransactionPort: bookingApp + "/holds.go:22: [arch/transaction-port] a function that Holds.Hold runs in a " +
 			"transaction uses h.mapping, whose type Mapping is a port and not one of the stores of the transaction. Fix: " +
 			"the function runs again after each conflict and holds its transaction open while it runs, so it touches the " +
-			"database alone: call the port before Run, HandleFact, or ReadStale, hand the answer to the function, and read again " +
+			"database alone: call the port before Run, HandleFact, RunJob, or ReadStale, hand the answer to the function, and read again " +
 			"inside the function, through its stores, what the decision rests on. See TPL-0032.",
 		RuleTransactionNested: bookingApp + "/holds.go:23: [arch/transaction-nested] a function that Holds.Hold runs in " +
 			"a transaction uses h.tx, whose type Transactions is the port of the transactions, and so starts a second " +

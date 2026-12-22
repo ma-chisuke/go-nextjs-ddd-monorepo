@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/event"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/job"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/domain"
 )
 
@@ -67,6 +68,15 @@ type Transactions interface {
 	// moment run fn once: the record of the second waits for the transaction
 	// of the first.
 	HandleFact(ctx context.Context, fact event.Fact, fn func(Stores) error) (bool, error)
+	// RunJob runs fn as HandleFact does, for an invocation of a job
+	// (TPL-0036): in its transaction, the fact of the invocation is recorded
+	// in the inbox of Reservation first, and the lock of the job is taken
+	// until the transaction ends. fn is skipped when the inbox holds the fact
+	// already (job.HandledBefore), and when another run holds the lock
+	// (job.LockTaken), whose fact is recorded all the same: the next
+	// invocation does the work. It reports job.Ran when fn ran in the
+	// transaction that committed.
+	RunJob(ctx context.Context, inv job.Invocation, fn func(Stores) error) (job.Outcome, error)
 	// ReadStale runs fn in one read-only transaction, on a reader of the
 	// database when the service has one. What fn reads may lack the changes
 	// of the last moments, so a use case reads there only where that does no
@@ -129,6 +139,12 @@ type ReservationStore interface {
 	// of their id. Each stays locked until the transaction ends, so that no
 	// other transaction changes it meanwhile.
 	Holding(ctx context.Context, room domain.RoomID, after time.Time) ([]Versioned, error)
+	// DueForReminder returns the confirmed reservations that start after now
+	// and no later than until, whose organizer was not reminded of that
+	// start, with their versions, in the order of their start and then of
+	// their id, limit of them at most. Each stays locked until the
+	// transaction ends, so that no other transaction changes it meanwhile.
+	DueForReminder(ctx context.Context, now, until time.Time, limit int) ([]Versioned, error)
 }
 
 // RoomStore keeps the rooms that Facility retired, as Reservation learned

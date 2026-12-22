@@ -938,6 +938,57 @@ EOF
   passes
 }
 
+case_lint_arch__job_in_the_unit_alone() {
+  # The unit of Reservation schedules a job that the command of Reservation
+  # does not list: the consumer would send each invocation to the
+  # dead-letter queue.
+  local jobs=infra/live/_units/contexts/reservation.jobs.json
+  put "$jobs" << 'EOF'
+{
+  "jobs": {
+    "remind-organizers": {
+      "schedule": "rate(5 minutes)",
+      "way": "queue"
+    },
+    "close-the-day": {
+      "schedule": "cron(0 3 * * ? *)",
+      "time_zone": "Asia/Tokyo",
+      "way": "queue"
+    }
+  }
+}
+EOF
+  fails "$jobs:7: [arch/job-list]"
+  prints 'does not name it, so the consumer would send each of its invocations to the dead-letter queue'
+  run git checkout -q -- "$jobs"
+  passes
+}
+
+case_lint_arch__job_in_the_command_alone() {
+  # The command of Reservation lists a job that its unit does not schedule:
+  # no schedule would ever start it.
+  local module
+  module=$(backend_module)
+  put backend/cmd/reservation/more_jobs.go << EOF
+package main
+
+import (
+  "$module/internal/platform/job"
+  "$module/internal/reservation"
+)
+
+var moreJobs = job.List[reservation.ConsumerDeps]{
+  {Name: "close-the-day", Way: job.Queue, New: reservation.NewReminder},
+}
+
+var _ = moreJobs
+EOF
+  fails 'backend/cmd/reservation/more_jobs.go:9: [arch/job-list]'
+  prints 'so no schedule would ever start it'
+  drop backend/cmd/reservation/more_jobs.go
+  passes
+}
+
 case_test_commit_msg() {
   # A script that accepts every subject must fail its tests.
   put tools/scripts/commit-msg.sh << 'EOF'

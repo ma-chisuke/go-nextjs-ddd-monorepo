@@ -56,6 +56,24 @@ type ReservationCancelled struct {
 	OccurredAt time.Time
 }
 
+// ReservationReminderDue says that a confirmed reservation starts within
+// ReminderNotice, and that its organizer is to be reminded of its start: the
+// reminder of that start fell due. It carries the whole reservation, so that
+// whoever reminds the organizer knows when and where it starts. A
+// reservation has one for each start of which its organizer was reminded.
+type ReservationReminderDue struct {
+	Reservation ReservationID
+	Room        RoomID
+	Period      Period
+	Attendees   int32
+	// Organizer is the email address of the organizer at the time of the
+	// booking, to which a notice goes; the events do not name the id.
+	Organizer string
+	// OccurredAt is when the reminder fell due: when Reservation found the
+	// reservation due.
+	OccurredAt time.Time
+}
+
 // CancellationReason says why a reservation was cancelled.
 type CancellationReason int
 
@@ -77,3 +95,5 @@ func (ReservationConfirmed) event() {}
 func (ReservationRescheduled) event() {}
 
 func (ReservationCancelled) event() {}
+
+func (ReservationReminderDue) event() {}

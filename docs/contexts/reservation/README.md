@@ -1,7 +1,7 @@
 # Reservation
 
 Reservation is responsible for the bookings of rooms: it books a room for a period, reschedules a reservation, and cancels it, and it never lets two confirmed reservations of one room overlap.
-It is not responsible for the rooms themselves: it asks Facility about a room each time it needs one, and keeps no copy, except the record that a room was retired, which it learns from an event of Facility and which cancels the reservations of the room. Telling the organizer about a booking belongs to Notification, which learns of it from the events of Reservation.
+It is not responsible for the rooms themselves: it asks Facility about a room each time it needs one, and keeps no copy, except the record that a room was retired, which it learns from an event of Facility and which cancels the reservations of the room. Telling the organizer about a booking belongs to Notification, which learns of it from the events of Reservation, and so does reminding the organizer of a reservation that starts soon.
 The words below are those of the [glossary](glossary.md).
 
 ## Kind of subdomain
@@ -31,15 +31,16 @@ Each operation hands its use case the actor that the token names: a person with 
 
 ## Events
 
-Reservation publishes three integration events. [`contracts/events/reservation.asyncapi.yaml`](../../../contracts/events/reservation.asyncapi.yaml) describes them, and the JSON Schemas in [`contracts/events/reservation/`](../../../contracts/events/reservation/) define their data.
+Reservation publishes four integration events. [`contracts/events/reservation.asyncapi.yaml`](../../../contracts/events/reservation.asyncapi.yaml) describes them, and the JSON Schemas in [`contracts/events/reservation/`](../../../contracts/events/reservation/) define their data.
 
 | Event | When Reservation publishes it |
 |---|---|
 | `reservation.ReservationConfirmed.v1` | When a room is booked |
 | `reservation.ReservationRescheduled.v1` | Each time a reservation is rescheduled, with the new period and attendees and the rest of the reservation |
 | `reservation.ReservationCancelled.v1` | When a reservation is cancelled: because a person asked for it, or because its room was retired, which `reason` says |
+| `reservation.ReservationReminderDue.v1` | When a confirmed reservation starts within 30 minutes, once for each start: the job `remind-organizers` (below) finds it |
 
-- Each change of the domain returns its domain event: `ReservationConfirmed`, `ReservationRescheduled`, or `ReservationCancelled`. In the function of the change, the use case hands the domain events to the mapping, through the port `app.EventMapping`, with the version of the reservation after the change, which the statement of the change returned. The mapping, in `internal/adapter/event/`, is the only code that knows the published contract (TPL-0031). It returns the integration events of each domain event, none, one, or several: CloudEvents envelopes whose `subject` is the id of the reservation, whose `sequence` is that version, and whose `factid` is a new id of the fact, the same in every envelope of one domain event. The use case hands the envelopes to the store of events, which writes them to the table `outbox` in the transaction of the change (TPL-0013). So an event is stored if and only if its change commits. A refused change stores no event, and neither does a booking that comes again with its idempotency key.
+- Each change of the domain returns its domain event: `ReservationConfirmed`, `ReservationRescheduled`, `ReservationReminderDue`, or `ReservationCancelled`. In the function of the change, the use case hands the domain events to the mapping, through the port `app.EventMapping`, with the version of the reservation after the change, which the statement of the change returned. The mapping, in `internal/adapter/event/`, is the only code that knows the published contract (TPL-0031). It returns the integration events of each domain event, none, one, or several: CloudEvents envelopes whose `subject` is the id of the reservation, whose `sequence` is that version, and whose `factid` is a new id of the fact, the same in every envelope of one domain event. The use case hands the envelopes to the store of events, which writes them to the table `outbox` in the transaction of the change (TPL-0013). So an event is stored if and only if its change commits. A refused change stores no event, and neither does a booking that comes again with its idempotency key.
 - The relay of the platform (`internal/platform/outbox`) reads the outbox in the order of the event ids, which is close to the order of the changes, hands each event to the broker, and then marks it as published. It keeps the order of each reservation: an event waits while an earlier event of its reservation, one with a lower `sequence`, waits in the outbox, and the events of other reservations go on (TPL-0031). The outbox holds the `subject` and the `sequence` of each event in columns of their own for that. `NewRelay` in `module.go` builds it for a broker. Several relays can run at once, and each event goes to the one that takes it first.
 - The relay runs as a process of its own, `reservation relay`: the command of Reservation with the argument `relay`, from the image of the API (TPL-0014). It publishes to the EventBridge bus that `EVENT_BUS_NAME` names, through `platform/awsevents`, and refuses to start when that bus does not exist.
 - Delivery is at least once. When a relay stops after it handed an event to the broker and before it marked the event, the event is published again, with the same `id`. Events of one reservation can also arrive out of order, because the bus behind the relay keeps no order. A consumer records in its inbox the `factid` of each event that it handled, which every envelope of one fact carries. When the order matters, it compares the `sequence` of the events of a reservation. The `time` is for a person who reads the event.
@@ -60,6 +61,22 @@ Reservation receives one event of another context, which a receive operation of 
 - The line of the use case names the room in `aggregate_id`, with the envelope of the event: one line for the event, whatever it cancelled. The handler logs a line for each reservation that it cancelled, with `reservation_id`, and a line when the fact was handled before.
 - The events of Facility hold no personal data, so the document declares no retention: the queues keep a message for 14 days, and nothing deletes the rows of `inbox` and `retired_rooms`.
 
+## Jobs
+
+Reservation has one job: scheduled work that a schedule of EventBridge Scheduler starts (TPL-0036).
+The command of Reservation names it, with its handler, in its list `jobs`, and [`infra/live/_units/contexts/reservation.jobs.json`](../../../infra/live/_units/contexts/reservation.jobs.json) gives it its schedule and its way. lint-arch fails when the two do not name the same jobs (`arch/job-list`).
+
+| Job | Schedule | What it does |
+|---|---|---|
+| `remind-organizers` | Every 5 minutes, through the queue of Reservation | Reminds the organizer of each confirmed reservation that starts within 30 minutes, once for each start (`RemindOrganizers`) |
+
+- The schedule puts a message on the SQS queue of Reservation: the envelope of an event of the type `reservation.job.remind-organizers`, with the time for which the invocation was scheduled (the first way of TPL-0036). The consumer of Reservation, which reads the queue for its events, hands it to the handler of the job in `internal/adapter/jobs/`, through `platform/job`. A job that the list does not name is an error, and ends in the dead-letter queue.
+- The handler hands `RemindOrganizers` the invocation, as the process of Reservation (TPL-0030). The use case does its work in one transaction, through `Transactions.RunJob`, over `RunJob` of `platform/postgres`. The transaction records the fact of the invocation, which `platform/job` makes from the job and the time for which it was scheduled, in the table `inbox`, and takes the lock of the job, an advisory lock of the transaction. An invocation that comes again changes nothing. A run while another run holds the lock does nothing and ends without an error; its invocation counts as handled, and the next invocation does the work.
+- The use case selects the confirmed reservations that start after now and at most `ReminderNotice`, 30 minutes, from now, and whose organizer was not reminded of that start, the earliest first. It reminds 100 of them at most (`app.RemindersPerRun`); the others wait for the next run, and the handler says in a line that the run stopped at the limit. It decides by the clock, not by the time for which the invocation was scheduled.
+- Each reminder is a change of the reservation, `Reservation.Remind`, which stores the start of which the organizer was reminded in the column `reminded_for`, and the event `ReservationReminderDue` in the outbox. A reservation that was rescheduled after its reminder starts at another time, so it is due again for its new start. When one reminder fails, nothing of the transaction is stored, the fact included, and the invocation comes again.
+- The line of the use case names no aggregate, and names the invocation as it names the envelope of an event: one line for each invocation, whatever it reminded. The handler logs a line for each reservation whose organizer is due a reminder, with `reservation_id`. `platform/job` logs a line for each invocation, with `job`, `scheduled_time`, and how the run ended.
+- Locally, AWS Emulator invokes the schedule too, every five minutes; `make job CONTEXT=reservation JOB=remind-organizers` runs the job at once, as [Run the services locally](../../guides/run-locally.md#run-a-job) says.
+
 ## Rules
 
 - A reservation books one room for a period, for a number of attendees, made by its organizer, the person who signed in and booked it. It is confirmed or cancelled.
@@ -75,11 +92,12 @@ Reservation receives one event of another context, which a receive operation of 
 - Two confirmed reservations of one room never overlap. The use case checks first, and the exclusion constraint `reservations_no_overlap` decides between two requests that store at the same moment.
 - A rescheduled reservation follows the same rules as a new one. A cancelled reservation is neither rescheduled nor cancelled again.
 - A reservation can be cancelled until 30 minutes before it starts. Once it is cancelled, its room is free for its period.
+- The organizer of a confirmed reservation is reminded of its start once, within 30 minutes before it starts. A reservation that was rescheduled since is reminded again, of its new start. A cancelled reservation, and one that has started, is not reminded.
 - Each change names the version of the reservation that it read, and fails when the reservation changed since (optimistic locking).
 - Inside the use case, a write that finds the reservation changed since the use case read it runs the use case again from its read, up to three runs. The version that the client read is compared on each run, so a change that the client made on an old version is refused, never run again.
 - A booking that comes again with the same idempotency key and the same content books nothing new and gets the first reservation; with other content, it fails.
 
-The numbers are constants of the domain: `PeriodStep`, `LongestPeriod`, and `CancellationNotice` in `internal/domain/period.go`, and `LongestPersonID` and `LongestEmail` in `internal/domain/organizer.go`. The rules of who changes a reservation are the methods `MayReschedule` and `MayCancel` of `Reservation`, and the role is `RoleStaff` in `internal/domain/actor.go`.
+The numbers are constants of the domain: `PeriodStep`, `LongestPeriod`, and `CancellationNotice` in `internal/domain/period.go`, `ReminderNotice` in `internal/domain/reservation.go`, and `LongestPersonID` and `LongestEmail` in `internal/domain/organizer.go`. The rules of who changes a reservation are the methods `MayReschedule` and `MayCancel` of `Reservation`, and the role is `RoleStaff` in `internal/domain/actor.go`.
 
 ## What Reservation needs from other contexts
 

@@ -26,6 +26,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/event"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/job"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/app"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/domain"
 )
@@ -58,6 +59,8 @@ type Store struct {
 	// each of the next runs that write.
 	meanwhile []func(app.Stores) error
 	runs      int
+	// locks holds the jobs whose lock another run holds (TakeLock).
+	locks map[string]bool
 
 	mappingOnce sync.Once
 	mapping     *Mapping
@@ -120,6 +123,54 @@ func (s *Store) HandleFact(_ context.Context, fact event.Fact, fn func(app.Store
 		return false, err
 	}
 	return handled, nil
+}
+
+// RunJob runs fn as HandleFact does, for the fact of the invocation of a job,
+// and skips fn while another run holds the lock of the job (TakeLock): the
+// fact is recorded all the same, as the adapter does. It reports how the run
+// that was kept ended.
+func (s *Store) RunJob(_ context.Context, inv job.Invocation, fn func(app.Stores) error) (job.Outcome, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var outcome job.Outcome
+	err := s.run(func(t *tx) error {
+		if t.state.facts[inv.Fact.ID] {
+			outcome = job.HandledBefore
+			return nil
+		}
+		if t.state.facts == nil {
+			t.state.facts = map[uuid.UUID]bool{}
+		}
+		t.state.facts[inv.Fact.ID] = true
+		if s.locks[inv.Job] {
+			outcome = job.LockTaken
+			return nil
+		}
+		outcome = job.Ran
+		return fn(t.stores())
+	})
+	if err != nil {
+		return 0, err
+	}
+	return outcome, nil
+}
+
+// TakeLock takes the lock of the job, as a run that holds it does: every run
+// of the job finds the lock taken until ReleaseLock.
+func (s *Store) TakeLock(name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.locks == nil {
+		s.locks = map[string]bool{}
+	}
+	s.locks[name] = true
+}
+
+// ReleaseLock gives the lock of the job back.
+func (s *Store) ReleaseLock(name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.locks, name)
 }
 
 // Facts returns how many facts the inbox holds.
@@ -352,6 +403,25 @@ func (s reservations) Holding(_ context.Context, room domain.RoomID, after time.
 	}
 	slices.SortFunc(holding, func(a, b app.Versioned) int { return compare(a.Reservation, b.Reservation) })
 	return holding, nil
+}
+
+// DueForReminder returns the confirmed reservations that start after now and
+// no later than until, whose organizer was not reminded of that start, in the
+// order of (start, id), limit of them at most.
+func (s reservations) DueForReminder(_ context.Context, now, until time.Time, limit int) ([]app.Versioned, error) {
+	var due []app.Versioned
+	for _, stored := range s.tx.state.rows {
+		r := stored.reservation
+		start := r.Period().Start
+		if r.Status() == domain.StatusConfirmed && start.After(now) && !start.After(until) && !r.RemindedFor().Equal(start) {
+			due = append(due, app.Versioned{Reservation: r, Version: stored.version})
+		}
+	}
+	slices.SortFunc(due, func(a, b app.Versioned) int { return compare(a.Reservation, b.Reservation) })
+	if len(due) > limit {
+		due = due[:limit]
+	}
+	return due, nil
 }
 
 // rooms implements app.RoomStore over a transaction. One transaction runs at

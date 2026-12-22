@@ -19,6 +19,7 @@ Reservations of rooms, confirmed and cancelled.
 | created_at | timestamp with time zone |  | false |  |  | When the room was booked. |
 | updated_at | timestamp with time zone |  | false |  |  | When the reservation last changed. |
 | organizer_id | text |  | true |  |  | The id of the person who booked the room, as the provider with which people sign in gives it. Null for a reservation booked before people signed in to book, which only staff cancels (TPL-0030). |
+| reminded_for | timestamp with time zone |  | true |  |  | The start of which the organizer was last reminded, by the job remind-organizers (TPL-0036). Null while the organizer was never reminded. A confirmed reservation whose start differs from it, such as one rescheduled since, is due for a reminder again when it starts soon. |
 
 ## Constraints
 
@@ -68,6 +69,7 @@ erDiagram
   timestamp_with_time_zone created_at
   timestamp_with_time_zone updated_at
   text organizer_id
+  timestamp_with_time_zone reminded_for
 }
 "reservation.idempotency_keys" {
   uuid reservation_id FK

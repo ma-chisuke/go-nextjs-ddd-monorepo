@@ -110,6 +110,7 @@ locals {
       security_group_id = "sg-${substr(sha256(context), 0, 17)}"
       service_names     = [context]
       subscription      = null
+      jobs              = null
       relays            = []
     }
   }

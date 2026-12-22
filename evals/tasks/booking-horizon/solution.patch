@@ -70,7 +70,7 @@ diff --git a/backend/internal/reservation/internal/domain/period.go b/backend/in
 diff --git a/backend/internal/reservation/internal/domain/reservation.go b/backend/internal/reservation/internal/domain/reservation.go
 --- a/backend/internal/reservation/internal/domain/reservation.go
 +++ b/backend/internal/reservation/internal/domain/reservation.go
-@@ -206,6 +206,9 @@
+@@ -262,6 +262,9 @@
  			"The period lasts %s, and a reservation lasts at most %s.", describe(period.Length()), describe(LongestPeriod)))
  	case period.Start.Before(now):
  		return newError(KindPeriodInPast, "The period starts in the past.")
@@ -157,7 +157,7 @@ diff --git a/docs/contexts/reservation/README.ja.md b/docs/contexts/reservation/
  どの操作も、すべての API に共通する problem で答えることもある。有効なトークンのないリクエストには [unauthenticated](../../problems/unauthenticated.ja.md) で答える。ほかは [malformed-request](../../problems/malformed-request.ja.md)・[validation-error](../../problems/validation-error.ja.md)・[unsupported-media-type](../../problems/unsupported-media-type.ja.md)・[not-found](../../problems/not-found.ja.md)・[method-not-allowed](../../problems/method-not-allowed.ja.md)・[internal-error](../../problems/internal-error.ja.md) である。
  予約を変える操作は、共通の problem [too-many-conflicts](../../problems/too-many-conflicts.ja.md) で答えることもある。3回の試行のどれでも、同じデータへの別の変更が割り込んだときである。
  `bookRoom` は、予約が保持できない ID かメールアドレスをトークンが示す人に、共通の problem [forbidden](../../problems/forbidden.ja.md) で答える。文書が文脈を名指したなら、プロセスも同じく拒む。
-@@ -66,7 +66,7 @@
+@@ -83,7 +83,7 @@
  - 主催者は、255文字以下のその人の ID と、予約を取った時点のその人のメールアドレスからなる。予約についてのメールは、このアドレスに届く。プロセスは予約できない。人がサインインして予約するようになる前の予約は、アドレスだけを持ち、主催者の ID を持たない。
  - 予約を変更できるのは、主催者だけである。予約を取り消せるのは、主催者と、スタッフ（役割 `staff` を持つ人）である。スタッフは、ほかの人が取った予約も取り消せる。プロセスは、どちらもできない。主催者の ID のない予約は、誰も変更できず、取り消せるのはスタッフだけである。予約を読むことと一覧することは、どの呼び出し元にもできる。
  - 誰が予約を変えられるかの決まりは、その予約についてのほかのどの決まりよりも先に確かめる。ユースケースは、予約を読んだらすぐ、バージョン、状態、時間帯より先にこの決まりを確かめる。したがって、予約を変えられない呼び出し元は、示したバージョンや予約の状態にかかわらず not-the-organizer を受け取る。
@@ -166,12 +166,12 @@ diff --git a/docs/contexts/reservation/README.ja.md b/docs/contexts/reservation/
  - 参加人数は1人以上で、部屋の定員に収まる。
  - 時間帯は、部屋のタイムゾーンで読んだ、ある1日の利用時間の中に収まる。
  - 廃止された部屋は、時間帯と参加人数にかかわらず予約できず、その部屋の予約も変更できない。ドメインは、時間帯と参加人数を見る前に room-retired で拒む。部屋がいつ廃止されたかは Facility が伝える。Reservation がイベントを処理したあとは、`retired_rooms` の記録も伝える。この記録は、Facility が廃止の前に答えていたときにも、リクエストを拒む。すでに取り消した予約なら、そのことを先に伝える。
-@@ -110,4 +110,4 @@
+@@ -128,4 +128,4 @@
  - 部屋が廃止されたことを、画面はこの文脈の写しからではなく Facility から知る。ページが部屋を読み、`app/_compose/` が `room.ts` の `retired` に変える。部屋の廃止より前に読んだページから予約や変更を送ると、room-retired が返る。フォームはそれを専用の文言で表示し、ページは部屋の今の状態を見せる。
  - 人が対処できる problem の種類には、それぞれ専用の文言がある。関係する項目があれば、文言はその項目に出る（`problems.ts`）。ほかの problem は、title と detail をそのまま表示する。
  
--<!-- i18n-source: README.md sha256:ae82c4c260de4471025371c8c8eada59a3b1edae060b9af0f144d22eb3bbea6a -->
-+<!-- i18n-source: README.md sha256:680828a4f82112365b76969bc4e29522890371f8c3afe70d5331c6a8eb67b71d -->
+-<!-- i18n-source: README.md sha256:4a5c280118e7732c6284fc8ed784435d0e859164d9d9fd1ebaaac53b44ee8d9d -->
++<!-- i18n-source: README.md sha256:9f525a8c7ea81bd37c9691fe550d268899a47469765ed9db7ca4f54fe9b1650b -->
 diff --git a/docs/contexts/reservation/README.md b/docs/contexts/reservation/README.md
 --- a/docs/contexts/reservation/README.md
 +++ b/docs/contexts/reservation/README.md
@@ -184,7 +184,7 @@ diff --git a/docs/contexts/reservation/README.md b/docs/contexts/reservation/REA
  Every operation can also answer with the problems that every API shares: [unauthenticated](../../problems/unauthenticated.md), [malformed-request](../../problems/malformed-request.md), [validation-error](../../problems/validation-error.md), [unsupported-media-type](../../problems/unsupported-media-type.md), [not-found](../../problems/not-found.md), [method-not-allowed](../../problems/method-not-allowed.md), and [internal-error](../../problems/internal-error.md).
  An operation that changes a reservation can answer with the shared problem [too-many-conflicts](../../problems/too-many-conflicts.md), when other changes of the same data came in between on each of its three tries.
  `bookRoom` answers with the shared problem [forbidden](../../problems/forbidden.md) a person whose token names an id or an email address that a reservation cannot keep; it would refuse a process too, if the document named a context.
-@@ -66,7 +66,7 @@
+@@ -83,7 +83,7 @@
  - The organizer is the id of the person, with at most 255 characters, and the email address of the person at the time of the booking, to which the mails about the reservation go. A process books nothing. A reservation booked before people signed in to book has the address alone, and no organizer id.
  - Only the organizer reschedules a reservation. The organizer, or staff, a person with the role `staff`, cancels it, also when another person booked it. A process does neither. No one reschedules a reservation without an organizer id, and only staff cancels it. Every caller reads and lists the reservations.
  - The rule of who may change a reservation comes before every other rule about it: the use case asks it as soon as it has read the reservation, before the version, the state, and the period. So a caller who may not change a reservation gets not-the-organizer whatever version it names and whatever state the reservation is in.

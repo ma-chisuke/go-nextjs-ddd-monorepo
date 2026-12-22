@@ -33,6 +33,12 @@ type Querier interface {
 	// One page of reservations in the order of (starts_at, id), after the given
 	// pair. A filter that is null selects every reservation.
 	ListReservations(ctx context.Context, arg ListReservationsParams) ([]ListReservationsRow, error)
+	// The confirmed reservations that start after now and no later than until,
+	// whose organizer was not reminded of that start, in the order of
+	// (starts_at, id), at most max_rows of them, each locked until the end of the
+	// transaction. A reservation that another transaction changes meanwhile is
+	// read after that transaction ends, and left out when it no longer matches.
+	ListReservationsDueForReminder(ctx context.Context, arg ListReservationsDueForReminderParams) ([]ListReservationsDueForReminderRow, error)
 	// The confirmed reservations of the room that end after the instant, in the
 	// order of (starts_at, id), each locked until the end of the transaction. A
 	// reservation that another transaction changes meanwhile is read after that

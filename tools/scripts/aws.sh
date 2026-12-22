@@ -8,10 +8,17 @@
 #                        until it is healthy, and copy the CA of its endpoint
 #                        to .cache/aws-emulator/ca.pem
 #        aws.sh apply    apply infra/local/ to the running emulator with
-#                        Terraform: the event bus, and the queue and the rule
-#                        of each context that consumes events
+#                        Terraform: the event bus, the queue and the rule of
+#                        each context that consumes events, and the schedules
+#                        of the jobs that run through such a queue
 #        aws.sh env      print the environment that points the AWS SDKs and
 #                        Terraform at the emulator, as `export` lines for eval
+#        aws.sh job <context> <job>
+#                        run a job of the way queue once (TPL-0036): put on
+#                        the queue of the context the message that the
+#                        schedule of the job holds, with the placeholders of
+#                        Scheduler filled in for now, as Scheduler would
+#                        (make job)
 #
 # The endpoint is HTTPS on the loopback address, port AWS_PORT (19297). The
 # emulator makes its certificate and the CA at every start, so `server` copies
@@ -122,6 +129,46 @@ apply() {
   rm -f "$log"
 }
 
+# The emulator invokes the schedules that `apply` creates at their times; a
+# person, or the smoke test, runs a job at once with this. The message is
+# the input of the schedule as the emulator holds it, which
+# infra/modules/job-schedules wrote, so a job runs locally from what runs it
+# in AWS. Scheduler fills in the placeholders of the input at each
+# invocation, and so does this, with now as the time for which it was
+# scheduled: the consumer makes the fact of the invocation from that time,
+# so two runs in one second are one invocation.
+job() {
+  local context="${1:-}" name="${2:-}" schedule input target queue url now execution
+  if [ -z "$context" ] || [ -z "$name" ]; then
+    echo "usage: aws.sh job <context> <job>, such as aws.sh job reservation remind-organizers" >&2
+    exit 2
+  fi
+  eval "$(environment)"
+  # infra/local applies the schedules as the environment local, which names
+  # their group (infra/modules/job-schedules).
+  if ! schedule=$(aws scheduler get-schedule --group-name "local-$context" --name "$name" --output json 2>&1); then
+    echo "aws: AWS Emulator holds no schedule $name in the group local-$context: name a job of the way queue in infra/live/_units/contexts/$context.jobs.json, and start the system with \`make up\` or apply it with \`make aws-apply\`" >&2
+    exit 1
+  fi
+  target=$(jq -r '.Target.Arn' <<< "$schedule")
+  queue=${target##*:}
+  now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  execution=$(uuidgen 2> /dev/null || cat /proc/sys/kernel/random/uuid)
+  input=$(jq -r --arg now "$now" --arg execution "$(tr '[:upper:]' '[:lower:]' <<< "$execution")" '.Arn as $arn | .Target.Input
+    | gsub("<aws\\.scheduler\\.scheduled-time>"; $now)
+    | gsub("<aws\\.scheduler\\.schedule-arn>"; $arn)
+    | gsub("<aws\\.scheduler\\.execution-id>"; $execution)
+    | gsub("<aws\\.scheduler\\.attempt-number>"; "1")' <<< "$schedule")
+  if grep -q '<aws\.scheduler\.' <<< "$input"; then
+    echo "aws: the input of the schedule $name holds a placeholder that this script does not fill in:" >&2
+    printf '%s\n' "$input" >&2
+    exit 1
+  fi
+  url=$(aws sqs get-queue-url --queue-name "$queue" --query QueueUrl --output text)
+  aws sqs send-message --queue-url "$url" --message-body "$input" --output json > /dev/null
+  echo "aws: put the invocation of the job $name of $context, scheduled for $now, on the queue $queue"
+}
+
 case "${1:-}" in
   server)
     server
@@ -132,8 +179,11 @@ case "${1:-}" in
   env)
     environment
     ;;
+  job)
+    job "${@:2}"
+    ;;
   *)
-    echo "usage: aws.sh server|apply|env" >&2
+    echo "usage: aws.sh server|apply|env|job <context> <job>" >&2
     exit 2
     ;;
 esac

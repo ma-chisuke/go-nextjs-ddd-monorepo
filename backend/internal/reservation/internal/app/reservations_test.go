@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/event"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/job"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/app"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/app/apptest"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/domain"
@@ -284,6 +285,10 @@ func (w withStores) Run(ctx context.Context, fn func(app.Stores) error) error {
 
 func (w withStores) HandleFact(ctx context.Context, fact event.Fact, fn func(app.Stores) error) (bool, error) {
 	return w.Store.HandleFact(ctx, fact, func(st app.Stores) error { return fn(w.wrap(st)) })
+}
+
+func (w withStores) RunJob(ctx context.Context, inv job.Invocation, fn func(app.Stores) error) (job.Outcome, error) {
+	return w.Store.RunJob(ctx, inv, func(st app.Stores) error { return fn(w.wrap(st)) })
 }
 
 // racing stands for a database in which another request stored its

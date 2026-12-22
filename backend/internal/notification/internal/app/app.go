@@ -1,6 +1,6 @@
 // Package app holds the use cases of the Notification context: they send the
 // organizer of a reservation a mail when the reservation is confirmed, when
-// it is rescheduled, and when it is cancelled.
+// it is rescheduled, when it is cancelled, and when it starts soon.
 //
 // Notification is a supporting subdomain: it has one rule, send the mail of
 // each fact once. So its use cases are transaction scripts that call the
@@ -87,6 +87,25 @@ type NotifyCancellationInput struct {
 // when the mail or the database fails: the event then comes again.
 func (n *Notifier) NotifyCancellation(ctx context.Context, in NotifyCancellationInput) error {
 	return n.notify(ctx, in.Fact, cancelledMail(in.Cancellation))
+}
+
+// NotifyReminderInput is what NotifyReminder needs.
+type NotifyReminderInput struct {
+	// Actor is who notifies: the process of Notification.
+	Actor Actor
+	// Fact is the fact that the event reports, which sends its mail once.
+	Fact     event.Fact
+	Reminder Reminder
+}
+
+// NotifyReminder sends the organizer the mail that the reservation starts
+// soon, when and in which room, unless the mail of the fact was sent before.
+// Reservation reports each start of a reservation once, so a reservation
+// that was rescheduled since its reminder gets a mail for its new start. It
+// returns an error when the mail or the database fails: the event then comes
+// again.
+func (n *Notifier) NotifyReminder(ctx context.Context, in NotifyReminderInput) error {
+	return n.notify(ctx, in.Fact, reminderMail(in.Reminder))
 }
 
 // notify sends m once for the fact, through the inbox of Notification, the

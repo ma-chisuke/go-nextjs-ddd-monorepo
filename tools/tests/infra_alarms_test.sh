@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Tests for tools/scripts/infra-alarms.sh: every service, dead-letter queue,
-# and rule has an alarm, the target of every rule keeps what it cannot
-# deliver, and every alarm reaches the topic of the alarms. The facts are
+# and rule has an alarm, the target of every rule and every schedule of a
+# job keeps what it cannot deliver, and every alarm reaches the topic of the
+# alarms. The facts are
 # those of the rehearsal of the sample contexts; nothing here runs Terraform
 # or reaches the emulator.
 #
@@ -102,6 +103,11 @@ alarm stg-web-unhealthy-targets $topic $topic
 watches stg-web-unhealthy-targets TargetGroup=targetgroup/stg-web/29e6a0e2a7b808d2
 watches stg-web-unhealthy-targets LoadBalancer=app/stg-web/84d24bff356c6c7f
 deployment stg-deployment-failed $topic
+schedule stg-reservation remind-organizers $sqs:reservation-events $sqs:reservation-jobs-undelivered 3600/185
+alarm stg-queue-reservation-jobs-undelivered-age $topic $topic
+watches stg-queue-reservation-jobs-undelivered-age QueueName=reservation-jobs-undelivered
+alarm stg-queue-reservation-jobs-undelivered-messages $topic $topic
+watches stg-queue-reservation-jobs-undelivered-messages QueueName=reservation-jobs-undelivered
 EOF
 )
 
@@ -153,6 +159,17 @@ target other other-events $sqs:other-events - 3600/10" "$(
 $at: [rehearse/alarms] the target $topic of the rule stg-deployment-failed of the bus default has no retry policy of its own: the modules name one, so that a change of the defaults of EventBridge changes nothing (TPL-0035)
 $at: [rehearse/alarms] the target $sqs:other-events of the rule other-events of the bus other has no dead-letter queue: an event that it cannot deliver is lost (TPL-0035)
 $at: [rehearse/alarms] the rule other-events of the bus other has no alarm on the events that it could neither deliver nor keep (infra/modules/monitoring, TPL-0035)
+EOF
+)" 1
+
+# A schedule of a job without a dead-letter queue and without a retry
+# policy, and one whose dead-letter queue has no alarm (TPL-0036).
+expect schedule "$(grep -v -e 'QueueName=reservation-jobs-undelivered$' <<< "$facts")
+schedule stg-reservation close-the-day $sqs:reservation-events - -" "$(
+  cat << EOF
+$at: [rehearse/alarms] the dead-letter queue reservation-jobs-undelivered of the schedule remind-organizers has no alarm: a message there is an invocation of a job that Scheduler could not hand over (infra/modules/monitoring, TPL-0036)
+$at: [rehearse/alarms] the schedule close-the-day of the group stg-reservation has no dead-letter queue: an invocation of its job that Scheduler cannot hand over is lost (infra/modules/job-schedules, TPL-0036)
+$at: [rehearse/alarms] the schedule close-the-day of the group stg-reservation has no retry policy of its own: the module names one, so that a change of the defaults of Scheduler changes nothing (infra/modules/job-schedules, TPL-0036)
 EOF
 )" 1
 

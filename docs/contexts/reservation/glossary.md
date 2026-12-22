@@ -17,6 +17,7 @@ Each row names an exported type of the package `backend/internal/reservation/int
 | `ReservationConfirmed` | reservation confirmed | A room was booked: the new reservation holds its room for its period, with its attendees. |
 | `ReservationRescheduled` | reservation rescheduled | A confirmed reservation was rescheduled: it holds its room for its new period, with its new attendees. |
 | `ReservationCancelled` | reservation cancelled | A reservation was cancelled, for a reason, and holds its room no more: the room is free for its period, unless it was retired. |
+| `ReservationReminderDue` | reminder due | A confirmed reservation starts within 30 minutes, and its organizer was not reminded of that start: the organizer is due a reminder, once for each start. Reservation sends nothing itself. A reservation that was rescheduled after its reminder is due again for its new start. |
 | `CancellationReason` | reason of a cancellation | Why a reservation was cancelled: a person asked for it, the organizer or staff, or the room was retired, and Reservation cancelled the reservation itself. |
 | `Kind` | kind of business error | Which rule of reservations a request breaks. |
 | `Error` | business error | A rule of reservations rejects the request. |

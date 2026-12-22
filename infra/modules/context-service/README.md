@@ -1,6 +1,6 @@
 # context-service
 
-Everything of one bounded context on ECS (TPL-0014): the service of its API, if it has one, a service for each worker, the roles of its tasks, its logs, its security group, and its subscription to events (TPL-0013).
+Everything of one bounded context on ECS (TPL-0014): the service of its API, if it has one, a service for each worker, the roles of its tasks, its logs, its security group, its subscription to events (TPL-0013), and the schedules of its jobs (TPL-0036).
 The processes are those of `compose.yaml`, from the same image and with the same commands; in AWS, the collector of OpenTelemetry runs beside each of them ([The collector](#the-collector)).
 
 | Process | ECS service | Command | Reached at |
@@ -10,11 +10,11 @@ The processes are those of `compose.yaml`, from the same image and with the same
 
 For the three contexts of the template:
 
-| Context | `api` | `workers` | `publishes_events` | `subscription` | `calls` |
-|---|---|---|---|---|---|
-| Facility | `{ secrets = <the public keys of web and of Reservation> }` | | | | |
-| Reservation | `{ secrets = <its private key, and the public keys of web> }` | `{ relay = { command = ["relay"] } }` | `true` | | `facility` |
-| Notification | | `{ worker = { command = [] } }` | | `/contexts/reservation`, the confirmed and the cancelled reservations | |
+| Context | `api` | `workers` | `publishes_events` | `subscription` | `calls` | `jobs` |
+|---|---|---|---|---|---|---|
+| Facility | `{ secrets = <the public keys of web and of Reservation> }` | `{ relay = { command = ["relay"] } }` | `true` | | | |
+| Reservation | `{ secrets = <its private key, and the public keys of web> }` | `{ relay = { command = ["relay"] }, consumer = { command = ["consumer"] } }` | `true` | `/contexts/facility`, the retired rooms | `facility` | `remind-organizers`, every five minutes, through its queue |
+| Notification | | `{ worker = { command = [] } }` | | `/contexts/reservation`, the confirmed, rescheduled, and cancelled reservations, and the reminders | | |
 
 ## Private by construction
 
@@ -67,6 +67,16 @@ The two roles belong to the context, so the API and the workers of one context s
 - A deployment whose tasks do not become healthy stops and rolls back (the deployment circuit breaker). There is no ECS Exec.
 - The proxy of Service Connect runs in each task, beside the process, and shares its CPU and memory. AWS recommends 256 more CPU units and 64 MiB more memory for it; the defaults, 256 CPU units and 512 MiB, leave it a share of a small task.
 
+## Jobs
+
+The input `jobs` names the scheduled work of the context (TPL-0036), by the name of each job: its `schedule`, `rate(...)` or `cron(...)`, its `time_zone` for a cron expression, and its `way`.
+The unit reads them from `infra/live/_units/contexts/<name>.jobs.json`, and lint-arch compares that file with the list of jobs of the command of the context (rule `arch/job-list`), so a job that only one of them names fails `make check`.
+
+- The way `queue`, the first way of TPL-0036: the module [job-schedules](../job-schedules/README.md) creates a schedule of EventBridge Scheduler for each such job, in the schedule group `<environment>-<name>`, which puts a message on the queue of the subscription; the consumer of the context runs the job. The schedules set their retry policy, keep what Scheduler cannot hand over in `<name>-jobs-undelivered`, which the module [monitoring](../monitoring/README.md) watches, and send with the role `<environment>-<name>-scheduler`, which may send to the queue of the context alone, beside that dead-letter queue. The module refuses such a job of a context without a subscription or without a worker.
+- The way `task`, a task of its own, is not built yet: the module refuses it.
+
+A job adds nothing to the role of the tasks: the consumer receives its invocations as it receives the events. A context without jobs has no schedule, no dead-letter queue of schedules, and no role of Scheduler.
+
 ## Working hours
 
 An environment may name working hours in `env.hcl` (TPL-0034); the unit passes them as `working_hours`, and `null` runs the services all the time.
@@ -97,7 +107,7 @@ Every task runs the collector of OpenTelemetry (`infra/collector`, TPL-0035) as 
 
 Not yet applied to AWS. AWS Emulator accepts the module for the three contexts, wired with the modules network, registry, and platform, but it starts no task; the rehearsal checks that the task definition of every service runs a collector and a process that sends to it (`tools/scripts/infra-collector.sh`). That a task pulls its images, reads its secrets, reaches another context by name, and gets its spans and metrics into X-Ray and CloudWatch is checked when the module is first applied to AWS.
 
-The tests in `tests/` plan the module against a mock of the AWS provider, so `make check-all` runs them without an AWS account (`validate-terraform`). They also check that with working hours every service has its target and its two actions, at the times and in the time zone of the hours, and that without them no service has any.
+The tests in `tests/` plan the module against a mock of the AWS provider, so `make check-all` runs them without an AWS account (`validate-terraform`). They also check that with working hours every service has its target and its two actions, at the times and in the time zone of the hours, and that without them no service has any; and that a job of the way `queue` has its schedule, its retry policy, its dead-letter queue, and a role that may send to the queue of the context alone, and that a context without jobs has none of them.
 
 <!-- BEGIN_TF_DOCS -->
 ## Requirements
@@ -117,6 +127,7 @@ The tests in `tests/` plan the module against a mock of the AWS provider, so `ma
 
 | Name | Source | Version |
 | ---- | ------ | ------- |
+| jobs | ../job-schedules | n/a |
 | subscription | ../event-subscription | n/a |
 
 ## Resources
@@ -162,6 +173,7 @@ The tests in `tests/` plan the module against a mock of the AWS provider, so `ma
 | event\_bus | The event bus of the environment: `event_bus` of the module platform. | ```object({ name = string arn = string })``` | n/a | yes |
 | iam\_statements | More permissions of the role of the tasks, beyond the events and the queue, such as `[{ actions = ["ses:SendEmail"], resources = ["<ARN of the identity>"] }]` for a context that sends mail through Amazon SES. | ```list(object({ actions = list(string) resources = list(string) }))``` | `[]` | no |
 | image | The image that every process of the context runs, with a tag or a digest, such as `<account>.dkr.ecr.<region>.amazonaws.com/reservation:<tag>`: built from `backend/Dockerfile` with the build argument CONTEXT, and pushed to a repository of the module registry. | `string` | n/a | yes |
+| jobs | The jobs of the context, by name, such as `remind-organizers`: the scheduled work that a schedule of Amazon EventBridge Scheduler starts (TPL-0036). The unit reads them from `<context>.jobs.json` beside it, which lint-arch compares with the list of jobs of the command of the context (rule `arch/job-list`). `schedule` is an expression of `rate` or `cron`, such as `rate(5 minutes)`, and `time_zone` the time zone of a cron expression, a name of the IANA database, UTC without it. `way` is how the job runs. `queue`, the first way of TPL-0036, puts a message on the queue of the subscription of the context, which its consumer runs: the module creates the schedule of each such job, with its retry policy, the dead-letter queue of the schedules, and the role with which Scheduler sends (infra/modules/job-schedules). A context with such a job has a subscription and a worker that consumes its queue. The second way, `task`, a task of its own, is not built yet. | ```map(object({ schedule = string time_zone = optional(string) way = string }))``` | `{}` | no |
 | log\_retention\_days | How many days CloudWatch Logs keeps the logs of the context. 0 keeps them for ever. | `number` | `30` | no |
 | name | The name of the context, such as `reservation`: the name of its command in `backend/cmd/`. The service of its API has this name, and the other contexts call the API at `http://<name>:8080`. | `string` | n/a | yes |
 | namespace\_arn | The ARN of the namespace of ECS Service Connect: `namespace_arn` of the module platform. | `string` | n/a | yes |
@@ -181,6 +193,7 @@ The tests in `tests/` plan the module against a mock of the AWS provider, so `ma
 | ---- | ----------- |
 | api\_url | The URL at which the other services call the API of the context, such as `http://reservation:8080`, through ECS Service Connect; null when the context has no API. |
 | events\_queue\_url | The URL of the queue of the events that the context consumes, which its processes get as EVENTS\_QUEUE\_URL; null without a subscription. |
+| jobs | What an alarm watches of the jobs of the context that run through its queue (infra/modules/monitoring): the name of the dead-letter queue of their schedules, which holds the invocations that Scheduler could not hand over, the name of the queue that they send to, and the name of their schedule group; null for a context without such a job. |
 | log\_group\_name | The name of the CloudWatch log group of every process of the context, such as `/stg/reservation`. |
 | relays | The names of the ECS services that relay the outbox of the context to the bus: the workers whose command is `relay`, when the context publishes events. Each reports the gauge `outbox.oldest_event.age` under the name of its service, `<name>-relay`, as backend/cmd names the process, for the alarms on the outbox (infra/modules/monitoring, TPL-0035). |
 | security\_group\_id | The ID of the security group of the context, which its tasks join besides the group of the services. The unit of each caller of the API of the context passes it in `calls`, so that the group accepts the calls of that caller (TPL-0033). A rule that only this context needs, such as one to a service outside AWS, belongs here. |

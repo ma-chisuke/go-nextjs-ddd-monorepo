@@ -19,6 +19,7 @@ CREATE TABLE reservations (
     created_at timestamptz NOT NULL,
     updated_at timestamptz NOT NULL,
     organizer_id text,
+    reminded_for timestamptz,
     CONSTRAINT reservations_pkey PRIMARY KEY (id),
     CONSTRAINT reservations_period_check CHECK (starts_at < ends_at),
     CONSTRAINT reservations_attendees_check CHECK (attendees >= 1),
@@ -114,6 +115,7 @@ COMMENT ON COLUMN reservations.version IS 'Counts the changes of the reservation
 COMMENT ON COLUMN reservations.created_at IS 'When the room was booked.';
 COMMENT ON COLUMN reservations.updated_at IS 'When the reservation last changed.';
 COMMENT ON COLUMN reservations.organizer_id IS 'The id of the person who booked the room, as the provider with which people sign in gives it. Null for a reservation booked before people signed in to book, which only staff cancels (TPL-0030).';
+COMMENT ON COLUMN reservations.reminded_for IS 'The start of which the organizer was last reminded, by the job remind-organizers (TPL-0036). Null while the organizer was never reminded. A confirmed reservation whose start differs from it, such as one rescheduled since, is due for a reminder again when it starts soon.';
 
 COMMENT ON TABLE idempotency_keys IS 'The Idempotency-Key of each booking, so that a repeated request books nothing new.';
 COMMENT ON COLUMN idempotency_keys.reservation_id IS 'The reservation that the request booked. It is the primary key: one key per booking.';
@@ -135,8 +137,8 @@ COMMENT ON COLUMN retired_rooms.room_id IS 'The id of the room in the Facility c
 COMMENT ON COLUMN retired_rooms.retired_at IS 'When Facility retired the room, as the event says. The confirmed reservations of the room that ended after it were cancelled with the row.';
 COMMENT ON COLUMN retired_rooms.recorded_at IS 'When Reservation recorded the retirement.';
 
-COMMENT ON TABLE inbox IS 'The facts of the events of other contexts that Reservation handled: its inbox (TPL-0031). A fact is handled in the transaction that records it, so an event that comes again changes nothing.';
-COMMENT ON COLUMN inbox.fact_id IS 'The id of the fact, the factid of its envelopes. The primary key, so a fact that comes again, as the same envelope or as another version of its event, is handled once.';
+COMMENT ON TABLE inbox IS 'The facts of the events of other contexts that Reservation handled, and of the invocations of its jobs: its inbox (TPL-0031, TPL-0036). A fact is handled in the transaction that records it, so an event or an invocation that comes again changes nothing.';
+COMMENT ON COLUMN inbox.fact_id IS 'The id of the fact, the factid of its envelopes. The primary key, so a fact that comes again, as the same envelope or as another version of its event, is handled once. The fact of an invocation of a job is made from the job and the time for which it was scheduled.';
 COMMENT ON COLUMN inbox.event_id IS 'The id of the envelope that brought the fact first.';
-COMMENT ON COLUMN inbox.event_type IS 'The type of that envelope, such as facility.RoomRetired.v1, which names the version of the event.';
+COMMENT ON COLUMN inbox.event_type IS 'The type of that envelope, such as facility.RoomRetired.v1, which names the version of the event, or reservation.job.remind-organizers for an invocation of that job.';
 COMMENT ON COLUMN inbox.handled_at IS 'When Reservation handled the fact.';

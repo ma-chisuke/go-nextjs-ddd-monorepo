@@ -35,6 +35,7 @@ var (
 	typeReservationConfirmed   = platformevent.Type(contextName, "ReservationConfirmed", 1)
 	typeReservationRescheduled = platformevent.Type(contextName, "ReservationRescheduled", 1)
 	typeReservationCancelled   = platformevent.Type(contextName, "ReservationCancelled", 1)
+	typeReservationReminderDue = platformevent.Type(contextName, "ReservationReminderDue", 1)
 )
 
 // reservationConfirmedData is the data of reservation.ReservationConfirmed.v1.
@@ -50,6 +51,17 @@ type reservationConfirmedData struct {
 // reservationRescheduledData is the data of
 // reservation.ReservationRescheduled.v1.
 type reservationRescheduledData struct {
+	ReservationID  uuid.UUID `json:"reservationId"`
+	RoomID         uuid.UUID `json:"roomId"`
+	StartsAt       time.Time `json:"startsAt"`
+	EndsAt         time.Time `json:"endsAt"`
+	Attendees      int32     `json:"attendees"`
+	OrganizerEmail string    `json:"organizerEmail"`
+}
+
+// reservationReminderDueData is the data of
+// reservation.ReservationReminderDue.v1.
+type reservationReminderDueData struct {
 	ReservationID  uuid.UUID `json:"reservationId"`
 	RoomID         uuid.UUID `json:"roomId"`
 	StartsAt       time.Time `json:"startsAt"`
@@ -120,6 +132,15 @@ func publish(e domain.Event) ([]published, error) {
 		}), nil
 	case domain.ReservationRescheduled:
 		return one(typeReservationRescheduled, e.Reservation, e.OccurredAt, reservationRescheduledData{
+			ReservationID:  uuid.UUID(e.Reservation),
+			RoomID:         uuid.UUID(e.Room),
+			StartsAt:       e.Period.Start.UTC(),
+			EndsAt:         e.Period.End.UTC(),
+			Attendees:      e.Attendees,
+			OrganizerEmail: e.Organizer,
+		}), nil
+	case domain.ReservationReminderDue:
+		return one(typeReservationReminderDue, e.Reservation, e.OccurredAt, reservationReminderDueData{
 			ReservationID:  uuid.UUID(e.Reservation),
 			RoomID:         uuid.UUID(e.Room),
 			StartsAt:       e.Period.Start.UTC(),

@@ -95,6 +95,7 @@ A message that fails comes back five times, a visibility timeout apart, and then
 - **Usual causes:** the worker runs no task; the worker cannot reach SQS; more events than the worker handles.
 
 Outside the working hours, an event that the relay published after the end stopped the worker waits until the start, and may fire the alarm in the evening ([Outside the working hours](#outside-the-working-hours)).
+In an environment with working hours, the queue of a context with a job that runs through it has no such alarm: the schedule of the job puts an invocation there all night (TPL-0036).
 
 ### A message in a dead-letter queue
 
@@ -108,7 +109,7 @@ The message is an event that the worker failed to handle five times. SQS deletes
     --visibility-timeout 0 --attribute-names All --max-number-of-messages 10
   ```
 
-- **Usual causes:** an event of a type that the code of the consumer does not handle, because its rule and its code disagree ([Change an event](event-changes.md)); data that breaks its contract; a refusal of a service that the worker calls, such as a mail server.
+- **Usual causes:** an event of a type that the code of the consumer does not handle, because its rule and its code disagree ([Change an event](event-changes.md)); data that breaks its contract; a refusal of a service that the worker calls, such as a mail server. In the queue of a context with jobs (TPL-0036), the message may be the invocation of a job, of the type `<context>.job.<job>`: a job that the command of the consumer does not list, which `make check` keeps from happening (rule `arch/job-list`), or a run of a job that failed five times, whose error the log of the consumer names under the name of the job.
 - **Then** fix the cause, and move the messages back to the queue, where the worker handles them again; or delete them, if the event is no longer to take effect. [Send events again](redeliver-events.md#from-the-dead-letter-queue-of-a-consumer) gives the commands, and what the inbox of the consumer does with an event that it has handled already.
 
 ### A message in the queue of the undelivered events
@@ -120,6 +121,22 @@ The message is an event that never reached the queue of the consumer, or a notif
 - **Look first** at the attributes of a message, which name the rule, the target, the error code, and its message ([Send events again](redeliver-events.md#read-why-a-message-is-there)).
 - **Usual causes:** `NO_PERMISSIONS`, a policy of the queue or of the topic, or of the key of the topic, that someone changed outside Terraform; `NO_RESOURCE`, a queue that someone deleted or created again; `THROTTLING` or `INTERNAL_ERROR`, a fault of SQS or of SNS that lasted the whole day of the retries.
 - **Then** fix the cause, and send the events again, from the archive or by hand ([Send events again](redeliver-events.md#from-the-queue-of-the-undelivered-events)). A notification of a failed deployment is not sent again: read it, and purge the queue.
+
+### An invocation that a schedule could not hand over
+
+The schedules of the jobs of a context (TPL-0036) keep what they cannot hand to the queue of the context in a dead-letter queue of their own, `<context>-jobs-undelivered`.
+`<environment>-queue-<context>-jobs-undelivered-messages` fires on the first message there, and `<environment>-queue-<context>-jobs-undelivered-age` again when a message has waited there for `dead_letter_age_seconds`.
+The message is an invocation that never reached the queue: Scheduler tried again for an hour (`retry_maximum_event_age_seconds` of `infra/modules/job-schedules`), or not at all, for an error that no retry cures. That run of the job did not happen; the next invocation runs the job as usual, and a job of this way decides by the clock, so it does the work that the lost run would have done.
+
+- **Look first** at the attributes of a message: `ERROR_CODE` and `ERROR_MESSAGE` give the answer of SQS, `SCHEDULE_ARN` the schedule, `SCHEDULED_TIME` the time of the invocation, and `EXHAUSTED_RETRY_CONDITION` which limit of the retry policy ended the tries.
+
+  ```sh
+  aws sqs receive-message --queue-url <url of the queue> \
+    --visibility-timeout 0 --attribute-names All --message-attribute-names All --max-number-of-messages 10
+  ```
+
+- **Usual causes:** a policy of the role `<environment>-<context>-scheduler` that someone changed outside Terraform; a queue of the context that someone deleted or created again; a fault of SQS or of Scheduler that lasted the hour of the retries.
+- **Then** fix the cause, and delete the messages: an invocation is not sent again, because the next one does its work. The alarm on the age reminds a person who forgets.
 
 ### Events that a rule lost
 
@@ -186,8 +203,8 @@ stg has working hours, and prd has none. On an evening of stg, a person sees thi
 | [Server errors of the site](#server-errors-of-the-site) | Quiet. The load balancer answers 503, and the share counts nothing while the service of the web tasks wants no task. A minute for which Container Insights reports no count counts as by day: if it reported none all evening, a person who reloads the site for five minutes would set the alarm off. |
 | [Unhealthy targets](#unhealthy-targets) | Quiet. The load balancer reports `UnHealthyHostCount` only while targets are registered, and a period without data counts as below the threshold. |
 | [Fewer tasks than wanted](#fewer-tasks-than-wanted) | Quiet while Container Insights reports 0 tasks wanted and 0 running. If it reports nothing for a service without a task, which its documentation does not say, a period without data counts as breaching: the alarm of every service then fires each evening, and goes back to `OK` at the start. The first apply of stg shows which ([Deploy](deploy.md#what-the-first-apply-must-confirm)). |
-| [Old messages in a queue](#old-messages-in-a-queue) | Quiet on most evenings. The actions at the end keep no order between services, so the worker may stop before the relay publishes its last events. Such an event waits in the queue until the start, and fires the alarm after `queue_age_seconds`; the worker takes it at the start, and the alarm goes back to `OK`. |
-| [A message in a dead-letter queue](#a-message-in-a-dead-letter-queue), [A message in the queue of the undelivered events](#a-message-in-the-queue-of-the-undelivered-events), [Events that a rule lost](#events-that-a-rule-lost) | As by day. EventBridge delivers to the queue of a consumer whether its worker runs or not, and no worker moves a message to its dead-letter queue while it runs no task. |
+| [Old messages in a queue](#old-messages-in-a-queue) | Quiet on most evenings. The actions at the end keep no order between services, so the worker may stop before the relay publishes its last events. Such an event waits in the queue until the start, and fires the alarm after `queue_age_seconds`; the worker takes it at the start, and the alarm goes back to `OK`. Left out for the queue of a context with a job that runs through it: the schedule puts an invocation there all night, and the consumer runs the invocations of the night at the start, one after the other. |
+| [A message in a dead-letter queue](#a-message-in-a-dead-letter-queue), [A message in the queue of the undelivered events](#a-message-in-the-queue-of-the-undelivered-events), [An invocation that a schedule could not hand over](#an-invocation-that-a-schedule-could-not-hand-over), [Events that a rule lost](#events-that-a-rule-lost) | As by day. EventBridge and Scheduler deliver to the queue of a consumer whether its worker runs or not, and no worker moves a message to its dead-letter queue while it runs no task. |
 | [Old events in an outbox](#old-events-in-an-outbox) | Quiet. A relay without a task reports no age, and a series that stops does not breach. An event that waits in the outbox is published at the start. |
 | [A silent relay](#a-silent-relay) | Left out. By day, the alarm on the tasks of the relay tells a relay without a task, and nothing tells a relay that runs and reports no age. |
 | [Database CPU](#database-cpu), [Database connections](#database-connections), [Database capacity](#database-capacity) | Quiet. A paused instance reports 0 for `CPUUtilization` and `ACUUtilization`, and no connections; a period without data counts as below the threshold. |

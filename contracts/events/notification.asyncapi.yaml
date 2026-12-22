@@ -58,3 +58,11 @@ operations:
       $ref: "#/channels/reservationEvents"
     messages:
       - $ref: "#/channels/reservationEvents/messages/reservationCancelled"
+  receiveReservationReminderDue:
+    action: receive
+    title: Receive ReservationReminderDue
+    summary: Mail the organizer that the reservation starts soon, when and where.
+    channel:
+      $ref: "#/channels/reservationEvents"
+    messages:
+      - $ref: "#/channels/reservationEvents/messages/reservationReminderDue"
