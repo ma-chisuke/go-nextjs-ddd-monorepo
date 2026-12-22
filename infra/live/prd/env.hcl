@@ -38,6 +38,12 @@ locals {
   # deleted.
   deletion_protection = true
 
+  # Whether the workflow runs a smoke test in this environment after a
+  # deployment (TPL-0035): never in prd. The test makes a user, and its
+  # scenarios make what a person makes; `make smoke-deployed` refuses prd
+  # whatever this says, and without it no role of the test exists here.
+  smoke_test = false
+
   # How many tasks each service runs.
   desired_count = 2
 

@@ -54,10 +54,11 @@ Do this once for stg, and once for prd, with the name of the environment in plac
    make infra-bootstrap ENV=stg
    ```
 
-   It creates the S3 bucket of the Terraform state, then applies the unit `ci` and prints the ARNs of the two roles, `github-plan` and `github-deploy`. Terraform asks before it applies.
+   It creates the S3 bucket of the Terraform state, then applies the unit `ci` and prints the ARNs of the roles: `github-plan`, `github-deploy`, and, where `env.hcl` says `smoke_test = true`, as in stg, `github-smoke`. Terraform asks before it applies.
 4. **Tell GitHub.** In the settings of the repository:
    - Create the Environment `stg`, and allow deployments from `main` only. For `prd`, also require a reviewer: the job of prd then waits for that person.
-   - Set the repository variables `AWS_REGION`, `AWS_PLAN_ROLE_ARN_STG`, and `AWS_DEPLOY_ROLE_ARN_STG` (for prd, the two variables that end in `_PRD`). They are not secrets. Until the variable of a role is set, the job that needs it is skipped.
+   - Create the Environment `stg-smoke`, and allow deployments from `main` only. The job of [the smoke test](#the-smoke-test) runs in it, and the role `github-smoke` trusts a job of it alone.
+   - Set the repository variables `AWS_REGION`, `AWS_PLAN_ROLE_ARN_STG`, `AWS_DEPLOY_ROLE_ARN_STG`, and `AWS_SMOKE_ROLE_ARN_STG` (for prd, the two variables that end in `_PRD`: prd has no role of a smoke test). They are not secrets. Until the variable of a role is set, the job that needs it is skipped. The job of prd needs the smoke test of stg, so prd is not deployed until `AWS_SMOKE_ROLE_ARN_STG` is set.
 
 <!-- init:remove:begin -->
 With the samples, `env.hcl` holds the address that the mail of Notification comes from, `mail_from`, and the identity that covers it, `mail_identity`. Step 2 verifies the domain of `mail_identity`.
@@ -65,7 +66,7 @@ With the samples, `env.hcl` holds the address that the mail of Notification come
 <!-- init:remove:end -->
 ## Deploy
 
-After the preparation, a merge into `main` deploys: the workflow `Deploy` runs `make deploy ENV=stg` and the smoke test of stg, `make smoke-deployed ENV=stg` ([below](#the-smoke-test)), and then, after the approval, `make deploy ENV=prd`.
+After the preparation, a merge into `main` deploys: the workflow `Deploy` runs `make deploy ENV=stg`, then the smoke test of stg in a job of its own, `make smoke-deployed ENV=stg` ([below](#the-smoke-test)), and then, after the approval, `make deploy ENV=prd`.
 You can run the first deployment of stg from your machine instead, with Docker and with credentials of the account. `make deploy ENV=prd` refuses to run outside the workflow.
 
 A deployment does five things, in this order (`tools/scripts/infra.sh`):
@@ -107,12 +108,21 @@ The wait is a step of the script, not the attribute `wait_for_steady_state` of e
 ### The smoke test
 
 A steady service has started; it may still fail a person.
-So after `make deploy ENV=stg`, the job of stg runs `make smoke-deployed ENV=stg`, which does what a person does through the public entry of stg (TPL-0035, `tools/scripts/smoke-deployed.sh`).
-The job of prd needs the job of stg: prd waits until the smoke test passed, and then for the approval of a person. prd runs no smoke test, and `make smoke-deployed` refuses it, because the test makes a user, and its scenarios make what a person makes.
+So after the job of stg, the job `smoke stg` runs `make smoke-deployed ENV=stg`, which does what a person does through the public entry of stg (TPL-0035, `tools/scripts/smoke-deployed.sh`).
+The job of prd needs both jobs: prd waits until the smoke test passed, and then for the approval of a person. prd runs no smoke test, and `make smoke-deployed` refuses it, because the test makes a user, and its scenarios make what a person makes.
+
+The smoke test does not run in the job that deploys.
+It installs the dependencies of the frontend and runs a browser: code that nobody of this repository wrote.
+So its job has a GitHub Environment of its own, `stg-smoke`, and signs in as the role `github-smoke`. That role may create and delete users in the user pool and read the log groups of stg, and nothing else (`infra/modules/github-oidc`).
+A token of that job cannot become the role that deploys, which trusts a job of the Environment `stg` alone.
+In the job, the script gives the credentials to the AWS CLI alone: pnpm, Playwright, and the browser start without them.
+
+The role `github-smoke` cannot read the state of Terraform.
+So the job of stg ends with `make smoke-inputs ENV=stg`, which reads what the test must know from the outputs of the units, and GitHub hands it to the job of the smoke test as outputs of the job: the address of the site, the id of the user pool, and the log group of each context. None of them is a secret.
 
 The test does this, in this order:
 
-1. It reads the address of the site, output `url` of the unit `web`, and the user pool, `user_pool_id` of `identity`.
+1. It takes the address of the site, output `url` of the unit `web`, and the user pool, `user_pool_id` of `identity`: in the workflow from the job of stg, and by hand from the state.
 2. It asks the site for `/healthz`. When the site does not answer 200, the test fails before it makes anything: outside the working hours, stg runs no task ([below](#run-the-smoke-test-by-hand)).
 3. It deletes each user of the smoke test that is more than an hour old, which a run that died left. Then it creates the user of the run, `success+smoke-<time>-<hex>@simulator.amazonses.com`: confirmed, with a verified address, a permanent password made for the run, and of every group of the user pool, so that a scenario may do what any role may. Amazon Cognito sends it no mail.
 4. It runs the scenarios of `frontend/e2e/` tagged `@deployed` in Chromium against the site, as that user. They sign in at the managed login of Amazon Cognito, and then do what they do against the local system, through the same pages.
@@ -132,7 +142,7 @@ The comment above `mail_seconds` in `tools/scripts/infra.sh` gives the arithmeti
 
 #### When the smoke test fails
 
-The job fails at the step `make smoke-deployed`, and prd is not deployed.
+The job `smoke stg` fails at the step `make smoke-deployed`, and prd is not deployed.
 stg runs the new version all the same: the test reads what the deployment did, and changes nothing back.
 
 - **Look first** at the log of the step. Playwright names the scenario and the step of it that failed, such as `sign in` or `the mails`, with its error; then the line `smoke: what the page showed when the scenario failed` gives the text and the fields of the page at that moment. A wait that ended without a mail names the id of the aggregate, how many of its mails the log names, and the lines that did not succeed; find them with the query on `aggregate_id` of [Find the lines](observe.md#find-the-lines).
@@ -143,13 +153,14 @@ The password is in no log and no file of the repository: the script makes it on 
 
 #### Run the smoke test by hand
 
-With credentials of the account of stg, Node.js, and pnpm (`make setup`):
+With credentials of the account of stg that may read the state of Terraform, and with the tools of `make setup`:
 
 ```sh
 make smoke-deployed ENV=stg
 ```
 
 Outside the working hours, the tasks of stg are stopped, and the test fails at `/healthz` without making anything. Start stg first with `make infra-start ENV=stg` ([Start or stop stg by hand](#start-or-stop-stg-by-hand)). A run after a deployment of the workflow finds stg running at any hour, because a deployment outside the hours starts the tasks ([A deployment outside the hours](#a-deployment-outside-the-hours)).
+A run by hand reads the site, the user pool, and the log groups from the state itself; the role `github-smoke` cannot, so a person runs the test with the credentials that they use for `make infra-plan`, and with the actions on the user pool that [the README of the module](../../infra/modules/github-oidc/README.md) lists.
 A run by hand while the workflow deploys stg is safe: a run deletes its own user and the users that are more than an hour old, never the user of a run under way.
 
 #### What the smoke test leaves in stg
@@ -365,7 +376,9 @@ The scenarios tagged `@deployed` run in `make e2e` against the local system, eve
 - **The smoke test (TPL-0035).** No run has reached AWS yet ([The smoke test](#the-smoke-test)).
   - That a scripted browser signs in at the managed login, on the page that `signInAtManagedLogin` of `frontend/e2e/support.ts` reads: a field labeled `Email…`, a field labeled `Password`, and the button `Sign in`, on one page, with no other page after it for a user with a permanent password, a verified address, and no MFA. The labels are an inference from [The login endpoint](https://docs.aws.amazon.com/cognito/latest/developerguide/login-endpoint.html) ("they can enter a user name and password and choose **Sign in**", read on 2026-12-22): the classes of the page are generated, and no check has read the page. When the step `sign in at the managed login of Amazon Cognito` fails, the snapshot of the page in the log shows what the page asks; change the labels in `frontend/e2e/support.ts` to those. A page that asks a robot to prove itself, such as one of AWS WAF, which can protect managed login and which the module `identity` does not add, stops the test: [report it to the template](template-feedback.md).
   - That a context that sends mail, such as Notification of the samples, sends to the mailbox simulator while the account is in the sandbox of Amazon SES, with the role of its worker, which may send from `mail_identity` alone: the line `use case` of each mail must say `succeeded`. After a line that says `failed`, the line `an event was not handled and comes again` of the same `event_id` gives the error of Amazon SES; an access denied error for `ses:SendEmail` on the identity of the simulator means that the sandbox checks the recipient too ([Controlling access to Amazon SES](https://docs.aws.amazon.com/ses/latest/dg/control-user-access.html) says only that the sandbox may prevent some policies): report it to the template.
-  - How long the wait for the mails took, from the line `smoke: waiting for the mails`, against its limit of 3 minutes, and how long the step took in all: the job has 60 minutes, and the deployment may take 15 of them for the wait for steady services alone.
+  - That the job `smoke stg` signs in as `github-smoke` from the Environment `stg-smoke`, and that the role may make every call of the test: an error of access names the action that its policy lacks (`infra/modules/github-oidc`). The statements of the policy name the user pools of the account and the log groups whose names start with `/stg/`, by the form of their ARNs; no check has compared them with what AWS asks.
+  - That the three outputs of the job of stg reach the job `smoke stg`: its step fails at once with the line `come together` when one is empty. GitHub drops an output in which it finds a secret; the three hold none.
+  - How long the wait for the mails took, from the line `smoke: waiting for the mails`, against its limit of 3 minutes, and how long the job `smoke stg` took in all: it has 20 minutes (`timeout-minutes` in `.github/workflows/deploy.yml`).
   - That a run by hand outside the working hours fails at `/healthz` with the line that names `make infra-start ENV=stg`, and creates no user.
 - **The alarms and their topic (TPL-0035).** No alarm has notified anyone yet ([Alarms](alarms.md)).
   - That a subscriber of `alarm_subscribers` gets the mail of SNS and confirms the subscription by hand, from its link: `aws sns list-subscriptions-by-topic --topic-arn <arn of stg-alarms>` then gives the ARN of the subscription in place of `PendingConfirmation`.

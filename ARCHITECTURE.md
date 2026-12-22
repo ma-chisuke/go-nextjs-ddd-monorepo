@@ -487,7 +487,7 @@ The diagram leaves out the task that prepares the database before each deploymen
 
 | Unit | Module | What it creates |
 |---|---|---|
-| `ci` | `github-oidc` | The roles that GitHub Actions assumes, `github-plan` and `github-deploy` (TPL-0018) |
+| `ci` | `github-oidc` | The roles that GitHub Actions assumes: `github-plan`, `github-deploy`, and in stg `github-smoke`, for the smoke test (TPL-0018) |
 | `network` | `network` | The VPC, its public, private, and database subnets, the endpoints of the AWS services, and the NAT gateway of the web tasks |
 | `registry` | `registry` | A repository in Amazon ECR for each image: one for each context, `web`, `db`, and `collector` |
 | `database` | `database` | The Aurora cluster, the secrets of the roles of each context, and the task that prepares the database |

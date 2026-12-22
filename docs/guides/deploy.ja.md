@@ -54,10 +54,11 @@ stg について 1 度、prd について 1 度行う。prd では、`stg` の�
    make infra-bootstrap ENV=stg
    ```
 
-   Terraform の state を置く S3 バケットを作り、続けてユニット `ci` を適用して、2 つのロール `github-plan` と `github-deploy` の ARN を表示する。Terraform は、適用の前に確認を求める。
+   Terraform の state を置く S3 バケットを作り、続けてユニット `ci` を適用して、ロールの ARN を表示する。`github-plan` と `github-deploy` である。stg のように `env.hcl` が `smoke_test = true` とする環境では、`github-smoke` も表示する。Terraform は、適用の前に確認を求める。
 4. **GitHub に伝える。** リポジトリの設定で、次を行う。
    - GitHub の環境 `stg` を作り、`main` からのデプロイだけを許可する。`prd` では、さらにレビュアーを必須にする。prd のジョブは、その人の承認を待つようになる。
-   - リポジトリの変数 `AWS_REGION`、`AWS_PLAN_ROLE_ARN_STG`、`AWS_DEPLOY_ROLE_ARN_STG` を設定する（prd では、`_PRD` で終わる 2 つの変数）。これらはシークレットではない。ロールの変数を設定するまで、そのロールを使うジョブはスキップされる。
+   - GitHub の環境 `stg-smoke` を作り、`main` からのデプロイだけを許可する。[スモークテスト](#スモークテスト)のジョブはこの環境で動く。ロール `github-smoke` は、この環境のジョブだけを信頼する。
+   - リポジトリの変数 `AWS_REGION`、`AWS_PLAN_ROLE_ARN_STG`、`AWS_DEPLOY_ROLE_ARN_STG`、`AWS_SMOKE_ROLE_ARN_STG` を設定する。prd では、`_PRD` で終わる 2 つの変数を設定する。prd にスモークテストのロールはない。これらはシークレットではない。ロールの変数を設定するまで、そのロールを使うジョブはスキップされる。prd のジョブは stg のスモークテストを必要とする。そのため、`AWS_SMOKE_ROLE_ARN_STG` を設定するまで、prd はデプロイされない。
 
 <!-- init:remove:begin -->
 見本では、`env.hcl` が、Notification のメールの送信元のアドレス `mail_from` と、それを含む ID `mail_identity` を持つ。手順2で検証するのは、`mail_identity` のドメインである。
@@ -65,7 +66,7 @@ stg について 1 度、prd について 1 度行う。prd では、`stg` の�
 <!-- init:remove:end -->
 ## デプロイする
 
-準備が済めば、`main` へのマージでデプロイされる。ワークフロー `Deploy` は、`make deploy ENV=stg` と stg のスモークテスト `make smoke-deployed ENV=stg`（[下](#スモークテスト)）を実行し、承認のあとに `make deploy ENV=prd` を実行する。
+準備が済めば、`main` へのマージでデプロイされる。ワークフロー `Deploy` は、まず `make deploy ENV=stg` を実行する。次に、stg のスモークテスト `make smoke-deployed ENV=stg`（[下](#スモークテスト)）を専用のジョブで実行する。承認のあとに `make deploy ENV=prd` を実行する。
 stg の最初のデプロイは、手元のマシンから実行してもよい。Docker と、そのアカウントの認証情報が要る。`make deploy ENV=prd` は、ワークフローの外では実行を拒む。
 
 デプロイは、次の 5 つをこの順に行う（`tools/scripts/infra.sh`）。
@@ -107,13 +108,22 @@ AWS provider は、サービスのタスク定義を ECS から読み直す。�
 ### スモークテスト
 
 サービスが安定していても、それは起動したことを示すだけで、人が使えることまでは示さない。
-そこで、stg のジョブは `make deploy ENV=stg` のあとに `make smoke-deployed ENV=stg` を実行する。このテストは、stg の公開の入口を通して、人と同じように操作する（TPL-0035、`tools/scripts/smoke-deployed.sh`）。
-prd のジョブは stg のジョブを必要とする。そのため prd は、スモークテストが通るのを待ち、そのあとで人の承認を待つ。
+そこで、stg のジョブのあとに、ジョブ `smoke stg` が `make smoke-deployed ENV=stg` を実行する。このテストは、stg の公開の入口を通して、人と同じように操作する（TPL-0035、`tools/scripts/smoke-deployed.sh`）。
+prd のジョブは、この 2 つのジョブを必要とする。そのため prd は、スモークテストが通るのを待ち、そのあとで人の承認を待つ。
 prd ではスモークテストを実行せず、`make smoke-deployed` も prd を拒む。このテストはユーザーを作り、シナリオも人と同じようにものを作るからである。
+
+スモークテストは、デプロイするジョブでは動かない。
+このテストは、フロントエンドの依存をインストールし、ブラウザーを動かす。どちらも、このリポジトリの誰も書いていないコードである。
+そのため、テストのジョブは専用の GitHub の環境 `stg-smoke` を持ち、ロール `github-smoke` としてサインインする。このロールにできるのは、ユーザープールでのユーザーの作成と削除、stg のロググループの読み取りだけである（`infra/modules/github-oidc`）。
+このジョブのトークンでは、デプロイするロールを引き受けられない。そのロールは、GitHub の環境 `stg` のジョブだけを信頼するからである。
+ジョブの中で、スクリプトは認証情報を AWS CLI だけに渡す。pnpm、Playwright、ブラウザーは、認証情報なしで起動する。
+
+ロール `github-smoke` は、Terraform の state を読めない。
+そこで、stg のジョブは最後に `make smoke-inputs ENV=stg` を実行する。これは、テストに要るものをユニットの出力から読む。GitHub は、それをジョブの出力としてスモークテストのジョブへ渡す。渡すのは、サイトのアドレス、ユーザープールの ID、各文脈のロググループである。どれもシークレットではない。
 
 テストは、次のことをこの順に行う。
 
-1. サイトのアドレスをユニット `web` の出力 `url` から読み、ユーザープールを `identity` の出力 `user_pool_id` から読む。
+1. サイトのアドレス（ユニット `web` の出力 `url`）と、ユーザープール（`identity` の出力 `user_pool_id`）を受け取る。ワークフローでは stg のジョブから受け取り、手で実行するときは state から読む。
 2. サイトの `/healthz` を問い合わせる。サイトが 200 で答えなければ、テストは何も作らずに失敗する。稼働時間の外では、stg はタスクを動かしていない（[下](#スモークテストを手で実行する)）。
 3. スモークテストのユーザーのうち、作られてから 1 時間を超えたものを削除する。それは、途中で止まった実行が残したものである。続けて、この実行のユーザー `success+smoke-<time>-<hex>@simulator.amazonses.com` を作る。このユーザーは確認済みで、アドレスも検証済みである。パスワードは、この実行のために作った永続的なものである。ユーザーは、ユーザープールのすべてのグループに入る。シナリオがどの役割の操作もできるようにするためである。Amazon Cognito は、このユーザーにメールを送らない。
 4. `frontend/e2e/` のシナリオのうち `@deployed` を付けたものを、そのユーザーとしてサイトに対して Chromium で実行する。シナリオは Amazon Cognito のマネージドログインでサインインし、そのあとは、手元のシステムに対してと同じ操作を同じページで行う。
@@ -133,7 +143,7 @@ prd ではスモークテストを実行せず、`make smoke-deployed` も prd �
 
 #### スモークテストが失敗したとき
 
-ジョブは手順 `make smoke-deployed` で失敗し、prd はデプロイされない。
+ジョブ `smoke stg` は手順 `make smoke-deployed` で失敗し、prd はデプロイされない。
 それでも、stg は新しいバージョンで動いている。テストはデプロイの結果を読むだけで、何も元に戻さないからである。
 
 - **まず見る**のは、その手順のログである。Playwright は、失敗したシナリオと、その中で失敗したステップ（`sign in` や `the mails` など）をエラーとともに示す。続く行 `smoke: what the page showed when the scenario failed` は、失敗した時点のページの文言と項目を示す。メールを待ちきれずに終わったときは、集約の ID と、そのメールのうちログが記録した数と、成功しなかった行を示す。それらの行は、[行の探し方](observe.ja.md#行の探し方)の `aggregate_id` のクエリで探せる。
@@ -144,13 +154,14 @@ prd ではスモークテストを実行せず、`make smoke-deployed` も prd �
 
 #### スモークテストを手で実行する
 
-stg のアカウントの認証情報と、Node.js と pnpm（`make setup`）が要る。
+Terraform の state を読める stg のアカウントの認証情報と、`make setup` の道具が要る。
 
 ```sh
 make smoke-deployed ENV=stg
 ```
 
 稼働時間の外では、stg のタスクは止まっている。そのため、テストは `/healthz` で失敗し、何も作らない。先に `make infra-start ENV=stg` で stg を起動する（[stg を手で起動または停止する](#stg-を手で起動または停止する)）。ワークフローのデプロイのあとの実行は、時刻によらず、動いている stg に対して行われる。稼働時間の外のデプロイは、タスクを起動するからである（[稼働時間の外のデプロイ](#稼働時間の外のデプロイ)）。
+手で実行するときは、サイト、ユーザープール、ロググループを、テストが自分で state から読む。ロール `github-smoke` にはそれができない。そのため、人は `make infra-plan` に使う認証情報でテストを実行する。その認証情報には、[モジュールの README](../../infra/modules/github-oidc/README.ja.md) が挙げるユーザープールのアクションも要る。
 ワークフローが stg をデプロイしているあいだに手で実行しても、問題は起きない。各実行が削除するのは、自分のユーザーと、作られてから 1 時間を超えたユーザーだけであり、実行中のほかの実行のユーザーは削除しない。
 
 #### スモークテストが stg に残すもの
@@ -381,7 +392,9 @@ stg の稼働時間の外では、その plan に、各サービスと各スケ�
 - **スモークテスト（TPL-0035）。** まだどの実行も AWS に届いたことがない（[スモークテスト](#スモークテスト)）。
   - スクリプトで動かすブラウザーが、マネージドログインでサインインできること。ページは、`frontend/e2e/support.ts` の `signInAtManagedLogin` が読む形でなければならない。つまり、ラベルが `Email…` の項目、ラベルが `Password` の項目、ボタン `Sign in` が 1 つのページにある。永続的なパスワードを持ち、アドレスが検証済みで MFA のないユーザーには、そのあとに別のページが出ない。これらのラベルは推論である。根拠は、ユーザー名とパスワードを入力して **Sign in** を選ぶという [The login endpoint](https://docs.aws.amazon.com/cognito/latest/developerguide/login-endpoint.html) の記述である（2026-12-22 に読んだ）。ページのクラスは生成されたもので、ページを読んだチェックはない。ステップ `sign in at the managed login of Amazon Cognito` が失敗したら、ログのページのスナップショットが、ページの求めるものを示す。`frontend/e2e/support.ts` のラベルを、それに合わせて変える。ロボットでないことの証明を求めるページ（AWS WAF のものなど）は、テストを止める。AWS WAF はマネージドログインを保護できるが、モジュール `identity` は加えていない。そうしたページが出たら、[テンプレートに報告する](template-feedback.ja.md)。
   - アカウントが Amazon SES のサンドボックスにあるあいだも、メールを送る文脈（見本の Notification など）がメールボックスシミュレーターへ送れること。そのワーカーのロールが送れるのは、`mail_identity` からのメールだけである。各メールの行 `use case` は `succeeded` でなければならない。`failed` の行のあとには、同じ `event_id` の行 `an event was not handled and comes again` が続き、Amazon SES のエラーを示す。シミュレーターの ID に対する `ses:SendEmail` のアクセス拒否であれば、サンドボックスが宛先も確かめている。[Controlling access to Amazon SES](https://docs.aws.amazon.com/ses/latest/dg/control-user-access.html) は、サンドボックスが一部のポリシーを妨げうるとしか書いていない。その場合は、テンプレートに報告する。
-  - メールを待った時間。行 `smoke: waiting for the mails` から読み取り、上限の 3 分と比べる。手順全体にかかった時間も記録する。ジョブの持ち時間は 60 分で、サービスが安定するのを待つだけで、デプロイはそのうち 15 分を使いうる。
+  - ジョブ `smoke stg` が、GitHub の環境 `stg-smoke` から `github-smoke` としてサインインすること。このロールで、テストのすべての呼び出しができること。アクセスのエラーは、ポリシーに足りないアクションを示す（`infra/modules/github-oidc`）。ポリシーは、アカウントのユーザープールと、名前が `/stg/` で始まるロググループを、ARN の形で指定している。それを AWS が求めるものと比べたチェックはない。
+  - stg のジョブの 3 つの出力が、ジョブ `smoke stg` に届くこと。1 つでも空なら、その手順は `come together` の行を出してすぐ失敗する。GitHub は、シークレットを見つけた出力を捨てる。3 つの出力に、シークレットはない。
+  - メールを待った時間。行 `smoke: waiting for the mails` から読み取り、上限の 3 分と比べる。ジョブ `smoke stg` の全体にかかった時間も記録する。このジョブの持ち時間は 20 分である（`.github/workflows/deploy.yml` の `timeout-minutes`）。
   - 稼働時間の外に手で実行すると、`make infra-start ENV=stg` を示す行とともに `/healthz` で失敗し、ユーザーを作らないこと。
 - **アラームとそのトピック（TPL-0035）。** まだどのアラームも誰にも通知したことがない（[アラーム](alarms.ja.md)）。
   - `alarm_subscribers` の購読者が SNS のメールを受け取り、そのリンクから手で購読を確認すること。確認のあと、`aws sns list-subscriptions-by-topic --topic-arn <arn of stg-alarms>` は、`PendingConfirmation` の代わりに購読の ARN を示す。
@@ -433,4 +446,4 @@ stg の稼働時間の外では、その plan に、各サービスと各スケ�
   - 20:00 のあとの plan が、各サービスと各スケーラブルターゲットについて、0 から元の数への更新だけを示すこと。`make infra-plan ENV=stg` で確かめる。次に、20:00 のあとのデプロイで、すべてのサービスが起動すること。そして、手順 5 がタスクを待ち、通ること。[稼働時間の外のデプロイ](#稼働時間の外のデプロイ)の推測どおりかを確かめる。
   - 進行中のデプロイに終わりの時刻が来たときの動き。Application Auto Scaling は「Amazon ECS のデプロイが進行中のあいだ、スケールインの処理を止める」。出典は [Automatically scale your Amazon ECS service](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/service-auto-scaling.html) である（2026-12-21 に読んだ）。そのとき終わりのアクションの扱いは、文書に書かれていない。デプロイの完了を待つのか、次の終わりまで失われるのかは分からない。20:00 をまたいだデプロイのあとは、終わりのときと同じコマンドで、各サービスの数が分かる。まだタスクを動かしているサービスは、`make infra-stop ENV=stg` で止めない限り、次の終わりまで動く。
 
-<!-- i18n-source: deploy.md sha256:27bf07526a8af76fc99382a003b3ba0c2727e9f1bac4c1ce0ddbc8ded06de2a5 -->
+<!-- i18n-source: deploy.md sha256:052a41324b71585f30b4047adfb36eea717bb2f260f1393b238efd841cc67c1d -->

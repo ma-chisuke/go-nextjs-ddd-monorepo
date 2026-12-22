@@ -4,7 +4,9 @@
 # and by `infra.sh smoke`; the user of the run, created with a password that
 # no argument of a command holds, and deleted when the run ends, also when a
 # scenario fails or the password cannot be set; the users that runs which
-# died left; a file of Playwright that holds the password; and the wait for
+# died left; a file of Playwright that holds the password; pnpm, and so the
+# browser, started without the credentials of AWS; the inputs that a job
+# hands to `infra.sh smoke`, which then reads no state; and the wait for
 # the record of the sending of each mail, which counts the facts of the
 # reservation whose use case succeeded, and no line of another reservation.
 #
@@ -41,6 +43,9 @@ cat > "$tmp/bin/aws" << 'AWS'
 #!/usr/bin/env bash
 set -euo pipefail
 printf '%s\n' "$*" >> "$FAKE_CALLS"
+# The AWS CLI has the credentials of the run.
+[ "${AWS_ACCESS_KEY_ID:-}${AWS_SECRET_ACCESS_KEY:-}${AWS_SESSION_TOKEN:-}" = "${FAKE_CREDENTIALS:-}" ] \
+  || printf '%s\n' "$*" >> "$FAKE_DIR/aws-without-credentials"
 case "${1:-} ${2:-}" in
   "cognito-idp list-users")
     cat "$FAKE_USERS"
@@ -79,6 +84,9 @@ cat > "$tmp/bin/pnpm" << 'PNPM'
 #!/usr/bin/env bash
 set -euo pipefail
 printf 'pnpm %s\n' "$*" >> "$FAKE_CALLS"
+# pnpm, and what it starts, has none of them, and nothing to ask a token with.
+[ -z "${AWS_ACCESS_KEY_ID:-}${AWS_SECRET_ACCESS_KEY:-}${AWS_SESSION_TOKEN:-}${AWS_PROFILE:-}${AWS_ROLE_ARN:-}${AWS_WEB_IDENTITY_TOKEN_FILE:-}${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] \
+  || printf '%s\n' "$*" >> "$FAKE_DIR/pnpm-with-credentials"
 case "$*" in
   "--dir frontend exec playwright test --list --pass-with-no-tests --reporter=json")
     if [ "$FAKE_TAGGED" = broken ]; then
@@ -162,10 +170,16 @@ failures=0
 # output in $tmp/out.
 run() {
   : > "$tmp/calls"
-  rm -f "$tmp/polls" "$tmp/user" "$tmp/password-file" "$tmp/read-password" "$tmp/set-password"
+  rm -f "$tmp/polls" "$tmp/user" "$tmp/password-file" "$tmp/read-password" "$tmp/set-password" \
+    "$tmp/aws-without-credentials" "$tmp/pnpm-with-credentials"
+  # The credentials of a job of GitHub Actions, in the variables that the
+  # sign-in to AWS sets, and what the runner gives a job to ask a token with.
   PATH="$tmp/bin:$PATH" FAKE_CALLS="$tmp/calls" FAKE_DIR="$tmp" FAKE_USERS="$tmp/users.json" \
     FAKE_RECORDS="$tmp/records-in" FAKE_TAGGED="${FAKE_TAGGED:-1}" FAKE_EVENTS="$tmp/events.json" \
-    GITHUB_ACTIONS="${GITHUB_ACTIONS:-}" "$@" > "$tmp/out" 2>&1
+    GITHUB_ACTIONS="${GITHUB_ACTIONS:-}" FAKE_CREDENTIALS=an-idits-keya-token \
+    AWS_ACCESS_KEY_ID=an-id AWS_SECRET_ACCESS_KEY=its-key AWS_SESSION_TOKEN=a-token \
+    ACTIONS_ID_TOKEN_REQUEST_TOKEN=a-bearer ACTIONS_ID_TOKEN_REQUEST_URL=https://example.invalid/token \
+    "$@" > "$tmp/out" 2>&1
 }
 
 # check <case> <condition>...: one case, which fails when the condition does.
@@ -229,6 +243,11 @@ check pass-against-the-site grep -qx "$site" "$tmp/site"
 check pass-asks-the-site called "curl -s -o /dev/null -w %{http_code} --max-time 20 $site/healthz"
 check pass-records cmp -s "$tmp/records" "$tmp/records-in"
 check pass-masks-nothing-outside-github not says "::add-mask::"
+# The browser, Playwright, and pnpm got no credentials of AWS and nothing to
+# ask a token with; the AWS CLI got the credentials at every call.
+check pass-ran-the-scenario called "pnpm --dir frontend exec playwright test --output"
+check pass-browser-without-credentials not test -e "$tmp/pnpm-with-credentials"
+check pass-cli-with-credentials not test -e "$tmp/aws-without-credentials"
 
 # In GitHub Actions the runner masks the password in the log.
 GITHUB_ACTIONS=true scenario stg
@@ -334,6 +353,50 @@ check later status_is 0
 check later-waits says "waiting for the mails of notification, 180 seconds at most"
 check later-sleeps called "sleep 10"
 rm -f "$tmp/events.json.1"
+
+# The job of the smoke test: `infra.sh smoke` with the inputs that the job of
+# the deployment handed over runs the scenario and the wait, and reads no
+# state: neither Terraform nor Terragrunt is called, which the role of the
+# job could not serve.
+infra_smoke() {
+  status=0
+  run "$root/tools/scripts/infra.sh" smoke stg || status=$?
+}
+export SMOKE_SITE="$site" SMOKE_USER_POOL="$pool" SMOKE_LOG_GROUPS="{\"notification\":\"$group\",\"reservation\":\"/stg/reservation\"}"
+infra_smoke
+check handed-over status_is 0
+check handed-over-runs-the-scenario called "pnpm --dir frontend exec playwright test --output"
+check handed-over-against-the-site grep -qx "$site" "$tmp/site"
+check handed-over-in-the-pool called "cognito-idp admin-create-user --user-pool-id $pool"
+check handed-over-reads-the-group-of-the-context called "logs filter-log-events --log-group-name $group "
+check handed-over-reads-no-state not called "terragrunt "
+check handed-over-needs-no-terraform not called "terraform "
+check handed-over-browser-without-credentials not test -e "$tmp/pnpm-with-credentials"
+
+# A scenario that expects a mail of a context whose log group was not handed
+# over fails, and says which.
+SMOKE_LOG_GROUPS='{"reservation":"/stg/reservation"}' infra_smoke
+check no-group-of-the-context status_is 1
+check no-group-of-the-context-says says "expects a mail of the context notification"
+check no-group-of-the-context-reads-no-state not called "terragrunt "
+
+# The inputs come together: with one of them lost, the job fails before it
+# makes anything, and does not turn to the state.
+SMOKE_USER_POOL='' infra_smoke
+check input-lost status_is 2
+check input-lost-says says "come together"
+check input-lost-calls-nothing not test -s "$tmp/calls"
+SMOKE_LOG_GROUPS='/stg/notification' infra_smoke
+check groups-not-an-object status_is 2
+check groups-not-an-object-calls-nothing not test -s "$tmp/calls"
+unset SMOKE_SITE SMOKE_USER_POOL SMOKE_LOG_GROUPS
+
+# The inputs of prd are not printed either.
+status=0
+run "$root/tools/scripts/infra.sh" smoke-inputs prd || status=$?
+check inputs-refuse-prd status_is 1
+check inputs-refuse-prd-says says "it never runs against prd"
+check inputs-refuse-prd-calls-nothing not test -s "$tmp/calls"
 
 # A context without records waits for nothing.
 status=0

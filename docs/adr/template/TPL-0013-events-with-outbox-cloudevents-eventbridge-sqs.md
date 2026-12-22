@@ -54,7 +54,7 @@ The rules are as follows.
 - An AsyncAPI 3.0 document describes the channels: which context publishes which events, and which contexts consume them.
 - Consumers are idempotent: handling the same event twice has the effect of handling it once, because the consumer records the `factid` of each event that it has handled in its inbox (TPL-0031).
 - The domain and the use cases do not know EventBridge or SQS. They reach the outbox and the queues through ports and adapters (TPL-0004).
-- The sample has three events, `ReservationConfirmed`, `ReservationRescheduled`, and `ReservationCancelled`, which Reservation publishes and Notification consumes.
+- The sample has four events. Reservation publishes `ReservationConfirmed`, `ReservationRescheduled`, and `ReservationCancelled`, and Notification consumes them. Facility publishes `RoomRetired`, which no context consumes yet.
 
 The relay is code of our own, not a library, because what it does is small and the libraries bring more than that.
 
@@ -90,9 +90,9 @@ These checks enforce the decision.
 - `lint-events`, in `make check`, checks the JSON Schema of each event: its file name, its form, an object that stays open, examples that match it, and a message of the AsyncAPI document of its context that refers to it. It also checks that each operation that receives leads to an event of a publisher. [Change an event](../../guides/event-changes.md) lists the rules.
 - `lint-events-breaking`, in `make check`, compares each JSON Schema with its version at the merge base with `origin/main`, and fails on a change that a consumer of that version could not read, and on a deleted schema file. A schema whose event no AsyncAPI document of the repository receives is the exception, and may go (TPL-0031).
 - `lint-contracts` lints the AsyncAPI documents with Redocly CLI.
-- The tests of the publisher pass every integration event that Reservation makes through `eventtest.AssertMatchesContract`, which validates it against the JSON Schema of its type (`adapter/event/events_test.go`). They also fail when the domain gains a type of event without a case in the mapping.
+- The tests of the publisher pass every integration event that Reservation makes through `eventtest.AssertMatchesContract`, which validates it against the JSON Schema of its type (`adapter/event/events_test.go`). They also fail when the domain gains a type of event without a case in the mapping. Facility has the same tests for its event.
 - The tests of the consumer turn every example of the JSON Schemas that Notification reads into a call of a use case (`internal/adapter/event/events_test.go` of Notification), so an example that it cannot read fails them.
-- The integration tests of Reservation check that the store writes the events of a change with the change and none with a refused change, that two relays never take the same event, and that a row that cannot be read does not hold up the others.
+- The integration tests of Reservation check that the store writes the events of a change with the change and none with a refused change, that two relays never take the same event, and that a row that cannot be read does not hold up the others. Those of Facility check the same for a retirement, and that of several retirements of one room at the same moment one succeeds and stores one event.
 - The integration tests of Notification deliver one event twice, also twice at the same moment, and expect one mail.
 - The integration tests of `platform/awsevents` run the publisher and the consumer against AWS Emulator: an event reaches the handler of a subscriber through a rule and a queue, and an event whose handler keeps failing moves to the dead-letter queue. They run in `make test-integration`, part of `make check-all` and of CI.
 - The tests of `infra/modules/context-service` check that the task role of a publisher may describe the bus and put events on it, on that bus alone, and that the task role of a consumer may receive and delete the messages of its own queue alone.
@@ -136,3 +136,4 @@ These checks enforce the decision.
 - [CloudEvents 1.0](https://github.com/cloudevents/spec)
 - [AsyncAPI 3.0](https://www.asyncapi.com/docs/reference/specification/v3.0.0)
 - [The transactional outbox pattern](https://microservices.io/patterns/data/transactional-outbox.html)
+- On 2026-12-22 Facility became the second publisher of the sample: it retires a room and publishes `RoomRetired`, with an outbox table and a relay of its own (`facility relay`). Facility has no domain layer, so its use case names the fact and its rows carry the version that is the sequence of the event (TPL-0031). The outbox and the relay of the two contexts are separate copies of the same code, over the shared `platform/outbox`.

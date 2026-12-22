@@ -13,7 +13,12 @@ terraform {
 }
 
 inputs = {
-  environment  = local.env.name
+  environment = local.env.name
+
+  # Where a smoke test runs after a deployment, its job has a GitHub
+  # Environment and a role of its own (TPL-0035).
+  smoke_environment = local.env.smoke_test ? "${local.env.name}-smoke" : null
+
   repository   = local.system.repository
   state_bucket = "${local.system.system}-${local.env.name}-terraform-state-${local.env.account_id}"
 }

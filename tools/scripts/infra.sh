@@ -24,18 +24,23 @@
 #        infra.sh stop <env>           stop every service as the end of the
 #                                      working hours does, and wait until
 #                                      each is steady
+#        infra.sh smoke-inputs <env>   print what the smoke test must know
+#                                      of the environment, from the outputs
+#                                      of its units; in a job, as outputs of
+#                                      the step
 #        infra.sh smoke <env>          the smoke test after a deployment: the
 #                                      scenarios tagged @deployed against
 #                                      the site, then the wait for their
 #                                      mails (tools/scripts/smoke-deployed.sh);
-#                                      never prd
+#                                      never prd. With the inputs in its
+#                                      environment, it reads no state
 #
 # Run from the root of the repository. Terragrunt copies each unit into
 # .cache/terragrunt/ and runs Terraform there, so the tree in infra/live/
 # holds no working data. The providers come from the cache that every
 # Terraform run of the repository shares (.cache/terraform/plugins).
 #
-# `bootstrap`, `plan`, `deploy`, `start`, `stop`, and `smoke` reach AWS with
+# `bootstrap`, `plan`, `deploy`, `start`, `stop`, `smoke-inputs`, and `smoke` reach AWS with
 # the credentials of the environment: in a workflow, those of the role that the job assumed
 # (TPL-0018). The provider of each unit refuses every account but the one in
 # env.hcl. `deploy` refuses prd outside GitHub Actions: prd changes through
@@ -470,29 +475,84 @@ hours() {
 # timeout or HandleTimeout.
 mail_seconds=180
 
-# smoke <environment>: the smoke test after a deployment (TPL-0035). The
-# address of the site, the user pool, and the log group of each context that
-# sends a mail that a scenario expects come from the outputs of the units.
-smoke() {
-  local environment="$1" site pool since context group
-  require_environment "$environment"
-  if [ "$environment" = prd ]; then
+# The smoke test never runs against prd, whoever asks.
+refuse_smoke_of_prd() {
+  if [ "$1" = prd ]; then
     echo "infra: the smoke test makes a user, and its scenarios make what a person makes, in the environment that it tests, so it never runs against prd (TPL-0035)" >&2
     exit 1
   fi
+}
+
+# What the smoke test must know of an environment, from the outputs of its
+# units: the address of the site, the id of the user pool, and the log group
+# of each context, as a JSON object from the name of the context to the name
+# of the group. Reading them needs the state, so the role that deploys reads
+# them, and hands them to the role of the smoke test, which cannot.
+read_smoke_inputs() {
+  local environment="$1" unit context group
+  fill_provider_cache
+  smoke_site=$(run_unit aws "$environment" web output -raw url)
+  smoke_pool=$(run_unit aws "$environment" identity output -raw user_pool_id)
+  smoke_groups='{}'
+  for unit in "$live/$environment"/contexts/*/terragrunt.hcl; do
+    [ -f "$unit" ] || continue
+    context=$(basename "$(dirname "$unit")")
+    group=$(run_unit aws "$environment" "contexts/$context" output -raw log_group_name)
+    smoke_groups=$(jq -c --arg context "$context" --arg group "$group" '. + {($context): $group}' <<< "$smoke_groups")
+  done
+}
+
+# smoke-inputs <environment>: prints what the smoke test must know of the
+# environment, a line `name=value` each, in the names that `smoke` reads from
+# its environment in upper case with SMOKE_ before them. In a job of GitHub
+# Actions the lines also become outputs of the step (GITHUB_OUTPUT), which
+# the job of the deployment hands to the job of the smoke test. None of them
+# is a secret.
+smoke_inputs() {
+  local environment="$1"
+  require_environment "$environment"
+  refuse_smoke_of_prd "$environment"
   AWS_REGION=$(region_of "$environment")
   export AWS_REGION
-  fill_provider_cache
-  site=$(run_unit aws "$environment" web output -raw url)
-  pool=$(run_unit aws "$environment" identity output -raw user_pool_id)
+  read_smoke_inputs "$environment"
+  printf 'site=%s\nuser_pool=%s\nlog_groups=%s\n' "$smoke_site" "$smoke_pool" "$smoke_groups" \
+    | tee -a "${GITHUB_OUTPUT:-/dev/null}"
+}
+
+# smoke <environment>: the smoke test after a deployment (TPL-0035). With
+# SMOKE_SITE, SMOKE_USER_POOL, and SMOKE_LOG_GROUPS in the environment, as
+# `smoke-inputs` printed them, it reads no state and needs no Terraform: the
+# job of the smoke test runs so, as a role that may do what the test does
+# and nothing else. Without them it reads them itself, for a person who runs
+# the test by hand with a role that reads the state.
+smoke() {
+  local environment="$1" since context group
+  require_environment "$environment"
+  refuse_smoke_of_prd "$environment"
+  AWS_REGION=$(region_of "$environment")
+  export AWS_REGION
+  if [ -n "${SMOKE_SITE:-}${SMOKE_USER_POOL:-}${SMOKE_LOG_GROUPS:-}" ]; then
+    smoke_site=${SMOKE_SITE:-} smoke_pool=${SMOKE_USER_POOL:-} smoke_groups=${SMOKE_LOG_GROUPS:-}
+    # All three or none: a job that lost one must not fall back to the state.
+    if [ -z "$smoke_site" ] || [ -z "$smoke_pool" ] || ! jq -e 'type == "object"' > /dev/null 2>&1 <<< "$smoke_groups"; then
+      echo "infra: SMOKE_SITE, SMOKE_USER_POOL, and SMOKE_LOG_GROUPS (a JSON object) come together, as \`make smoke-inputs ENV=$environment\` prints them; unset all three to read them from the state" >&2
+      exit 2
+    fi
+  else
+    read_smoke_inputs "$environment"
+  fi
   smoke_records=$(mktemp)
   trap 'rm -f "$smoke_records"' EXIT
   # A minute earlier, so that a clock of this machine that is ahead of AWS
   # by less than that still finds the lines.
   since=$(($(date +%s) - 60))
-  tools/scripts/smoke-deployed.sh scenario "$environment" "$site" "$pool" "$smoke_records" "$PWD/.cache/playwright/smoke"
+  tools/scripts/smoke-deployed.sh scenario "$environment" "$smoke_site" "$smoke_pool" "$smoke_records" "$PWD/.cache/playwright/smoke"
   for context in $(jq -r '.context' "$smoke_records" | sort -u); do
-    group=$(run_unit aws "$environment" "contexts/$context" output -raw log_group_name)
+    group=$(jq -r --arg context "$context" '.[$context] // empty' <<< "$smoke_groups")
+    if [ -z "$group" ]; then
+      echo "infra: a scenario expects a mail of the context $context, and $environment has no log group of that name among $smoke_groups: the unit contexts/$context is missing, or the inputs are those of another deployment" >&2
+      exit 1
+    fi
     tools/scripts/smoke-deployed.sh wait "$context" "$group" "$since" "$mail_seconds" "$smoke_records"
   done
 }
@@ -771,11 +831,14 @@ case "${1:-}" in
   start | stop)
     hours "$1" "${2:-}"
     ;;
+  smoke-inputs)
+    smoke_inputs "${2:-}"
+    ;;
   smoke)
     smoke "${2:-}"
     ;;
   *)
-    echo "usage: infra.sh lint|validate|rehearse|lock|bootstrap <env>|plan <env>|deploy <env>|start <env>|stop <env>|smoke <env>" >&2
+    echo "usage: infra.sh lint|validate|rehearse|lock|bootstrap <env>|plan <env>|deploy <env>|start <env>|stop <env>|smoke-inputs <env>|smoke <env>" >&2
     exit 2
     ;;
 esac

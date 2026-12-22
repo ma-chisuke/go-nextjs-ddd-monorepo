@@ -127,6 +127,8 @@
 | room | 部屋 |
 | capacity（部屋の） | 定員 |
 | opening hours | 利用時間 |
+| retire（部屋を）、retirement | 廃止する、廃止 |
+| retired room | 廃止された部屋 |
 | time zone | タイムゾーン |
 | time of day | 時刻 |
 | exported（Go の） | エクスポートされた |
@@ -303,4 +305,4 @@
 | working tree、index（Git の） | 作業ツリー、インデックス |
 | dry run | ドライラン |
 
-<!-- i18n-source: translation.md sha256:ad510c0d47d4073e5bcfbf91afda4aa0e56505db39cf35687cac0c067481cb4f -->
+<!-- i18n-source: translation.md sha256:390490a4cdfaa3f68bf006b32956c4dbfe7db5a01ae1fc75d4d076ec3b5d777a -->
