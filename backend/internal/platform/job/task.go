@@ -34,10 +34,11 @@ var lockPause = 15 * time.Second
 //
 // It holds the lock of the job for the whole run, and hands the handler of
 // the job an Invocation with the time at which the run started and no fact:
-// the target of Scheduler for ECS passes the task no time. It returns nil,
-// and so ends the process with the status 0, when the work is done, or when
-// another run held the lock: that run does the work, and this one ends at
-// once. It returns an error, and so ends the process with another status,
+// the schedule of the job gives the task no input, so the task learns no
+// time for which it was scheduled (Invocation). It returns nil, and so ends
+// the process with the status 0, when the work is done, or when another run
+// held the lock: that run does the work, and this one ends at once. It
+// returns an error, and so ends the process with another status,
 // when the work failed, when the lock could not be taken after lockAttempts
 // attempts, when the handler did not report job.Ran, or for a job that jobs
 // lacks: the rule of the failed jobs sends each such task to the topic of

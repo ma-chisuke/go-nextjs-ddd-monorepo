@@ -17,7 +17,7 @@ Amazon EventBridge Scheduler は、環境と文脈の名前を付けたスケジ
 失敗した実行は、受け取る側が処理に失敗したメッセージである。SQS がもう一度届け、それでも失敗すれば、文脈のデッドレターキュー（`<name>-events-dlq`）へ移す。このキューには、もとからアラームがある。
 
 方式 `task` のジョブのスケジュールは、クラスターを対象にする。起動するのは、ジョブのタスク定義のタスク1つである。起動先は Fargate で、文脈のサービスと同じプライベートサブネットとセキュリティグループを使い、パブリックアドレスは持たない。タスクには、タスク定義のタグと ECS が管理するタグが付く。
-スケジュールはタスクに何も渡さない。Scheduler の ECS 向けの対象には、コンテナへの入力の項目がないからである。そのため、タスク定義のコマンドは、文脈のコマンドのモード `job <name>` である。
+モジュールは、このスケジュールに入力を与えない。[EcsParameters](https://docs.aws.amazon.com/scheduler/latest/APIReference/API_EcsParameters.html) には、コンテナのコマンドや環境の項目がない。ターゲットの `Input` が ECS に対して何をするかも、読んだどのページにも書かれていない。[Target](https://docs.aws.amazon.com/scheduler/latest/APIReference/API_Target.html) が書くのは「For all other target types, a JSON is not required.」だけである（どちらも 2026-12-23 に読んだ）。そのため、タスク定義のコマンドは文脈のコマンドのモード `job <name>` であり、タスクは予定された時刻を知らない。
 Scheduler が再試行するのは `RunTask` の呼び出しだけである。起動してから失敗したタスクや、コンテナを起動できなかったタスクは、モジュール [monitoring](../monitoring/README.ja.md) の失敗したジョブのルールを通して、アラームのトピックに届く。
 読んだ範囲の Scheduler の文書には、`RunTask` のためのステートメントが書かれていない。Amazon ECS デベロッパーガイドは、EventBridge のルールがタスクを起動するときのロールについて、ステートメントを挙げている（「Amazon ECS EventBridge IAM Role」）。そこで、このロールにも同じステートメントを持たせた。対象は、文脈のタスク定義、クラスター、ロールに絞った。Scheduler がこれ以上を求めるかどうかは、stg への最初の適用で分かる。
 
@@ -31,4 +31,4 @@ Scheduler が再試行するのは `RunTask` の呼び出しだけである。�
 
 入力、出力、リソースの一覧は、terraform-docs がコードから[英語版](README.md)に書き出す。コードの中の説明は英語なので、一覧は英語版だけにある。
 
-<!-- i18n-source: README.md sha256:8efcb2b4ce7bb3e700988d9517b5a5d50e0164e17b7c9561c21edbdaa55367e3 -->
+<!-- i18n-source: README.md sha256:8e23ffbc7e5256bffc9794b104f319be14b4735090647722e16e26496eb32278 -->

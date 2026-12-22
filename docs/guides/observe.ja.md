@@ -17,7 +17,7 @@ TPL-0035 の表の名前は、`logging.ActorIDKey` のような `platform/loggin
 | `trace_id`、`span_id` | 行を書いたトレースとスパン | スパンのコンテキストで書いたすべての行 |
 | `service` | プロセス。`reservation`・`reservation-relay`・`notification` など。コマンドのモード `job` では `<context>-job` である | すべての行 |
 | `event_id`、`event_type`、`fact_id` | 発行する封筒、または処理する封筒（TPL-0031）。ジョブの呼び出しでは、`event_type` は `<context>.job.<job>` である（TPL-0036） | イベントについての中継と受け取る側の行、イベントを処理するか方式 `queue` のジョブを動かすユースケースの行、そのジョブの実行の行、メールについての Notification の行 |
-| `job`、`scheduled_time` | ジョブと、その呼び出しが予定された時刻（TPL-0036）。方式 `task` のジョブでは、実行が始まった時刻である。Scheduler はこの時刻をタスクに渡さない | ジョブの実行の行。受け取る側では、`the job ran` か、呼び出しを処理済みだったことを示す行か、ほかの実行がジョブのロックを持っていたことを示す行である。モード `job` では、`the job ran` か `the job failed` か、ロックについての行である。この実行は受信箱に呼び出しを残さないので、行は `fact_id` を持たない |
+| `job`、`scheduled_time` | ジョブと、その呼び出しが予定された時刻（TPL-0036）。方式 `task` のジョブでは、実行が始まった時刻である。このジョブのスケジュールは、タスクに入力を与えないからである | ジョブの実行の行。受け取る側では、`the job ran` か、呼び出しを処理済みだったことを示す行か、ほかの実行がジョブのロックを持っていたことを示す行である。モード `job` では、`the job ran` か `the job failed` か、ロックについての行である。この実行は受信箱に呼び出しを残さないので、行は `fact_id` を持たない |
 | `actor_kind`、`actor_id` | 誰が操作したか。`person` とサインインのプロバイダーが与える ID、または `process` と文脈の名前（TPL-0030） | ユースケースの行と、有効なトークンを持つリクエストの行 `request` |
 | `use_case`、`outcome` | ユースケース（メソッドか関数の名前）と、その結果。結果は `succeeded`・`refused`・`failed` のどれかである | ユースケースの行 |
 | `aggregate_id` | ユースケースが変えたものの ID。拒否された予約のように、ID を持つものを何も変えなかったときは書かない | ユースケースの行 |
@@ -368,4 +368,4 @@ AWS が書くフィールドの名前と型は、stg の最初の適用で確か
    - コレクターの変数 `SPANS_LOG_GROUP` と `SPANS_LOG_STREAM`。
 5. メトリクスをほかへ送ると、モジュール `monitoring` の PromQL のアラームと種類 `chart` のウィジェットは、データを見られなくなる。モジュールを新しいバックエンドのアラームで置き換えるか、メトリクスのパイプラインに CloudWatch へのエクスポーターを 2 つ目として残す（[アラームをほかへ送る](alarms.ja.md#アラームをほかへ送る)）。
 
-<!-- i18n-source: observe.md sha256:32b0b4060fc07edef43e4db9dd727b145dc4bbd8798ec4847f0adaa697722587 -->
+<!-- i18n-source: observe.md sha256:69380bc99bb87735a8a78e16f5dbe7d6be2d415b33d5fb89a65b5030e8489967 -->

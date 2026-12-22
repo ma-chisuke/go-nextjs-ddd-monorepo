@@ -17,9 +17,11 @@
 #
 # A job of the way task, the second way, starts a task of ECS of its own, on
 # Fargate, from the task definition of the job, whose command is the mode job
-# of the command of the context (infra/modules/context-service). Scheduler
-# passes the task nothing: the target for ECS has no member for the input of
-# a container (EcsParameters of the API of Scheduler, read on 2026-12-23).
+# of the command of the context (infra/modules/context-service). The module
+# gives such a schedule no input: EcsParameters of the API of Scheduler has
+# no member for the command or the environment of a container (read on
+# 2026-12-23), and the documentation does not say what the Input of a target
+# does for ECS. So the task learns no time for which it was scheduled.
 # Scheduler tries again only the call of RunTask; a task that started and
 # then failed is a matter for the rule of the failed jobs
 # (infra/modules/monitoring, TPL-0035).

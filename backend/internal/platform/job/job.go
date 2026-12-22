@@ -120,13 +120,15 @@ func (l List[D]) Handlers(way Way, deps D) (map[string]Handler, error) {
 // (TPL-0031).
 //
 // The invocation of a job of the way Task is the run that RunTask starts.
-// The target of Scheduler for ECS passes nothing to the task that it starts
-// (EcsParameters of the API of Scheduler has no member for the input of a
-// container), so the task does not learn the time for which it was
-// scheduled: ScheduledTime is the time at which the run started, and Fact is
-// zero, because nothing records the invocation in the inbox. A second start
-// of the task for one invocation runs the job again: the lock that RunTask
-// holds keeps two runs from working at once, and a job is safe to run twice.
+// infra/modules/job-schedules gives the schedule of such a job no input:
+// EcsParameters of the API of Scheduler has no member for the command or the
+// environment of a container, and the documentation does not say what the
+// Input of a target does for ECS. So the task does not learn the time for
+// which it was scheduled: ScheduledTime is the time at which the run
+// started, and Fact is zero, because nothing records the invocation in the
+// inbox. A second start of the task for one invocation runs the job again:
+// the lock that RunTask holds keeps two runs from working at once, and a job
+// is safe to run twice.
 type Invocation struct {
 	// Context names the context of the job, such as "reservation".
 	Context string
