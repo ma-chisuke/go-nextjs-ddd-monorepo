@@ -22,6 +22,10 @@
 set -uo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
+# The cases say whether the script runs in GitHub Actions, not the place
+# where this test runs: the runner of CI sets both variables.
+unset GITHUB_ACTIONS RUNNER_TEMP
+
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/smoke-deployed-test.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 
