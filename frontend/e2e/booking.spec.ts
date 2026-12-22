@@ -9,6 +9,7 @@ import {
   expectMail,
   field,
   registerRoom,
+  retireRoom,
   signIn,
   signInAs,
   staff,
@@ -25,11 +26,12 @@ test.beforeEach(async ({ page }) => {
 });
 
 // The scenario that a deployment of stg runs too (@deployed, TPL-0035), as
-// the user of the run, who has every role of the user pool. It leaves its
-// room and its cancelled reservation in the environment: no API removes
-// either.
+// the user of the run, who has every role of the user pool. It retires its
+// room as its last step, so that the list of rooms of stg does not grow with
+// each run. The room and its cancelled reservation stay in the environment:
+// no API removes either.
 test(
-  "a person registers a room, books it, reschedules, and cancels, and gets the mails",
+  "a person registers a room, books it, reschedules, and cancels, gets the mails, and retires the room",
   { tag: "@deployed" },
   async ({ page, request }) => {
     const room = unique("E2E room");
@@ -87,6 +89,13 @@ test(
       ["Reservation confirmed", "Reservation rescheduled", "Reservation cancelled"],
       { context: "notification", about: reservation },
     );
+
+    // Retire the room, from its page, where the last step ended. Its one
+    // reservation is cancelled already, so the retirement cancels nothing, and
+    // no other mail follows.
+    await test.step("retire the room", async () => {
+      await retireRoom(page);
+    });
   },
 );
 
