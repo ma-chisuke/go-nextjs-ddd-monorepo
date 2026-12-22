@@ -65,7 +65,7 @@ Scheduler は少なくとも1回届けるので、どのジョブも2回動い�
    確認：`make test-integration`。
 
 6. アラームには何も足さない。Scheduler がキューに置けなかった呼び出しは、スケジュールのデッドレターキュー `<context>-jobs-undelivered` に入る。失敗し続ける実行は、文脈のデッドレターキュー `<context>-events-dlq` に入る。どちらにもアラームがある（[アラーム](alarms.ja.md#an-invocation-that-a-schedule-could-not-hand-over)）。
-7. ローカルのシステムでジョブを動かす。`make up`（動いているあいだなら `make aws-apply`）が、AWS Emulator にジョブのスケジュールを作る。エミュレーターはそれをその時刻に呼び出す。`make job CONTEXT=<context> JOB=<job>` は、ジョブのメッセージをすぐキューに置く（[サービスを手元で動かす](run-locally.ja.md#ジョブを動かす)）。`docker compose logs <context>-consumer` では、ユースケースの行が呼び出しを示す。行 `the job ran` は、`job`、`scheduled_time`、`fact_id` を示す。
+7. 手元のシステムでジョブを動かす。`make up`（動いているあいだなら `make aws-apply`）が、AWS Emulator にジョブのスケジュールを作る。エミュレーターはそれをその時刻に呼び出す。`make job CONTEXT=<context> JOB=<job>` は、ジョブのメッセージをすぐキューに置く（[サービスを手元で動かす](run-locally.ja.md#ジョブを動かす)）。`docker compose logs <context>-consumer` では、ユースケースの行が呼び出しを示す。行 `the job ran` は、`job`、`scheduled_time`、`fact_id` を示す。
 8. ジョブを含む最初のデプロイのあと、stg で次のことを確かめる。スケジュール `<job>` がグループ `stg-<context>` にあること。ジョブの行 `the job ran` が、その時刻にロググループ `/stg/<context>` へ出ること。`<context>-jobs-undelivered` が空のままであること。
 
 ## 方式 task
@@ -135,8 +135,8 @@ Scheduler は少なくとも1回届けるので、どのジョブも2回動い�
 
    確認：`make test-integration`。
 
-7. アラームには何も足さない。モジュール `monitoring` のルール `<environment>-job-failed` は、ジョブのタスク定義のファミリーを文脈のユニットから読む。そして、そのタスクのうち、0 以外の状態で止まったものと、コンテナーを起動できなかったものを、アラームのトピックへ送る（[アラーム](alarms.ja.md#a-job-failed)）。Scheduler が起動できなかった呼び出しは `<context>-jobs-undelivered` で待ち、そこにはアラームがある。
-8. システムが動いているあいだに（`make up`）、`make job CONTEXT=<context> JOB=<job>` でジョブをローカルのシステムで動かす。AWS Emulator は ECS のタスクを動かさないので、ローカルのシステムにはジョブのスケジュールがない。ターゲットは、`compose.yaml` のサービス `<context>` のコンテナーで、その環境とともにモード `job <job>` を動かす。そして、実行の行とジョブの終了状態を表示し、状態が 0 でなければ失敗する（[サービスを手元で動かす](run-locally.ja.md#ジョブを動かす)）。すぐ後の2回目の実行も、また仕事をする。前の実行がロックを手放しているからである。ほかの実行がロックを持つあいだの実行は、ほかの実行がロックを持っていたことを書き、状態 0 で終わる。
+7. アラームには何も足さない。モジュール `monitoring` のルール `<environment>-job-failed` は、ジョブのタスク定義のファミリーを文脈のユニットから読む。そして、そのタスクのうち、0 以外の状態で止まったものと、コンテナを起動できなかったものを、アラームのトピックへ送る（[アラーム](alarms.ja.md#a-job-failed)）。Scheduler が起動できなかった呼び出しは `<context>-jobs-undelivered` で待ち、そこにはアラームがある。
+8. システムが動いているあいだに（`make up`）、`make job CONTEXT=<context> JOB=<job>` でジョブを手元のシステムで動かす。AWS Emulator は ECS のタスクを動かさないので、手元のシステムにはジョブのスケジュールがない。ターゲットは、`compose.yaml` のサービス `<context>` のコンテナで、その環境とともにモード `job <job>` を動かす。そして、実行の行とジョブの終了状態を表示し、状態が 0 でなければ失敗する（[サービスを手元で動かす](run-locally.ja.md#ジョブを動かす)）。すぐ後の2回目の実行も、また仕事をする。前の実行がロックを手放しているからである。ほかの実行がロックを持つあいだの実行は、ほかの実行がロックを持っていたことを書き、状態 0 で終わる。
 9. ジョブを含む最初のデプロイのあと、AWS なしのどの確認も示さないことを stg で確かめる（[AWS にデプロイする](deploy.ja.md#最初の適用で確かめること)）。
     - グループ `stg-<context>` のスケジュール `<job>` が、その時刻に `stg-<context>-job-<job>` のタスクを起動すること。タスクは状態 0 で終わり、ロググループ `/stg/<context>` の `job-<job>/` で始まるストリームに `the job ran` を書く。
     - `<context>-jobs-undelivered` が空のままであること。そこに入った呼び出しの属性がアクセスのエラーなら、ロール `stg-<context>-scheduler` に足りないステートメントを示す。Scheduler からの `RunTask` について、文書はステートメントを示さないからである。
@@ -153,6 +153,6 @@ Scheduler は少なくとも1回届けるので、どのジョブも2回動い�
 - `<context>.jobs.json` の行と一覧の要素が、同じジョブを同じ方式で挙げていること（`make check`）。
 - テストが、ジョブを2回動かし、ロックが取られているあいだにも動かすこと（`make test-integration`）。
 - `docs/contexts/<context>/` の文脈の README とその翻訳が、Reservation と同じように節「ジョブ」を持つこと。その節は、ジョブ、そのスケジュールと方式、することを示す。
-- `make job` で、ジョブがローカルのシステムで動くこと。
+- `make job` で、ジョブが手元のシステムで動くこと。
 
 <!-- i18n-source: add-a-job.md sha256:35e042798e03c497553d505d958a41d09cdef0d30261db8a36e7cefd0962187c -->
