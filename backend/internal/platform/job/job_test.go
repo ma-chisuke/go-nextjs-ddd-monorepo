@@ -3,6 +3,7 @@ package job_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -37,6 +38,27 @@ func TestTheListMakesTheHandlerOfEachJob(t *testing.T) {
 	}
 }
 
+func TestTheListHandsOutTheJobsOfOneWay(t *testing.T) {
+	var made []string
+	list := job.List[deps]{
+		{Name: "remind-organizers", Way: job.Queue, New: maker(&made)},
+		{Name: "close-the-day", Way: job.Task, New: maker(&made)},
+	}
+	for way, want := range map[job.Way]string{job.Queue: "remind-organizers", job.Task: "close-the-day"} {
+		handlers, err := list.Handlers(way, deps{name: string(way)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(handlers) != 1 || handlers[want] == nil {
+			t.Errorf("Handlers(%s) = %v, want the handler of %s alone", way, handlers, want)
+		}
+	}
+	slices.Sort(made)
+	if strings.Join(made, " ") != "queue task" {
+		t.Errorf("the makers got %q, want each job made for its own way alone", made)
+	}
+}
+
 func TestAListThatCannotBeRunIsRefused(t *testing.T) {
 	var made []string
 	ok := job.Job[deps]{Name: "remind-organizers", Way: job.Queue, New: maker(&made)}
@@ -50,7 +72,7 @@ func TestAListThatCannotBeRunIsRefused(t *testing.T) {
 			job.List[deps]{{Name: "remind-", Way: job.Queue, New: ok.New}}, "is not in lowercase",
 		},
 		"a name twice":       {job.List[deps]{ok, ok}, "comes twice"},
-		"another way":        {job.List[deps]{{Name: "report", Way: "task", New: ok.New}}, `the way "task"`},
+		"another way":        {job.List[deps]{{Name: "report", Way: "lambda", New: ok.New}}, `the way "lambda"`},
 		"no way":             {job.List[deps]{{Name: "report", New: ok.New}}, `the way ""`},
 		"no maker":           {job.List[deps]{{Name: "report", Way: job.Queue}}, "has no New"},
 		"a maker that fails": {job.List[deps]{{Name: "report", Way: job.Queue, New: func(deps) (job.Handler, error) { return nil, failure }}}, "report: no database"},

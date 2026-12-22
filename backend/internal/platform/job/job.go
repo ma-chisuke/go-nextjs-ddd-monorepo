@@ -16,6 +16,13 @@
 // records the fact of the invocation in the inbox of the context and takes
 // the lock of the job in the same transaction (lint-arch rule job-lock).
 //
+// A job of the way Task runs as a task of its own: Scheduler starts a task of
+// ECS whose command is the mode job of the command of the context, which
+// calls RunTask with the name of the job. RunTask holds the lock of the job
+// for the whole run, runs the handler of the job once, and ends: the process
+// exits with the status 0 when the work is done or another run held the
+// lock, and with another status when the work failed.
+//
 // A job takes no data beyond its name and the time for which it was
 // scheduled: what it works on, it reads from the database of its context. So
 // a job has no schema in contracts/.
@@ -41,6 +48,10 @@ const (
 	// consumer runs the job, for work that ends in seconds and runs often.
 	// One run ends well inside the visibility timeout of the queue.
 	Queue Way = "queue"
+	// Task: Scheduler starts a task of ECS of its own for each run, whose
+	// command is the mode job of the command of the context (RunTask), for
+	// work that takes long or runs rarely, such as once a day.
+	Task Way = "task"
 )
 
 // nameForm is the form of the name of a job and of a context: lowercase
@@ -79,8 +90,8 @@ func (l List[D]) Handlers(way Way, deps D) (map[string]Handler, error) {
 			return nil, fmt.Errorf("job: the name %q is not in lowercase letters, digits, and single hyphens", j.Name)
 		case seen[j.Name]:
 			return nil, fmt.Errorf("job: the job %s comes twice in the list", j.Name)
-		case j.Way != Queue:
-			return nil, fmt.Errorf("job: the job %s has the way %q, and the platform knows the way %q alone", j.Name, j.Way, Queue)
+		case j.Way != Queue && j.Way != Task:
+			return nil, fmt.Errorf("job: the job %s has the way %q, and the platform knows the ways %q and %q alone", j.Name, j.Way, Queue, Task)
 		case j.New == nil:
 			return nil, fmt.Errorf("job: the job %s has no New", j.Name)
 		}
@@ -101,18 +112,29 @@ func (l List[D]) Handlers(way Way, deps D) (map[string]Handler, error) {
 // schedule invoked it, and the fact that the invocation is, which the inbox
 // of the context records once however often the invocation is delivered
 // (TPL-0031).
+//
+// The invocation of a job of the way Task is the run that RunTask starts.
+// The target of Scheduler for ECS passes nothing to the task that it starts
+// (EcsParameters of the API of Scheduler has no member for the input of a
+// container), so the task does not learn the time for which it was
+// scheduled: ScheduledTime is the time at which the run started, and Fact is
+// zero, because nothing records the invocation in the inbox. A second start
+// of the task for one invocation runs the job again: the lock that RunTask
+// holds keeps two runs from working at once, and a job is safe to run twice.
 type Invocation struct {
 	// Context names the context of the job, such as "reservation".
 	Context string
 	// Job names the job, such as "remind-organizers".
 	Job string
 	// ScheduledTime is the time for which the schedule invoked the job, in
-	// whole seconds. A job decides by its clock, not by this time: an
+	// whole seconds; for a job of the way Task, the time at which its run
+	// started. A job decides by its clock, not by this time: an
 	// invocation that waited in the queue, such as during a night outside
 	// the working hours of an environment (TPL-0034), does the work of now.
 	ScheduledTime time.Time
 	// Fact is the fact of the invocation, made from the job and the
 	// scheduled time (Parse): every delivery of the invocation carries it.
+	// It is zero for a job of the way Task.
 	Fact event.Fact
 }
 
@@ -122,6 +144,12 @@ type Invocation struct {
 // message is then gone. On an error the message comes again, as an event
 // does whose handler failed, and after the attempts that the queue allows it
 // moves to the dead-letter queue of the context.
+//
+// The handler of a job of the way Task runs while RunTask holds the lock of
+// the job, and reports Ran when the work is done: its use case does the work
+// in transactions of its own, without RunJob, whose lock RunTask holds
+// already. On an error the task ends with a status other than 0, which the
+// rule of the failed jobs sends to the topic of the alarms (TPL-0035).
 type Handler func(ctx context.Context, inv Invocation) (Outcome, error)
 
 // Outcome is how one run of a job ended.

@@ -6,6 +6,7 @@ import (
 	"hash/fnv"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/job"
@@ -23,8 +24,10 @@ import (
 // A job of the way Queue does its work in one transaction, which RunJob
 // opens: the lock lives as long as that transaction. A job that runs longer
 // than one transaction holds the lock on a connection of its own for the
-// whole run, with HoldJobLock. Both take the same key, so the two never run
-// one job at the same time either.
+// whole run, with HoldJobLock: job.RunTask does so for a job of the way Task,
+// with the lock that JobLock returns. Both take the same key, so the two
+// never run one job at the same time either, and a use case of a job of the
+// way Task that called RunJob would find the lock taken by its own run.
 
 // lockJob takes the lock of the job until the transaction ends, and reports
 // whether it got it: false when another transaction or session holds it.
@@ -59,9 +62,17 @@ const releaseTimeout = 10 * time.Second
 // included, because both went with the rollback. Two deliveries of one
 // invocation at the same moment have one effect: the record of the second
 // waits for the transaction of the first.
+//
+// It refuses an invocation without a fact, the invocation of a job of the
+// way Task: job.RunTask holds the lock of such a job already, and its use
+// case works in transactions of its own.
 func RunJob[T any](ctx context.Context, db *DB, bind func(pgx.Tx) T, record RecordFact[T], inv job.Invocation,
 	fn func(T) error, opts ...TxOption,
 ) (job.Outcome, error) {
+	if inv.Fact.ID == uuid.Nil {
+		return 0, fmt.Errorf("postgres: the invocation of the job %s has no fact: a job of the way %s runs under the lock "+
+			"that job.RunTask holds, and its use case works without RunJob", inv.Job, job.Task)
+	}
 	type locking struct {
 		tx pgx.Tx
 		s  T
@@ -135,6 +146,14 @@ func HoldJobLock(ctx context.Context, db *DB, contextName, name string, fn func(
 		conn.Release()
 	}()
 	return true, fn(ctx)
+}
+
+// JobLock returns the lock of the jobs of the database for job.RunTask:
+// HoldJobLock on db.
+func JobLock(db *DB) job.Lock {
+	return func(ctx context.Context, contextName, name string, fn func(context.Context) error) (bool, error) {
+		return HoldJobLock(ctx, db, contextName, name, fn)
+	}
 }
 
 // jobLockKey is the key of the lock of a job: 64 bits of the hash FNV-1a of
