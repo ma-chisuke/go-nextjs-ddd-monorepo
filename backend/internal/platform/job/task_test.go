@@ -160,6 +160,10 @@ func TestATaskWhoseWorkFailsEndsWithAnError(t *testing.T) {
 	if strings.Contains(log.String(), "the job ran") {
 		t.Errorf("a run that failed says that the job ran:\n%s", log.String())
 	}
+	if !strings.Contains(log.String(), `level=ERROR msg="the job failed" job=close-the-day scheduled_time=`) ||
+		!strings.Contains(log.String(), `error="job close-the-day, started at `) {
+		t.Errorf("a run that failed writes no line of its failure, with the job and the error:\n%s", log.String())
+	}
 }
 
 func TestATaskWhoseUseCaseRanThroughRunJobFails(t *testing.T) {

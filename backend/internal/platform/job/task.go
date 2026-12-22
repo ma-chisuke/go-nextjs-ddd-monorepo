@@ -45,16 +45,27 @@ var lockPause = 15 * time.Second
 //
 // It writes the line that Dispatch writes after each run, with the keys
 // JobKey and ScheduledTimeKey, which holds the time at which the run
-// started; there is no fact to name. The use case of the job writes its own
-// line, of who did what.
+// started; there is no fact to name. A run that fails writes the line "the
+// job failed" at the level error, with the error, which the process also
+// returns. The use case of the job writes its own line, of who did what.
 func RunTask(ctx context.Context, contextName, name string, jobs map[string]Handler, lock Lock, logger *slog.Logger) error {
-	handle := jobs[name]
-	if handle == nil {
-		return fmt.Errorf("job: %w: %s, of the way %s, in the context %s", ErrUnknownJob, name, Task, contextName)
-	}
 	inv := Invocation{Context: contextName, Job: name, ScheduledTime: time.Now().UTC().Truncate(time.Second)}
 	started := inv.ScheduledTime.Format(time.RFC3339)
 	attrs := []slog.Attr{slog.String(JobKey, name), slog.String(ScheduledTimeKey, started)}
+	err := runTask(ctx, inv, jobs, lock, logger, attrs)
+	if err != nil {
+		logger.LogAttrs(ctx, slog.LevelError, "the job failed", append(attrs, slog.Any("error", err))...)
+	}
+	return err
+}
+
+// runTask is RunTask without the line of a failure.
+func runTask(ctx context.Context, inv Invocation, jobs map[string]Handler, lock Lock, logger *slog.Logger, attrs []slog.Attr) error {
+	name, started := inv.Job, inv.ScheduledTime.Format(time.RFC3339)
+	handle := jobs[name]
+	if handle == nil {
+		return fmt.Errorf("job: %w: %s, of the way %s, in the context %s", ErrUnknownJob, name, Task, inv.Context)
+	}
 	var outcome Outcome
 	held, err := holdLock(ctx, lock, inv, logger, attrs, func(ctx context.Context) error {
 		var err error
