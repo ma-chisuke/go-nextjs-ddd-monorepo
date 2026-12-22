@@ -160,7 +160,7 @@ test-infra-hours:
 # the user of the run, deleted also when a scenario fails, the users that
 # runs which died left, a file of Playwright that holds the password, and the
 # wait for the record of the sending of each mail, which counts no line of
-# another reservation and no line that did not succeed.
+# another aggregate and no line that did not succeed.
 test-smoke-deployed:
 	@$(TASK) $@ 'if [ -n "$$($(FILES) "tools/scripts/smoke-deployed.sh" "tools/scripts/smoke-deployed.jq" "tools/scripts/infra.sh" "tools/tests/smoke_deployed_test.sh")" ]; then tools/tests/smoke_deployed_test.sh; fi'
 

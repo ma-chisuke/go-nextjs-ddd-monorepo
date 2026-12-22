@@ -56,7 +56,7 @@ guide="docs/guides/deploy.md#the-smoke-test"
 
 refuse_prd() {
   if [ "$1" = prd ]; then
-    echo "smoke: the smoke test makes a user, a room, and a reservation in the environment that it tests, so it never runs against prd (TPL-0035)" >&2
+    echo "smoke: the smoke test makes a user, and its scenarios make what a person makes, in the environment that it tests, so it never runs against prd (TPL-0035)" >&2
     exit 1
   fi
 }
@@ -72,10 +72,10 @@ tagged() {
 # working hours of stg its tasks are stopped, and the load balancer answers
 # 503.
 answers() {
-  local status
-  status=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$1/healthz" || true)
+  local site="$1" environment="$2" status
+  status=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$site/healthz" || true)
   [ "$status" = 200 ] || {
-    echo "smoke: $1/healthz answers ${status:-nothing}, not 200, so no scenario ran and no user was created. Outside the working hours of stg its tasks are stopped: start them with \`make infra-start ENV=stg\`, then run \`make smoke-deployed ENV=stg\` again ($guide)" >&2
+    echo "smoke: $site/healthz answers ${status:-nothing}, not 200, so no scenario ran and no user was created. Outside the working hours of $environment its tasks are stopped: start them with \`make infra-start ENV=$environment\`, then run \`make smoke-deployed ENV=$environment\` again ($guide)" >&2
     return 1
   }
 }
@@ -158,7 +158,7 @@ scenario() {
     echo "smoke: no scenario of frontend/e2e/ is tagged @deployed, so nothing runs against $environment"
     return 0
   fi
-  answers "$site"
+  answers "$site" "$environment"
   export PLAYWRIGHT_BROWSERS_PATH="$PWD/.cache/ms-playwright"
   pnpm --dir frontend exec playwright install --no-shell chromium > /dev/null
 

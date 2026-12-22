@@ -477,7 +477,7 @@ smoke() {
   local environment="$1" site pool since context group
   require_environment "$environment"
   if [ "$environment" = prd ]; then
-    echo "infra: the smoke test makes a user, a room, and a reservation in the environment that it tests, so it never runs against prd (TPL-0035)" >&2
+    echo "infra: the smoke test makes a user, and its scenarios make what a person makes, in the environment that it tests, so it never runs against prd (TPL-0035)" >&2
     exit 1
   fi
   AWS_REGION=$(region_of "$environment")

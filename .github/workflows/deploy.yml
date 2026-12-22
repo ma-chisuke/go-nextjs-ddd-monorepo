@@ -91,7 +91,7 @@ jobs:
 
   # prd gets what stg got: the same commit, after stg succeeded, its smoke
   # test included, and a reviewer of the Environment approved. prd runs no
-  # smoke test: it would leave a user, a room, and a reservation there.
+  # smoke test: it would leave there what its scenarios make.
   prd:
     name: deploy prd
     needs: stg
