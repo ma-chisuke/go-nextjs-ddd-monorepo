@@ -249,7 +249,7 @@ Reservation のジョブ `summarize-usage` は方式 `task` である。この�
 ```sh
 make job CONTEXT=reservation JOB=summarize-usage
 docker compose exec postgres psql --username postgres --dbname app \
-  --command 'SELECT * FROM room_usage ORDER BY day, room_id'
+  --command 'SELECT * FROM reservation.room_usage ORDER BY day, room_id'
 ```
 
 実行の行は、行 `the usage of the rooms was summarized` の後の `the job ran` で終わる。前の行は、最初と最後の日と、書いた行と消した行の数を示す。それらの日の予約が変わらないあいだは、2回目の実行は何も書かず、何も消さない。予約が数えられるのは、その UTC の日が終わってからである。このガイドの予約は未来に始まるので、そうした日が過ぎるまで、テーブルは空のままである。
@@ -395,4 +395,4 @@ AWS Emulator のバージョンを更新する Renovate のルールはまだな
 2. `EMULATOR_VERSION` と、2つのチェックサム `EMULATOR_SHA256_ARM64` と `EMULATOR_SHA256_AMD64` を変える。各パッケージ（`aarch64` 用と `x86_64` 用）のチェックサムは、`curl --location <パッケージの URL> | shasum -a 256` で得る。パッケージの URL は、Dockerfile の `RUN` 命令にある。
 3. `make up` でイメージをビルドしてエミュレーターのコンテナを作り直し、`make test-integration smoke rehearse-infra` を実行する。新しいバージョンがテンプレートの頼る動きを続けているかは、次のものでわかる。エミュレーターを呼ぶ結合テスト（`platform/awsevents` や Amazon SES へのアダプターのものなど）、スモークテスト、リハーサルである。パッケージがチェックサムや AWS の署名に合わなければ、ビルドが失敗する。
 
-<!-- i18n-source: run-locally.md sha256:bda8b58c0b1b0b7431e00ffd3e218cb0143a8ebea1ff0f728d9f37269c105737 -->
+<!-- i18n-source: run-locally.md sha256:c353ad177c15e2987c6405a9777bab844e4d37845d74d7dcb052eed64f223f50 -->

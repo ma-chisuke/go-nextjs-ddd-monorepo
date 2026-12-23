@@ -249,7 +249,7 @@ The job `summarize-usage` of Reservation, of the way `task`, writes the usage of
 ```sh
 make job CONTEXT=reservation JOB=summarize-usage
 docker compose exec postgres psql --username postgres --dbname app \
-  --command 'SELECT * FROM room_usage ORDER BY day, room_id'
+  --command 'SELECT * FROM reservation.room_usage ORDER BY day, room_id'
 ```
 
 The lines of the run end with `the job ran`, after the line `the usage of the rooms was summarized`, which gives the first and the last day and the numbers of the rows written and removed. A second run writes and removes nothing while no reservation of those days changes. A reservation counts once its day of UTC is over, and the bookings of this guide start in the future, so the table stays empty until such a day has passed.
