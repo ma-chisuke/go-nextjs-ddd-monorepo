@@ -20,6 +20,7 @@ import (
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/logging"
 	platformpostgres "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/postgres"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/postgres/postgrestest"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/app"
 )
 
 // newFacility starts a stand-in for the Facility API that knows one room, and
@@ -108,7 +109,17 @@ func (b *lockedBuffer) take() *bytes.Buffer {
 // after them works again (TPL-0036).
 func TestTwoRunsOfTheSummaryOfTheUsageWorkOnce(t *testing.T) {
 	t.Parallel()
-	db := platformpostgres.NewDB(postgrestest.Open(t, "reservation"))
+	pool := postgrestest.Open(t, "reservation")
+	db := platformpostgres.NewDB(pool)
+	// The runs summarize the days before now, over what other tests left in
+	// the database: delete the rows of those days when the test ends.
+	now := time.Now().UTC()
+	t.Cleanup(func() {
+		if _, err := pool.Exec(context.Background(), "DELETE FROM room_usage WHERE day BETWEEN $1 AND $2",
+			now.AddDate(0, 0, -app.UsageDays-1), now); err != nil {
+			t.Errorf("delete the usage that the runs wrote: %v", err)
+		}
+	})
 	var log lockedBuffer
 	logger := slog.New(slog.NewJSONHandler(&log, nil))
 	summarize, err := NewUsageSummary(ConsumerDeps{DB: db, Logger: logger, Now: time.Now})
