@@ -6,6 +6,10 @@ import (
 	"fmt"
 	"log/slog"
 	"time"
+
+	"go.opentelemetry.io/otel/codes"
+
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/telemetry"
 )
 
 // Lock runs fn while it holds the lock of the job name of the context, and
@@ -49,12 +53,19 @@ var lockPause = 15 * time.Second
 // started; there is no fact to name. A run that fails writes the line "the
 // job failed" at the level error, with the error, which the process also
 // returns. The use case of the job writes its own line, of who did what.
+//
+// The run is one span, which begins a new trace (telemetry.StartRunning):
+// the lines of the run carry its ids, the transactions of the job are its
+// children, and a run that fails marks it as an error (TPL-0035).
 func RunTask(ctx context.Context, contextName, name string, jobs map[string]Handler, lock Lock, logger *slog.Logger) error {
 	inv := Invocation{Context: contextName, Job: name, ScheduledTime: time.Now().UTC().Truncate(time.Second)}
 	started := inv.ScheduledTime.Format(time.RFC3339)
 	attrs := []slog.Attr{slog.String(JobKey, name), slog.String(ScheduledTimeKey, started)}
+	ctx, span := telemetry.StartRunning(ctx, Type(contextName, name))
+	defer span.End()
 	err := runTask(ctx, inv, jobs, lock, logger, attrs)
 	if err != nil {
+		span.SetStatus(codes.Error, err.Error())
 		logger.LogAttrs(ctx, slog.LevelError, "the job failed", append(attrs, slog.Any("error", err))...)
 	}
 	return err

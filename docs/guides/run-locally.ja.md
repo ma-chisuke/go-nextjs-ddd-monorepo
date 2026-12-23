@@ -23,7 +23,7 @@ make up
 6. 手順3でエミュレーターが新しく起動した場合は、エミュレーターを呼ぶサービスの再起動。新しい CA を読ませるためである（[AWS Emulator が再起動したとき](#aws-emulator-が再起動したとき)）。
 
 <!-- init:remove:begin -->
-見本では、手順4が Notification と Reservation のキューと、それぞれのデッドレターキューと、Reservation のジョブ `remind-organizers` のスケジュールを作る。最初の適用には1分ほどかかる。手順5のプロセスは、Facility と Reservation の API とそれぞれの中継、Reservation の受け取る側、Notification のワーカーである。受け取る側はコマンド `reservation consumer`、ワーカーはコマンド `notification` である。中継は、Facility の `facility relay` と Reservation の `reservation relay` である。
+見本では、手順4が Notification と Reservation のキューと、それぞれのデッドレターキューと、Reservation のジョブ `remind-organizers` のスケジュールを作る。最初の適用には1分ほどかかる。Reservation のジョブ `summarize-usage` は方式 `task` であり、スケジュールを持たない（[ジョブを動かす](#ジョブを動かす)）。手順5のプロセスは、Facility と Reservation の API とそれぞれの中継、Reservation の受け取る側、Notification のワーカーである。受け取る側はコマンド `reservation consumer`、ワーカーはコマンド `notification` である。中継は、Facility の `facility relay` と Reservation の `reservation relay` である。
 
 <!-- init:remove:end -->
 起動には `make up` を使い、`docker compose up` だけでは起動しない。スキーマと AWS のリソースは、mise が固定した pgschema と Terraform で、ホストから適用する。中継は、自分のバスがなければ起動しない。API は、信頼する発行者の鍵がなければ起動しない。
@@ -244,6 +244,16 @@ docker compose logs reservation-consumer
 
 数秒のうちに、件名が `Reservation starts soon` で始まる主催者宛てのメールが、Mailpit に届く。もう一度動かしても、同じ開始時刻について、再びリマインダーを送ることはない。予約を変更すれば、新しい開始時刻についてリマインダーを送る。
 
+Reservation のジョブ `summarize-usage` は方式 `task` である。このジョブは、今日より前の UTC の7日について、日ごとに各部屋の利用実績をテーブル `room_usage` に書く。ジョブを動かし、手元のシステムのデータベースでテーブルを読む。
+
+```sh
+make job CONTEXT=reservation JOB=summarize-usage
+docker compose exec postgres psql --username postgres --dbname app \
+  --command 'SELECT * FROM reservation.room_usage ORDER BY day, room_id'
+```
+
+実行の行は、行 `the usage of the rooms was summarized` の後の `the job ran` で終わる。前の行は、最初と最後の日と、書いた行と消した行の数を示す。それらの日の予約が変わらないあいだは、2回目の実行は何も書かず、何も消さない。予約が数えられるのは、その UTC の日が終わってからである。このガイドの予約は未来に始まるので、そうした日が過ぎるまで、テーブルは空のままである。
+
 <!-- init:remove:end -->
 ## AWS Emulator が再起動したとき
 
@@ -372,7 +382,7 @@ make e2e
 2つのテストはそれぞれ、自分が起動したサービスを止め、前から動いていたサービス（`make up` のサービスなど）は残す。`make check-all` のように2つが同時に動くときは、後のテストが先のテストを待つ。
 
 <!-- init:remove:begin -->
-見本のスモークテストは、HTTP で Facility と Reservation をまたぐ予約を1件通す。そして、すべての応答を2つの API の文書と突き合わせ、その予約の3通のメールを Mailpit で待つ。続いて、まもなく始まる予約を作り、`make job` でジョブ `remind-organizers` を動かし、リマインダーを待つ。`make e2e` の主なシナリオでは、人が部屋を登録して予約し、それを変更してから取り消し、3通のメールを受け取り、部屋を廃止する。ほかの3つのシナリオは、フォームが拒むものを送る。送るのは、予約済みの時間帯と、古くなったページからの変更と、入力していないフォームである。もう1つのシナリオは、セッションが終わったあとでフォームを送り、何も登録されないことを確かめる。部屋を廃止するシナリオは2つある。1つ目では、ほかの人が予約した部屋をスタッフが廃止する。部屋は最初の画面から消えて予約を受け付けなくなり、予約はメールとともに取り消される。廃止より前に読み込んだフォームには、画面の言葉が出る。2つ目では、もうスタッフでない人が送った廃止も、セッションが終わった後に送った廃止も、何も廃止しない。
+見本のスモークテストは、HTTP で Facility と Reservation をまたぐ予約を1件通す。そして、すべての応答を2つの API の文書と突き合わせ、その予約の3通のメールを Mailpit で待つ。続いて、まもなく始まる予約を作り、`make job` でジョブ `remind-organizers` を動かし、リマインダーを待つ。また、`make job` でジョブ `summarize-usage` を2回動かし、状態 0 と、何も書かない2回目の実行を期待する。`make e2e` の主なシナリオでは、人が部屋を登録して予約し、それを変更してから取り消し、3通のメールを受け取り、部屋を廃止する。ほかの3つのシナリオは、フォームが拒むものを送る。送るのは、予約済みの時間帯と、古くなったページからの変更と、入力していないフォームである。もう1つのシナリオは、セッションが終わったあとでフォームを送り、何も登録されないことを確かめる。部屋を廃止するシナリオは2つある。1つ目では、ほかの人が予約した部屋をスタッフが廃止する。部屋は最初の画面から消えて予約を受け付けなくなり、予約はメールとともに取り消される。廃止より前に読み込んだフォームには、画面の言葉が出る。2つ目では、もうスタッフでない人が送った廃止も、セッションが終わった後に送った廃止も、何も廃止しない。
 
 <!-- init:remove:end -->
 `make down` はすべてのコンテナを止め、PostgreSQL のデータと代役の証明書は残す。AWS Emulator の状態と Mailpit のメールは消える。PostgreSQL のデータを消すのは `make db-down` である。
@@ -385,4 +395,4 @@ AWS Emulator のバージョンを更新する Renovate のルールはまだな
 2. `EMULATOR_VERSION` と、2つのチェックサム `EMULATOR_SHA256_ARM64` と `EMULATOR_SHA256_AMD64` を変える。各パッケージ（`aarch64` 用と `x86_64` 用）のチェックサムは、`curl --location <パッケージの URL> | shasum -a 256` で得る。パッケージの URL は、Dockerfile の `RUN` 命令にある。
 3. `make up` でイメージをビルドしてエミュレーターのコンテナを作り直し、`make test-integration smoke rehearse-infra` を実行する。新しいバージョンがテンプレートの頼る動きを続けているかは、次のものでわかる。エミュレーターを呼ぶ結合テスト（`platform/awsevents` や Amazon SES へのアダプターのものなど）、スモークテスト、リハーサルである。パッケージがチェックサムや AWS の署名に合わなければ、ビルドが失敗する。
 
-<!-- i18n-source: run-locally.md sha256:1a0b4eee3b25f4c569820ba39c79c946885853260190c71f88b869568e316b39 -->
+<!-- i18n-source: run-locally.md sha256:c353ad177c15e2987c6405a9777bab844e4d37845d74d7dcb052eed64f223f50 -->

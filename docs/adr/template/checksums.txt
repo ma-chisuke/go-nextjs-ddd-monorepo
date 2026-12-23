@@ -24,8 +24,8 @@ c9a7c1bd28f465996c4f9e2c5367f69b1dd52af91bd2c615bb87717280478bc2  TPL-0011-datab
 fcb3ffdb89e3acce00121f5280ddbe54f83b9393ce98bc46d882535f820ae4ef  TPL-0012-uuidv7-primary-keys.md
 5dc9ba355f28f609614915eb2a788db9587f0014b7d61a3ac282ff17db39a638  TPL-0013-events-with-outbox-cloudevents-eventbridge-sqs.ja.md
 6fddf0e63d2cc8aa9e618d6897704238a49e5b6fbe79299ab69e3b5b4fc5f04f  TPL-0013-events-with-outbox-cloudevents-eventbridge-sqs.md
-8630cec19133fb483e79beb1cf58404c8b490669d0adf29252200f003447da4f  TPL-0014-deploy-each-context-to-ecs.ja.md
-e927571fc820e273b40694d3e2c87225d7fa6596c13ad5000f37663e76c7f934  TPL-0014-deploy-each-context-to-ecs.md
+a0ad02d59748d5d72179ff85c459b4580366d9b5300f9570ce3d62efe082fbba  TPL-0014-deploy-each-context-to-ecs.ja.md
+b7993ee5f3bf1c226c8b0c01ab798fec7bcd3f9299b56c8fe0c43b8ffb26b979  TPL-0014-deploy-each-context-to-ecs.md
 a94f5a031ebd0998695f7f910af22d1c1885899e0f281e8a644426c4e78c3720  TPL-0015-terraform-and-terragrunt.ja.md
 7b1704546a9a52994149809963ae4532d6dfcd66bb54f4195a3feaa604ffe36b  TPL-0015-terraform-and-terragrunt.md
 710d79b1966c0dc0d210b7093c2fc97572e1557e31982db183aa0da6e77e5336  TPL-0016-aurora-serverless-v2-by-default.ja.md
@@ -64,9 +64,9 @@ f881a92caf2baeb49aeebfe77e0112d2e7e155f1576c22a9be4633c83d6a5940  TPL-0031-event
 361bde3a51a51ce58242bb517e18a84adb64fc169bcc4b0cfba0c5d700a97b54  TPL-0032-a-use-case-runs-a-function-in-one-transaction.md
 13aba05afc0cb7e6f19f25c11452d440bae79149b22ba6b3107cf8c3cd20d9e6  TPL-0033-an-api-names-its-callers.ja.md
 a07289cfd28bdefa7c9fcaf5b813028f0f964c129a71a9a1d24b778fc21e8abc  TPL-0033-an-api-names-its-callers.md
-d5bf2ad18e17913aaec012307bfa45153bc6323efa32a00233f3dc2331188aa9  TPL-0034-stg-stops-its-tasks-outside-working-hours.ja.md
-aaaa348b32357ad4086f480bde49489996044f9edca600c91a26bfb2a0fbed88  TPL-0034-stg-stops-its-tasks-outside-working-hours.md
-305bcd406f96a9f89c81c56b1a8f62670543c5ccd7faba82081166b7786caf5e  TPL-0035-processes-speak-opentelemetry.ja.md
-f6d6efbf8e0dade03fe45a41b5626ac07700fe3104775183b176860ec922b5ef  TPL-0035-processes-speak-opentelemetry.md
-0cf04d212c7baa487b05da3a5b65b947b961a4a9c426c16497f5c5b6eb19e8da  TPL-0036-scheduled-work-through-a-consumer-or-a-task.ja.md
-8c9c8be9a7e093b40c0e60873d9a99240dc202e0ace217f5c873bbefb2bd8dcc  TPL-0036-scheduled-work-through-a-consumer-or-a-task.md
+dbc154131259c23d867fbdf0e4e4435b232a234de78aa2b38544482c5a69d0db  TPL-0034-stg-stops-its-tasks-outside-working-hours.ja.md
+a656bd91b57fc537859eecb34c7635b07edbf7a6340f16c2f6b265313d403d9e  TPL-0034-stg-stops-its-tasks-outside-working-hours.md
+2c43b035c6d7c3da478b7d0b7d68104f97aec7ae438e4a03583cd80b14c4e3f5  TPL-0035-processes-speak-opentelemetry.ja.md
+7b4c07ff0d6d804bef8b251c7e3257fa18ab97d7c14174564ea731a6ef08ae34  TPL-0035-processes-speak-opentelemetry.md
+e7fc87d671ad9e3e4c258257d9af648b101be56ed90a2cffde58775696297a48  TPL-0036-scheduled-work-through-a-consumer-or-a-task.ja.md
+85cc27f80387661891d78429019f6bfa2de1b20820c15e53eed7473ec2d92729  TPL-0036-scheduled-work-through-a-consumer-or-a-task.md

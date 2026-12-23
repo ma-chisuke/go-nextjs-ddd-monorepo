@@ -10,8 +10,12 @@ import (
 	"testing"
 	"time"
 
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
+
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/event"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/job"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/telemetry/telemetrytest"
 )
 
 // tryLock stands for the lock of a job in the database: a run takes it, or
@@ -95,6 +99,54 @@ func TestATaskRunsItsJobOnceUnderTheLockOfTheJob(t *testing.T) {
 	}
 	if strings.Contains(line, "fact_id") {
 		t.Errorf("the log names a fact, and a task has none:\n%s", line)
+	}
+}
+
+// The run of a task is one span of a new trace, which the handler of the job
+// works in, and which says whether the run failed.
+func TestATaskRunsInASpanOfItsOwn(t *testing.T) {
+	telemetrytest.Install()
+	for _, tc := range []struct {
+		name string
+		err  error
+		want codes.Code
+	}{
+		{name: "a run that works", want: codes.Unset},
+		{name: "a run that fails", err: errors.New("the work failed"), want: codes.Error},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			lock := &tryLock{}
+			var inHandler trace.SpanContext
+			jobs := map[string]job.Handler{
+				"close-the-day": func(ctx context.Context, _ job.Invocation) (job.Outcome, error) {
+					inHandler = trace.SpanContextFromContext(ctx)
+					return job.Ran, tc.err
+				},
+			}
+			var log bytes.Buffer
+			outside, parent := telemetrytest.Start(t, "what came before the run")
+			err := job.RunTask(outside, "reservation", "close-the-day", jobs, lock.lock, logger(&log))
+			parent.End()
+			if (err != nil) != (tc.err != nil) {
+				t.Fatalf("RunTask = %v, want an error: %t", err, tc.err != nil)
+			}
+			if !inHandler.IsValid() {
+				t.Fatal("the handler of the job ran in no span")
+			}
+			if inHandler.TraceID() == parent.SpanContext().TraceID() {
+				t.Error("the run continues the trace of what came before it, want a new trace")
+			}
+			spans := telemetrytest.Named(inHandler.TraceID(), "run reservation.job.close-the-day")
+			if len(spans) != 1 {
+				t.Fatalf("the trace of the handler has %d spans named after the run of the job, want 1", len(spans))
+			}
+			if spans[0].SpanContext.SpanID() != inHandler.SpanID() {
+				t.Error("the handler ran in another span than that of the run")
+			}
+			if spans[0].Status.Code != tc.want {
+				t.Errorf("the status of the span is %v, want %v", spans[0].Status.Code, tc.want)
+			}
+		})
 	}
 }
 

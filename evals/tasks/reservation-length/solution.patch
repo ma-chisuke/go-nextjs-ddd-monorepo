@@ -1,7 +1,7 @@
 diff --git a/docs/contexts/reservation/README.ja.md b/docs/contexts/reservation/README.ja.md
 --- a/docs/contexts/reservation/README.ja.md
 +++ b/docs/contexts/reservation/README.ja.md
-@@ -118,10 +118,10 @@
+@@ -132,10 +132,10 @@
  
  | ページ | 見せるもの | 操作 |
  |---|---|---|
@@ -14,16 +14,16 @@ diff --git a/docs/contexts/reservation/README.ja.md b/docs/contexts/reservation/
  - 予約するフォームには、主催者の項目がない。サインインした人がどのメールアドレスで予約するかを示す。
  - ページは、サインインした人が予約の主催者かどうかを示し、誰のメールアドレスも見せない。予約のページは、それぞれのフォームを使える人にだけ見せる（`organizer.ts`）。それでも決めるのは API であり、API が拒めば、not-the-organizer の文言を表示する。
  - 予約するフォームは、フォームを描くときに Next.js のサーバーが作る `Idempotency-Key` を送る。フォームは、そのキーと、そのキーで送った予約のフィンガープリントを持ち続ける。同じ予約をもう一度送っても予約は1回だけで、同じフォームから別の予約を送ると新しいキーになる（`booking.ts`）。
-@@ -129,4 +129,4 @@
+@@ -143,4 +143,4 @@
  - 部屋が廃止されたことを、画面はこの文脈の写しからではなく Facility から知る。ページが部屋を読み、`app/_compose/` が `room.ts` の `retired` に変える。部屋の廃止より前に読んだページから予約や変更を送ると、room-retired が返る。フォームはそれを専用の文言で表示し、ページは部屋の今の状態を見せる。
  - 人が対処できる problem の種類には、それぞれ専用の文言がある。関係する項目があれば、文言はその項目に出る（`problems.ts`）。ほかの problem は、title と detail をそのまま表示する。
  
--<!-- i18n-source: README.md sha256:fa465a21df820972c018f1a6ef019f45567f98f4906ab571ac48405b6b59a8d2 -->
-+<!-- i18n-source: README.md sha256:3448c8b1649207024c4cfc9c7407b3998a7f5b9d8da9f01ed31e875f1b74b238 -->
+-<!-- i18n-source: README.md sha256:0633dbaefef0ae65385aca1eb17c7309e6cce4e7c312ef72737c65520111704b -->
++<!-- i18n-source: README.md sha256:478957f29ace417bfca035fc4afcb14b0f1270cc915efcc5a8d2db517864a229 -->
 diff --git a/docs/contexts/reservation/README.md b/docs/contexts/reservation/README.md
 --- a/docs/contexts/reservation/README.md
 +++ b/docs/contexts/reservation/README.md
-@@ -118,10 +118,10 @@
+@@ -132,10 +132,10 @@
  
  | Page | What it shows | Operations |
  |---|---|---|

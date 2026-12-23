@@ -23,7 +23,7 @@ make up
 6. If step 3 started the emulator anew, a restart of the services that call it, so that they read its new CA ([When AWS Emulator restarts](#when-aws-emulator-restarts)).
 
 <!-- init:remove:begin -->
-With the samples, step 4 creates the queues of Notification and of Reservation and their dead-letter queues, and the schedule of the job `remind-organizers` of Reservation, and the first apply takes about a minute. The processes of step 5 are the APIs of Facility and Reservation, the relays of Facility (`facility relay`) and of Reservation (`reservation relay`), the consumer of Reservation (`reservation consumer`), and the worker of Notification (`notification`).
+With the samples, step 4 creates the queues of Notification and of Reservation and their dead-letter queues, and the schedule of the job `remind-organizers` of Reservation, and the first apply takes about a minute. The job `summarize-usage` of Reservation, of the way `task`, gets no schedule ([Run a job](#run-a-job)). The processes of step 5 are the APIs of Facility and Reservation, the relays of Facility (`facility relay`) and of Reservation (`reservation relay`), the consumer of Reservation (`reservation consumer`), and the worker of Notification (`notification`).
 
 <!-- init:remove:end -->
 Start the system with `make up`, not with `docker compose up` alone: the schemas and the AWS resources are applied from the host, with the pgschema and the Terraform that mise pins, a relay refuses to start without its bus, and an API refuses to start without the keys of the issuers that it trusts.
@@ -244,6 +244,16 @@ docker compose logs reservation-consumer
 
 Within a few seconds, Mailpit holds a mail to the organizer whose subject starts with `Reservation starts soon`. Another run reminds nobody of that start again; a reservation that is rescheduled is reminded of its new start.
 
+The job `summarize-usage` of Reservation, of the way `task`, writes the usage of each room on each of the seven days of UTC before today into the table `room_usage`. Run it, and read the table in the database of the local system:
+
+```sh
+make job CONTEXT=reservation JOB=summarize-usage
+docker compose exec postgres psql --username postgres --dbname app \
+  --command 'SELECT * FROM reservation.room_usage ORDER BY day, room_id'
+```
+
+The lines of the run end with `the job ran`, after the line `the usage of the rooms was summarized`, which gives the first and the last day and the numbers of the rows written and removed. A second run writes and removes nothing while no reservation of those days changes. A reservation counts once its day of UTC is over, and the bookings of this guide start in the future, so the table stays empty until such a day has passed.
+
 <!-- init:remove:end -->
 ## When AWS Emulator restarts
 
@@ -369,7 +379,7 @@ make e2e
 Each of the two tests stops the services that it started, and leaves those that ran before, such as the services of `make up`. When both run at once, as in `make check-all`, the second waits for the first.
 
 <!-- init:remove:begin -->
-With the samples, the smoke test runs one booking across Facility and Reservation over HTTP, checks every response against the two API documents, and waits for the three mails of the booking in Mailpit. It then books a reservation that starts soon, runs the job `remind-organizers` with `make job`, and waits for the reminder. In the main scenario of `make e2e`, a person registers a room, books it, reschedules, and cancels, gets the three mails, and retires the room. Three more scenarios send what a form refuses: a period that is booked already, a change from a page that is out of date, and a form that is not filled in. One sends a form after the session ended, and registers nothing. Two retire a room. In the first, staff retire a room that another person booked: the room leaves the first screen and takes no booking, its reservation is cancelled with a mail, and forms loaded before the retirement get the words of the screen. In the second, a retirement sent by a person who is no longer of the staff, or after the session ended, retires nothing.
+With the samples, the smoke test runs one booking across Facility and Reservation over HTTP, checks every response against the two API documents, and waits for the three mails of the booking in Mailpit. It then books a reservation that starts soon, runs the job `remind-organizers` with `make job`, and waits for the reminder. It runs the job `summarize-usage` twice with `make job`, and expects the status 0 and a second run that writes nothing. In the main scenario of `make e2e`, a person registers a room, books it, reschedules, and cancels, gets the three mails, and retires the room. Three more scenarios send what a form refuses: a period that is booked already, a change from a page that is out of date, and a form that is not filled in. One sends a form after the session ended, and registers nothing. Two retire a room. In the first, staff retire a room that another person booked: the room leaves the first screen and takes no booking, its reservation is cancelled with a mail, and forms loaded before the retirement get the words of the screen. In the second, a retirement sent by a person who is no longer of the staff, or after the session ended, retires nothing.
 
 <!-- init:remove:end -->
 `make down` stops every container, and keeps the data of PostgreSQL and the certificate of the stand-in. The state of AWS Emulator and the mail in Mailpit are gone. `make db-down` deletes the data of PostgreSQL.

@@ -4,7 +4,8 @@
 // adapter does, and its stores keep the rules of the database that the use
 // cases rely on: versions, the exclusion of overlapping confirmed
 // reservations, unique idempotency keys, the order of a listing, the first
-// record of a retired room, and the facts of the inbox. The tests against a
+// record of a retired room, the facts of the inbox, and the usage of the
+// rooms, which it computes by the rule of the domain. The tests against a
 // real database (build tag integration) check the database itself, and the
 // holds and the locks of rooms, which the fake needs no more than its one
 // transaction at a time. The fake also keeps the envelopes of each change
@@ -77,6 +78,21 @@ type state struct {
 	retired map[domain.RoomID]time.Time
 	// facts are the facts of the inbox.
 	facts map[uuid.UUID]bool
+	// usage holds the usage of the rooms, by its day and its room.
+	usage map[usageKey]Usage
+}
+
+// usageKey is the key of the usage of a room on a day.
+type usageKey struct {
+	day  time.Time
+	room domain.RoomID
+}
+
+// Usage is the usage of a room on a day as the store keeps it: with the time
+// of the run that wrote its numbers.
+type Usage struct {
+	domain.RoomUsage
+	SummarizedAt time.Time
 }
 
 type row struct {
@@ -87,7 +103,7 @@ type row struct {
 func (s state) clone() state {
 	return state{
 		rows: slices.Clone(s.rows), keys: maps.Clone(s.keys), events: slices.Clone(s.events),
-		retired: maps.Clone(s.retired), facts: maps.Clone(s.facts),
+		retired: maps.Clone(s.retired), facts: maps.Clone(s.facts), usage: maps.Clone(s.usage),
 	}
 }
 
@@ -188,6 +204,18 @@ func (s *Store) Retired(room domain.RoomID) time.Time {
 	return s.committed.retired[room]
 }
 
+// Usage returns the usage of the rooms that the store keeps, in the order of
+// the day and then of the room.
+func (s *Store) Usage() []Usage {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	usage := slices.Collect(maps.Values(s.committed.usage))
+	slices.SortFunc(usage, func(a, b Usage) int {
+		return cmp.Or(a.Day.Compare(b.Day), slices.Compare(a.Room[:], b.Room[:]))
+	})
+	return usage
+}
+
 // run runs try, with the lock of the store held, on a copy of what the store
 // holds, and keeps the copy when try returns nil; after a conflict of a
 // write, it runs try again on a new copy, three times at most.
@@ -281,7 +309,7 @@ type tx struct {
 }
 
 func (t *tx) stores() app.Stores {
-	return app.Stores{Reservations: reservations{t}, Keys: keys{t}, Events: events{t}, Rooms: rooms{t}}
+	return app.Stores{Reservations: reservations{t}, Keys: keys{t}, Events: events{t}, Rooms: rooms{t}, Usage: usage{t}}
 }
 
 // write lets a change of Meanwhile commit first, and returns errConflict when
@@ -446,6 +474,44 @@ func (s rooms) Retire(_ context.Context, room domain.RoomID, retiredAt, _ time.T
 	}
 	s.tx.state.retired[room] = retiredAt
 	return nil
+}
+
+// usage implements app.UsageStore over a transaction, by the rule of the
+// domain (domain.UsageOf), which the store of the service computes in the
+// database.
+type usage struct{ tx *tx }
+
+// Summarize writes the usage of the days from from up to until, of the
+// reservations of the transaction, as the database would.
+func (s usage) Summarize(_ context.Context, from, until, at time.Time) (app.UsageWrites, error) {
+	if err := s.tx.write(); err != nil {
+		return app.UsageWrites{}, err
+	}
+	all := make([]domain.Reservation, 0, len(s.tx.state.rows))
+	for _, stored := range s.tx.state.rows {
+		all = append(all, stored.reservation)
+	}
+	if s.tx.state.usage == nil {
+		s.tx.state.usage = map[usageKey]Usage{}
+	}
+	var writes app.UsageWrites
+	fresh := map[usageKey]bool{}
+	for _, u := range domain.UsageOf(all, from, until) {
+		k := usageKey{day: u.Day, room: u.Room}
+		fresh[k] = true
+		if old, ok := s.tx.state.usage[k]; ok && old.Reservations == u.Reservations && old.Minutes == u.Minutes {
+			continue
+		}
+		s.tx.state.usage[k] = Usage{RoomUsage: u, SummarizedAt: at}
+		writes.Written++
+	}
+	for k := range s.tx.state.usage {
+		if !k.day.Before(from) && k.day.Before(until) && !fresh[k] {
+			delete(s.tx.state.usage, k)
+			writes.Removed++
+		}
+	}
+	return writes, nil
 }
 
 // keys implements app.KeyStore over a transaction.

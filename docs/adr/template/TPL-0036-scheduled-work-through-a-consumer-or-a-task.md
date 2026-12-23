@@ -68,9 +68,9 @@ The second way is a task of its own.
 - A job of this way runs outside the working hours of an environment as well (TPL-0034), and wakes the database for the time of its run. A job of the first way does not: its messages wait in the queue until the consumer runs again.
 - A job of this way calls no API of another context. The contexts call each other by the names of ECS Service Connect, which serves only the tasks that services create, and a task that Scheduler starts belongs to no service. A job that calls an API takes the first way.
 
-The sample is one job of the first way: every five minutes, Reservation reminds the organizer of each reservation that starts within 30 minutes.
-It builds on the sample of a context that has an API and consumes events, which gave Reservation its consumer.
-The second way has no sample job: its guide holds the code of the mode, and tests run the mode against a database.
+The samples are one job of each way, both of Reservation.
+The job of the first way reminds, every five minutes, the organizer of each reservation that starts within 30 minutes. It builds on the sample of a context that has an API and consumes events, which gave Reservation its consumer.
+The job of the second way writes, every night, for each room and each day how many reservations started and for how long they held the room. A day is a day of UTC, because the time zone of a room is known to Facility alone, and the job calls no API.
 
 ### Consequences
 
@@ -90,7 +90,8 @@ The second way has no sample job: its guide holds the code of the mode, and test
 - Bad, because in an environment with working hours the queue of a context with a job of the first way has no alarm on the age of its oldest message: the invocations of a night would set it off every evening. So that alarm does not notice a consumer that stopped receiving there.
 - Bad, because a job of the second way cannot call the API of another context, so long work that needs such a call has no way of its own.
 - Bad, because a job of the second way does not learn the time for which it was scheduled, and nothing records its invocation: a second start of its task does the work again.
-- Bad, because no environment of the template runs a job of the second way. What the documentation leaves open about it is shown only when a project adds such a job: the statements of the role of Scheduler, the cluster as the target of the schedule, and the pattern of the rule on the events of ECS.
+- Bad, because the sample job of the second way resumes the database of an environment with working hours every night, for its run and for the minutes until the database pauses again.
+- Bad, because nothing reads what the sample job of the second way writes: it shows the way, and a team builds a report on its table or removes both.
 
 ### Confirmation
 
@@ -101,9 +102,9 @@ The build adds these checks.
 - The test of each job runs it twice, and runs it while the lock is taken.
 - A check of the repository compares the jobs that the unit of a context names with the jobs that its command knows, and fails when one side lacks a job of the other. It also fails when a command lists a job of the second way and has no mode that runs it under the lock.
 - A test tries the pattern of the rule for failures on AWS Emulator, with events of ECS in the form of its documentation.
-- The rehearsal applies the schedules of stg to AWS Emulator, which checks that the trust policy of their role lets Scheduler assume it, and nothing more. It does not check the conditions of that policy; the tests of the module assert them. No unit of the template has a job of the second way, so the rehearsal creates no task definition of a job and no rule for failures.
-- The smoke test of the local system starts the job of the sample through the target of `make`, and waits for its effect.
-- No check waits for a schedule to invoke its target. AWS Emulator invokes it in the local system, and the first apply of stg shows it in AWS, for the first way. Two things that the documentation leaves open (More Information) show only in an environment with a job of the second way, and the template has none: the statements that the role of Scheduler needs for `RunTask`, and that a task which failed reaches the topic of the alarms.
+- The rehearsal applies the schedules of stg to AWS Emulator, which checks that the trust policy of their role lets Scheduler assume it, and nothing more. It does not check the conditions of that policy; the tests of the module assert them. The rehearsal also applies the task definition of the sample job of the second way, its schedule, and the rule for failures, and checks that the container of the job waits for its collector. It starts no task.
+- The smoke test of the local system starts the job of each sample through the target of `make`. It waits for the effect of the first. It runs the second twice, and reads its status and its lines.
+- No check waits for a schedule to invoke its target. AWS Emulator invokes it in the local system, and the first apply of stg shows it in AWS. It also shows two things that the documentation leaves open (More Information): the statements that the role of Scheduler needs for `RunTask`, and that a task which failed reaches the topic of the alarms.
 
 ## Pros and Cons of the Options
 
@@ -152,3 +153,4 @@ The build adds these checks.
 - TPL-0013 (events, the queue of a consumer, the relay), TPL-0014 (processes and modes), TPL-0031 (the inbox, retention), TPL-0034 (working hours), TPL-0035 (alarms).
 - On 2026-12-23 the first way was built, with its sample (#150), and the text was aligned with it. The schedules of a context are made by the module `infra/modules/job-schedules`, in a schedule group `<environment>-<context>`. Their retry policy is an hour and 185 attempts, the most, so that the age ends the attempts: an invocation that comes later is of no use to a job that runs every few minutes. The lock and the record of the fact are `RunJob` of `platform/postgres`, and `platform/job` reads the message. `lint-arch` holds the two lists of jobs (`arch/job-list`) and the lock (`arch/job-lock`). The second way was not built with it. The first text said that AWS Emulator never invokes a target, which was wrong.
 - Later on 2026-12-23 the second way was built, without a sample job (#150), and the text was aligned with it. `RunTask` of `platform/job` runs the mode `job <name>` of a command under `HoldJobLock` of `platform/postgres`. It tries three times to take the lock, 15 seconds apart, while a paused database resumes. The task definition of a job is `<environment>-<context>-job-<job>`, and the rule for failures is `<environment>-job-failed`, in the module `monitoring`. The first text gave each job a rule of its own; one rule for an environment names the task definitions of all such jobs. The inbox keeps the fact of an invocation for 29 days (`job.InvocationRetention`): a day of retries of Scheduler, 14 days in the queue and its dead-letter queue, and 14 more after a person moves a message back. `lint-arch` fails a command that lists a job of the second way and calls no `RunTask` (`arch/job-lock`). The review of the build found that such a job cannot call an API, which the first text did not say.
+- On 2026-12-24 the second way got its sample (#150), and the text was aligned with it: the job `summarize-usage` of Reservation, at 03:00 in Tokyo, outside the working hours of stg on purpose. Each run computes the seven days before its own anew, from the reservations, so a second run writes the same rows, and a run after a lost night does the work of that night. The table is `room_usage`. Until then the text said that the template had no job of the second way, and that the first apply of stg could not show what the documentation leaves open. A run of such a job is now one span, `run <context>.job.<job>`, of a new trace (TPL-0035).

@@ -113,7 +113,7 @@ func stores(tx pgx.Tx) app.Stores {
 
 // storesOf returns the stores over the queries of one transaction.
 func storesOf(q *Queries) app.Stores {
-	return app.Stores{Reservations: reservations{q}, Keys: keys{q}, Events: events{q}, Rooms: rooms{q}}
+	return app.Stores{Reservations: reservations{q}, Keys: keys{q}, Events: events{q}, Rooms: rooms{q}, Usage: usage{q}}
 }
 
 // withInbox is what a transaction of HandleFact holds: the stores that the
@@ -353,6 +353,21 @@ func lockKey(room domain.RoomID) int64 {
 		key = key<<8 | int64(b)
 	}
 	return key
+}
+
+// usage implements app.UsageStore over the queries of one transaction.
+type usage struct{ q *Queries }
+
+// Summarize writes the usage of the rooms on the days from the midnight from
+// up to the midnight until, both in UTC, at the time at, in the one statement
+// SummarizeRoomUsage: the database computes it from the reservations that it
+// holds, and no reservation leaves it.
+func (s usage) Summarize(ctx context.Context, from, until, at time.Time) (app.UsageWrites, error) {
+	row, err := s.q.SummarizeRoomUsage(ctx, SummarizeRoomUsageParams{Since: from, Until: until, SummarizedAt: at})
+	if err != nil {
+		return app.UsageWrites{}, fmt.Errorf("summarize the usage of the rooms: %w", err)
+	}
+	return app.UsageWrites{Written: int(row.Written), Removed: int(row.Removed)}, nil
 }
 
 // keys implements app.KeyStore over the queries of one transaction.

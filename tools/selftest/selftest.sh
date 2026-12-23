@@ -989,6 +989,11 @@ case_lint_arch__job_in_the_unit_alone() {
       "schedule": "cron(0 3 * * ? *)",
       "time_zone": "Asia/Tokyo",
       "way": "queue"
+    },
+    "summarize-usage": {
+      "schedule": "cron(0 3 * * ? *)",
+      "time_zone": "Asia/Tokyo",
+      "way": "task"
     }
   }
 }
@@ -1037,57 +1042,17 @@ case_lint_arch__job_of_another_way() {
 }
 
 case_lint_arch__task_without_its_mode() {
-  # The command of Reservation lists a job of the way task, and its unit
-  # schedules it, but no mode of the command runs it under its lock.
-  local module jobs=infra/live/_units/contexts/reservation.jobs.json
-  module=$(backend_module)
-  put "$jobs" << 'EOF'
-{
-  "jobs": {
-    "remind-organizers": {
-      "schedule": "rate(5 minutes)",
-      "way": "queue"
-    },
-    "close-the-day": {
-      "schedule": "cron(0 3 * * ? *)",
-      "time_zone": "Asia/Tokyo",
-      "way": "task"
-    }
-  }
-}
-EOF
-  put backend/cmd/reservation/more_jobs.go << EOF
-package main
-
-import (
-  "$module/internal/platform/job"
-  "$module/internal/reservation"
-)
-
-var moreJobs = job.List[reservation.ConsumerDeps]{
-  {Name: "close-the-day", Way: job.Task, New: reservation.NewReminder},
-}
-
-var _ = moreJobs
-EOF
-  fails 'backend/cmd/reservation/more_jobs.go:9: [arch/job-lock]'
+  # The command of Reservation lists the job summarize-usage of the way task,
+  # and its unit schedules it, but no mode of the command runs it under its
+  # lock: the mode job calls a function of its own instead of job.RunTask.
+  local main=backend/cmd/reservation/main.go line
+  line=$(grep -n 'Name: "summarize-usage"' "$COPY/$main" | cut -d: -f1)
+  run sed -i.bak 's/return job\.RunTask(/return runTaskElsewhere(/' "$main"
+  drop "$main.bak"
+  fails "$main:$line: [arch/job-lock]"
   prints 'calls no RunTask of platform/job: no mode runs the job under its lock'
   # The mode job runs the jobs of the way task through job.RunTask.
-  put backend/cmd/reservation/mode_job.go << EOF
-package main
-
-import (
-  "context"
-
-  "$module/internal/platform/job"
-)
-
-func runJob(ctx context.Context, name string) error {
-  return job.RunTask(ctx, "reservation", name, nil, nil, nil)
-}
-
-var _ = runJob
-EOF
+  run git checkout -q -- "$main"
   passes
 }
 

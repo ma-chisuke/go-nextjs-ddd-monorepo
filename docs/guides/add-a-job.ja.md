@@ -5,7 +5,7 @@
 Scheduler は少なくとも1回届けるので、どのジョブも2回動いて安全なように作る。また、動くあいだは文脈のデータベースでロックを持つ。そのため、1つのジョブの2つの実行が同時に仕事をすることはない。
 
 1つ目の方式の手本は、Reservation のジョブ `remind-organizers` である。`infra/live/_units/contexts/reservation.jobs.json` にはその行がある。`backend/cmd/reservation/main.go` の一覧 `jobs` にはその要素がある。`backend/internal/reservation/module.go` には `NewReminder` がある。ほかに、`internal/adapter/jobs/` のハンドラー、`internal/app/remind_organizers.go` のユースケース `RemindOrganizers`、それらのテストがある。
-2つ目の方式には見本のジョブがない。必要なコードはこのガイドにあり、このガイドが足すモードは、`backend/internal/platform/job` と `platform/postgres` のテストが動かす。
+2つ目の方式の手本は、Reservation のジョブ `summarize-usage` である。同じファイルにはその行がある。`backend/cmd/reservation/main.go` には、一覧 `jobs` の要素とモード `job`（`runJob`）がある。`module.go` には `NewUsageSummary` がある。`internal/adapter/jobs/` にはハンドラー `NewSummarizeUsage` があり、`internal/app/summarize_usage.go` にはユースケース `SummarizeUsage` がある。ほかに、テーブル `room_usage` のストアと、それらのテストがある。
 ここで手本に挙げるものは、テンプレートの見本の文脈にある。`make init` が見本を取り除いたリポジトリでは、見本を読める場所をルートの `README.md` が示す。
 
 ## 方式を選ぶ
@@ -70,13 +70,14 @@ Scheduler は少なくとも1回届けるので、どのジョブも2回動い�
 
 ## 方式 task
 
-1. `internal/app/` にユースケースを書く。入力は、`Actor`（文脈のプロセス）と、実行が始まった時刻を持つ。`StartedAt time.Time` などで、`job.Invocation` は持たない。モードが実行のあいだずっとジョブのロックを持つので、ユースケースはトランザクションのポートの `Run` を通して仕事をする。トランザクションは1つでも複数でもよい。`RunJob` は通さない。そのロックは、実行がすでに持っているからである。2回動いても安全なことは、ユースケース自身のデータで保つ。締めた日のように、したことを記録し、まだしていないことをする。そうすれば、次の実行が失われた実行の仕事も済ませる。
+1. `internal/app/` にユースケースを書く。形は `SummarizeUsage` にならう。入力は、`Actor`（文脈のプロセス）と、実行が始まった時刻を持つ。`StartedAt time.Time` などで、`job.Invocation` は持たない。モードが実行のあいだずっとジョブのロックを持つので、ユースケースはトランザクションのポートの `Run` を通して仕事をする。トランザクションは1つでも複数でもよい。`RunJob` は通さない。そのロックは、実行がすでに持っているからである。2回動いても安全なことは、ユースケース自身のデータで保つ。締めた日のように、したことを記録し、まだしていないことをする。あるいは、十分な過去にわたって、書くものを毎回計算し直す。そうすれば、次の実行が失われた実行の仕事も済ませる。`SummarizeUsage` は、実行の前の7日の利用実績を毎回書き、数が違う行だけを変える。
+   したことを専用のテーブルに残すジョブには、次のものが要る。1つ目は、文脈の `schema.sql` のテーブルとそのクエリーである（[スキーマを変える](change-a-schema.ja.md)）。2つ目は、`internal/app/ports.go` のポート `Stores` にある専用のストアである。3つ目は、`internal/adapter/postgres/store.go` のそのアダプターと、`internal/app/apptest/` のその偽物である。Reservation の `UsageStore` がその形である。ドメインがジョブのために公開する型は、文脈の両方の用語集に行を持つ（`arch/glossary`）。
 
    確認：`arch/job-lock` が読むのは、入力に型 `job.Invocation` のフィールドを持つユースケースなので、このユースケースは読まない。それでも `RunJob` を通すユースケースは、最初の実行で失敗する。`RunJob` は事実のない呼び出しを拒み、`job.RunTask` は、ハンドラーが `job.Ran` 以外を報告した実行を失敗させるからである。
 
-2. `internal/adapter/jobs/` にハンドラーを書く。形は `NewRemindOrganizers` にならう。ハンドラーは、文脈のプロセスとして、`inv.ScheduledTime` を渡してユースケースを呼ぶ。この値は、実行が始まった時刻である。ユースケースがエラーを返さなければ、`job.Ran` を返す。
-3. ハンドラーを作る関数を、方式 `queue` と同じく `module.go` に足す。この関数は、コマンドのジョブの一覧の依存（`ConsumerDeps` など）を受け取り、ユースケースをその名前で `usecase.Change` に渡す。変えたものとしては、その ID を渡す。ID を持つものを何も変えないなら、`usecase.Changed{}` を渡す。
-4. `backend/cmd/<context>/main.go` の一覧 `jobs` にジョブを挙げる。`{Name: "<job>", Way: job.Task, New: <context>.New<Job>}` である。コマンドにまだモード `job` がなければ、それを足す。このモードは、後ろにジョブの名前を取る。モードの関数は、方式 `task` のハンドラーを、データベースのロック `postgres.JobLock` とともに `job.RunTask` に渡す。`postgres.JobLock` は、実行のあいだずっとジョブのロックを持つ。`RunTask` は、仕事を終えたときと、ほかの実行がロックを持っていたときは、プロセスを状態 0 で終える。失敗したときは、ほかの状態で終える。コマンドのパッケージのコメントに、このモードとその設定を書く。
+2. `internal/adapter/jobs/` にハンドラーを書く。形は `NewSummarizeUsage` にならう。ハンドラーは、文脈のプロセスとして、`inv.ScheduledTime` を渡してユースケースを呼ぶ。この値は、実行が始まった時刻である。実行について人が知りたいことはログに書く。ユースケースがエラーを返さなければ、`job.Ran` を返す。
+3. ハンドラーを作る関数を `module.go` に足す。形は `NewUsageSummary` にならう。この関数は、コマンドのジョブの一覧の依存（`ConsumerDeps` など）を受け取り、ユースケースをその名前で `usecase.Change` に渡す。変えたものとしては、その ID を渡す。ID を持つものを何も変えないなら、`usecase.Changed{}` を渡す。
+4. `backend/cmd/<context>/main.go` の一覧 `jobs` にジョブを挙げる。`{Name: "<job>", Way: job.Task, New: <context>.New<Job>}` である。コマンドにまだモード `job` がなければ、Reservation の `runJob` のように、それを足す。このモードは、後ろにジョブの名前を取る。モードの関数は、方式 `task` のハンドラーを、データベースのロック `postgres.JobLock` とともに `job.RunTask` に渡す。`postgres.JobLock` は、実行のあいだずっとジョブのロックを持つ。`RunTask` は、仕事を終えたときと、ほかの実行がロックを持っていたときは、プロセスを状態 0 で終える。失敗したときは、ほかの状態で終える。コマンドのパッケージのコメントに、このモードとその設定を書く。
 
    ```go
    // jobService is the name of the process of the mode job in its log and
@@ -131,13 +132,14 @@ Scheduler は少なくとも1回届けるので、どのジョブも2回動い�
 
    確認：`make validate-live`。モジュールを変えたら `make validate-terraform` も実行する。
 
-6. ジョブをテストする。`app/apptest` の偽物の上のユースケースのテストは、ユースケースを2回動かし、1回分の効果を期待する。データベースに対するストアの統合テストも同じことを確かめる。ハンドラーのテストは、ハンドラーが実行の時刻を渡し、`job.Ran` を報告することを確かめる。統合テストでは、ほかの実行がジョブのロックを持つあいだに、`postgres.JobLock` とともに `job.RunTask` を動かす。2つの実行が同時に動くときと同じ状況である。そして、仕事をする実行が1つと、`nil` で終わって何もしない実行が1つあることを期待する。その後の実行は、また仕事をする。手本は `platform/postgres` の `TestATaskRunsUnderTheLockOfTheDatabase` である。
+6. ジョブをテストする。形は `summarize-usage` のテストにならう。`app/apptest` の偽物の上のユースケースのテストは、ユースケースを2回動かし、1回分の効果を期待する。失われた実行の後の実行も確かめる（`summarize_usage_test.go`）。データベースに対するストアの統合テストも同じことを確かめる（`adapter/postgres/usage_integration_test.go`）。ハンドラーのテストは、ハンドラーが実行の時刻を渡し、ログを書き、`job.Ran` を報告することを確かめる（`adapter/jobs/jobs_test.go`）。統合テストでは、ほかの実行がジョブのロックを持つあいだに、`module.go` のハンドラーと `postgres.JobLock` とともに `job.RunTask` を動かす。2つの実行が同時に動くときと同じ状況である。そして、仕事をする実行が1つと、`nil` で終わって何もしない実行が1つあることを期待する。その後の実行は、また仕事をする（`module_integration_test.go` の `TestTwoRunsOfTheSummaryOfTheUsageWorkOnce`）。中核の文脈なら、`make test-mutation` がユースケースのミュータントを殺す（[ミューテーションテスト](mutation-tests.ja.md)）。
+   実行は文脈のすべてのデータを相手に仕事をする。そして、マシンのすべてのチェックアウトの統合テストは、データベース `app_test` を共有する。そのため、統合テストは、ほかのテストが書かない時刻にデータを置く。`summarize-usage` のテストは 2032年3月に置く。また、ロックは専用の名前で取る。別のチェックアウトで動く同じジョブの実行は、同じロックを取るからである。
 
    確認：`make test-integration`。
 
 7. アラームには何も足さない。モジュール `monitoring` のルール `<environment>-job-failed` は、ジョブのタスク定義のファミリーを文脈のユニットから読む。そして、そのタスクのうち、0 以外の状態で止まったものと、コンテナを起動できなかったものを、アラームのトピックへ送る（[アラーム](alarms.ja.md#a-job-failed)）。Scheduler が起動できなかった呼び出しは `<context>-jobs-undelivered` で待ち、そこにはアラームがある。
-8. システムが動いているあいだに（`make up`）、`make job CONTEXT=<context> JOB=<job>` でジョブを手元のシステムで動かす。AWS Emulator は ECS のタスクを動かさないので、手元のシステムにはジョブのスケジュールがない。ターゲットは、`compose.yaml` のサービス `<context>` のコンテナで、その環境とともにモード `job <job>` を動かす。そして、実行の行とジョブの終了状態を表示し、状態が 0 でなければ失敗する（[サービスを手元で動かす](run-locally.ja.md#ジョブを動かす)）。すぐ後の2回目の実行も、また仕事をする。前の実行がロックを手放しているからである。ほかの実行がロックを持つあいだの実行は、ほかの実行がロックを持っていたことを書き、状態 0 で終わる。
-9. ジョブを含む最初のデプロイのあと、AWS なしのどの確認も示さないことを stg で確かめる（[AWS にデプロイする](deploy.ja.md#最初の適用で確かめること)）。
+8. システムが動いているあいだに（`make up`）、`make job CONTEXT=<context> JOB=<job>` でジョブを手元のシステムで動かす。たとえば `make job CONTEXT=reservation JOB=summarize-usage` である。AWS Emulator は ECS のタスクを動かさないので、手元のシステムにはジョブのスケジュールがない。ターゲットは、`compose.yaml` のサービス `<context>` のコンテナで、その環境とともにモード `job <job>` を動かす。そして、実行の行とジョブの終了状態を表示し、状態が 0 でなければ失敗する（[サービスを手元で動かす](run-locally.ja.md#ジョブを動かす)）。すぐ後の2回目の実行も、また仕事をする。前の実行がロックを手放しているからである。ほかの実行がロックを持つあいだの実行は、ほかの実行がロックを持っていたことを書き、状態 0 で終わる。
+9. ジョブを含む最初のデプロイのあと、AWS なしのどの確認も示さないことを stg で確かめる（[AWS にデプロイする](deploy.ja.md#最初の適用で確かめること)）。`summarize-usage` では、スケジュールはグループ `stg-reservation` の `summarize-usage` である。タスク定義は `stg-reservation-job-summarize-usage`、ストリームは `/stg/reservation` の `job-summarize-usage/` である。キューは `reservation-jobs-undelivered`、ロールは `stg-reservation-scheduler` である。
     - グループ `stg-<context>` のスケジュール `<job>` が、その時刻に `stg-<context>-job-<job>` のタスクを起動すること。タスクは状態 0 で終わり、ロググループ `/stg/<context>` の `job-<job>/` で始まるストリームに `the job ran` を書く。
     - `<context>-jobs-undelivered` が空のままであること。そこに入った呼び出しの属性がアクセスのエラーなら、ロール `stg-<context>-scheduler` に足りないステートメントを示す。Scheduler からの `RunTask` について、文書はステートメントを示さないからである。
     - 失敗したタスクがアラームのトピックに届くこと。次のコマンドは、スケジュールと同じように、ジョブのタスクを手で起動する。上書きを付けると、タスクは `job no-such-job` を動かして状態 1 で終わり、ルール `stg-job-failed` がトピックに通知する。上書きを付けなければ、タスクはジョブを動かす。
@@ -155,4 +157,4 @@ Scheduler は少なくとも1回届けるので、どのジョブも2回動い�
 - `docs/contexts/<context>/` の文脈の README とその翻訳が、Reservation と同じように節「ジョブ」を持つこと。その節は、ジョブ、そのスケジュールと方式、することを示す。
 - `make job` で、ジョブが手元のシステムで動くこと。
 
-<!-- i18n-source: add-a-job.md sha256:35e042798e03c497553d505d958a41d09cdef0d30261db8a36e7cefd0962187c -->
+<!-- i18n-source: add-a-job.md sha256:33076ee5c59a2072eb6df8d09dca2b51b93a3a79cc12590bcb1cff8c5b85b870 -->

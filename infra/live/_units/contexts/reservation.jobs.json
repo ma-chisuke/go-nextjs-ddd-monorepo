@@ -4,6 +4,11 @@
     "remind-organizers": {
       "schedule": "rate(5 minutes)",
       "way": "queue"
+    },
+    "summarize-usage": {
+      "schedule": "cron(0 3 * * ? *)",
+      "time_zone": "Asia/Tokyo",
+      "way": "task"
     }
   }
 }

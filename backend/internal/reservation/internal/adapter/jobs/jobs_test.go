@@ -100,3 +100,72 @@ func TestTheHandlerNeedsItsUseCaseAndALogger(t *testing.T) {
 		t.Error("the handler started without a logger")
 	}
 }
+
+// run is a run of summarize-usage, as job.RunTask hands it over: the time at
+// which it started, and no fact.
+var run = job.Invocation{Context: "reservation", Job: "summarize-usage", ScheduledTime: time.Date(2026, time.December, 23, 18, 0, 0, 0, time.UTC)}
+
+// The handler runs the use case as the process of Reservation, for the time
+// at which the run started, logs the days that it summarized with the rows
+// that it wrote and deleted, and reports a run.
+func TestTheHandlerOfSummarizeUsage(t *testing.T) {
+	t.Parallel()
+	var got app.SummarizeUsageInput
+	var log bytes.Buffer
+	handler, err := NewSummarizeUsage(func(_ context.Context, in app.SummarizeUsageInput) (app.UsageSummary, error) {
+		got = in
+		return app.UsageSummary{
+			From: time.Date(2026, time.December, 16, 0, 0, 0, 0, time.UTC), Until: time.Date(2026, time.December, 23, 0, 0, 0, 0, time.UTC),
+			Written: 12, Removed: 3,
+		}, nil
+	}, slog.New(slog.NewJSONHandler(&log, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	outcome, err := handler(t.Context(), run)
+	if err != nil || outcome != job.Ran {
+		t.Fatalf("got %v and %v, want a run", outcome, err)
+	}
+	if !got.Actor.IsProcess() || got.Actor.ID() != "reservation" || !got.StartedAt.Equal(run.ScheduledTime) {
+		t.Errorf("the use case got %+v, want the time of the run, by the process of Reservation", got)
+	}
+	for _, field := range []string{`"first_day":"2026-12-16"`, `"last_day":"2026-12-22"`, `"rows_written":12`, `"rows_removed":3`} {
+		if !strings.Contains(log.String(), field) {
+			t.Errorf("the log lacks %s:\n%s", field, log.String())
+		}
+	}
+}
+
+// The handler fails with the error of the use case, and reports no run.
+func TestTheHandlerOfSummarizeUsageFailsWithItsUseCase(t *testing.T) {
+	t.Parallel()
+	broken := errors.New("the database went away")
+	var log bytes.Buffer
+	handler, err := NewSummarizeUsage(func(context.Context, app.SummarizeUsageInput) (app.UsageSummary, error) {
+		return app.UsageSummary{}, broken
+	}, slog.New(slog.NewJSONHandler(&log, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if outcome, err := handler(t.Context(), run); !errors.Is(err, broken) || outcome != 0 {
+		t.Errorf("got %v and %v, want the error of the use case and no outcome", outcome, err)
+	}
+	if log.Len() != 0 {
+		t.Errorf("a run that failed logged a summary:\n%s", log.String())
+	}
+}
+
+// A handler of summarize-usage without its use case, or without a logger,
+// does not start.
+func TestTheHandlerOfSummarizeUsageNeedsItsUseCaseAndALogger(t *testing.T) {
+	t.Parallel()
+	if _, err := NewSummarizeUsage(nil, slog.New(slog.DiscardHandler)); err == nil {
+		t.Error("the handler started without its use case")
+	}
+	summarize := func(context.Context, app.SummarizeUsageInput) (app.UsageSummary, error) {
+		return app.UsageSummary{}, nil
+	}
+	if _, err := NewSummarizeUsage(summarize, nil); err == nil {
+		t.Error("the handler started without a logger")
+	}
+}
