@@ -2,7 +2,9 @@
 # as in compose.yaml: its API, which calls the API of Facility; the relay of
 # its outbox, which puts its events on the bus (TPL-0013); and its consumer,
 # which reads the events of Facility from its queue, and runs the jobs whose
-# schedules put their invocations there (TPL-0036).
+# schedules put their invocations there (TPL-0036). A job of the way task,
+# such as summarize-usage, runs in a task of its own, which no service runs:
+# its schedule starts the task at the time of the job.
 
 locals {
   env   = read_terragrunt_config(find_in_parent_folders("env.hcl")).locals
@@ -142,9 +144,12 @@ inputs = {
 
   # The jobs of the context, with their schedules and their ways (TPL-0036):
   # each of the way queue puts an invocation on the queue of the
-  # subscription, which the consumer runs. lint-arch compares the file with
-  # the list of jobs of backend/cmd/reservation (rule arch/job-list), and the
-  # local system reads it too (infra/local/main.tf).
+  # subscription, which the consumer runs; each of the way task gets the task
+  # definition <environment>-reservation-job-<job>, whose schedule starts a
+  # task of it, and its share of the rule of the failed jobs of the unit
+  # monitoring. lint-arch compares the file with the list of jobs of
+  # backend/cmd/reservation (rule arch/job-list), and the local system reads
+  # its jobs of the way queue too (infra/local/main.tf).
   jobs = jsondecode(file("${get_repo_root()}/infra/live/_units/contexts/${local.name}.jobs.json")).jobs
 
   environment_variables = {

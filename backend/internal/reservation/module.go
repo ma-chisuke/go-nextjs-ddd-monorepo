@@ -3,9 +3,9 @@
 //
 // Reservation is the core subdomain, so it has a domain model with ports and
 // adapters (TPL-0003, TPL-0004). This package wires the adapters, the mapping
-// of its events, the use cases, the HTTP handler, the relay of the outbox, and
-// the handler of the events that it receives together, and only
-// cmd/reservation uses it. Other contexts reach Reservation through its HTTP
+// of its events, the use cases, the HTTP handler, the relay of the outbox,
+// the handler of the events that it receives, and the handlers of its jobs
+// together, and only cmd/reservation uses it. Other contexts reach Reservation through its HTTP
 // API and its integration events, never through this package or its database
 // schema (TPL-0005).
 package reservation
