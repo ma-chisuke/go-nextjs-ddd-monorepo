@@ -49,6 +49,16 @@ func StartHandling(ctx context.Context, e event.Envelope) (context.Context, trac
 		trace.WithAttributes(eventAttributes(e, semconv.MessagingOperationTypeProcess)...))
 }
 
+// StartRunning starts the span of one run of a job that runs as a task of its
+// own, named "run" and the type of the job, such as
+// "run reservation.job.summarize-usage" (TPL-0036). The span begins a new
+// trace: the schedule that starts the task gives it no input, so no trace
+// comes before the run. The transactions of the run are its children, and
+// the lines of the log of the run carry its ids (TPL-0035).
+func StartRunning(ctx context.Context, jobType string) (context.Context, trace.Span) {
+	return tracer().Start(ctx, "run "+jobType, trace.WithNewRoot(), trace.WithSpanKind(trace.SpanKindInternal))
+}
+
 // continued returns ctx with the span that traceparent names as the parent of
 // the next span, or with no parent when traceparent names none: a span of ctx
 // is never the parent, since the envelope says where its trace comes from.

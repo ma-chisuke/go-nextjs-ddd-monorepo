@@ -401,7 +401,7 @@ AWS では、バスとキューは手元と同じモジュールから、ユニ�
 
 定期の処理は、手順5から同じ道をたどる（TPL-0036）。ジョブの時刻になると、Amazon EventBridge Scheduler のスケジュールが、型 `<context>.job.<job>` の呼び出しの封筒を、その文脈のキューに置く。スケジュールは、自分の再試行のポリシーと、デッドレターキュー `<context>-jobs-undelivered` を持つ（`infra/modules/job-schedules`）。受け取る側は、`cmd/<context>` がジョブの一覧（`platform/job`）に挙げたジョブのハンドラーに、それを渡す。一覧にないジョブの呼び出しにはエラーで答え、デッドレターキューに行かせる。ハンドラーは、文脈のプロセスとしてユースケースを動かす。ユースケースは、1つのトランザクションの中で、呼び出しの事実を記録し、ジョブのロックを取る（`platform/postgres.RunJob`）。そのため、同じ呼び出しが2回届いても2回目は何もしない。ほかの実行がロックを持っていれば、その実行はすぐに終わり、そのことをログに書く。
 ジョブを持つ文脈のワーカーは、受け取る側の隣で、2つ目の `platform/retention.Pruner` も動かす。これは、ジョブの呼び出しの事実を、その配信がもう届きえなくなった `job.InvocationRetention`（29日）のあとに受信箱から消し、イベントの事実は残す。
-ここまでが TPL-0036 の1つ目の方式で、実行が数秒で終わるジョブのためのものである。2つ目の方式のジョブは、長い実行のためのもので、自分の ECS のタスクを持つ。そのスケジュールは、タスク定義 `<environment>-<context>-job-<job>`（`infra/modules/context-service`）のタスクを起動し、タスクは文脈のコマンドのモード `job <job>` を動かす。このモード（`platform/job.RunTask`）は、実行のあいだずっとジョブのロックを持つ。ロックは `platform/postgres.HoldJobLock` のセッションのロックである。モードはジョブのハンドラーを1回動かす。仕事を終えたときと、ほかの実行がロックを持っていたときは状態 0 で、失敗したときはほかの状態で終わる。この実行には封筒がなく、受信箱に事実を残さない。ユースケースは、残っている仕事を自分のデータを見て決めるので、2回動いても安全である。`infra/modules/monitoring` のルール `<environment>-job-failed` は、このジョブのタスクのうち失敗したものを、アラームのトピックへ送る（[アラーム](docs/guides/alarms.ja.md#a-job-failed)）。
+ここまでが TPL-0036 の1つ目の方式で、実行が数秒で終わるジョブのためのものである。2つ目の方式のジョブは、長い実行のためのもので、自分の ECS のタスクを持つ。そのスケジュールは、タスク定義 `<environment>-<context>-job-<job>`（`infra/modules/context-service`）のタスクを起動し、タスクは文脈のコマンドのモード `job <job>` を動かす。このモード（`platform/job.RunTask`）は、実行のあいだずっとジョブのロックを持つ。ロックは `platform/postgres.HoldJobLock` のセッションのロックである。モードはジョブのハンドラーを1回動かす。仕事を終えたときと、ほかの実行がロックを持っていたときは状態 0 で、失敗したときはほかの状態で終わる。この実行には封筒がなく、受信箱に事実を残さない。ユースケースは、残っている仕事を自分のデータを見て決めるので、2回動いても安全である。実行は、新しいトレースを始める1つのスパン `run <context>.job.<job>` である。そのため、実行のログの行は、そのトレースの ID を持つ。`infra/modules/monitoring` のルール `<environment>-job-failed` は、このジョブのタスクのうち失敗したものを、アラームのトピックへ送る（[アラーム](docs/guides/alarms.ja.md#a-job-failed)）。
 各ジョブのスケジュールと方式は、ファイル `infra/live/_units/contexts/<context>.jobs.json` が決め、ユニットも手元のシステムもこれを読む。手元でも、AWS Emulator が1つ目の方式のスケジュールを呼び出す。`make job` は、時刻を待たずに、スケジュールのメッセージをすぐキューに置く。2つ目の方式のジョブなら、そのモードをコンテナで動かす（[サービスを手元で動かす](docs/guides/run-locally.ja.md#ジョブを動かす)、[定期のジョブを足す](docs/guides/add-a-job.ja.md)）。
 <!-- init:remove:begin -->
 見本では、Reservation がジョブ `remind-organizers` を持ち、5分ごとに動かす。このジョブは、これから30分以内に始まる確定した予約の主催者に、開始時刻ごとに一度だけリマインダーを送る。送るのはイベント `reservation.ReservationReminderDue.v1` で、Notification がそれをメールにする。
@@ -694,4 +694,4 @@ stg の稼働時間の外では、手順4が各サービスを元の数へ戻す
 - `.trivyignore.yaml` の項目を人が承認していること（TPL-0024）
 - `equivalent-mutants.allow` の行が示す証明を、人が認めていること（TPL-0023）
 
-<!-- i18n-source: ARCHITECTURE.md sha256:44e0442fe9002dcbe881772aeb44847d8a332130b01acffbfbbc87b6ad8b3225 -->
+<!-- i18n-source: ARCHITECTURE.md sha256:d13a446914bc324ab2cc95fadf57d8e895b03d6a54c73b029a3ce54aa01f22b6 -->
