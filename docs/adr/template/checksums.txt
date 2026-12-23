@@ -68,5 +68,5 @@ dbc154131259c23d867fbdf0e4e4435b232a234de78aa2b38544482c5a69d0db  TPL-0034-stg-s
 a656bd91b57fc537859eecb34c7635b07edbf7a6340f16c2f6b265313d403d9e  TPL-0034-stg-stops-its-tasks-outside-working-hours.md
 2c43b035c6d7c3da478b7d0b7d68104f97aec7ae438e4a03583cd80b14c4e3f5  TPL-0035-processes-speak-opentelemetry.ja.md
 7b4c07ff0d6d804bef8b251c7e3257fa18ab97d7c14174564ea731a6ef08ae34  TPL-0035-processes-speak-opentelemetry.md
-5722672ed0d35490853fe14154d7aac6739d049c2f4a42d4c4f3f8024b8c93d4  TPL-0036-scheduled-work-through-a-consumer-or-a-task.ja.md
+e7fc87d671ad9e3e4c258257d9af648b101be56ed90a2cffde58775696297a48  TPL-0036-scheduled-work-through-a-consumer-or-a-task.ja.md
 85cc27f80387661891d78429019f6bfa2de1b20820c15e53eed7473ec2d92729  TPL-0036-scheduled-work-through-a-consumer-or-a-task.md
