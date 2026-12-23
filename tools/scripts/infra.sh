@@ -625,27 +625,38 @@ verify_rules() {
 }
 
 # verify_tasks <directory for its files>: the task definitions that the
-# services of stg run, as the units registered them, each container on a line
-# for tools/scripts/infra-collector.sh. The emulator keeps them and runs no
-# task: this proves what the units register, not that a collector starts.
+# services of stg run, and those that the schedules of its jobs of the way
+# task start (TPL-0036), as the units registered them, each container on a
+# line for tools/scripts/infra-collector.sh. The emulator keeps them and runs
+# no task: this proves what the units register, not that a collector starts.
 verify_tasks() {
-  local region cluster=stg definition
+  local region cluster=stg definition group name
   region=$(region_of stg)
-  # describe-services takes ten services at a time.
-  aws ecs list-services --region "$region" --cluster "$cluster" --output json \
-    | jq -r '.serviceArns[]' \
-    | xargs -r -n 10 aws ecs describe-services --region "$region" --cluster "$cluster" --output json --services \
-    | jq -r '.services[].taskDefinition' \
-    | while IFS= read -r definition; do
-      aws ecs describe-task-definition --region "$region" --task-definition "$definition" --include TAGS --output json \
-        | jq -r '([.tags // [] | .[] | select(.key == "Unit") | .value] | first // "-") as $unit
+  {
+    # describe-services takes ten services at a time.
+    aws ecs list-services --region "$region" --cluster "$cluster" --output json \
+      | jq -r '.serviceArns[]' \
+      | xargs -r -n 10 aws ecs describe-services --region "$region" --cluster "$cluster" --output json --services \
+      | jq -r '.services[].taskDefinition'
+    # Scheduler of AWS Emulator lists the schedules of every region, those of
+    # the local system included: those of the region alone.
+    aws scheduler list-schedules --region "$region" --output json \
+      | jq -r --arg region "$region" '.Schedules[] | select(.Arn | contains(":scheduler:" + $region + ":"))
+        | [.GroupName, .Name] | @tsv' \
+      | while IFS="$(printf '\t')" read -r group name; do
+        aws scheduler get-schedule --region "$region" --group-name "$group" --name "$name" --output json \
+          | jq -r '.Target.EcsParameters.TaskDefinitionArn // empty'
+      done
+  } | while IFS= read -r definition; do
+    aws ecs describe-task-definition --region "$region" --task-definition "$definition" --include TAGS --output json \
+      | jq -r '([.tags // [] | .[] | select(.key == "Unit") | .value] | first // "-") as $unit
           | .taskDefinition.family as $family
           | .taskDefinition.containerDefinitions[]
           | [$family, $unit, .name, .image, (if .essential == false then "false" else "true" end),
             ([.environment // [] | .[] | select(.name == "OTEL_EXPORTER_OTLP_ENDPOINT") | .value] | first // "-"),
             ([.dependsOn // [] | .[] | select(.containerName == "collector") | .condition] | first // "-")]
           | @tsv'
-    done > "$1/containers"
+  done > "$1/containers"
   tools/scripts/infra-collector.sh "$live/stg" "$1/containers"
 }
 

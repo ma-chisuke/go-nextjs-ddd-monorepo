@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# The task definitions that the services of an environment run, as its units
-# registered them: each task runs the collector of OpenTelemetry beside its
-# process, and the process sends to it (TPL-0035).
+# The task definitions that the services of an environment run, and those
+# that the schedules of its jobs start (TPL-0036), as its units registered
+# them: each task runs the collector of OpenTelemetry beside its process, and
+# the process sends to it (TPL-0035).
 #
 # For each task definition, it is a finding when
 #   - no container is named collector,
