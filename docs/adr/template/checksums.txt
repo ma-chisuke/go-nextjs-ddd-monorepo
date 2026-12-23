@@ -44,8 +44,8 @@ d366946983cbfc41529a5632f0d349a6f61fe3d59c6986cc1bed13319c765fe5  TPL-0022-pin-t
 255feea9710b1c5f915166566bae2bf4e0f2e78ad0186b15db502a6e7e9dd244  TPL-0022-pin-tool-versions-with-mise.md
 8d4495837cd6d8283196e7e83d2d00a3fe72a91a49349dd806c9a17c71373207  TPL-0023-one-tool-per-concern.ja.md
 1714e53a4a4939a357494293a0d5fc555997d3fc2e4c403939f3406b670abdf9  TPL-0023-one-tool-per-concern.md
-70af53a48655fe21b08ca85245cada35e4a7fb28cd0e97c70388954f429f95a6  TPL-0024-supply-chain-defenses.ja.md
-74b99da5e91cb0ab20fdb2f4fd021db36b2f3ebdbce729e0bef64687e0748ed5  TPL-0024-supply-chain-defenses.md
+1d81d4f3b964415ea779cc982654dbb38174205bd58de9d113ffac87397e094f  TPL-0024-supply-chain-defenses.ja.md
+9c006192b2c26945b07cf38fbe55554857e3990d93ca498ddc651a58221b7619  TPL-0024-supply-chain-defenses.md
 ae3e10c9250bc859d341d0c7d541ecbe8098f2d8785d354bfde88bb2cdf79ac6  TPL-0025-dependency-updates-with-renovate.ja.md
 536384425b54ec510cc079934246faa60c3a0cccf57ab932d5a03b941a337eb0  TPL-0025-dependency-updates-with-renovate.md
 174f155555a339f0281f4892627e85ec6c4935720087ce6e23fcb6ff106bd294  TPL-0026-init-removes-the-samples.ja.md

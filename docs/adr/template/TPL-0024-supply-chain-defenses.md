@@ -179,3 +179,4 @@ Two parts of this decision differ from the first plan, on purpose.
 - [OpenSSF Scorecard](https://github.com/ossf/scorecard)
 - The pins of tools are in TPL-0022, the rule of one tool per concern in TPL-0023, and the updates in TPL-0025.
 - Until 2026-12-20 `.trivyignore.yaml` had the one entry for AWS-0053, and no entry accepted AWS-0104. The owner approved the entry for the web tasks on 2026-12-19, with the way out that TPL-0030 decides.
+- Since 2026-12-24 `.gitleaks.toml` lets one kind of finding through, which the owner approved (#320): a finding of the rule `generic-api-key` on the API document that oapi-codegen embeds in `adapter/http/api.gen.go`, where the lines of the finding are nothing but quoted base64 strings. Whether a document tripped the rule depended on its compressed bytes. A key that someone writes into that file is still found. Two cases of the self-test hold both.
