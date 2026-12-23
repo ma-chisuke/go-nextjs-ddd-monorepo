@@ -5,7 +5,7 @@
   "description": "Repository-level tooling. Run everything through make; see AGENTS.md.",
   "license": "MIT-0",
   "type": "module",
-  "packageManager": "pnpm@12.26.0",
+  "packageManager": "pnpm@12.30.1",
   "engines": {
     "node": ">=26"
   },
