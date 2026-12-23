@@ -105,20 +105,26 @@ func noonAt(t time.Time) string {
 	}
 }
 
-// remindOrganizers runs the job remind-organizers of Reservation once, with
-// the target of make that a person uses (docs/guides/run-locally.md).
+// remindOrganizers runs the job remind-organizers of Reservation once.
 func remindOrganizers(t *testing.T) {
 	t.Helper()
-	cmd := exec.CommandContext(t.Context(), "make", "-s", "job", "CONTEXT=reservation", "JOB=remind-organizers")
+	t.Logf("%s", runJob(t, exec.CommandContext(t.Context(), "make", "-s", "job", "CONTEXT=reservation", "JOB=remind-organizers")))
+}
+
+// runJob runs a job once with cmd, `make job` with the context and the name
+// of the job, the target of make that a person uses
+// (docs/guides/run-locally.md), and returns what it printed.
+func runJob(t *testing.T, cmd *exec.Cmd) string {
+	t.Helper()
 	cmd.Dir = repository
 	// The make of this test is not that of `make smoke`, whose flags, such
 	// as those of its jobs, are not its own.
 	cmd.Env = withoutMake(os.Environ())
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		t.Fatalf("make job CONTEXT=reservation JOB=remind-organizers: %v\n%s", err, out)
+		t.Fatalf("%s: %v\n%s", strings.Join(cmd.Args, " "), err, out)
 	}
-	t.Logf("%s", strings.TrimSpace(string(out)))
+	return strings.TrimSpace(string(out))
 }
 
 func withoutMake(env []string) []string {
