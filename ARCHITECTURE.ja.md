@@ -405,6 +405,7 @@ AWS では、バスとキューは手元と同じモジュールから、ユニ�
 各ジョブのスケジュールと方式は、ファイル `infra/live/_units/contexts/<context>.jobs.json` が決め、ユニットも手元のシステムもこれを読む。手元でも、AWS Emulator が1つ目の方式のスケジュールを呼び出す。`make job` は、時刻を待たずに、スケジュールのメッセージをすぐキューに置く。2つ目の方式のジョブなら、そのモードをコンテナで動かす（[サービスを手元で動かす](docs/guides/run-locally.ja.md#ジョブを動かす)、[定期のジョブを足す](docs/guides/add-a-job.ja.md)）。
 <!-- init:remove:begin -->
 見本では、Reservation がジョブ `remind-organizers` を持ち、5分ごとに動かす。このジョブは、これから30分以内に始まる確定した予約の主催者に、開始時刻ごとに一度だけリマインダーを送る。送るのはイベント `reservation.ReservationReminderDue.v1` で、Notification がそれをメールにする。
+Reservation は、2つ目の方式のジョブ `summarize-usage` も持ち、毎晩、東京の 03:00 に動かす。このジョブは、実行より前の UTC の7日について、部屋ごとの利用実績をテーブル `room_usage` に書く。利用実績とは、各日に始まる確定した予約の数と、それらが部屋を押さえる分数である。このテーブルを読むものは、まだない。
 <!-- init:remove:end -->
 
 ## データベース
@@ -693,4 +694,4 @@ stg の稼働時間の外では、手順4が各サービスを元の数へ戻す
 - `.trivyignore.yaml` の項目を人が承認していること（TPL-0024）
 - `equivalent-mutants.allow` の行が示す証明を、人が認めていること（TPL-0023）
 
-<!-- i18n-source: ARCHITECTURE.md sha256:306f23245ae1250fb9e49d77838233e960c83a00fd1b6b4a76c4043785364132 -->
+<!-- i18n-source: ARCHITECTURE.md sha256:44e0442fe9002dcbe881772aeb44847d8a332130b01acffbfbbc87b6ad8b3225 -->

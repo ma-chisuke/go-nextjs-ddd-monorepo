@@ -14,7 +14,7 @@
 | 文脈 | `api` | `workers` | `publishes_events` | `subscription` | `calls` | `jobs` |
 |---|---|---|---|---|---|---|
 | Facility | `{ secrets = <web と Reservation の公開鍵> }` | `{ relay = { command = ["relay"] } }` | `true` | | | |
-| Reservation | `{ secrets = <自身の秘密鍵と web の公開鍵> }` | `{ relay = { command = ["relay"] }, consumer = { command = ["consumer"] } }` | `true` | `/contexts/facility` の、部屋の廃止 | `facility` | `remind-organizers`。5分ごとに、自身のキューを通して動く |
+| Reservation | `{ secrets = <自身の秘密鍵と web の公開鍵> }` | `{ relay = { command = ["relay"] }, consumer = { command = ["consumer"] } }` | `true` | `/contexts/facility` の、部屋の廃止 | `facility` | `remind-organizers`。5分ごとに、自身のキューを通して動く。`summarize-usage`。毎晩、東京の 03:00 に、専用のタスクとして動く |
 | Notification | | `{ worker = { command = [] } }` | | `/contexts/reservation` の、予約の確定・変更・取り消しとリマインダー | | |
 
 ## 外から届かない作り
@@ -106,10 +106,10 @@
 - コレクターはイメージのユーザーで動き、ルートファイルシステムは読み取り専用で、Linux ケーパビリティは 1 つも持たない。正常なコレクターは、ログを 1 行も書かない。自分のテレメトリーは、どこにも送らない。
 - コレクターは、メモリを `collector.memory_reservation` MiB（既定は 64）予約し、`collector.memory` MiB（既定は 128）まで使える。メモリリミッターは、上限の 60 % を超えるとデータを拒む。`GOMEMLIMIT` によって、Go は 80 % へ届く前にガベージコレクションをする。そのため、コレクターは、ECS が止める上限より下にとどまる。CPU は、コレクター用には予約しない。タスクの大きさは変えない。コレクターは、タスクの CPU とメモリを、プロセスや Service Connect のプロキシと分け合う。Docker の中でイメージを測ると、待機中はネイティブで約 40 MiB、amd64 のエミュレーションで約 60 MiB だった。毎秒約 1,900 スパンを送っても、128 MiB を下回った。
 
-AWS にはまだ適用していない。AWS Emulator は、モジュール network、registry、platform と組み合わせた 3 つの文脈分のこのモジュールを受け付けたが、タスクを 1 つも起動しない。リハーサルは、どのサービスのタスク定義もコレクターを動かし、プロセスがそこへ送ることを確かめる（`tools/scripts/infra-collector.sh`）。タスクがイメージをプルできること、シークレットを読めること、別の文脈に名前で届くこと、スパンとメトリクスが X-Ray と CloudWatch に届くことは、初めて AWS で動かすときに確かめる。
+AWS にはまだ適用していない。AWS Emulator は、モジュール network、registry、platform と組み合わせた 3 つの文脈分のこのモジュールを受け付けたが、タスクを 1 つも起動しない。リハーサルは、サービスのタスク定義とスケジュールが起動するジョブのタスク定義のすべてで、コレクターが動き、プロセスがそこへ送ることを確かめる（`tools/scripts/infra-collector.sh`）。タスクがイメージをプルできること、シークレットを読めること、別の文脈に名前で届くこと、スパンとメトリクスが X-Ray と CloudWatch に届くことは、初めて AWS で動かすときに確かめる。
 
 `tests/` のテストは、AWS provider のモックに対してモジュールを plan する。そのため、`make check-all` は AWS のアカウントなしでテストを実行する（`validate-terraform`）。テストは、稼働時間があればすべてのサービスにターゲットと 2 つのアクションがあり、その時刻とタイムゾーンが稼働時間のものであることも確かめる。稼働時間がなければ、どのサービスにもないことも確かめる。方式 `queue` のジョブには、スケジュール、再試行のポリシー、デッドレターキュー、文脈のキューにだけ送れるロールがあることも確かめる。方式 `task` のジョブには、どのサービスも動かさないタスク定義と、それを起動するスケジュールがあることも確かめる。そのロールが起動できるのはこのタスク定義だけで、渡せるのは文脈のロールだけであることも確かめる。ジョブのない文脈には、そのどれもないことも確かめる。
 
 入力、出力、リソースの一覧は、terraform-docs がコードから[英語版](README.md)に書き出す。コードの中の説明は英語なので、一覧は英語版だけにある。
 
-<!-- i18n-source: README.md sha256:3895ddc7b3fe8b7b8c706d714881e3279f26d4c812afb25d67d521dade037bb3 -->
+<!-- i18n-source: README.md sha256:04201ea164d70fbbd956b25e592246717aac3a5f3cd7e3eedae0507dfe60bf69 -->

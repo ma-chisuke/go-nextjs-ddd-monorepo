@@ -389,6 +389,7 @@ That is the first way of TPL-0036, for a job whose run ends in seconds. A job of
 The file `infra/live/_units/contexts/<context>.jobs.json` gives each job its schedule and its way, for the unit and for the local system; locally, AWS Emulator invokes the schedules of the first way too, and `make job` puts the message of one on the queue at once, without waiting for its time, or runs the mode of a job of the second way in a container ([Run the services locally](docs/guides/run-locally.md#run-a-job), [Add a scheduled job](docs/guides/add-a-job.md)).
 <!-- init:remove:begin -->
 With the samples, Reservation has the job `remind-organizers`, every five minutes: it reminds the organizer of each confirmed reservation that starts within the next 30 minutes, once for each start, with the event `reservation.ReservationReminderDue.v1`, which Notification turns into a mail.
+It also has the job `summarize-usage` of the second way, every night at 03:00 in Tokyo: it writes the usage of each room on each of the seven days of UTC before the run, the number of the confirmed reservations that start on the day and the minutes that they hold the room, into the table `room_usage`, which nothing reads yet.
 <!-- init:remove:end -->
 
 ## The database
