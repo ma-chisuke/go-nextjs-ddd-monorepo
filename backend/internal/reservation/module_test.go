@@ -15,6 +15,7 @@ import (
 
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/apitest"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/event"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/job"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/logging"
 	platformpostgres "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/postgres"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/usecase"
@@ -200,4 +201,34 @@ func TestTheLineOfARetirement(t *testing.T) {
 		logging.EventIDKey: e.ID.String(), logging.EventTypeKey: "facility.RoomRetired.v1", logging.FactIDKey: e.FactID.String(),
 		logging.AggregateIDKey: room, logging.OutcomeKey: logging.OutcomeFailed,
 	})
+}
+
+// SummarizeUsage writes its line as the process of Reservation, without an
+// aggregate or an envelope: a run of the way task has no invocation in an
+// inbox. The database is not there, so the run fails.
+func TestTheLineOfASummaryOfTheUsage(t *testing.T) {
+	t.Parallel()
+	pool, err := pgxpool.New(t.Context(), "postgres://nobody@127.0.0.1:1/none?connect_timeout=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	var log bytes.Buffer
+	handler, err := NewUsageSummary(ConsumerDeps{DB: platformpostgres.NewDB(pool), Logger: slog.New(slog.NewJSONHandler(&log, nil)), Now: time.Now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := job.Invocation{Context: "reservation", Job: "summarize-usage", ScheduledTime: time.Now().UTC().Truncate(time.Second)}
+	if _, err := handler(t.Context(), run); err == nil {
+		t.Fatal("the handler summarized the usage without a database")
+	}
+	line := wantLine(t, &log, map[string]any{
+		logging.UseCaseKey: "SummarizeUsage", logging.ActorKindKey: logging.ActorProcess, logging.ActorIDKey: "reservation",
+		logging.OutcomeKey: logging.OutcomeFailed,
+	})
+	for _, key := range []string{logging.AggregateIDKey, logging.FactIDKey, logging.EventIDKey} {
+		if _, ok := line[key]; ok {
+			t.Errorf("the line of the summary names %s: %v", key, line)
+		}
+	}
 }

@@ -78,6 +78,16 @@ type Querier interface {
 	// that transaction rolls back. The time is that of the transaction, which
 	// the database knows: the use case hands the inbox no clock.
 	RecordFact(ctx context.Context, arg RecordFactParams) (int64, error)
+	// Write the usage of each room on each day of UTC from the midnight since up
+	// to the midnight until, as domain.UsageOf computes it, in one statement:
+	// the confirmed reservations that start in that time, by the day of UTC of
+	// their start and their room, each counted whole. A row whose numbers are the
+	// same stays as it is; a row whose numbers changed takes them with the time
+	// of this summary; and the row of a day of that time on which no confirmed
+	// reservation of the room starts any more goes. The parts of the statement
+	// see one snapshot of the reservations and write rows apart, and it returns
+	// how many rows it added or changed, and how many it deleted.
+	SummarizeRoomUsage(ctx context.Context, arg SummarizeRoomUsageParams) (SummarizeRoomUsageRow, error)
 	// Changes the reservation only if it is still at the version that was read,
 	// and counts the change.
 	UpdateReservation(ctx context.Context, arg UpdateReservationParams) (int32, error)

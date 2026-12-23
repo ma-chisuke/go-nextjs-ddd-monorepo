@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 // The Idempotency-Key of each booking, so that a repeated request books nothing new.
@@ -88,4 +89,18 @@ type RetiredRoom struct {
 	RetiredAt time.Time
 	// When Reservation recorded the retirement.
 	RecordedAt time.Time
+}
+
+// The usage of each room on each day of UTC that is over, as the job summarize-usage writes it every night for the days of the week before (TPL-0036): how many confirmed reservations of the room start on the day, and how many minutes they hold the room. A day and a room without a confirmed reservation that starts on it have no row. Nothing reads the table yet.
+type RoomUsage struct {
+	// The day, in UTC: Reservation does not keep the time zone of a room, which Facility owns. A reservation counts in the day in which it starts, whole, also when it ends on the next day.
+	Day pgtype.Date
+	// The id of the room in the Facility context. No foreign key: the room lives in another context (TPL-0005).
+	RoomID uuid.UUID
+	// How many confirmed reservations of the room start on the day, one at least.
+	Reservations int32
+	// How many minutes those reservations hold the room in all.
+	Minutes int32
+	// When the run of the job that wrote the numbers of the row started. A later run that finds the same numbers leaves the row as it is.
+	SummarizedAt time.Time
 }

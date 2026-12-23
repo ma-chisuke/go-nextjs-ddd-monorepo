@@ -49,8 +49,8 @@ func newStore(t *testing.T) (store *postgres.Transactions, room domain.RoomID, p
 	return postgres.NewTransactions(platformpostgres.NewDB(pool)), room, pool
 }
 
-// deleteRoom deletes the reservations of the room and their events when the
-// test ends.
+// deleteRoom deletes the reservations of the room, their events, and the
+// usage of the room when the test ends.
 func deleteRoom(t *testing.T, pool *pgxpool.Pool, room domain.RoomID) {
 	t.Helper()
 	t.Cleanup(func() {
@@ -59,6 +59,7 @@ func deleteRoom(t *testing.T, pool *pgxpool.Pool, room domain.RoomID) {
 			"DELETE FROM outbox WHERE payload #>> '{data,roomId}' = $1::uuid::text",
 			"DELETE FROM idempotency_keys WHERE reservation_id IN (SELECT id FROM reservations WHERE room_id = $1)",
 			"DELETE FROM reservations WHERE room_id = $1",
+			"DELETE FROM room_usage WHERE room_id = $1",
 		} {
 			if _, err := pool.Exec(ctx, statement, uuid.UUID(room)); err != nil {
 				t.Errorf("cannot delete the rows of the test: %v", err)

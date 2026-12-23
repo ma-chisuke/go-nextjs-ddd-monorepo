@@ -97,6 +97,9 @@ type Stores struct {
 	// Rooms keeps the rooms that were retired, as Reservation learned from
 	// the events of Facility.
 	Rooms RoomStore
+	// Usage keeps the usage of each room on each day, which the job
+	// summarize-usage writes.
+	Usage UsageStore
 }
 
 // ReadStores are the stores of one transaction of ReadStale. They only
@@ -168,6 +171,31 @@ type RoomStore interface {
 	// retiredAt; at is when Reservation records it. A retirement is final, so
 	// a room that is recorded as retired keeps its first record.
 	Retire(ctx context.Context, room domain.RoomID, retiredAt, at time.Time) error
+}
+
+// UsageStore keeps the usage of the rooms (domain.RoomUsage): one row for a
+// day and a room on which at least one confirmed reservation of the room
+// starts, with the time of the run that wrote it.
+type UsageStore interface {
+	// Summarize computes the usage of each room on each day from the
+	// midnight from up to the midnight until, both in UTC, of the
+	// reservations that the store holds, by the rule of domain.UsageOf, and
+	// stores it in one statement, at the time at: it adds the row of a day
+	// and a room that it lacks, changes a row whose numbers differ, and
+	// deletes the row of a day of that time on which no confirmed
+	// reservation of the room starts any more, as after a cancellation. A
+	// row whose numbers are the same stays as it is, with the time of the
+	// run that wrote them. It reports how many rows it added or changed, and
+	// how many it deleted.
+	Summarize(ctx context.Context, from, until, at time.Time) (UsageWrites, error)
+}
+
+// UsageWrites counts what UsageStore.Summarize changed.
+type UsageWrites struct {
+	// Written counts the rows that it added or changed.
+	Written int
+	// Removed counts the rows that it deleted.
+	Removed int
 }
 
 // KeyStore keeps the idempotency keys of the requests that booked

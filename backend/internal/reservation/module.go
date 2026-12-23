@@ -114,8 +114,9 @@ func NewRelay(deps RelayDeps, publisher outbox.Publisher) *outbox.Relay {
 }
 
 // ConsumerDeps is what the consumer of Reservation, which handles the events
-// of other contexts and runs the jobs of Reservation, needs from the process
-// that runs it.
+// of other contexts and runs the jobs of Reservation of the way queue, needs
+// from the process that runs it; the mode job of the command, which runs a
+// job of the way task, needs the same.
 type ConsumerDeps struct {
 	// DB is the database of Reservation, connected as its runtime role. A
 	// consumer of events uses the writer alone (TPL-0032).
@@ -152,6 +153,20 @@ func NewReminder(deps ConsumerDeps) (job.Handler, error) {
 	return jobs.NewRemindOrganizers(usecase.Change(deps.Logger, "RemindOrganizers", reminders.RemindOrganizers,
 		func(in app.RemindOrganizersInput, _ app.ReminderRun) usecase.Changed {
 			return usecase.Changed{Fact: in.Invocation.Fact}
+		}), deps.Logger)
+}
+
+// NewUsageSummary returns the handler of the job summarize-usage: the handler
+// of adapter/jobs over the use case SummarizeUsage, which writes the line of
+// who did what, as the process of Reservation; the run changes the usage of
+// many rooms, so the line names no aggregate (TPL-0035, TPL-0036). The mode
+// job of the command runs it once in each task of the job, under the lock of
+// the job (job.RunTask).
+func NewUsageSummary(deps ConsumerDeps) (job.Handler, error) {
+	summaries := app.NewUsageSummaries(postgres.NewTransactions(deps.DB))
+	return jobs.NewSummarizeUsage(usecase.Change(deps.Logger, "SummarizeUsage", summaries.SummarizeUsage,
+		func(app.SummarizeUsageInput, app.UsageSummary) usecase.Changed {
+			return usecase.Changed{}
 		}), deps.Logger)
 }
 

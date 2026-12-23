@@ -9,6 +9,7 @@
 | [reservation.reservations](reservation.reservations.md) | 12 | Reservations of rooms, confirmed and cancelled. | BASE TABLE |
 | [reservation.idempotency_keys](reservation.idempotency_keys.md) | 4 | The Idempotency-Key of each booking, so that a repeated request books nothing new. | BASE TABLE |
 | [reservation.retired_rooms](reservation.retired_rooms.md) | 3 | The rooms that Facility retired, from its event facility.RoomRetired.v1. A retired room takes no booking, and no reservation of it is rescheduled. The row never changes: a retirement is final. | BASE TABLE |
+| [reservation.room_usage](reservation.room_usage.md) | 5 | The usage of each room on each day of UTC that is over, as the job summarize-usage writes it every night for the days of the week before (TPL-0036): how many confirmed reservations of the room start on the day, and how many minutes they hold the room. A day and a room without a confirmed reservation that starts on it have no row. Nothing reads the table yet. | BASE TABLE |
 
 ## Relations
 
@@ -56,6 +57,13 @@ erDiagram
   uuid room_id
   timestamp_with_time_zone retired_at
   timestamp_with_time_zone recorded_at
+}
+"reservation.room_usage" {
+  date day
+  uuid room_id
+  integer reservations
+  integer minutes
+  timestamp_with_time_zone summarized_at
 }
 ```
 

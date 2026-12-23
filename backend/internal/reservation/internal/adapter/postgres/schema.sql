@@ -95,6 +95,24 @@ CREATE TABLE inbox (
     CONSTRAINT inbox_pkey PRIMARY KEY (fact_id)
 );
 
+-- The usage of each room on each day of UTC that is over: one row for a day
+-- and a room on which at least one confirmed reservation of the room starts,
+-- which the job summarize-usage writes every night for the days of the week
+-- before (TPL-0036). Nothing reads it yet: it is the sample of long work at
+-- night, on which a report of how much each room is used would be built. The
+-- key starts with the day, because the job writes and deletes the rows of a
+-- range of days.
+CREATE TABLE room_usage (
+    day date NOT NULL,
+    room_id uuid NOT NULL,
+    reservations integer NOT NULL,
+    minutes integer NOT NULL,
+    summarized_at timestamptz NOT NULL,
+    CONSTRAINT room_usage_pkey PRIMARY KEY (day, room_id),
+    CONSTRAINT room_usage_reservations_check CHECK (reservations >= 1),
+    CONSTRAINT room_usage_minutes_check CHECK (minutes >= 1)
+);
+
 -- The runtime role reads and writes rows, and nothing else. pgschema manages
 -- privileges, so each table states its own.
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE reservations TO reservation_runtime;
@@ -102,6 +120,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE idempotency_keys TO reservation_ru
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE outbox TO reservation_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE retired_rooms TO reservation_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE inbox TO reservation_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE room_usage TO reservation_runtime;
 
 COMMENT ON TABLE reservations IS 'Reservations of rooms, confirmed and cancelled.';
 COMMENT ON COLUMN reservations.id IS 'The id of the reservation, a UUID version 7.';
@@ -142,3 +161,10 @@ COMMENT ON COLUMN inbox.fact_id IS 'The id of the fact, the factid of its envelo
 COMMENT ON COLUMN inbox.event_id IS 'The id of the envelope that brought the fact first.';
 COMMENT ON COLUMN inbox.event_type IS 'The type of that envelope, such as facility.RoomRetired.v1, which names the version of the event, or reservation.job.remind-organizers for an invocation of that job.';
 COMMENT ON COLUMN inbox.handled_at IS 'When Reservation handled the fact. The consumer deletes the fact of an invocation of a job once it is older than job.InvocationRetention, 29 days, when no delivery of the invocation can come any more (TPL-0036); the facts of events stay.';
+
+COMMENT ON TABLE room_usage IS 'The usage of each room on each day of UTC that is over, as the job summarize-usage writes it every night for the days of the week before (TPL-0036): how many confirmed reservations of the room start on the day, and how many minutes they hold the room. A day and a room without a confirmed reservation that starts on it have no row. Nothing reads the table yet.';
+COMMENT ON COLUMN room_usage.day IS 'The day, in UTC: Reservation does not keep the time zone of a room, which Facility owns. A reservation counts in the day in which it starts, whole, also when it ends on the next day.';
+COMMENT ON COLUMN room_usage.room_id IS 'The id of the room in the Facility context. No foreign key: the room lives in another context (TPL-0005).';
+COMMENT ON COLUMN room_usage.reservations IS 'How many confirmed reservations of the room start on the day, one at least.';
+COMMENT ON COLUMN room_usage.minutes IS 'How many minutes those reservations hold the room in all.';
+COMMENT ON COLUMN room_usage.summarized_at IS 'When the run of the job that wrote the numbers of the row started. A later run that finds the same numbers leaves the row as it is.';

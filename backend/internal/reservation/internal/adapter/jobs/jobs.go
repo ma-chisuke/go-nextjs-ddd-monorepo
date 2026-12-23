@@ -1,16 +1,19 @@
 // Package jobs holds the handlers of the jobs of Reservation: the scheduled
-// work that a schedule of EventBridge Scheduler starts, through a message to
-// the queue of Reservation, and that its consumer runs (TPL-0036). Each
-// handler takes an invocation of its job, which platform/job made of the
-// message, and calls a use case in the words of Reservation, as the process
-// of the context (TPL-0030). The list of the jobs, which names each with its
-// handler, is in cmd/reservation.
+// work that a schedule of EventBridge Scheduler starts (TPL-0036), in one of
+// two ways. remind-organizers goes through a message to the queue of
+// Reservation, which its consumer runs; summarize-usage runs as a task of its
+// own, which the mode job of the command starts. Each handler takes an
+// invocation of its job, which platform/job made of the message or of the
+// run, and calls a use case in the words of Reservation, as the process of
+// the context (TPL-0030). The list of the jobs, which names each with its
+// handler and its way, is in cmd/reservation.
 package jobs
 
 import (
 	"context"
 	"errors"
 	"log/slog"
+	"time"
 
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/job"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/reservation/internal/app"
@@ -55,5 +58,39 @@ func NewRemindOrganizers(remind RemindOrganizers, logger *slog.Logger) (job.Hand
 				slog.String(job.JobKey, inv.Job), slog.Int("limit", app.RemindersPerRun))
 		}
 		return run.Outcome, nil
+	}, nil
+}
+
+// SummarizeUsage is the use case of the job summarize-usage, as module.go
+// hands it over: through usecase.Change, it writes the line of who did what
+// (TPL-0035).
+type SummarizeUsage func(context.Context, app.SummarizeUsageInput) (app.UsageSummary, error)
+
+// NewSummarizeUsage returns the handler of the job summarize-usage, of the
+// way task: job.RunTask runs it once in a run of the mode job of the
+// command, under the lock of the job. It runs the use case for the time at
+// which the run started, which the invocation of a run holds in
+// ScheduledTime, logs which days the run summarized and how many rows it
+// wrote and deleted, on logger, and reports job.Ran. An error of the use case
+// is the error of the handler: the run then fails, and the task ends with a
+// status other than 0, which the rule of the failed jobs sends to the topic
+// of the alarms. It fails without the use case or a logger.
+func NewSummarizeUsage(summarize SummarizeUsage, logger *slog.Logger) (job.Handler, error) {
+	if summarize == nil {
+		return nil, errors.New("reservation jobs: the handler of summarize-usage needs its use case")
+	}
+	if logger == nil {
+		return nil, errors.New("reservation jobs: the handler of summarize-usage needs a logger")
+	}
+	return func(ctx context.Context, inv job.Invocation) (job.Outcome, error) {
+		done, err := summarize(ctx, app.SummarizeUsageInput{Actor: process, StartedAt: inv.ScheduledTime})
+		if err != nil {
+			return 0, err
+		}
+		logger.InfoContext(ctx, "the usage of the rooms was summarized",
+			slog.String("first_day", done.From.Format(time.DateOnly)),
+			slog.String("last_day", done.Until.AddDate(0, 0, -1).Format(time.DateOnly)),
+			slog.Int("rows_written", done.Written), slog.Int("rows_removed", done.Removed))
+		return job.Ran, nil
 	}, nil
 }

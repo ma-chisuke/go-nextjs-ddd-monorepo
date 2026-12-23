@@ -3,14 +3,20 @@
 package reservation
 
 import (
+	"bytes"
+	"context"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/apitest"
+	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/job"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/logging"
 	platformpostgres "github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/postgres"
 	"github.com/ma-chisuke/go-nextjs-ddd-monorepo/backend/internal/platform/postgres/postgrestest"
@@ -72,4 +78,91 @@ func TestTheLineOfABookingSaysHowItEnded(t *testing.T) {
 		t.Fatalf("got status %d, want 503\n%s", res.Status, res.Body)
 	}
 	wantLine(t, awayLog, map[string]any{logging.UseCaseKey: "BookRoom", logging.OutcomeKey: logging.OutcomeFailed})
+}
+
+// lockedBuffer is a log that two runs write at the same time.
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+// take returns what the log holds, and empties it.
+func (b *lockedBuffer) take() *bytes.Buffer {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	taken := bytes.NewBuffer(bytes.Clone(b.buf.Bytes()))
+	b.buf.Reset()
+	return taken
+}
+
+// Two runs of summarize-usage at the same moment, as job.RunTask runs them
+// in the mode job of the command, over the database: the second finds the
+// lock of the job taken, does nothing, and ends without an error, and the
+// first summarizes the usage once, with the line of its use case. A run
+// after them works again (TPL-0036).
+func TestTwoRunsOfTheSummaryOfTheUsageWorkOnce(t *testing.T) {
+	t.Parallel()
+	db := platformpostgres.NewDB(postgrestest.Open(t, "reservation"))
+	var log lockedBuffer
+	logger := slog.New(slog.NewJSONHandler(&log, nil))
+	summarize, err := NewUsageSummary(ConsumerDeps{DB: db, Logger: logger, Now: time.Now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A name of its own for the lock: every checkout of the machine runs
+	// its tests on the same database.
+	name := "summarize-usage-" + uuid.NewString()[:8]
+	started, release := make(chan struct{}), make(chan struct{})
+	first := true
+	handlers := map[string]job.Handler{name: func(ctx context.Context, inv job.Invocation) (job.Outcome, error) {
+		if first {
+			first = false
+			close(started)
+			<-release
+		}
+		return summarize(ctx, inv)
+	}}
+	lock := platformpostgres.JobLock(db)
+
+	firstRun := make(chan error, 1)
+	go func() { firstRun <- job.RunTask(context.Background(), "reservation", name, handlers, lock, logger) }()
+	select {
+	case <-started:
+	case err := <-firstRun:
+		t.Fatalf("the first run ended before its work: %v", err)
+	case <-time.After(10 * time.Second):
+		t.Fatal("the first run did not reach its work within 10 seconds")
+	}
+	if err := job.RunTask(t.Context(), "reservation", name, handlers, lock, logger); err != nil {
+		t.Errorf("a run while the first holds the lock = %v, want nil", err)
+	}
+	second := log.take()
+	if !strings.Contains(second.String(), "another run of the job held its lock") || len(useCaseLines(t, second)) != 0 {
+		t.Errorf("the run while the lock is taken logged\n%s\nwant the line about the lock, and no line of a use case", second)
+	}
+	close(release)
+	if err := <-firstRun; err != nil {
+		t.Fatalf("the first run = %v, want nil", err)
+	}
+	ran := log.take()
+	wantLine(t, ran, map[string]any{
+		logging.UseCaseKey: "SummarizeUsage", logging.ActorKindKey: logging.ActorProcess, logging.ActorIDKey: "reservation",
+		logging.OutcomeKey: logging.OutcomeSucceeded,
+	})
+	for _, line := range []string{"the usage of the rooms was summarized", `"msg":"the job ran"`} {
+		if !strings.Contains(ran.String(), line) {
+			t.Errorf("the first run did not log %q:\n%s", line, ran)
+		}
+	}
+
+	if err := job.RunTask(t.Context(), "reservation", name, handlers, lock, logger); err != nil {
+		t.Errorf("a run after the others = %v, want nil", err)
+	}
+	wantLine(t, log.take(), map[string]any{logging.UseCaseKey: "SummarizeUsage", logging.OutcomeKey: logging.OutcomeSucceeded})
 }
