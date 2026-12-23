@@ -283,6 +283,41 @@ case_lint_secrets__staged() {
   passes CHECK_SCOPE=staged
 }
 
+# Two lines of an API document as oapi-codegen embeds it in api.gen.go, of
+# which gitleaks reads the end of the first as the name of a key and the
+# second as its value. Put together at run time, as fake_secret is.
+embedded_document() {
+  printf 'package http\n\nvar swaggerSpec = []string{\n'
+  printf '\t"H4sIAAAAAAAC/9xYW2/bNhR%s9aB",\n\t"%s",\n}\n' 'Key' \
+    '7Fxbcxs3sv4rOLN5SCojiqIkZ8U8Kd4kqz1O1iXL5QdT5ww40yQRDwEawIjmpnh++6luXObCEUl548Sp'
+}
+
+# The embedded document is no secret in the generated server of a context,
+# and the same lines are a finding in any other file.
+case_lint_secrets__embedded_document() {
+  put backend/internal/sample/internal/adapter/http/api.gen.go "$(embedded_document)"
+  passes
+  # The staged mode reads the same lines.
+  run git add backend/internal/sample/internal/adapter/http/api.gen.go
+  passes CHECK_SCOPE=staged
+  put backend/internal/sample/internal/adapter/http/document.go "$(embedded_document)"
+  fails 'adapter/http/document.go:4: [generic-api-key]'
+  drop backend/internal/sample/internal/adapter/http/document.go
+  passes
+}
+
+# A key that someone writes into the generated server is still found.
+case_lint_secrets__key_in_the_generated_server() {
+  put backend/internal/sample/internal/adapter/http/api.gen.go "$(
+    embedded_document
+    printf '\nvar apiKey = "%s%s"\n' 'Zx9Kq2Lm8Tn4Vb6Hc1Jd' '5Rw7Yp3Gs0Fa'
+  )"
+  fails 'adapter/http/api.gen.go:8: [generic-api-key]'
+  omits '5Rw7Yp3Gs0Fa'
+  put backend/internal/sample/internal/adapter/http/api.gen.go "$(embedded_document)"
+  passes
+}
+
 case_lint_md() {
   put notes.md << 'EOF'
 # Notes

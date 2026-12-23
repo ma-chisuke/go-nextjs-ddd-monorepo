@@ -179,5 +179,6 @@ AWS SDK for Go v2 は `backend/go.mod` のモジュールであり、前に述�
 - [OpenSSF Scorecard](https://github.com/ossf/scorecard)
 - 道具の固定は TPL-0022 に、1つの関心事に道具を1つだけ使う決まりは TPL-0023 に、更新は TPL-0025 にある。
 - 2026-12-20 まで、`.trivyignore.yaml` の項目は AWS-0053 の1つだけで、AWS-0104 を認める項目はなかった。web のタスクの項目は、TPL-0030 が決める出口とともに、持ち主が 2026-12-19 に承認した。
+- 2026-12-24 から、`.gitleaks.toml` は1種類の検出を通す。持ち主が承認した（#320）。oapi-codegen が `adapter/http/api.gen.go` に埋め込む API 文書に対する、ルール `generic-api-key` の検出である。通すのは、検出された行が引用符つきの base64 文字列だけのときに限る。文書がこのルールに当たるかどうかは、圧縮したバイト列で決まっていた。このファイルに誰かが書いたキーは、いまも検出される。自己テストの2つのケースが、その両方を確かめる。
 
-<!-- i18n-source: TPL-0024-supply-chain-defenses.md sha256:74b99da5e91cb0ab20fdb2f4fd021db36b2f3ebdbce729e0bef64687e0748ed5 -->
+<!-- i18n-source: TPL-0024-supply-chain-defenses.md sha256:9c006192b2c26945b07cf38fbe55554857e3990d93ca498ddc651a58221b7619 -->
