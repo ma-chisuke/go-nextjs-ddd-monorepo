@@ -9,7 +9,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/eventbridge v1.56.1
 	github.com/aws/aws-sdk-go-v2/service/sesv2 v1.81.0
 	github.com/aws/aws-sdk-go-v2/service/sqs v1.54.1
-	github.com/aws/smithy-go v1.29.0
+	github.com/aws/smithy-go v1.32.1
 	github.com/getkin/kin-openapi v0.153.0
 	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/google/uuid v1.6.0
