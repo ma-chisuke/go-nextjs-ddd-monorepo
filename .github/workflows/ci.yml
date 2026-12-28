@@ -43,8 +43,18 @@ jobs:
         uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           version: ${{ env.MISE_VERSION }}
+      # The caches that the last run on main saved for this job. Each run on
+      # main saves them under the name of its commit, so that the build cache
+      # of Go and the cache of golangci-lint are those of the code as it is:
+      # a cache named after the lockfiles alone was saved when a lockfile
+      # changed, and was days old otherwise, so the tests and the linter of
+      # Go built most packages anew and took the cores of the other checks
+      # (#327). A run on a pull request reads the caches and saves none: its
+      # caches would push those of main out of the storage of the repository.
+      # The caches of the other jobs are the fallback, for the first run.
       - name: Restore the dependency and build caches
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: caches
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.local/share/pnpm/store
@@ -52,8 +62,10 @@ jobs:
             ~/.cache/go-build
             ~/.cache/golangci-lint
             ~/go/pkg/mod
-          key: deps-${{ runner.os }}-${{ hashFiles('mise.lock', 'pnpm-lock.yaml', 'uv.lock', '**/go.sum') }}
-          restore-keys: deps-${{ runner.os }}-
+          key: fast-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            fast-${{ runner.os }}-
+            deps-${{ runner.os }}-
       - name: make setup
         run: make setup
         env:
@@ -73,6 +85,20 @@ jobs:
           # pinact asks the GitHub API for the commit of an action that a
           # change leaves unpinned; anonymous requests are rate-limited.
           GITHUB_TOKEN: ${{ github.token }}
+      # Also after a check failed: what was built is as good for the next
+      # run. A run that is started again finds the caches of its commit and
+      # saves none.
+      - name: Save the dependency and build caches
+        if: ${{ !cancelled() && github.event_name == 'push' && steps.caches.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.local/share/pnpm/store
+            ~/.cache/uv
+            ~/.cache/go-build
+            ~/.cache/golangci-lint
+            ~/go/pkg/mod
+          key: ${{ steps.caches.outputs.cache-primary-key }}
       # The title becomes the commit message on main; report it even when
       # `make check` failed. The target asks GitHub for the title as it is
       # now: the event holds the title of the time when the run started, so
