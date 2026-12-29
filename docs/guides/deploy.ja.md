@@ -59,6 +59,7 @@ stg について 1 度、prd について 1 度行う。prd では、`stg` の�
    - GitHub の環境 `stg` を作り、`main` からのデプロイだけを許可する。`prd` では、さらにレビュアーを必須にする。prd のジョブは、その人の承認を待つようになる。
    - GitHub の環境 `stg-smoke` を作り、`main` からのデプロイだけを許可する。[スモークテスト](#スモークテスト)のジョブはこの環境で動く。ロール `github-smoke` は、この環境のジョブだけを信頼する。
    - リポジトリの変数 `AWS_REGION`、`AWS_PLAN_ROLE_ARN_STG`、`AWS_DEPLOY_ROLE_ARN_STG`、`AWS_SMOKE_ROLE_ARN_STG` を設定する。prd では、`_PRD` で終わる 2 つの変数を設定する。prd にスモークテストのロールはない。これらはシークレットではない。ロールの変数を設定するまで、そのロールを使うジョブはスキップされる。prd のジョブは stg のスモークテストを必要とする。そのため、`AWS_SMOKE_ROLE_ARN_STG` を設定するまで、prd はデプロイされない。
+   - GitHub Free の非公開リポジトリでは、この手順を行えない。そこでは GitHub の環境にルールを設定できない。GitHub の文書に「Users with GitHub Free plans can only configure environments for public repositories」とある。出典は [Managing environments for deployment](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments) で、2026-12-29 に読んだ。そのため、どのブランチのジョブも、環境の名前を指定すれば `github-deploy` を引き受けられる（推論：ワークフローが名前を指定した環境を、GitHub はルールなしで作る）。このようなリポジトリでは、ロールの変数を設定せずにジョブをスキップさせたままにし、stg は手元のマシンからデプロイする（[デプロイする](#デプロイする)）。ワークフローでしか確かめられない項目は、[最初の適用で確かめること](#最初の適用で確かめること)に残る。トークンのサブジェクト、読み取り専用のロールでの plan、スモークテストのジョブである。prd はワークフローからしかデプロイできないので、公開リポジトリか有料プランが要る。
 
 <!-- init:remove:begin -->
 見本では、`env.hcl` が、Notification のメールの送信元のアドレス `mail_from` と、それを含む ID `mail_identity` を持つ。手順2で検証するのは、`mail_identity` のドメインである。
@@ -457,4 +458,4 @@ stg の稼働時間の外では、その plan に、各サービスと各スケ�
   - 20:00 のあとの plan が、各サービスと各スケーラブルターゲットについて、0 から元の数への更新だけを示すこと。`make infra-plan ENV=stg` で確かめる。次に、20:00 のあとのデプロイで、すべてのサービスが起動すること。そして、手順 5 がタスクを待ち、通ること。[稼働時間の外のデプロイ](#稼働時間の外のデプロイ)の推測どおりかを確かめる。
   - 進行中のデプロイに終わりの時刻が来たときの動き。Application Auto Scaling は「Amazon ECS のデプロイが進行中のあいだ、スケールインの処理を止める」。出典は [Automatically scale your Amazon ECS service](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/service-auto-scaling.html) である（2026-12-21 に読んだ）。そのとき終わりのアクションの扱いは、文書に書かれていない。デプロイの完了を待つのか、次の終わりまで失われるのかは分からない。20:00 をまたいだデプロイのあとは、終わりのときと同じコマンドで、各サービスの数が分かる。まだタスクを動かしているサービスは、`make infra-stop ENV=stg` で止めない限り、次の終わりまで動く。
 
-<!-- i18n-source: deploy.md sha256:abd5306b4b01b6991309338d14f7bdc61d30ca1ea447b86e9d2955b8f8566e71 -->
+<!-- i18n-source: deploy.md sha256:d240f665318eb452329fe2bdac140a03de6ac2b362dfc8d916ef440b9bdc99e9 -->
