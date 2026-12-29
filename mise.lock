@@ -61,33 +61,33 @@ url = "https://github.com/k1LoW/octocov/releases/download/v0.83.5/octocov_v0.83.
 url_api = "https://api.github.com/repos/k1LoW/octocov/releases/assets/711698409"
 
 [[tools."aqua:k1LoW/tbls"]]
-version = "1.97.0"
+version = "1.98.0"
 backend = "aqua:k1LoW/tbls"
-specifiers = ["1.97.0"]
+specifiers = ["1.98.0"]
 
 [tools."aqua:k1LoW/tbls"."platforms.linux-arm64"]
-checksum = "sha256:5fcb86bd466980785c96b41b3d3cf968ec8f6ebeb715511bb7c0b1eb992c0c31"
+checksum = "sha256:2ffbba333c594bb96d71859d7a1b20b550ffed99236f17690a949e79e745f241"
 checksum_source = "mise-versions"
-url = "https://github.com/k1LoW/tbls/releases/download/v1.97.0/tbls_v1.97.0_linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/k1LoW/tbls/releases/assets/768577820"
+url = "https://github.com/k1LoW/tbls/releases/download/v1.98.0/tbls_v1.98.0_linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/k1LoW/tbls/releases/assets/938027537"
 
 [tools."aqua:k1LoW/tbls"."platforms.linux-x64"]
-checksum = "sha256:43c81f408495d9b626d0265a6ebb57c6d1c4a5e072d3eecc3e88825cc6c64e9a"
+checksum = "sha256:964c1109cb7eb6ba301bc97a04a6465df704b393e44a9bff2c0ba173dffd5a67"
 checksum_source = "mise-versions"
-url = "https://github.com/k1LoW/tbls/releases/download/v1.97.0/tbls_v1.97.0_linux_amd64.tar.gz"
-url_api = "https://api.github.com/repos/k1LoW/tbls/releases/assets/768577824"
+url = "https://github.com/k1LoW/tbls/releases/download/v1.98.0/tbls_v1.98.0_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/k1LoW/tbls/releases/assets/938027519"
 
 [tools."aqua:k1LoW/tbls"."platforms.macos-arm64"]
-checksum = "sha256:b070982d474e84421a2046f45ab67541a0a6df209b2253a7a8f5a6b4b80ad8b9"
+checksum = "sha256:ccf86e3edbf4394fb2d357740777d55f228d0dd18a44b109298143932aa73159"
 checksum_source = "mise-versions"
-url = "https://github.com/k1LoW/tbls/releases/download/v1.97.0/tbls_v1.97.0_darwin_arm64.zip"
-url_api = "https://api.github.com/repos/k1LoW/tbls/releases/assets/768561046"
+url = "https://github.com/k1LoW/tbls/releases/download/v1.98.0/tbls_v1.98.0_darwin_arm64.zip"
+url_api = "https://api.github.com/repos/k1LoW/tbls/releases/assets/937990044"
 
 [tools."aqua:k1LoW/tbls"."platforms.macos-x64"]
-checksum = "sha256:2850623e14a8cbef5557034dee11c24dbb4367dcaf0daf04d816bfcc57bda2d3"
+checksum = "sha256:91782818e21874130f76d73dd583c399d5bdda8b91529408d1630fe4b9bfecf8"
 checksum_source = "mise-versions"
-url = "https://github.com/k1LoW/tbls/releases/download/v1.97.0/tbls_v1.97.0_darwin_amd64.zip"
-url_api = "https://api.github.com/repos/k1LoW/tbls/releases/assets/768561047"
+url = "https://github.com/k1LoW/tbls/releases/download/v1.98.0/tbls_v1.98.0_darwin_amd64.zip"
+url_api = "https://api.github.com/repos/k1LoW/tbls/releases/assets/937990037"
 
 [[tools."aqua:sqlc-dev/sqlc"]]
 version = "1.31.1"
